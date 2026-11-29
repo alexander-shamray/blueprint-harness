@@ -3231,7 +3231,7 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             return None
         return (
             f"{writer} would write `{path}`, which is `{home}`: a key, a shell "
-            "profile, git's or npm's own configuration or what `~/.claude` or "
+            "profile, git's or npm's own configuration, what Python starts with, or what `~/.claude` or "
             "`~/.claude.json` applies to later sessions. No rule judges a shell write there. Use an editing "
             "tool, where one does, or hand it to the owner "
             "(docs/harness-boundaries.md, *The edit-target guard*)."
