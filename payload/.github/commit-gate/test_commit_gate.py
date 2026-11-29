@@ -384,12 +384,10 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
              assignments: list[tuple[str, int]] | None = None,
              targets: list[list] | None = None) -> list[list[str]]:
     """Every command in a script, substitutions included, as its words but for assignments, openers and redirection
-    targets; a function's definition is listed as its name and `()`, where it falls. Quotes and escapes are followed;
-    a heredoc, an unclosed quote, a nested backtick or a definition off a top-level line start is refused. Comment
-    spans go to `comments`; each assignment the shell always runs, at the top outside any compound, quote,
-    substitution or pending list, goes to `assignments` as its name and line; each redirection goes to `targets` as
-    its operator, its target marked as an argument is, and the words of the command it belongs to, or None where it
-    belongs to none, as on a line of its own."""
+    targets; a definition is listed as its name and `()`, where it falls. A heredoc, an unclosed quote, a nested
+    backtick or a definition off a top-level line start is refused. `comments` takes comment spans; `assignments` each
+    name and line assigned outside any compound, quote, substitution or pending list; `targets` each redirection's
+    operator, marked target and command words, or None for a redirection with no command, as on a line of its own."""
     found: list[list[str]] = []
     frames: list[dict] = [{"kind": "code", "closer": "", "word": "", "head": True, "depth": 0, "target": False,
                             "prefixed": False}]
