@@ -581,7 +581,7 @@ def verdicts_at(steps: list[str]) -> int:
     at = [i for i, step in enumerate(steps) if VERDICTS.search(step)]
     if len(at) != 1:
         raise ValueError(f"expected one step fixing the verdicts, found {len(at)}")
-    if not any(JUDGE.search(step) for step in steps[:at[0]]):
+    if not any(JUDGE.search(uncommented(run_script(step) or "")) for step in steps[:at[0]]):
         raise ValueError("expected a judge ahead of the verdicts")
     return at[0]
 
@@ -1200,7 +1200,8 @@ class TheReader(unittest.TestCase):
         self.assertLessEqual({"git", "gh", "jq", "mkdir", "python"}, found)
 
     def test_a_workflow_with_no_verdicts_two_or_no_judge_ahead_is_refused(self) -> None:
-        for steps in ((JUDGES,), (JUDGES, REPORTS, REPORTS), (REPORTS, JUDGES)):
+        commented = '        run: |\n          # python "$RUNNER_TEMP/gate/gate.py"\n          true'
+        for steps in ((JUDGES,), (JUDGES, REPORTS, REPORTS), (REPORTS, JUDGES), (commented, REPORTS)):
             with self.subTest(steps=steps), self.assertRaises(ValueError):
                 head_code_before_the_verdicts(workflow(*steps))
 
