@@ -796,7 +796,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             return
         for name in ("x.pth", "usercustomize.py"):
             with self.subTest(name=name):
-                self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name), env=env))
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name)))
 
     def test_git_reads_its_xdg_config_where_the_variable_moves_it(self):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
