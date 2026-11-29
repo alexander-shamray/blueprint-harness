@@ -608,7 +608,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
 
     def test_a_probed_guard_that_does_not_admit_is_a_refusal(self):
         # A guard run straight after its probe leaves through the launcher too: 1, a crash's, and every other
-        # status but 0 leave as 2, since an interpreter's own status would let the tool run unguarded (#708).
+        # status but 0 leave as 2, since an interpreter's own status would let the tool run unguarded.
         for runs, status in ((0, 0), (1, 2), (2, 2), (3, 2), (120, 2), (139, 2)):
             with self.subTest(runs=runs):
                 box = self.checkout()
@@ -880,8 +880,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
 
 
 class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
-    """A probed guard runs as the launcher's child and a remembered one through `run-guard.py`; a session gets one
-    answer.
+    """A probed guard runs as the launcher's child and a remembered one through `run-guard.py`: one answer.
 
     These cases hand each call to the interpreter running this suite, so the guards themselves judge. A status the
     two paths reach differently, a verdict that cannot be written or a guard that does not compile, is 2 on both.
@@ -972,7 +971,7 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
 
     def test_a_guard_that_fails_falls_the_same_way_on_both_paths(self):
         # A guard's crash is never its verdict, and a PreToolUse hook blocks on 2 alone, so every status but 0 leaves
-        # both paths as 2 (#708). A guard that ran and failed still ran: the mark is kept.
+        # both paths as 2. A guard that ran and failed still ran: the mark is kept.
         bodies = {
             "raises": ("raise RuntimeError('boom')\n", 1, "RuntimeError: boom"),
             "raises outside Exception": (
