@@ -55,7 +55,7 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
   case "$status" in
     91) trap - EXIT; exit 0 ;;
     92) trap - EXIT; exit 2 ;;
-    93) trap - EXIT; exit 1 ;;
+    93) trap - EXIT; exit 2 ;;
   esac
   # `rmdir` removes an empty directory and nothing else, so a mark something was put inside keeps refusing.
   rmdir "$mark" 2>/dev/null || :
@@ -68,25 +68,35 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
   exit 2
 fi
 
-# Each candidate is run before it is chosen, since a name on PATH is not a working interpreter, and one `exec` runs
+# The guard runs as a child, not by `exec`, so its status passes through here: a crash outside a guard's own `try`
+# leaves with 1, which does not block, and only a guard's 0 is an admission.
+judge() {
+  status=0
+  "$@" || status=$?
+  trap - EXIT
+  [ "$status" -eq 0 ] || exit 2
+  exit 0
+}
+
+# Each candidate is run before it is chosen, since a name on PATH is not a working interpreter, and one `judge` runs
 # the guard: a `||` chain would judge a refused event twice. `py` comes first because Windows' `python3` is the Store
 # alias. `py -3` takes a host with no 3.12 but a newer one; it is never remembered, nor is `python` after `python3`.
 probe='import sys; sys.exit(sys.version_info < (3, 12))'
 
 if command -v py >/dev/null 2>&1 && py -3.12 -c "$probe" >/dev/null 2>&1; then
   remember 'py -3.12'
-  exec py -3.12 "$dir/$1"
+  judge py -3.12 "$dir/$1"
 fi
 if command -v py >/dev/null 2>&1 && py -3 -c "$probe" >/dev/null 2>&1; then
-  exec py -3 "$dir/$1"
+  judge py -3 "$dir/$1"
 fi
 if command -v python3 >/dev/null 2>&1 && python3 -c "$probe" >/dev/null 2>&1; then
   remember python3
-  exec python3 "$dir/$1"
+  judge python3 "$dir/$1"
 fi
 if command -v python >/dev/null 2>&1 && python -c "$probe" >/dev/null 2>&1; then
   remember python
-  exec python "$dir/$1"
+  judge python "$dir/$1"
 fi
 echo "run-guard.sh: no Python 3.12 or newer found as py -3.12, py -3, python3 or python; refusing the call rather than running it unguarded" >&2
 exit 2

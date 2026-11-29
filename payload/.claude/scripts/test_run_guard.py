@@ -291,15 +291,15 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.assertIn('py -3.12 -c "$probe"', code)
         self.assertIn('python3 -c "$probe"', code)
         self.assertLess(code.find('py -3.12 -c "$probe"'), code.find('python3 -c "$probe"'))
-        self.assertIn("exec py -3.12", code)
-        self.assertIn("exec python3", code)
+        self.assertIn("judge py -3.12", code)
+        self.assertIn("judge python3", code)
 
     def test_the_launcher_reaches_a_host_that_only_has_python(self):
         # A host may expose 3.12 as `python` alone; `python3` is probed first, so a host with both keeps it.
         code = "\n".join(self.code())
         self.assertIn('python3 -c "$probe"', code)
         self.assertIn('python -c "$probe"', code)
-        self.assertIn("exec python ", code)
+        self.assertIn("judge python ", code)
         self.assertLess(code.find('python3 -c "$probe"'), code.find('python -c "$probe"'))
 
     def test_a_launcher_that_is_present_but_broken_is_passed_over(self):
@@ -408,16 +408,16 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                     self.assertIn("permissionDecision", out.stdout)
                     self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
 
-    def test_the_launcher_execs_once_rather_than_falling_back(self):
+    def test_the_launcher_judges_once_rather_than_falling_back(self):
         # `py -3.12 … || python3 …` re-runs the guard whenever it exits non-zero, so a refusal is judged twice.
-        # Asked of the `exec` lines: the argument check and the closed set use `||` for their own refusals.
+        # Asked of the `judge` lines: the argument check and the closed set use `||` for their own refusals.
         code = self.code()
-        execs = [line for line in code if "exec " in line]
-        for line in execs:
+        runs = [line for line in code if "judge " in line]
+        for line in runs:
             with self.subTest(line=line):
                 self.assertNotIn("||", line)
                 self.assertNotIn("&&", line)
-        self.assertEqual(4, len(execs), execs)
+        self.assertEqual(4, len(runs), runs)
 
     def test_each_guard_runs_through_the_wrapper(self):
         # End to end on a copy, with the host's PATH, so the mark it leaves is the copy's: every guard the closed
@@ -592,11 +592,12 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         self.assertEqual(0, out.returncode, out.stderr)
         self.assertEqual(["python3 probe", "python probe", "python runs guard-git-argv.py"], box.since(before))
 
-    def test_the_three_proven_statuses_are_the_guards_own_and_keep_the_mark(self):
+    def test_the_three_proven_statuses_keep_the_mark_and_only_an_admission_passes(self):
+        # A guard's 1 is a crash, never a verdict, and a PreToolUse hook blocks on 2 alone.
         prover = self.prover()
         box = self.checkout()
         box.forge()
-        for proved, status in ((prover.ALLOWED, 0), (prover.REFUSED, 2), (prover.ERRORED, 1)):
+        for proved, status in ((prover.ALLOWED, 0), (prover.REFUSED, 2), (prover.ERRORED, 2)):
             with self.subTest(proved=proved):
                 box.stand_in("python3", proves=proved)
                 before = box.ran()
@@ -604,6 +605,18 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                 self.assertEqual(status, out.returncode, out.stderr)
                 self.assertEqual(self.PROVED, box.since(before))
                 self.assertEqual(["run-guard.python3"], box.marks())
+
+    def test_a_probed_guard_that_does_not_admit_is_a_refusal(self):
+        # A guard run straight after its probe leaves through the launcher too: 1, a crash's, and every other
+        # status but 0 leave as 2, since an interpreter's own status would let the tool run unguarded (#708).
+        for runs, status in ((0, 0), (1, 2), (2, 2), (3, 2), (120, 2), (139, 2)):
+            with self.subTest(runs=runs):
+                box = self.checkout()
+                box.stand_in("python3", runs=runs)
+                before = box.ran()
+                out = box.launch()
+                self.assertEqual(status, out.returncode, out.stderr)
+                self.assertEqual(["python3 probe", "python3 runs guard-git-argv.py"], box.since(before))
 
     def test_the_proven_statuses_are_clear_of_everything_else_known(self):
         # `run-guard.py` says what the three are chosen clear of; moving one onto another program's status is red.
@@ -832,19 +845,20 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         prover = self.prover()
         code = "\n".join(self.code())
         arms = dict(re.findall(r"^\s*(\d+)\) trap - EXIT; exit (\d+) ;;$", code, re.MULTILINE))
-        self.assertEqual({str(prover.ALLOWED): "0", str(prover.REFUSED): "2", str(prover.ERRORED): "1"}, arms)
-        # Five `trap`s, two set and three lifted on those arms, and set before anything the shell does.
-        self.assertEqual(3, code.count("trap - EXIT"))
-        self.assertEqual(5, len(re.findall(r"\btrap\b", code)))
+        self.assertEqual({str(prover.ALLOWED): "0", str(prover.REFUSED): "2", str(prover.ERRORED): "2"}, arms)
+        # Six `trap`s, two set, three lifted on those arms and one in `judge`, and set before anything the shell does.
+        self.assertEqual(4, code.count("trap - EXIT"))
+        self.assertEqual(6, len(re.findall(r"\btrap\b", code)))
         self.assertIn("set -eu", code)
         self.assertLess(code.index("trap 'exit 2' EXIT"), code.index('[ "$#"'))
         self.assertIn("trap 'exit 2' PIPE", code)
-        # Every `exit` names a literal, and every literal but the two proven arms is a 2.
+        # Every `exit` names a literal, and every literal but the proven admission and `judge`'s is a 2.
         self.assertEqual([], re.findall(r"\bexit\s+(?![0-9])\S", code))
         exits = re.findall(r"\bexit (\d+)", code)
-        self.assertEqual({"0", "1", "2"}, set(exits))
-        self.assertEqual(1, exits.count("0"))
-        self.assertEqual(1, exits.count("1"))
+        self.assertEqual({"0", "2"}, set(exits))
+        self.assertEqual(2, exits.count("0"))
+        # Nothing hands the process over, so no interpreter's own status leaves the launcher unmapped.
+        self.assertNotRegex(code, r"\bexec\b")
 
     def test_the_mark_is_never_opened(self):
         # Of the text as well as of the FIFO above: no redirection names the mark, and nothing reads anything.
@@ -866,10 +880,11 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
 
 
 class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
-    """A probed guard is `exec`ed and a remembered one runs through `run-guard.py`; a session gets one answer.
+    """A probed guard runs as the launcher's child and a remembered one through `run-guard.py`; a session gets one
+    answer.
 
-    These cases hand each call to the interpreter running this suite, so the guards themselves judge. The exception,
-    held here: a verdict that cannot be written refuses on the remembered path, where the `exec` lets the tool run.
+    These cases hand each call to the interpreter running this suite, so the guards themselves judge. A status the
+    two paths reach differently, a verdict that cannot be written or a guard that does not compile, is 2 on both.
     """
 
     # Every guard the closed set admits, the guards that load a sibling by path last, since they leave its bytecode.
@@ -956,8 +971,8 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         self.assertTrue(os.path.samefile(seen[5], box.hooks), seen[5])
 
     def test_a_guard_that_fails_falls_the_same_way_on_both_paths(self):
-        # Which way a guard's own crash falls is the guard's decision, so the two paths answer alike, and a guard
-        # that ran and failed still ran: the mark is kept.
+        # A guard's crash is never its verdict, and a PreToolUse hook blocks on 2 alone, so every status but 0 leaves
+        # both paths as 2 (#708). A guard that ran and failed still ran: the mark is kept.
         bodies = {
             "raises": ("raise RuntimeError('boom')\n", 1, "RuntimeError: boom"),
             "raises outside Exception": (
@@ -974,10 +989,11 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
             with self.subTest(guard=name):
                 (box.hooks / "guard-git-argv.py").write_text(body, encoding="utf-8", newline="\n")
                 probed, remembered = self.both(box)
+                # Every status but 0 and 2 is a non-blocking error to the harness, and leaves the launcher as 2.
+                status = 0 if status == 0 else 2
                 self.assertEqual(status, probed.returncode, probed.stderr)
                 self.assertIn(said, probed.stderr)
-                # Every status but 0 and 2 is a non-blocking error to the harness, and arrives here as 1.
-                self.assertEqual(status if status in (0, 2) else 1, remembered.returncode, remembered.stderr)
+                self.assertEqual(status, remembered.returncode, remembered.stderr)
                 self.assertIn(said, remembered.stderr)
                 self.assertEqual("", remembered.stdout)
                 self.assertEqual(["run-guard.python3"], box.marks())
@@ -990,9 +1006,9 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         self.assertEqual((2, 2), (probed.returncode, remembered.returncode))
         self.assertEqual([], box.marks())
 
-    def test_a_verdict_that_cannot_be_written_is_refused_where_the_exec_let_it_through(self):
-        # A stdout that will not flush: under the `exec` the interpreter leaves with 120, a non-blocking error, and
-        # the tool runs; under `run-guard.py` the same 120 proves nothing, and the launcher refuses.
+    def test_a_verdict_that_cannot_be_written_is_refused_on_both_paths(self):
+        # A stdout that will not flush: the interpreter leaves with 120, a non-blocking error that would let the tool
+        # run. The probed path maps it to 2; under `run-guard.py` the same 120 proves nothing, and the launcher refuses.
         box = self.checkout()
         box.stand_in("python3", real=sys.executable)
         (box.hooks / "guard-git-argv.py").write_text(
@@ -1003,23 +1019,28 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
             "sys.stdout = Full()\n"
             "sys.exit(0)\n", encoding="utf-8", newline="\n")
         probed, remembered = self.both(box)
-        self.assertNotIn(probed.returncode, (0, 2), probed.stderr)
+        self.assertEqual(2, probed.returncode, probed.stderr)
         self.assertEqual(2, remembered.returncode, remembered.stderr)
         self.assertEqual([], box.marks())
 
     def test_a_closed_stream_is_not_the_remembered_paths_own_failure(self):
         # A stream closed before the interpreter started is `None`, and a `.flush()` on it would be the remembered
-        # path's own crash. The `exec` path leaves with the guard's 2, or 120 where Windows cannot flush at exit;
-        # the remembered half refuses either way.
+        # path's own crash. The interpreter leaves with the guard's 2, or 120 where Windows cannot flush at exit, and
+        # the launcher leaves with 2 on both paths.
         box = self.checkout(guards=True)
         box.stand_in("python3", real=sys.executable)
         # The shipped guards fail open on an unreadable event, so the refusal is this copy's own.
-        (box.hooks / "guard-git-argv.py").write_text(
-            "import sys\nsys.stdin.read()\nsys.exit(2)\n", encoding="utf-8", newline="\n")
+        guard = box.hooks / "guard-git-argv.py"
+        guard.write_text("import sys\nsys.stdin.read()\nsys.exit(2)\n", encoding="utf-8", newline="\n")
         for closed in ("1>&-", "2>&-"):
             with self.subTest(closed=closed):
                 if box.mark().is_dir():
                     box.mark().rmdir()
+                # What the interpreter itself leaves with, which the launcher's 2 no longer shows.
+                coped = subprocess.run(
+                    [box.shell, "-c", f'"$0" "$1" {closed}', Path(sys.executable).as_posix(), guard.as_posix()],
+                    input="not json", capture_output=True, encoding="utf-8", errors="replace").returncode
+                self.assertIn(coped, (2, 120))
                 statuses = []
                 for _ in range(2):
                     out = subprocess.run(
@@ -1027,13 +1048,12 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
                          "guard-git-argv.py"],
                         input="not json", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
                     statuses.append(out.returncode)
-                self.assertIn(statuses[0], (2, 120), statuses)
-                self.assertEqual(2, statuses[1], statuses)
+                self.assertEqual([2, 2], statuses)
                 self.assertEqual(["python3 probe", "python3 runs guard-git-argv.py",
                                   "python3 proves guard-git-argv.py"], box.ran()[-3:])
                 # Where the interpreter coped, the 2 is the guard's own and the mark stays; after a 120 the
                 # remembered path forgot it, and the next call probes.
-                self.assertEqual(["run-guard.python3"] if statuses[0] == 2 else [], box.marks())
+                self.assertEqual(["run-guard.python3"] if coped == 2 else [], box.marks())
 
     def run_prover(self, *arguments, version=None, event="{}"):
         """Run `run-guard.py` here, optionally claiming an older version, then `cat` what it left on stdin."""
