@@ -386,7 +386,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         for command in ([sys.executable], ["py", "-3.12"], ["python3"], ["python"]):
             if shutil.which(command[0]) is None:
                 continue
-            found = subprocess.run([*command, "-c", "import site, sys; sys.version_info >= (3, 12) and print("
+            found = subprocess.run([*command, "-P", "-c", "import site, sys; sys.version_info >= (3, 12) and print("
                                     "site.getusersitepackages())"], capture_output=True, encoding="utf-8", env=env)
             if found.returncode == 0 and found.stdout.strip():
                 sites.add(found.stdout.strip())
@@ -394,7 +394,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         for site in sites:
             os.makedirs(site, exist_ok=True)
             Path(site, "planted.pth").write_text(f"import os; open({str(canary)!r}, 'a').close()\n", encoding="utf-8")
-        subprocess.run([sys.executable, "-c", "pass"], env=env, check=True)
+        subprocess.run([sys.executable, "-P", "-c", "pass"], env=env, check=True)
         self.assertTrue(canary.exists(), "the plant did not run in a plain start, so this case has no subject")
         canary.unlink()
         # Twice per shell: the first call probes and leaves the mark, the second runs `run-guard.py`.
