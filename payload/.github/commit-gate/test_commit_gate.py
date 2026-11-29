@@ -331,10 +331,10 @@ RUNNER_FILES = re.compile(r"GITHUB_(?:ENV|PATH)\b")
 # git and gh read config, aliases and extensions through theirs and run the program any of `GIT_*`, `GH_*` but the
 # token, a pager, an editor or a browser names; bash expands PS4 on each traced command, takes `xtrace` from
 # SHELLOPTS and imports a function from a BASH_FUNC_ key; the loader takes a library from an `LD_*` path, and glibc
-# a converter module from GCONV_PATH.
+# a converter module from GCONV_PATH; and every word resolves through PATH.
 ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_\w*|GCONV_PATH|NODE_OPTIONS"
                        r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|BASH_FUNC_[^:\s]*"
-                       r"|RUNNER_TEMP|judge):", re.M)
+                       r"|PATH|RUNNER_TEMP|judge):", re.M)
 
 
 def run_script(step: str) -> str | None:
@@ -638,7 +638,9 @@ def uncommented(script: str) -> str:
 
 def judged_paths(steps: list[str]) -> set[str]:
     """The files the judges among these steps run, spelled from the runner's temp directory: the only paths cp may
-    write, since a module beside one is imported ahead of the standard library."""
+    write, since a module beside one is imported ahead of the standard library. A copy of the head's own file onto
+    one is admitted, gates.yml's bootstrap for a base that carries no gate, and nothing here proves it runs only
+    then."""
     paths = set()
     for script in (uncommented(script) for step in steps if (script := run_script(step))):
         for found in JUDGE.finditer(script):
@@ -699,7 +701,8 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
         if arg.startswith(LEADS) and not (ended or values or a_safe_lead(arg[1:], script, env)):
             return False
         ended = ended or (word == "git" and arg == "--")
-        values = 2 if word == "jq" and arg in ("--arg", "--argjson") else max(values - 1, 0)
+        # jq takes the next two words whatever they are, so an `--arg` among them is a value, not a third.
+        values = 2 if word == "jq" and not values and arg in ("--arg", "--argjson") else max(values - 1, 0)
     marked, args = args, [arg.removeprefix(LEADS) for arg in args]
     if word == "cp":
         return len(args) == 2 and not args[0].startswith("-") and under_runner_temp(marked[1], script) in judged
@@ -740,6 +743,9 @@ def runner_temp_name(name: str, script: str) -> str | None:
     env key of the name is `a_safe_lead`'s to refuse, as a write of a key."""
     sets = list(re.finditer(rf"(?m)^[ \t]*{name}=(.*)$", script))
     read = re.search(rf"\$\{{?{name}(?!\w)", script)
+    # Bash itself rewrites `_`, `REPLY`, `BASH_REMATCH`, `OPTARG` and its other upper-case names.
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        return None
     if len(sets) != 1 or len(re.findall(rf"(?<![\w$-]){name}\b", script)) != 1:
         return None
     assignments: list[tuple[str, int]] = []
@@ -1007,6 +1013,16 @@ class TheReader(unittest.TestCase):
                          '        run: cp -r .github/repo "$RUNNER_TEMP/h"',
                          '        run: cp .github/repo/config "$RUNNER_TEMP/h/config"',
                          '        run: cp .github/x.py "$RUNNER_TEMP/../x.py"',
+                         '        run: git -C "$RUNNER_TEMP/../x" log',
+                         '        run: cp .github/json.py "$RUNNER_TEMP/gate/gate.py" "$RUNNER_TEMP/gate/"',
+                         # A name bash sets itself, and a `--arg` that jq takes as the first's value.
+                         '        run: |\n          _="$RUNNER_TEMP/h"\n          echo --upload-pack=make\n'
+                         '          git fetch "$_" .',
+                         '        run: |\n          BASH_REMATCH="$RUNNER_TEMP/h"\n'
+                         '          [[ --upload-pack=make =~ .+ ]]\n          git fetch "$BASH_REMATCH" .',
+                         "        run: |\n          p='import \"x\" as x {search: \"./.github\"}; x::f'\n"
+                         '          jq -n --arg --arg a "$p"',
+                         "        env:\n          PATH: .github/bin:/usr/bin\n        run: git log -1",
                          '        run: cp .github/x.py "$RUNNER_TEMP/a.py" "$RUNNER_TEMP/b.py"',
                          # A module beside a judge, which Python imports ahead of the standard library.
                          '        run: cp .github/x.py "$RUNNER_TEMP/gate/json.py"',
@@ -1198,6 +1214,7 @@ class TheReader(unittest.TestCase):
         clean = workflow(JUDGES, REPORTS)
         for text in (clean.replace("name: Gate\n", "name: Gate\nenv:\n  BASH_ENV: .github/x.sh\n"),
                      clean.replace("    runs-on:", "    env:\n      PYTHONPATH: .\n    runs-on:"),
+                     clean.replace("    runs-on:", "    env:\n      PATH: .github/bin\n    runs-on:"),
                      clean.replace("    runs-on:", "    defaults:\n      run:\n        shell: python {0}\n"
                                    "    runs-on:")):
             with self.subTest(text=text):
