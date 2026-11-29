@@ -291,7 +291,8 @@ SAFE_COMMANDS = frozenset({":", "[", "[[", "cp", "echo", "exit", "false", "gh", 
 # Three safe words run a program when told to: git through an alias, `-c`, a subcommand such as `submodule foreach`
 # or an option such as `--upload-pack`; jq through a program or module file; gh through an alias or an extension.
 # Their arguments are read as an allow-list of what gates.yml passes, and so are cp's, which could write a program
-# where a later word runs it.
+# where a later word runs it. The test words run one too: `[[`'s arithmetic operators, and `-v` in any of them,
+# expand an array subscript such as `a[$(npm test)]`.
 GIT_OPTIONS = {"cat-file": {"-e", "-t"}, "checkout": {"-q", "--"}, "diff": {"--quiet", "--"},
                "fetch": {"-q", "--no-tags", "--depth", "--"}, "init": {"-q"}, "log": {"-1"},
                "merge-base": {"--is-ancestor", "--"}, "remote": set(), "show": set()}
@@ -303,7 +304,12 @@ JQ_LOADS = re.compile(r"\b(?:import|include)\b")
 UNQUOTED = "\0"
 # Marks an argument opening with an expansion, quoted or not: its value decides whether it is an option.
 LEADS = "\1"
+# Marks an argument holding a quoted expansion past its start: `"$@"` there still splits, and jq runs what it holds.
+HOLDS = "\2"
 ARGUMENT_WORDS = frozenset({"cp", "gh", "git", "jq"})
+TEST_WORDS = frozenset({"[", "[[", "test"})
+# The test operators that evaluate an operand, and those that let `[` and `test` read an expanded operand as one.
+TEST_EVALUATES = frozenset({"-v", "-R", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-a", "-o", "(", ")"})
 # The workflow expressions whose value is a number, a SHA or the repository's name, never text the author wrote.
 SAFE_CONTEXTS = frozenset({"github.event.pull_request.number", "github.event.pull_request.base.sha",
                            "github.event.pull_request.head.sha", "github.repository"})
@@ -382,7 +388,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
 
     def end_word(frame: dict) -> None:
         word, quoted, bare, lead = frame["word"], frame.get("started"), frame.get("bare", False), frame.get("lead")
-        frame["word"], frame["started"], frame["bare"], frame["lead"] = "", False, False, False
+        holds = frame.get("holds")
+        frame["word"], frame["started"], frame["bare"], frame["lead"], frame["holds"] = "", False, False, False, False
         if not word:
             return
         if frame["target"]:
@@ -391,7 +398,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
         elif not frame["head"]:
             # An unquoted expansion splits into words no reader here can see, and one opening a word may hold an
             # option, so each is marked for `safe_arguments`.
-            frame.setdefault("args", []).append(UNQUOTED + word if bare else LEADS + word if lead else word)
+            mark = UNQUOTED if bare else LEADS if lead else HOLDS if holds else ""
+            frame.setdefault("args", []).append(mark + word)
         else:
             # A command follows any `&&`, `||` or `|` before it. A quoted or escaped word, or one after an assignment
             # or a redirection, is no reserved word, so only a bare first word moves how deep the compound commands
@@ -455,8 +463,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
                 word["word"] += ahead
             at += 2
             continue
-        if char in "$`" and not word["word"]:
-            word["lead"] = True
+        if char in "$`":
+            word["lead" if not word["word"] else "holds"] = True
         if char == "$" and ahead in "{(" and frame["kind"] == "code":
             frame["bare"] = True
         if char == "$" and ahead == "{":
@@ -690,9 +698,11 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
     directory; jq with its own options and a program that loads nothing; gh as `pr view` or `api`; cp as one file
     copied to a file a judge runs."""
     word, args, env = command[0], command[1:], env or {}
+    if word in TEST_WORDS:
+        return safe_test(word, args)
     if word not in ARGUMENT_WORDS:
         return True
-    if any(arg.startswith(UNQUOTED) for arg in args):
+    if any(arg.startswith(UNQUOTED) or arg[:1] in (LEADS, HOLDS) and "@" in arg for arg in args):
         return False
     # A word opening with an expansion is an option when its value opens with `-`, quoted or not, so it passes only
     # where that value is known, after git's `--`, or as one of the two values jq's `--arg` takes.
@@ -700,10 +710,13 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
     for arg in args:
         if arg.startswith(LEADS) and not (ended or values or a_safe_lead(arg[1:], script, env)):
             return False
+        # A jq program or file held in a variable is read by no check here.
+        if word == "jq" and arg[:1] in (LEADS, HOLDS) and not values:
+            return False
         ended = ended or (word == "git" and arg == "--")
         # jq takes the next two words whatever they are, so an `--arg` among them is a value, not a third.
         values = 2 if word == "jq" and not values and arg in ("--arg", "--argjson") else max(values - 1, 0)
-    marked, args = args, [arg.removeprefix(LEADS) for arg in args]
+    marked, args = args, [arg.removeprefix(LEADS).removeprefix(HOLDS) for arg in args]
     if word == "cp":
         return len(args) == 2 and not args[0].startswith("-") and under_runner_temp(marked[1], script) in judged
     if word == "jq":
@@ -715,6 +728,25 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
     if not args or args[0] not in GIT_OPTIONS:
         return False
     return all(not arg.startswith("-") or arg in GIT_OPTIONS[args[0]] or arg.startswith(GIT_VALUED) for arg in args[1:])
+
+
+def safe_test(word: str, args: list[str]) -> bool:
+    """Whether a test word evaluates no operand: none of TEST_EVALUATES. `[` and `test` read operators after
+    expansion, so they take no unquoted expansion, and a quoted one only in a shape where no expanded word can be an
+    operator: a lone operand, a literal unary operator's operand, or either side of a literal `=`, `==` or `!=`."""
+    words = [arg.lstrip(UNQUOTED + LEADS + HOLDS) for arg in args]
+    if any(arg in TEST_EVALUATES for arg in words):
+        return False
+    if word == "[[":
+        return True
+    if any(arg.startswith(UNQUOTED) for arg in args):
+        return False
+    operands = args[:-1] if word == "[" and words[-1:] == ["]"] else args
+    while operands[:1] == ["!"]:
+        operands = operands[1:]
+    expanded = [arg[:1] in (LEADS, HOLDS) for arg in operands]
+    return (not any(expanded) or len(operands) == 1 or len(operands) == 2 and not expanded[0]
+            or len(operands) == 3 and operands[1] in ("=", "==", "!=") and not expanded[1])
 
 
 def a_safe_lead(arg: str, script: str, env: dict[str, str | None]) -> bool:
@@ -1038,9 +1070,26 @@ class TheReader(unittest.TestCase):
                          "        env:\n          LD_LIBRARY_PATH: .github/lib\n        run: git log -1",
                          "        run: LD_AUDIT=.github/x.so git log -1",
                          "        env:\n          GCONV_PATH: .github/gconv\n        run: git log -1",
-                         # A runner variable set where bash may never run the line, or inside a quoted string.
+                         # A name set where bash may never run the line, or inside a quoted string.
+                         '        run: |\n          if false; then\n            hist="$RUNNER_TEMP/h"\n'
+                         '          fi\n          git -C "$hist/.github/repo" diff A B',
+                         "        run: |\n          echo '\n          hist=\"$RUNNER_TEMP/h\"\n          '\n"
+                         '          git -C "$hist/.github/repo" diff A B',
+                         # A runner variable, which bash or the runner sets, however the script sets it.
                          '        run: |\n          if false; then\n            GITHUB_WORKSPACE="$RUNNER_TEMP/w"\n'
                          '          fi\n          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+                         # `"$@"` past a word's start still splits, and a jq program held in a variable is unread.
+                         "        run: |\n          set -- '' '--upload-pack=npm test #'\n          git fetch \".$@\"",
+                         "        run: |\n          y='import \"x\" as x {search: \"./.github\"}; x::f'\n"
+                         "          jq -n ' '\"$y\"",
+                         '        run: cp ".github/x$@" "$RUNNER_TEMP/gate/gate.py"',
+                         # A test word that evaluates an operand's subscript.
+                         "        run: [[ 'a[$(npm test)]' -eq 0 ]]",
+                         "        run: [ -v 'a[$(npm test)]' ]",
+                         "        run: |\n          o=-v\n          [ \"$o\" 'a[$(npm test)]' ]",
+                         "        run: |\n          o=-v\n          test ! \"$o\" 'a[$(npm test)]'",
+                         "        run: test $o 'a[$(npm test)]'",
+                         "        run: |\n          a='!'\n          b=-v\n          [ \"$a\" \"$b\" 'a[$(npm test)]' ]",
                          "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
                          '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
                          # A backslash-newline joins the lines, so a `#` after it is inside a word.
