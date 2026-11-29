@@ -9,6 +9,11 @@ set -eu
 trap 'exit 2' EXIT
 trap 'exit 2' PIPE
 
+# No interpreter started below reads Python's user site, whose `.pth` and `usercustomize` would run inside the guard:
+# exported once, so every probe, the prover and any Python a guard starts hold it, where `-s` holds one line.
+PYTHONNOUSERSITE=1
+export PYTHONNOUSERSITE
+
 [ "$#" -eq 1 ] ||
   { echo "usage: run-guard.sh <guard-git-argv.py|guard-index-argv.py|guard-helper-argv.py|guard-sed-crlf.py|guard-edit-target.py>" >&2; exit 2; }
 
