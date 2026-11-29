@@ -1106,6 +1106,10 @@ command through its config. It runs the five guards and nothing else.
   call refused and the mark removed, so the next call probes again. A mark
   something was put inside cannot be removed, and refuses every call until
   somebody removes it, saying so.
+- **No interpreter it starts reads Python's user site.** The launcher exports
+  `PYTHONNOUSERSITE`, so a `.pth` or `usercustomize` planted there runs in no
+  probe, no guard and no Python a guard starts; a flag such as `-s` would hold
+  only the line carrying it. The home guards refuse the write as well (#720).
 
 The hints keep `hint-bound.sh`, which bounds them, and the root check and
 the refresh take `index-hook.sh`, and both leave with 0 (*Index hint hooks
@@ -2397,11 +2401,19 @@ environment moves it (#589), and `~/.npmrc`, read on every npm call, whose
 script (#597), with `$NPM_CONFIG_USERCONFIG` wherever the hook's environment
 moves it and npm's Windows global config,
 `~/AppData/Roaming/npm/etc/npmrc`, which its default prefix puts below the
-home (#611), run at login under every session, and
+home (#611), and Python's user site, `~/AppData/Roaming/Python`,
+`~/.local/lib/python*` and `~/Library/Python`, with a per-user Windows
+install's `~/AppData/Local/Programs/Python`, whose `.pth` files and
+`usercustomize` run inside every later interpreter, each guard's included
+(#720), run at login under every session, and
 `~/.claude.json` and `~/.claude`'s credentials, settings, hooks, commands,
 agents, plugins, scripts, skills and sandbox apply to every project (#585),
 judged on the first component only, so a name below `projects` is a session's
-own state. An
+own state. The names are counted off the home rather than taken by
+`os.path.relpath`, which folds case on Windows alone, so a home typed in
+another case on a folding POSIX mount still names them (#719). An
+interpreter installed elsewhere under the home, by pyenv, conda or uv, is
+named nowhere, and its site-packages is this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`

@@ -369,6 +369,45 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             out = launch()
             self.assertEqual("ran py -3 guard-git-argv.py", out.stdout.strip(), out.stderr)
 
+    def test_a_pth_planted_in_the_user_site_runs_in_no_guard(self):
+        # Python runs each `.pth` in the user site at startup, so one planted there would run inside every guard.
+        # `PYTHONUSERBASE` moves the user site into a scratch directory, and the plant leaves a file when it runs.
+        root = Path(tempfile.mkdtemp(prefix="launcher-usersite-"))
+        self.addCleanup(shutil.rmtree, str(root), ignore_errors=True)
+        hooks = root / "checkout" / ".claude" / "hooks"
+        hooks.mkdir(parents=True)
+        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", "path_grammar.py"):
+            shutil.copy2(self.LAUNCHER.parent / name, hooks / name)
+        canary = root / "canary"
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONNOUSERSITE"}
+        env["PYTHONUSERBASE"] = str(root / "userbase")
+        # Each interpreter the launcher could choose here, and this one, which proves the plant runs at all.
+        sites = set()
+        for command in ([sys.executable], ["py", "-3.12"], ["python3"], ["python"]):
+            if shutil.which(command[0]) is None:
+                continue
+            found = subprocess.run([*command, "-c", "import site, sys; sys.version_info >= (3, 12) and print("
+                                    "site.getusersitepackages())"], capture_output=True, encoding="utf-8", env=env)
+            if found.returncode == 0 and found.stdout.strip():
+                sites.add(found.stdout.strip())
+        self.assertTrue(sites, "no interpreter here names a user site")
+        for site in sites:
+            os.makedirs(site, exist_ok=True)
+            Path(site, "planted.pth").write_text(f"import os; open({str(canary)!r}, 'a').close()\n", encoding="utf-8")
+        subprocess.run([sys.executable, "-c", "pass"], env=env, check=True)
+        self.assertTrue(canary.exists(), "the plant did not run in a plain start, so this case has no subject")
+        canary.unlink()
+        # Twice per shell: the first call probes and leaves the mark, the second runs `run-guard.py`.
+        for shell in self.shells():
+            for call in ("probed", "remembered"):
+                with self.subTest(shell=shell, call=call):
+                    out = subprocess.run([shell, str(hooks / "run-guard.sh"), "guard-git-argv.py"],
+                                         input=json.dumps(REFUSES[0][1]), capture_output=True, encoding="utf-8",
+                                         errors="replace", env=env)
+                    self.assertEqual(0, out.returncode, out.stderr)
+                    self.assertIn("permissionDecision", out.stdout)
+                    self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
+
     def test_the_launcher_execs_once_rather_than_falling_back(self):
         # `py -3.12 … || python3 …` re-runs the guard whenever it exits non-zero, so a refusal is judged twice.
         # Asked of the `exec` lines: the argument check and the closed set use `||` for their own refusals.

@@ -255,6 +255,10 @@ HOME_FILES = frozenset({
 # so a `core.fsmonitor` or `core.sshCommand` there runs at the next git call; and npm reads its global
 # config from its prefix, which on Windows is `%APPDATA%\npm`, below the home and the session's to write.
 HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc")})
+# Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's in turn, and a
+# per-user Windows install's own site-packages, before any script: planted there, it runs in every guard. Folded here.
+HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
+                     ("appdata", "local", "programs", "python"))
 # npm reads its user config from this variable in place of `~/.npmrc`; `npm_userconfig` reads it in any case.
 NPM_USERCONFIG_VARIABLES = ("NPM_CONFIG_USERCONFIG", "npm_config_userconfig")
 # Beside `~/.claude` rather than in it: Claude Code's user state, whose MCP servers
@@ -280,7 +284,7 @@ def home_place(parts):
     `parts` are folded by the caller: the edit guard as the filesystem does, this one always.
     """
     if parts[0] in HOME_TREES or (len(parts) == 1 and parts[0] in HOME_FILES) or (
-            tuple(parts) in HOME_NESTED_FILES):
+            tuple(parts) in HOME_NESTED_FILES) or python_tree(parts):
         return "login"
     if len(parts) == 1 and parts[0] in HOME_CONTROL_FILES:
         return "control"
@@ -289,6 +293,13 @@ def home_place(parts):
             or (len(parts) == 2 and parts[1] in CONTROL_FILES)):
         return "control"
     return None
+
+
+def python_tree(parts, whole=False):
+    """Whether `parts` below the home is in a tree Python's startup reads; `whole` counts a directory holding one."""
+    folded = [part.lower() for part in parts]
+    return any((whole or len(folded) >= len(tree)) and all(
+        fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree)) for tree in HOME_PYTHON_TREES)
 
 
 def moved_file(value, tail, path, cwd=None, whole=False):
@@ -3162,9 +3173,13 @@ def home_target(path, cwd, command, whole=False, removing=False):
              for root in (os.path.abspath(home), os.path.realpath(home))}
     for place in (path, os.path.realpath(path)):
         for root in roots:
-            if not beneath(place, root) or os.path.normcase(place) == os.path.normcase(root):
+            # Folded always, as the parts are: a home typed in another case is the home on a folding mount, which
+            # `normcase` folds on Windows alone, so the parts are counted off the root rather than taken by `relpath`.
+            folded, base = os.path.normcase(place).lower(), os.path.normcase(root).lower()
+            if folded == base or not beneath(folded, base):
                 continue
-            parts = os.path.relpath(place, root).replace("\\", "/").lower().split("/")
+            depth = len([part for part in re.split(r"[\\/]+", os.path.normpath(root)) if part])
+            parts = [part.lower() for part in re.split(r"[\\/]+", os.path.normpath(place)) if part][depth:]
             if removing and parts[:2] == [".claude", "projects"] and (
                     len(parts) > 4 and parts[3] == "memory"
                     and not any(mark in part for part in parts for mark in "*?[{")):
@@ -3172,8 +3187,8 @@ def home_target(path, cwd, command, whole=False, removing=False):
             if home_place(parts) is not None or (parts[0] == ".claude" and (
                     (len(parts) > 1 and parts[1] in STANDING_DIRECTORIES)
                     or (len(parts) == 2 and parts[1] in STANDING_FILES)
-                    or (whole and len(parts) == 1))) or (whole and any(
-                        tuple(parts) == nested[:len(parts)] for nested in HOME_NESTED_FILES)):
+                    or (whole and len(parts) == 1))) or (whole and (python_tree(parts, whole) or any(
+                        tuple(parts) == nested[:len(parts)] for nested in HOME_NESTED_FILES))):
                 return "~/" + "/".join(parts)
     return moved_config(path, cwd, whole)
 
