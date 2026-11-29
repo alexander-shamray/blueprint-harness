@@ -400,6 +400,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             # option, so each is marked for `safe_arguments`.
             mark = UNQUOTED if bare else LEADS if lead else HOLDS if holds else ""
             frame.setdefault("args", []).append(mark + word)
+            if word == "]]" and not quoted:
+                frame["test"] = False
         else:
             # A command follows any `&&`, `||` or `|` before it. A quoted or escaped word, or one after an assignment
             # or a redirection, is no reserved word, so only a bare first word moves how deep the compound commands
@@ -423,6 +425,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             frame["head"] = False
             # A closer's or a header's words belong to no command.
             frame["args"] = [word] if not reserved or (word not in CLOSERS and word not in HEADERS) else []
+            # `[[` reads `&&`, `||` and newlines as its own up to a bare `]]`, so the reader's split there is refused.
+            frame["test"] = reserved and word == "[["
             if frame["args"]:
                 found.append(frame["args"])
 
@@ -442,11 +446,11 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
                 inner = script[start + 1:at]
                 if "$(" in inner or "`" in inner:
                     raise ValueError("a substitution inside ${ in a run script")
-                # Indirection, a subscript or a substring offset evaluates a value as a name or as arithmetic, which
-                # runs a `$(...)` inside a subscript it holds; an expression `${{ }}` is read elsewhere.
-                if not inner.startswith("{") and (inner.startswith("!") or "[" in inner
-                                                  or re.match(r"\w+:(?![-=+?])", inner)):
-                    raise ValueError("an indirection, subscript or offset inside ${ in a run script")
+                # Deny by default: indirection, a subscript, an offset or an `@` operator evaluates a value as a name,
+                # as arithmetic or as a prompt, which runs a `$(...)` it holds. Only a name, its length, or a default
+                # holding no brace, bracket, `!` or `@` passes; an expression `${{ }}` is read elsewhere.
+                if not re.fullmatch(r"\{[^{}]*\}|#?\w+|\w+:?[-=+?][^`{}\[\]!@]*", inner):
+                    raise ValueError("a ${ form the reader does not read in a run script")
                 return at
             at += 1
         raise ValueError("an unclosed ${ in a run script")
@@ -530,6 +534,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             end_word(frame)
         elif char in "\n;&|":
             end_word(frame)
+            if frame.get("test"):
+                raise ValueError("a [[ split before its ]] in a run script")
             # A definition sent to the background or into a pipe runs in a subshell, which its callers never see;
             # one in a list is refused with them.
             if frame.pop("closed", False) and char in "&|":
@@ -744,8 +750,7 @@ def safe_test(word: str, args: list[str]) -> bool:
     if any(arg in TEST_EVALUATES for arg in words):
         return False
     if word == "[[":
-        # The reader splits at `&&` and `||`, which `[[` reads as its own, so a `[[` it split ends in no `]]`.
-        return words[-1:] == ["]]"]
+        return True
     if any(arg.startswith(UNQUOTED) for arg in args):
         return False
     operands = args[:-1] if word == "[" and words[-1:] == ["]"] else args
@@ -1099,7 +1104,6 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          o=-v\n          test ! \"$o\" 'a[$(npm test)]'",
                          "        run: test $o 'a[$(npm test)]'",
                          "        run: |\n          a='!'\n          b=-v\n          [ \"$a\" \"$b\" 'a[$(npm test)]' ]",
-                         "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
                          # A backslash-newline joins the lines, so a `#` after it is inside a word.
                          "        run: |\n          echo a\\\n          #; npm test",
                          # A `#` line inside a quoted string in a run block is the script's, not a comment.
@@ -1242,6 +1246,12 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          x='a[$(npm test)]'\n          : \"${!x}\"",
                          "        run: |\n          x='b[$(npm test)]'\n          : \"${a[x]}\"",
                          "        run: |\n          o='b[$(npm test)]'\n          : \"${x:o}\"",
+                         "        run: |\n          y='a[$(npm test)]'\n          : \"${x:-${!y}}\"",
+                         "        run: |\n          o='b[$(npm test)]'\n          : \"${@:o}\"",
+                         "        run: |\n          x='$(npm test)'\n          : \"${x@P}\"",
+                         # `[[` reads `&&`, `||` and a newline as its own up to a bare `]]`, so a split one is not read.
+                         "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
+                         "        run: [[ ']]' && echo -eq 'a[$(npm test)]' ]]",
                          # An env key the reader cannot place, which could shadow a safe key above it.
                          '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
                          '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
