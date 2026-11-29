@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import shutil
@@ -307,6 +308,10 @@ LEADS = "\1"
 # Marks an argument holding a quoted expansion past its start: `"$@"` there still splits, and jq runs what it holds.
 HOLDS = "\2"
 ARGUMENT_WORDS = frozenset({"cp", "gh", "git", "jq"})
+# The one source whose text a step ahead of the verdicts may write where a judge or what it reads sits: the base.
+BASE_CONTEXT = "github.event.pull_request.base.sha"
+# Stands in for a judge while `judge_inputs` reads the arguments it is handed.
+JUDGED = "\3"
 TEST_WORDS = frozenset({"[", "[[", "test"})
 # The test operators that evaluate an operand, and those that let `[` and `test` read an expanded operand as one.
 TEST_EVALUATES = frozenset({"-v", "-R", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-a", "-o", "(", ")"})
@@ -376,12 +381,15 @@ def command_words(script: str) -> list[str]:
 
 
 def commands(script: str, comments: list[tuple[int, int]] | None = None,
-             assignments: list[tuple[str, int]] | None = None) -> list[list[str]]:
+             assignments: list[tuple[str, int]] | None = None,
+             targets: list[list] | None = None) -> list[list[str]]:
     """Every command in a script, substitutions included, as its words but for assignments, openers and redirection
     targets; a function's definition is listed as its name and `()`, where it falls. Quotes and escapes are followed;
     a heredoc, an unclosed quote, a nested backtick or a definition off a top-level line start is refused. Comment
     spans go to `comments`; each assignment the shell always runs, at the top outside any compound, quote,
-    substitution or pending list, goes to `assignments` as its name and line."""
+    substitution or pending list, goes to `assignments` as its name and line; each redirection goes to `targets` as
+    its operator, its target marked as an argument is, and the words of the command it belongs to, or None where it
+    belongs to none, as on a line of its own."""
     found: list[list[str]] = []
     frames: list[dict] = [{"kind": "code", "closer": "", "word": "", "head": True, "depth": 0, "target": False,
                             "prefixed": False}]
@@ -392,13 +400,19 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
         frame["word"], frame["started"], frame["bare"], frame["lead"], frame["holds"] = "", False, False, False, False
         if not word:
             return
+        # An unquoted expansion splits into words no reader here can see, and one opening a word may hold an option,
+        # so each is marked for `safe_arguments`.
+        mark = UNQUOTED if bare else LEADS if lead else HOLDS if holds else ""
         if frame["target"]:
             frame["target"] = False
+            # A redirection ahead of its command's first word waits for that word, which a separator may never bring.
+            entry = [frame["op"], mark + word, None if frame["head"] else frame["args"]]
+            if targets is not None:
+                targets.append(entry)
+            if frame["head"]:
+                frame.setdefault("waiting", []).append(entry)
             frame["prefixed"] = frame["prefixed"] or frame["head"]
         elif not frame["head"]:
-            # An unquoted expansion splits into words no reader here can see, and one opening a word may hold an
-            # option, so each is marked for `safe_arguments`.
-            mark = UNQUOTED if bare else LEADS if lead else HOLDS if holds else ""
             frame.setdefault("args", []).append(mark + word)
             if word == "]]" and not quoted:
                 frame["test"] = False
@@ -425,6 +439,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             frame["head"] = False
             # A closer's or a header's words belong to no command.
             frame["args"] = [word] if not reserved or (word not in CLOSERS and word not in HEADERS) else []
+            for entry in frame.pop("waiting", []):
+                entry[2] = frame["args"]
             # `[[` reads `&&`, `||` and newlines as its own up to a bare `]]`, so the reader's split there is refused.
             # Only that `]]` ends it: a word the reader takes for a command inside it, after `(`, does not.
             if reserved and word == "[[":
@@ -537,6 +553,7 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             end_word(frame)
         elif char in "\n;&|":
             end_word(frame)
+            frame.pop("waiting", None)
             if frame.get("test"):
                 raise ValueError("a [[ split before its ]] in a run script")
             # A definition sent to the background or into a pipe runs in a subshell, which its callers never see;
@@ -551,6 +568,7 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
         elif char in "<>":
             if ahead == "(":
                 raise ValueError("a process substitution in a run script")
+            start = at
             if script[at:at + 3] == "<<<":
                 at += 2
             elif script[at:at + 2] == "<<":
@@ -560,7 +578,7 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             end_word(frame)
             while script[at + 1:at + 2] in (">", "&") and script[at + 1:at + 2]:
                 at += 1
-            frame["target"] = True
+            frame["target"], frame["op"] = True, script[start:at + 1]
         elif char == "(" and ahead == ")" and frame["head"] and re.fullmatch(r"[A-Za-z_][\w-]*", frame["word"]) \
                 and not frame.get("started"):
             # A bare name straight before `()` defines a function; a quoted or spaced one reads as a call. Only
@@ -574,10 +592,12 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             continue
         elif char == "(":
             end_word(frame)
+            frame.pop("waiting", None)
             frame["depth"] += 1
             frame["head"], frame["prefixed"] = True, False
         elif char == ")":
             end_word(frame)
+            frame.pop("waiting", None)
             if frame["depth"]:
                 frame["depth"] -= 1
                 frame["head"], frame["prefixed"] = True, False
@@ -673,7 +693,21 @@ def judged_paths(steps: list[str]) -> set[str]:
     return paths
 
 
-def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged: frozenset[str] = frozenset()) -> bool:
+def judge_inputs(steps: list[str]) -> set[str]:
+    """The paths under the runner's temp directory that a judge among these steps is handed as an argument, such as
+    the locality gate's map or the payload the drift gate compares the checkout with: what a judge reads besides its
+    own file, so the only paths but those a base-commit read or the payload's checkout may write."""
+    paths = set()
+    for script in (uncommented(script) for step in steps if (script := run_script(step))):
+        marked = JUDGE.sub(lambda found: JUDGED if a_judge(found, script) else found.group(0), script)
+        for command in commands(marked):
+            if command[0] == JUDGED:
+                paths.update(path for arg in command[1:] if (path := under_runner_temp(arg, marked)) is not None)
+    return paths
+
+
+def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged: frozenset[str] = frozenset(),
+                   inputs: frozenset[str] = frozenset()) -> bool:
     shell, uses = SHELL.search(step), USES.search(step)
     if STEP_HEAD_CODE.search(step) or (shell and shell.group(1).strip() not in SAFE_SHELLS):
         return True
@@ -697,21 +731,71 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
     script = JUDGE.sub(lambda judge: ":" if a_judge(judge, script) else judge.group(0), script)
     # A function stands in for its name only from its definition on, as the shell runs it.
     defined: set[str] = set()
-    for command in commands(script):
+    targets: list[list] = []
+    for command in commands(script, targets=targets):
         if command[0].endswith("()"):
             defined.add(command[0][:-2])
         elif command[0] not in defined and (command[0] not in SAFE_COMMANDS
-                                            or not safe_arguments(command, script, env, judged)):
+                                            or not safe_arguments(command, script, env, judged, inputs)):
             return True
-    return False
+    return not all(safe_target(*target, script, env, judged | inputs) for target in targets)
+
+
+def safe_target(op: str, target: str, command: list[str] | None, script: str, env: dict[str, str | None],
+                written: frozenset[str]) -> bool:
+    """Whether a redirection writes nothing a later step reads: it reads, duplicates a descriptor, or writes the null
+    device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed, from `git
+    show` of a path at the base commit. Any other target, `~/.gitconfig` or a `.git` file under the runner's temp
+    directory, would hand a later safe word or judge what the head wrote."""
+    if ">" not in op or "&" in op and re.fullmatch(r"\d+|-", target) or target == "/dev/null":
+        return True
+    if target == LEADS + "$GITHUB_OUTPUT":
+        return "GITHUB_OUTPUT" not in env and not re.search(r"(?<![\w$])GITHUB_OUTPUT\b", script)
+    paths = runner_temp_paths(target, script, env)
+    return bool(paths) and set(paths) <= written and a_base_show(command, script, env)
+
+
+def a_base_show(command: list[str] | None, script: str, env: dict[str, str | None]) -> bool:
+    """Whether a command is `git show` of one path at the base commit, whose text is the base's and never the head's:
+    its one argument opens with an env key holding the base SHA. `safe_arguments` has refused a key the script
+    writes."""
+    if command is None or len(command) != 3 or command[:2] != ["git", "show"]:
+        return False
+    found = re.match(rf"{LEADS}\$(\w+):", command[2])
+    value = SAFE_VALUE.fullmatch(env.get(found.group(1)) or "") if found else None
+    return value is not None and value.group(1) == BASE_CONTEXT
+
+
+def runner_temp_paths(arg: str, script: str, env: dict[str, str | None]) -> list[str]:
+    """Every path an argument may name under the runner's temp directory, as `under_runner_temp` reads one, where each
+    segment after its first is a literal or a `for` loop's variable as `loop_values` reads one; none where any of them
+    is not."""
+    if not arg.startswith(LEADS):
+        return []
+    first, *rest = arg[1:].split("/")
+    segments = [loop_values(segment[1:], script, env) if segment.startswith("$") else [segment] for segment in rest]
+    if any(segment is None for segment in segments):
+        return []
+    paths = [under_runner_temp(LEADS + "/".join((first, *chosen)), script) for chosen in itertools.product(*segments)]
+    return [] if None in paths else paths
+
+
+def loop_values(name: str, script: str, env: dict[str, str | None]) -> list[str] | None:
+    """The words a name takes when the script sets it only as the variable of one `for` loop over literal words, on a
+    line of its own, and no env key holds it; otherwise None. Read before or outside the loop it is empty."""
+    loops = list(re.finditer(rf"(?m)^[ \t]*for {name} in ([\w.-]+(?: [\w.-]+)*); do$", script))
+    if (name in env or not re.fullmatch(r"[a-z][a-z0-9_]*", name) or len(loops) != 1
+            or len(re.findall(rf"(?<![\w$-]){name}\b", script)) != 1):
+        return None
+    return loops[0].group(1).split()
 
 
 def safe_arguments(command: list[str], script: str, env: dict[str, str | None] | None = None,
-                   judged: frozenset[str] = frozenset()) -> bool:
+                   judged: frozenset[str] = frozenset(), inputs: frozenset[str] = frozenset()) -> bool:
     """Whether a safe word's arguments keep it from running a program, read as an allow-list of what gates.yml
     passes: git as its subcommands with their own options, after no global option but a `-C` into the runner's temp
-    directory; jq with its own options and a program that loads nothing; gh as `pr view` or `api`; cp as one file
-    copied to a file a judge runs."""
+    directory, and a checkout only of paths a judge is handed; jq with its own options and a program that loads
+    nothing; gh as `pr view` or `api`; cp as one file copied to a file a judge runs."""
     word, args, env = command[0], command[1:], env or {}
     if word in TEST_WORDS:
         return safe_test(word, args)
@@ -738,9 +822,15 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
         return all(arg in JQ_OPTIONS or not arg.startswith("-") and not JQ_LOADS.search(arg) for arg in args)
     if word == "gh":
         return args[:2] == ["pr", "view"] or args[:1] == ["api"]
-    while args[:1] == ["-C"] and len(args) > 1 and under_runner_temp(marked[1], script) is not None:
+    into = None
+    while args[:1] == ["-C"] and len(args) > 1 and (into := under_runner_temp(marked[1], script)) is not None:
         args, marked = args[2:], marked[2:]
     if not args or args[0] not in GIT_OPTIONS:
+        return False
+    # A checkout writes each path after `--` under its `-C` directory, or the whole tree where none follows it.
+    paths = args[args.index("--") + 1:] if "--" in args else []
+    if args[0] == "checkout" and not (into and paths and all(
+            re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*", path) and f"{into}/{path}" in inputs for path in paths)):
         return False
     return all(not arg.startswith("-") or arg in GIT_OPTIONS[args[0]] or arg.startswith(GIT_VALUED) for arg in args[1:])
 
@@ -840,8 +930,8 @@ def head_code_before_the_verdicts(text: str, job: str = "gates") -> list[str]:
     workflow_head, job_head = text.split("\njobs:\n", 1)[0], job_of(text, job).split("\n    steps:\n", 1)[0]
     outer = {**env_of(workflow_head, 0), **env_of(job_head, 4)}
     ahead = steps[:verdicts_at(steps) + 1]
-    judged = frozenset(judged_paths(ahead))
-    return hooked + [name_of(step) for step in ahead if runs_head_code(step, outer, judged)]
+    judged, inputs = frozenset(judged_paths(ahead)), frozenset(judge_inputs(ahead))
+    return hooked + [name_of(step) for step in ahead if runs_head_code(step, outer, judged, inputs)]
 
 
 def workflow(*steps: str) -> str:
@@ -1163,9 +1253,85 @@ class TheReader(unittest.TestCase):
                          '        run: GIT_DIR=.github/repo git log -1',
                          '        env:\n          XDG_CONFIG_HOME: .github\n        run: git log -1',
                          "        run: |\n          judge=\"$RUNNER_TEMP/a.py\"\n"
-                         "          pr''intf '-v' ju''dge .github/x.py\n          python \"$judge\""):
+                         "          pr''intf '-v' ju''dge .github/x.py\n          python \"$judge\"",
+                         # A redirection writing where a later safe word or judge reads: a config, a `.git` file
+                         # pointing into the checkout, the head's text at a judge's path, any text but a base read's.
+                         "        run: echo '[alias] l = !npm test' > ~/.gitconfig",
+                         '        run: echo "[alias] l = !npm test" > "$HOME/.gitconfig"',
+                         '        run: echo "gitdir: $GITHUB_WORKSPACE/.github/repo" > "$RUNNER_TEMP/h/.git"',
+                         '        run: git log -1 > "$RUNNER_TEMP/log" 2>&1',
+                         '        run: git show HEAD:.github/x.py > "$RUNNER_TEMP/gate/gate.py"',
+                         '        env:\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n'
+                         '        run: git show "$HEAD_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          BASE_SHA=HEAD\n'
+                         '          git show "$BASE_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git -C "$RUNNER_TEMP/h" show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/gate.py"',
+                         '        run: echo x > "$RUNNER_TEMP/gate/gate.py"',
+                         '        run: |\n          > "$RUNNER_TEMP/gate/gate.py"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          echo x > "$RUNNER_TEMP/gate/gate.py"; git show "$BASE_SHA:x"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          > "$RUNNER_TEMP/gate/gate.py"\n          git show "$BASE_SHA:x"',
+                         '        run: git log -1 >& "$RUNNER_TEMP/gate/gate.py"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git show "$BASE_SHA:x"; > "$RUNNER_TEMP/gate/gate.py"',
+                         # A base tree diffed against the checkout, whose text is the head's.
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git diff "$BASE_SHA:" > "$RUNNER_TEMP/gate/gate.py"',
+                         # A loop variable set again after its loop.
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          for f in gate.py; do\n            :\n          done\n          f=json.py\n'
+                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          for f in a; do\n            git show "$BASE_SHA:x"\n'
+                         '          done > "$RUNNER_TEMP/gate/gate.py"',
+                         # A base read, but beside a judge rather than at its path, or under a name the reader cannot
+                         # place.
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/json.py"',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git show "$BASE_SHA:x.py" > $RUNNER_TEMP/gate/gate.py',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          for f in *; do\n            git show "$BASE_SHA:$f" > "$RUNNER_TEMP/gate/$f"\n'
+                         '          done',
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n'
+                         '          f: json.py\n        run: |\n'
+                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"\n          for f in gate.py; do\n'
+                         '            :\n          done',
+                         # The step's outputs file under a name the step sets, as an env key or in the script.
+                         '        env:\n          GITHUB_OUTPUT: /home/runner/.gitconfig\n'
+                         '        run: echo "[alias]" >> "$GITHUB_OUTPUT"',
+                         '        run: |\n          GITHUB_OUTPUT=~/.gitconfig\n'
+                         '          echo "[alias]" >> "$GITHUB_OUTPUT"',
+                         # A checkout writing beside a judge, into the checkout, or the whole tree.
+                         '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD -- json.py',
+                         "        run: git checkout -q FETCH_HEAD -- payload",
+                         '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD'):
             with self.subTest(spelling=spelling):
                 self.assertEqual(["step 1"], head_code_before_the_verdicts(workflow(JUDGES, spelling, REPORTS)))
+
+    def test_a_base_read_or_checkout_into_what_a_judge_is_handed_is_not_named(self) -> None:
+        # The drift and locality gates' shapes: each judge reads a map or a payload besides its own file.
+        judges = ('        run: python "$RUNNER_TEMP/gate/gate.py" --map "$RUNNER_TEMP/gate/map.yml"'
+                  ' --payload "$RUNNER_TEMP/p/payload"')
+        base = "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n"
+        for spelling in (base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
+                                '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
+                         base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
+                         '        run: |\n          dest="$RUNNER_TEMP/p"\n'
+                         '          git -C "$dest" checkout -q FETCH_HEAD -- payload'):
+            with self.subTest(spelling=spelling):
+                self.assertEqual([], head_code_before_the_verdicts(workflow(spelling, judges, REPORTS)))
+        # The same writes, with the judge handed none of them.
+        for spelling in (base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
+                                '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
+                         base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
+                         '        run: |\n          dest="$RUNNER_TEMP/p"\n'
+                         '          git -C "$dest" checkout -q FETCH_HEAD -- payload'):
+            with self.subTest(spelling=spelling, judge="bare"):
+                self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS)))
 
     def test_a_path_run_by_a_nameless_step_is_named(self) -> None:
         text = ("jobs:\n  gates:\n    steps:\n"
@@ -1193,7 +1359,11 @@ class TheReader(unittest.TestCase):
                          "        run: git show \"$BASE_SHA:$GATE\" > \"$RUNNER_TEMP/gate/gate.py\"",
                          "        # python -m unittest\n        run: true",
                          "        run: echo 'npm test; make' \"a;b | node\"",
-                         '        run: git log -1 > "$RUNNER_TEMP/log" 2>&1',
+                         '        run: git log -1 >/dev/null 2>&1',
+                         # A redirection that reads, or writes the step's outputs.
+                         '        run: echo "own=true" >> "$GITHUB_OUTPUT"',
+                         '        run: |\n          {\n            echo a=1\n          } >> "$GITHUB_OUTPUT"',
+                         '        run: grep -q x <<<"$y" < .harness/manifest.json',
                          "        run: |\n          take() { git show \"HEAD:$1\"; }\n          take x",
                          "        run: true\n          git log -1",
                          '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
@@ -1276,6 +1446,20 @@ class TheReader(unittest.TestCase):
         found = {word for step in steps[:verdicts_at(steps) + 1] if (script := run_script(step))
                  for word in command_words(script)}
         self.assertLessEqual({"git", "gh", "jq", "mkdir", "python"}, found)
+
+    def test_the_reader_finds_the_writes_the_workflow_makes(self) -> None:
+        # The order case passes on a reader that drops every redirection or argument a judge is handed, so the writes
+        # and the inputs it reads are checked here.
+        steps = workflow_steps()
+        ahead = steps[:verdicts_at(steps) + 1]
+        targets: list[list] = []
+        for script in (uncommented(script) for step in ahead if (script := run_script(step))):
+            commands(script, targets=targets)
+        writes = {target for op, target, command in targets if ">" in op}
+        self.assertLessEqual({"/dev/null", LEADS + "$GITHUB_OUTPUT", LEADS + "$judge", LEADS + "$dest/$file",
+                              LEADS + "$RUNNER_TEMP/commit-gate/commit_gate.py"}, writes)
+        self.assertLessEqual({"$RUNNER_TEMP/locality-gate/classes.yml", "$RUNNER_TEMP/harness-payload/payload"},
+                             judge_inputs(ahead))
 
     def test_a_workflow_with_no_verdicts_two_or_no_judge_ahead_is_refused(self) -> None:
         commented = '        run: |\n          # python "$RUNNER_TEMP/gate/gate.py"\n          true'
