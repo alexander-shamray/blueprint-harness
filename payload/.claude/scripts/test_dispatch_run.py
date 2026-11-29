@@ -1786,7 +1786,7 @@ class WakeTests(InRoot):
         self.assertEqual("launch: S1 S3", self.wake()[-1], "a later wake reads it again, so a green main launches")
 
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
-        # The run's copy of a body is kept only while the list's `updatedAt` stands still (#708).
+        # The run's copy of a body is kept only while the list's `updatedAt` stands still.
         self.wake()
         texts, stamps, calls = dict(self.BODIES), {n: "t1" for n in self.BODIES}, []
 
@@ -2051,7 +2051,7 @@ class WakeTests(InRoot):
         self.assertEqual("launch: B1 C1", self.wake(tasks_of(b1, c1))[-1])
 
     def test_an_edit_narrows_no_claim_a_running_group_started_under(self):
-        # A1's issue named `src/shared/q.cs` when it launched; the owner's edit drops it, and B1 still waits (#708).
+        # A1's issue named `src/shared/q.cs` when it launched; the owner's edit drops it, and B1 still waits.
         a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
         b1 = "| 1 | B1 | 1712 | Fix `src/shared/q.cs` | code | none | Opus | none |"
         texts, stamps = {1711: "and src/shared/q.cs", 1712: ""}, {1711: "t1", 1712: "t1"}
