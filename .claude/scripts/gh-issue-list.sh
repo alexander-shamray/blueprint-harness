@@ -9,7 +9,8 @@
 # `labels` stays because the sweeps apply and read them; `author` does not,
 # because `gh-issue-suppresses.sh` and `gh-issue-owned.sh` decide authorship
 # in code, and `body` does not, because `gh-issue-text.sh` hands one over
-# at a time.
+# at a time. `updatedAt` is how `/dispatch` knows a body it read earlier in
+# the night has been edited since, and reads it again.
 set -euo pipefail
 
 [ "$#" -eq 0 ] ||
@@ -20,7 +21,7 @@ set -euo pipefail
 # see an issue reports a duplicate as new, so a list as long as the limit is
 # refused rather than read as whole.
 limit=5000
-list=$(gh issue list --state all --limit "$limit" --json number,title,state,labels)
+list=$(gh issue list --state all --limit "$limit" --json number,title,state,labels,updatedAt)
 count=$(printf '%s\n' "$list" | jq length | tr -d '\r')
 [ "$count" -lt "$limit" ] ||
   { echo "gh-issue-list: $count issues is the limit, so the list may be cut; raise it here" >&2; exit 3; }

@@ -337,7 +337,8 @@ def home_offence(spelled, lexical, resolved, cwd=None):
         for root in (home, os.path.realpath(home)):
             if not under(path, root, traits) or same(path, root, traits):
                 continue
-            parts = os.path.relpath(path, root).replace("\\", "/").split("/")
+            # Counted, as `under` folds: `relpath` climbs out of a home typed in another case on a folding POSIX mount.
+            parts = below(path, root).replace("\\", "/").split("/")
             try:
                 place = git_guard().home_place([named(part) for part in parts])
             except (OSError, ValueError, TypeError, AttributeError):
@@ -349,8 +350,8 @@ def home_offence(spelled, lexical, resolved, cwd=None):
             if place == "login":
                 return (
                     f"guard-edit-target: {spelled} resolves to {resolved}, "
-                    "a key, a shell profile or git's or npm's own configuration "
-                    "below the home: what runs at login, under every session, which "
+                    "a key, a shell profile, git's or npm's own configuration or what "
+                    "Python starts with, below the home: what runs at login, under every session, which "
                     "no checkout's rules own (docs/harness-boundaries.md)."
                 )
             if place == "control":

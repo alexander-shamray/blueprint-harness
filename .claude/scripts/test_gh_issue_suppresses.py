@@ -265,7 +265,8 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
 
     def test_the_listing_helper_fixes_its_field_set(self):
         code = "\n".join(code_lines(ISSUE_LIST.read_text(encoding="utf-8")))
-        self.assertIn("--json number,title,state,labels", code)
+        # `updatedAt` is what /dispatch reads a body again on; without it every copy would be kept.
+        self.assertIn("--json number,title,state,labels,updatedAt)", code)
         self.assertNotIn("author", code)
         self.assertNotIn("body", code)
         # No free parameter at all: the sweeps need one listing, always the same

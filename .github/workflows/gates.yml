@@ -285,7 +285,7 @@ jobs:
           git -C "$dest" remote add origin "$HARNESS_REPO"
           # Blobless: all of main's commits for the ancestry tests, no file content.
           git -C "$hist" fetch -q --no-tags --filter=blob:none -- origin '+refs/heads/main:refs/remotes/origin/main'
-          if ! git -C "$hist" merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+          if ! git -C "$hist" merge-base --is-ancestor -- "$sha" refs/remotes/origin/main; then
             echo "::error::harness commit $sha is not on the harness repository's main"
             exit 1
           fi
@@ -295,7 +295,7 @@ jobs:
               echo "::error::harness_commit in the base manifest is not 40 lowercase hex characters"
               exit 1
             fi
-            if ! git -C "$hist" merge-base --is-ancestor "$base_commit" "$sha"; then
+            if ! git -C "$hist" merge-base --is-ancestor -- "$base_commit" "$sha"; then
               echo "::error::harness commit $sha is older than the base's $base_commit; a sync only moves forward"
               exit 1
             fi

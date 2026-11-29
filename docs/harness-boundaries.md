@@ -1039,7 +1039,9 @@ because a join or `abspath` puts the working directory's drive before
 
 A grammar that will not load is refused, not skipped: the three guards load it
 through `_loaded_grammar` and refuse every call they judge while it is
-missing, since a crash at import exits 1, which `PreToolUse` admits.
+missing, since a crash at import exits 1, which `PreToolUse` admits: the
+launcher turns that 1 into 2 too (*The guard launcher*), but only the
+guard's own refusal says why.
 
 `test_host_paths.py` runs each hook in process with every filesystem and
 process entry point the hooks use fenced, and fails on any call that names
@@ -1084,9 +1086,13 @@ command through its config. It runs the five guards and nothing else.
 - **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
   `python3` and `python` in that order, with a probe that exits non-zero
   below 3.12: a name on PATH is not a working interpreter, and on Windows
-  `python3` is the Store alias, which is why `py` comes first. One `exec`
-  then runs the guard. A `||` chain would run it twice whenever the first
-  refused, judging the event a second time. No candidate passing exits 2.
+  `python3` is the Store alias, which is why `py` comes first. One child
+  then runs the guard, and the launcher leaves with 0 for its 0 and 2 for
+  every other status: a crash outside a guard's own `try`, at compile time
+  or on a `BaseException`, leaves the interpreter with 1, and an `exec`
+  would hand that 1 to the harness, which does not block on it (#708). A
+  `||` chain would run the guard twice whenever the first refused, judging
+  the event a second time. No candidate passing exits 2.
 - **The probe is paid once per checkout.** The first call that finds the
   first candidate working leaves an empty directory,
   `.claude/cache/run-guard.<candidate>`, beside the launcher of the checkout
@@ -1097,15 +1103,20 @@ command through its config. It runs the five guards and nothing else.
   the program the probe would have run. Only the candidate probed first is
   remembered, so a host whose first candidate fails pays the probe every call.
 - **A remembered candidate runs `run-guard.py`, as a child, and is believed
-  on three statuses only.** An `exec` cannot notice an interpreter
-  uninstalled or repointed below the floor since the mark was made; it exits
-  49, 103 or 127 and the tool runs. `run-guard.py` checks the floor in the
+  on three statuses only.** The guard run bare cannot tell an interpreter
+  uninstalled or repointed below the floor since the mark was made, which
+  exits 49, 103 or 127, from a guard that failed, so the mark would never be
+  forgotten. `run-guard.py` checks the floor in the
   interpreter about to judge, runs the guard as `__main__` from its source,
   and answers 91, 92 or 93 for the guard's 0, 2 and anything else, which the
-  launcher turns back into 0, 2 and 1. Every other status, 0 included, is the
+  launcher turns back into 0, 2 and 2. Every other status, 0 included, is the
   call refused and the mark removed, so the next call probes again. A mark
   something was put inside cannot be removed, and refuses every call until
   somebody removes it, saying so.
+- **No interpreter it starts reads Python's user site.** The launcher exports
+  `PYTHONNOUSERSITE`, so a `.pth` or `usercustomize` planted there runs in no
+  probe, no guard and no Python a guard starts; a flag such as `-s` would hold
+  only the line carrying it. The home guards refuse the write as well (#720).
 
 The hints keep `hint-bound.sh`, which bounds them, and the root check and
 the refresh take `index-hook.sh`, and both leave with 0 (*Index hint hooks
@@ -1121,8 +1132,11 @@ refresh refuses nothing.
 PowerShell, which has no `sh`: the command fails with a status that is not
 2, and the guards do not run. Claude Code wants Git Bash on Windows and the
 owner's machines have it, so this is accepted rather than closed. A host
-changing under a mark costs one refused call. A signal sent to the launcher
-from outside ends it as it would end the guard. `test_run_guard.py` holds
+changing under a mark costs one refused call. The guard is the launcher's
+child on both paths, and the launcher forwards no signal: one sent to the
+launcher alone ends the shell, and the guard runs on to its own end with
+its verdict read by nobody, so the call is decided by however the harness
+reads a hook it ended. `test_run_guard.py` holds
 the launcher, its mark and its proof; each guard's suite holds its wiring to
 the launcher, and the launcher and `run-guard.py` to the 3.12 floor.
 
@@ -2397,11 +2411,20 @@ environment moves it (#589), and `~/.npmrc`, read on every npm call, whose
 script (#597), with `$NPM_CONFIG_USERCONFIG` wherever the hook's environment
 moves it and npm's Windows global config,
 `~/AppData/Roaming/npm/etc/npmrc`, which its default prefix puts below the
-home (#611), run at login under every session, and
+home (#611), and Python's user site, `~/AppData/Roaming/Python`,
+`~/.local/lib/python*` and `~/Library/Python`, with a per-user Windows
+install's `~/AppData/Local/Programs/Python`, whose `.pth` files and
+`usercustomize` run inside every interpreter the guard launcher does not
+start, and the install's inside the guards too (#720), run at login under
+every session, and
 `~/.claude.json` and `~/.claude`'s credentials, settings, hooks, commands,
 agents, plugins, scripts, skills and sandbox apply to every project (#585),
 judged on the first component only, so a name below `projects` is a session's
-own state. An
+own state. The names are counted off the home rather than taken by
+`os.path.relpath`, which folds case on Windows alone, so a home typed in
+another case on a folding POSIX mount still names them (#719). An
+interpreter installed elsewhere under the home, by pyenv, conda or uv, is
+named nowhere, and its site-packages is this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`

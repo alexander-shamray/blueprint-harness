@@ -1785,6 +1785,26 @@ class WakeTests(InRoot):
         self.assertEqual(1, sum(text.startswith("launch:") for text in lines), lines)
         self.assertEqual("launch: S1 S3", self.wake()[-1], "a later wake reads it again, so a green main launches")
 
+    def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
+        # The run's copy of a body is kept only while the list's `updatedAt` stands still.
+        self.wake()
+        texts, stamps, calls = dict(self.BODIES), {n: "t1" for n in self.BODIES}, []
+
+        def wake():
+            listed = db.OpenIssues({1440}, known=set(texts), updated=dict(stamps))
+            with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                               body_source=lambda n: calls.append(n) or texts.get(n, ""),
+                               open_source=lambda: listed, branch_source=NO_BRANCH).splitlines()
+        self.assertEqual("launch: S1 S3", wake()[-1])
+        self.assertEqual(sorted(self.BODIES), sorted(calls))
+        calls.clear()
+        self.assertEqual("launch: S1 S3", wake()[-1])
+        self.assertEqual([], calls)
+        texts[1682], stamps[1682] = "touches .claude/settings.json", "t2"
+        self.assertNotIn("S1", wake()[-1].split())
+        self.assertEqual([1682], calls)
+
     def test_a_red_main_holds_beside_a_running_group_and_ends_no_night(self):
         record(RUN, "S9", status="running")
         lines = self.wake(red_source=lambda: ["main is red: #1 u"])
@@ -2029,6 +2049,35 @@ class WakeTests(InRoot):
         state["groups"]["A1"].update(status="done")
         dr.save_state(state_dir(), state)
         self.assertEqual("launch: B1 C1", self.wake(tasks_of(b1, c1))[-1])
+
+    def test_an_edit_narrows_no_claim_a_running_group_started_under(self):
+        # A1's issue named `src/shared/q.cs` when it launched; the owner's edit drops it, and B1 still waits.
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `src/shared/q.cs` | code | none | Opus | none |"
+        texts, stamps = {1711: "and src/shared/q.cs", 1712: ""}, {1711: "t1", 1712: "t1"}
+
+        def wake(text=None):
+            if text is not None:
+                Path("todo.md").write_text(text, encoding="utf-8", newline="")
+            listed = db.OpenIssues(set(), known=set(texts), updated=dict(stamps))
+            with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                               body_source=lambda n: texts.get(n, ""), open_source=lambda: listed,
+                               branch_source=NO_BRANCH).splitlines()[-1]
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        self.assertEqual("launch: A1", wake(tasks_of(a1, b1)))
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        state = dr.load_state(state_dir())
+        state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
+        dr.save_state(state_dir(), state)
+        make_worktree(".claude/worktrees/dispatch-a1")
+        self.assertEqual("launch: none", wake())
+        texts[1711], stamps[1711] = "nothing shared", "t2"
+        self.assertEqual("launch: none", wake())
+        self.assertIn("src/shared/q.cs", (state_dir() / "bodies" / "1711.earlier.txt").read_text("utf-8"))
+        # A group not yet running is judged on the body as it now reads.
+        self.assertEqual({1711: "nothing shared", 1712: ""}, db._bodies(
+            db.parse_tasks(tasks_of(a1, b1)), state_dir(), texts.get, stamps))
 
     def test_a_stop_file_ends_a_wait_whose_reset_has_already_passed(self):
         record(RUN, "S1", status="window", resets_at=(NOW - timedelta(minutes=5)).isoformat())
