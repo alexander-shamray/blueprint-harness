@@ -1237,19 +1237,27 @@ def _write(path, text):
         raise Refusal(f"could not write {path}: {error}") from None
 
 
-def _bodies(tasks, run, fetch):
+def _bodies(tasks, run, fetch, updated=None):
+    """Each row's issue text, from the run's copy while the list's `updatedAt` for it is the one the copy was read
+    at, and read again once it moves: an edit made during the night, adding `.claude/` paths or a file another group
+    claims, reaches the next launch decision. A source that gives no `updatedAt` keeps the copy as it was read."""
     numbers = sorted({r.number for r in tasks.remaining + tasks.in_progress if r.number is not None})
     cache = Path(run) / "bodies" if run else None
+    updated = updated or {}
     found = {}
     for n in numbers:
         cached = cache / f"{n}.txt" if cache else None
-        if cached and cached.is_file():
+        stamp = cache / f"{n}.updated" if cache else None
+        now = updated.get(n)
+        if cached and cached.is_file() and (now is None or (stamp.is_file() and _read(stamp) == now)):
             found[n] = _read(cached)
             continue
         found[n] = fetch(n)
         if cached:
             cached.parent.mkdir(parents=True, exist_ok=True)
             _write(cached, found[n])
+            if now is not None:
+                _write(stamp, now)
     return found
 
 
@@ -1629,13 +1637,14 @@ def issue_body(root, number):
 
 
 class OpenIssues(frozenset):
-    """The open issues' numbers, as `known` every number the list holds, open or closed, and as `labels` each
-    listed issue's live labels, casefolded."""
+    """The open issues' numbers, as `known` every number the list holds, open or closed, as `labels` each
+    listed issue's live labels, casefolded, and as `updated` each one's `updatedAt`, where the list gave one."""
 
-    def __new__(cls, numbers=(), known=None, labels=None):
+    def __new__(cls, numbers=(), known=None, labels=None, updated=None):
         made = super().__new__(cls, numbers)
         made.known = None if known is None else frozenset(known)
         made.labels = {number: frozenset(names) for number, names in (labels or {}).items()}
+        made.updated = dict(updated or {})
         return made
 
     @classmethod
@@ -1654,7 +1663,9 @@ def open_issues(root):
     issues = [item for item in data if isinstance(item, dict) and _number(item.get("number"))]
     return OpenIssues((item["number"] for item in issues if item.get("state") == "OPEN"),
                       known=(item["number"] for item in issues),
-                      labels={item["number"]: _label_names(item) for item in issues})
+                      labels={item["number"]: _label_names(item) for item in issues},
+                      updated={item["number"]: item["updatedAt"] for item in issues
+                               if isinstance(item.get("updatedAt"), str) and item["updatedAt"]})
 
 
 def _label_names(item):
@@ -1809,8 +1820,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                 # before anything below can refuse: a list the board refuses is the one a rebuild must repair.
                 _write(directory / READ_COPY, text)
             tasks = parse_tasks(text)
-            bodies = _bodies(tasks, directory, bodies_from)
             listed = OpenIssues.of(open_from())
+            bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = dispatch_run.resumes(root, groups(tasks))
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             print("\n".join(board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(),

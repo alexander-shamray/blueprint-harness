@@ -1972,6 +1972,68 @@ class BoardTests(unittest.TestCase):
         self.run_board(again, ("--root", self.tmp.name, "--run", RUN))
         self.assertEqual([], again)
 
+    def test_a_board_reads_again_the_bodies_edited_since_the_run_read_them(self):
+        # The run's copy is served only while the list's `updatedAt` is the one it was read at (#708).
+        run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
+        dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        texts = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
+                 1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs", 1440: "docs/x.md"}
+        stamps = {n: "2026-11-01T00:00:00Z" for n in texts}
+
+        def board():
+            calls = []
+
+            def fetch(n):
+                calls.append(n)
+                return texts.get(n, "")
+            listed = db.OpenIssues({1440}, known=set(texts), updated=dict(stamps))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root",
+                                self.tmp.name, "--run", RUN], body_source=fetch, open_source=lambda: listed,
+                               branch_source=NO_BRANCH, owned_source=OWNED)
+            self.assertEqual(0, code)
+            return sorted(calls), out.getvalue().splitlines()
+
+        first, lines = board()
+        self.assertEqual(sorted(texts), first)
+        self.assertTrue(lines[0].startswith("S1 | wave 1 | ready | "), lines[0])
+        self.assertEqual(([], lines), board())
+        texts[1682], stamps[1682] = "touches .claude/settings.json", "2026-11-01T03:00:00Z"
+        again, edited = board()
+        self.assertEqual([1682], again)
+        self.assertEqual("touches .claude/settings.json", (run / "bodies" / "1682.txt").read_text("utf-8"))
+        self.assertEqual("2026-11-01T03:00:00Z", (run / "bodies" / "1682.updated").read_text("utf-8"))
+        # The edit is judged: S1's issue now reaches `.claude/`, which the night does not run.
+        self.assertNotEqual(lines[0], edited[0])
+        self.assertIn("not ready", edited[0])
+        self.assertEqual([], board()[0])
+
+    def test_bodies_keep_the_copy_for_a_source_that_gives_no_update_stamp(self):
+        run = Path(self.tmp.name) / "run"
+        tasks = db.parse_tasks(self.path.read_text("utf-8"))
+        calls = []
+        fetch = lambda n: calls.append(n) or f"body {n}"  # noqa: E731
+        first = db._bodies(tasks, run, fetch)
+        self.assertEqual(sorted(first), sorted(calls))
+        calls.clear()
+        self.assertEqual(first, db._bodies(tasks, run, fetch, {}))
+        self.assertEqual([], calls)
+        # A stamp arriving for a copy read without one is a body never checked against it, so it is read again.
+        some = sorted(first)[0]
+        db._bodies(tasks, run, fetch, {some: "2026-11-01T00:00:00Z"})
+        self.assertEqual([some], calls)
+
+    def test_the_open_list_carries_each_issues_update_stamp(self):
+        data = json.dumps([{"number": 1681, "title": "x", "state": "OPEN", "labels": [],
+                            "updatedAt": "2026-11-01T00:00:00Z"},
+                           {"number": 1440, "title": "y", "state": "CLOSED", "labels": [], "updatedAt": "t2"},
+                           {"number": 1683, "title": "z", "state": "OPEN", "labels": [], "updatedAt": 7},
+                           {"number": 1685, "title": "w", "state": "OPEN", "labels": []}])
+        with mock.patch.object(db, "helper", return_value=data):
+            listed = db.open_issues(".")
+        self.assertEqual({1681: "2026-11-01T00:00:00Z", 1440: "t2"}, listed.updated)
+
     def test_board_reads_bodies_the_open_set_and_the_authors_through_the_helpers(self):
         # No source injected: the real ones run the repository's helpers through Git's bash, here stubs.
         root = Path(self.tmp.name)
