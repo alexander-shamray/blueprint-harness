@@ -1039,7 +1039,9 @@ because a join or `abspath` puts the working directory's drive before
 
 A grammar that will not load is refused, not skipped: the three guards load it
 through `_loaded_grammar` and refuse every call they judge while it is
-missing, since a crash at import exits 1, which `PreToolUse` admits.
+missing, since a crash at import exits 1, which `PreToolUse` admits: the
+launcher turns that 1 into 2 too (*The guard launcher*), but only the
+guard's own refusal says why.
 
 `test_host_paths.py` runs each hook in process with every filesystem and
 process entry point the hooks use fenced, and fails on any call that names
@@ -1084,9 +1086,13 @@ command through its config. It runs the five guards and nothing else.
 - **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
   `python3` and `python` in that order, with a probe that exits non-zero
   below 3.12: a name on PATH is not a working interpreter, and on Windows
-  `python3` is the Store alias, which is why `py` comes first. One `exec`
-  then runs the guard. A `||` chain would run it twice whenever the first
-  refused, judging the event a second time. No candidate passing exits 2.
+  `python3` is the Store alias, which is why `py` comes first. One child
+  then runs the guard, and the launcher leaves with 0 for its 0 and 2 for
+  every other status: a crash outside a guard's own `try`, at compile time
+  or on a `BaseException`, leaves the interpreter with 1, and an `exec`
+  would hand that 1 to the harness, which does not block on it (#708). A
+  `||` chain would run the guard twice whenever the first refused, judging
+  the event a second time. No candidate passing exits 2.
 - **The probe is paid once per checkout.** The first call that finds the
   first candidate working leaves an empty directory,
   `.claude/cache/run-guard.<candidate>`, beside the launcher of the checkout
@@ -1097,12 +1103,13 @@ command through its config. It runs the five guards and nothing else.
   the program the probe would have run. Only the candidate probed first is
   remembered, so a host whose first candidate fails pays the probe every call.
 - **A remembered candidate runs `run-guard.py`, as a child, and is believed
-  on three statuses only.** An `exec` cannot notice an interpreter
-  uninstalled or repointed below the floor since the mark was made; it exits
-  49, 103 or 127 and the tool runs. `run-guard.py` checks the floor in the
+  on three statuses only.** The guard run bare cannot tell an interpreter
+  uninstalled or repointed below the floor since the mark was made, which
+  exits 49, 103 or 127, from a guard that failed, so the mark would never be
+  forgotten. `run-guard.py` checks the floor in the
   interpreter about to judge, runs the guard as `__main__` from its source,
   and answers 91, 92 or 93 for the guard's 0, 2 and anything else, which the
-  launcher turns back into 0, 2 and 1. Every other status, 0 included, is the
+  launcher turns back into 0, 2 and 2. Every other status, 0 included, is the
   call refused and the mark removed, so the next call probes again. A mark
   something was put inside cannot be removed, and refuses every call until
   somebody removes it, saying so.
