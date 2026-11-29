@@ -1785,6 +1785,26 @@ class WakeTests(InRoot):
         self.assertEqual(1, sum(text.startswith("launch:") for text in lines), lines)
         self.assertEqual("launch: S1 S3", self.wake()[-1], "a later wake reads it again, so a green main launches")
 
+    def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
+        # The run's copy of a body is kept only while the list's `updatedAt` stands still (#708).
+        self.wake()
+        texts, stamps, calls = dict(self.BODIES), {n: "t1" for n in self.BODIES}, []
+
+        def wake():
+            listed = db.OpenIssues({1440}, known=set(texts), updated=dict(stamps))
+            with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                               body_source=lambda n: calls.append(n) or texts.get(n, ""),
+                               open_source=lambda: listed, branch_source=NO_BRANCH).splitlines()
+        self.assertEqual("launch: S1 S3", wake()[-1])
+        self.assertEqual(sorted(self.BODIES), sorted(calls))
+        calls.clear()
+        self.assertEqual("launch: S1 S3", wake()[-1])
+        self.assertEqual([], calls)
+        texts[1682], stamps[1682] = "touches .claude/settings.json", "t2"
+        self.assertNotIn("S1", wake()[-1].split())
+        self.assertEqual([1682], calls)
+
     def test_a_red_main_holds_beside_a_running_group_and_ends_no_night(self):
         record(RUN, "S9", status="running")
         lines = self.wake(red_source=lambda: ["main is red: #1 u"])

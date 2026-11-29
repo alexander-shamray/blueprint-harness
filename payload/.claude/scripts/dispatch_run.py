@@ -2014,8 +2014,9 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     if claimed:
         return out + [f"held: {', '.join(claimed)} merge claimed, not yet verified", "launch: none"]
     tasks = parse_tasks(_read(tasks_path))
-    bodies = _bodies(tasks, directory, body_source)
+    # The list first: its `updatedAt` says which bodies were edited since the run read them.
     open_set = OpenIssues.of(open_source())
+    bodies = _bodies(tasks, directory, body_source, open_set.updated)
     candidates = groups(tasks)
     flag, kept = berserk(state)
     owned = owned_source()
@@ -2303,8 +2304,8 @@ def report(root, run, tasks_path, today, body_source, open_source, owned_source)
         usage += _usage_lines(gid, entry)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
-    bodies = _bodies(tasks, directory, body_source)
     open_set = OpenIssues.of(open_source())
+    bodies = _bodies(tasks, directory, body_source, open_set.updated)
     left = []
     owned = owned_source()
     for group in groups(tasks):
