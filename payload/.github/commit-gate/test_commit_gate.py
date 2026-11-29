@@ -450,8 +450,9 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
                     raise ValueError("a substitution inside ${ in a run script")
                 # Deny by default: indirection, a subscript, an offset or an `@` operator evaluates a value as a name,
                 # as arithmetic or as a prompt, which runs a `$(...)` it holds. Only a name, its length, or a default
-                # holding no brace, bracket, `!` or `@` passes; an expression `${{ }}` is read elsewhere.
-                if not re.fullmatch(r"\{[^{}]*\}|#?\w+|\w+:?[-=+?][^`{}\[\]!@]*", inner):
+                # holding no brace, bracket, `!`, `@`, quote or backslash passes, since the braces above are counted
+                # past quotes bash honours there; an expression `${{ }}` is read elsewhere.
+                if not re.fullmatch(r"\{[^{}]*\}|#?\w+|\w+:?[-=+?][^`{}\[\]!@'\"\\]*", inner):
                     raise ValueError("a ${ form the reader does not read in a run script")
                 return at
             at += 1
@@ -1255,6 +1256,8 @@ class TheReader(unittest.TestCase):
                          "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
                          "        run: [[ ']]' && echo -eq 'a[$(npm test)]' ]]",
                          "        run: [[ ( x ) && echo -eq 'a[$(npm test)]' ]]",
+                         # A quote inside a default, which bash honours where the reader counts braces.
+                         "        run: : ${x:-'}'}; npm test #'",
                          "        run: [[ a < b && echo -eq 'a[$(npm test)]' ]]",
                          # An env key the reader cannot place, which could shadow a safe key above it.
                          '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
