@@ -1258,7 +1258,7 @@ def _bodies(tasks, run, fetch, updated=None):
             earlier = cache / f"{n}.earlier.txt"
             old = _read(cached) if cached.is_file() else None
             if old is not None and old != found[n]:
-                _write(earlier, (_read(earlier) + "\n" if earlier.is_file() else "") + old)
+                _write(earlier, (_read(earlier) + TEXT_BREAK if earlier.is_file() else "") + old)
             _write(cached, found[n])
             if now is not None:
                 _write(stamp, now)
@@ -1272,7 +1272,13 @@ def _every_text(run, bodies):
     if cache is None:
         return bodies
     earlier = {n: cache / f"{n}.earlier.txt" for n in bodies}
-    return {n: f"{text}\n{_read(earlier[n])}" if earlier[n].is_file() else text for n, text in bodies.items()}
+    return {n: f"{text}{TEXT_BREAK}{_read(earlier[n])}" if earlier[n].is_file() else text
+            for n, text in bodies.items()}
+
+
+# A blank line is a `BLOCK_BREAK`, so each joined text pairs its own backticks: an unclosed one in the newer text
+# cannot shift the spans of the one before it and drop a path it named.
+TEXT_BREAK = "\n\n"
 
 
 def _held(tasks, bodies, branch_source):
