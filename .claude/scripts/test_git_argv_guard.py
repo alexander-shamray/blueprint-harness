@@ -8,10 +8,12 @@ import fnmatch
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -4505,6 +4507,44 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
         self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env=env)
+
+    def test_what_python_starts_with_is_refused(self):
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        _, env = self.real_home()
+        for command in ("ls > ~/AppData/Roaming/Python/Python312/site-packages/x.pth",
+                        "echo import os >> ~/.local/lib/python3.12/site-packages/usercustomize.py",
+                        "cp a ~/Library/Python/3.12/lib/python/site-packages/x.pth",
+                        "tee ~/AppData/Local/Programs/Python/Python312/Lib/site-packages/sitecustomize.py",
+                        "rm -rf ~/appdata/roaming/python", "mv staged ~/.local/lib", "ln -s staged ~/Library"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
+        self.admitted("ls > ~/AppData/Roaming/other/x.pth", "ls > ~/.local/lib/node/x.js",
+                      "ls > ~/.local/share/python/x.pth", "ls > ~/projects/Library/Python/x.pth",
+                      "cat ~/.local/lib/python3.12/site-packages/x.pth", env=env)
+
+    def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
+        # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
+        # Windows alone. Asked of POSIX's path rules on every host.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        posix = types.ModuleType("posixpath")
+        posix.__dict__.update(vars(posixpath))
+        posix.realpath = posixpath.normpath
+        posix.expanduser = lambda path: "/Users/me" + path[1:] if path.startswith("~") else path
+        system = types.ModuleType("os")
+        system.__dict__.update(vars(os))
+        system.path, system.sep = posix, "/"
+        with mock.patch.object(module, "os", system), mock.patch.object(
+                module, "written_path", lambda word, cwd, command: "/Users/me" if word == "~" else word):
+            for target, place in (("/users/me/.ssh/authorized_keys", "~/.ssh/authorized_keys"),
+                                  ("/USERS/ME/.bashrc", "~/.bashrc"),
+                                  ("/Users/ME/.claude/settings.json", "~/.claude/settings.json"),
+                                  ("/users/ME/.local/lib/python3.12/site-packages/x.pth",
+                                   "~/.local/lib/python3.12/site-packages/x.pth")):
+                with self.subTest(target=target):
+                    self.assertEqual(place, module.home_target(target, "/", ""))
+            self.assertIsNone(module.home_target("/users/me/notes.md", "/", ""))
 
     def test_the_claude_code_user_state_is_refused_in_a_home_that_is_no_checkout(self):
         # `~/.claude.json` sits beside `~/.claude`, and its MCP servers start with every later session.

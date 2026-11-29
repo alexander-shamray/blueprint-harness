@@ -7,14 +7,17 @@ since a skip reports a pass. The last class's subject is the registration.
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from review_helpers import assert_launched_on_the_floor
 
@@ -736,6 +739,64 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         ):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target))
+
+    def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
+        # On a folding POSIX mount, `/users/me/.ssh` is `/Users/me/.ssh`; `under` folds, and `relpath` there does not
+        # and climbs out to `../../users/me/.ssh`, which names nothing. Asked of POSIX's path rules on every host.
+        guard = self.guard_module()
+        guard.git_guard()
+        posix = types.ModuleType("posixpath")
+        posix.__dict__.update(vars(posixpath))
+        posix.realpath = posixpath.normpath
+        posix.expanduser = lambda path: "/Users/me" + path[1:] if path.startswith("~") else path
+        system = types.ModuleType("os")
+        system.__dict__.update(vars(os))
+        system.path, system.sep = posix, "/"
+        with mock.patch.object(guard, "os", system), mock.patch.object(guard, "traits_of", lambda path: (True, False)):
+            for target, reason in (("/users/me/.ssh/authorized_keys", "what runs at login"),
+                                   ("/USERS/ME/.bashrc", "what runs at login"),
+                                   ("/Users/ME/.claude/settings.json", "control surface"),
+                                   ("/users/ME/.local/lib/python3.12/site-packages/x.pth", "what runs at login")):
+                with self.subTest(target=target):
+                    self.assertIn(reason, guard.home_offence(target, target, target) or "")
+            self.assertIsNone(guard.home_offence("/users/me/notes.md", "/users/me/notes.md", "/users/me/notes.md"))
+        # And end to end, where this host's home folds.
+        flipped = os.path.join(os.path.dirname(self.HOME), os.path.basename(self.HOME).swapcase())
+        for target in self.recased(os.path.join(flipped, ".ssh", "authorized_keys")):
+            self.assertIn("what runs at login", self.assertRefused(target))
+
+    def test_what_python_starts_with_is_refused(self):
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        for target in (
+            os.path.join(self.HOME, "AppData", "Roaming", "Python", "Python312", "site-packages", "x.pth"),
+            os.path.join(self.HOME, "appdata", "roaming", "python", "Python312", "site-packages", "usercustomize.py"),
+            os.path.join(self.HOME, ".local", "lib", "python3.12", "site-packages", "x.pth"),
+            os.path.join(self.HOME, "Library", "Python", "3.12", "lib", "python", "site-packages", "x.pth"),
+            os.path.join(self.HOME, "AppData", "Local", "Programs", "Python", "Python312", "Lib", "site-packages",
+                         "sitecustomize.py"),
+        ):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target))
+        for target in (os.path.join(self.HOME, "AppData", "Roaming", "other", "x.pth"),
+                       os.path.join(self.HOME, ".local", "lib", "node", "x.js"),
+                       os.path.join(self.HOME, ".local", "share", "python", "x.pth"),
+                       os.path.join(self.HOME, "projects", "Library", "Python", "x.pth")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target)
+
+    def test_the_user_site_this_python_reads_is_refused(self):
+        # Asked of the interpreter rather than written down, so a host whose user site the names miss is red here.
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONUSERBASE"}
+        site = subprocess.run([sys.executable, "-P", "-c", "import site; print(site.getusersitepackages())"],
+                              capture_output=True, encoding="utf-8", env=env, check=True).stdout.strip()
+        home = os.path.normcase(os.path.realpath(self.HOME))
+        if not os.path.normcase(os.path.realpath(site)).startswith(home.rstrip(os.sep) + os.sep):
+            print(f"this Python's user site, {site}, is not under the home; the case has no subject here",
+                  file=sys.stderr)
+            return
+        for name in ("x.pth", "usercustomize.py"):
+            with self.subTest(name=name):
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name)))
 
     def test_git_reads_its_xdg_config_where_the_variable_moves_it(self):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
