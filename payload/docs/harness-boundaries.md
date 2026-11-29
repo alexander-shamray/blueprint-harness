@@ -3004,7 +3004,9 @@ config names and write nothing to a row a run moved, `start`, `state`,
 `reconcile` take a row's section from GitHub rather than the caller
 (`docs/harness/task-list.md`); the `done`, `back`,
 `place` and `rewrite` grants are prefixes, so they reach the `--run` forms
-too, which still refuse without that run's `state.json`. `tasks rewrite`, run
+too, which refuse without that run's `state.json` and, in a `/dispatch`
+executor, under `HARNESS_DISPATCHED` whatever the run (*An executor writes
+none of the dispatcher's state*). `tasks rewrite`, run
 or not, refuses any change to the *In progress* section and any issue's row
 added, dropped or moved, and `done` and `back` touch only the
 rows the run's own move recorded, `done` only once `verify` has passed.

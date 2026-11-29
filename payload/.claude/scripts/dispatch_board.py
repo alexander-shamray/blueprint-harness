@@ -1136,7 +1136,7 @@ def _whole_list(args, path, issues_source, merged_source, owned_source):
 def _day_command(args, issues_source, merged_source, owned_source):
     # The settings base grants every session these prefixes, so the run-less forms write only the list the config
     # names. The same `done`, `back`, `place` and `rewrite` prefixes reach the --run forms, which refuse without the
-    # run's state.json.
+    # run's state.json, and refuse under the executor's mark in `main`.
     if getattr(args, "tasks", None) or args.root != ".":
         raise Refusal(f"tasks {args.action} without --run writes only the list .harness/config.json names; "
                       "it takes no --tasks or --root")
