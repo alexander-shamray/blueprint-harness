@@ -784,6 +784,20 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
 
+    def test_the_user_site_this_python_reads_is_refused(self):
+        # Asked of the interpreter rather than written down, so a host whose user site the names miss is red here.
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONUSERBASE"}
+        site = subprocess.run([sys.executable, "-P", "-c", "import site; print(site.getusersitepackages())"],
+                              capture_output=True, encoding="utf-8", env=env, check=True).stdout.strip()
+        home = os.path.normcase(os.path.realpath(self.HOME))
+        if not os.path.normcase(os.path.realpath(site)).startswith(home.rstrip(os.sep) + os.sep):
+            print(f"this Python's user site, {site}, is not under the home; the case has no subject here",
+                  file=sys.stderr)
+            return
+        for name in ("x.pth", "usercustomize.py"):
+            with self.subTest(name=name):
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name), env=env))
+
     def test_git_reads_its_xdg_config_where_the_variable_moves_it(self):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
         moved = os.path.join(self.outside, "xdg")
