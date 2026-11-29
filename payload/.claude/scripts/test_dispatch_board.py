@@ -1973,7 +1973,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual([], again)
 
     def test_a_board_reads_again_the_bodies_edited_since_the_run_read_them(self):
-        # The run's copy is served only while the list's `updatedAt` is the one it was read at (#708).
+        # The run's copy is served only while the list's `updatedAt` is the one it was read at.
         run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
         dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
         texts = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
