@@ -597,20 +597,25 @@ def a_judge(found: re.Match, script: str) -> bool:
 def env_of(block: str, indent: int) -> dict[str, str | None]:
     """The keys of the `env:` whose own key sits at column `indent`, each with its one-line value, or None for a value
     running onto more lines."""
-    head = re.compile(rf"(?: {{{indent}}}| {{{max(indent - 2, 0)}}}- )env:")
+    # A key it cannot place is refused, not skipped: one skipped would leave a key of the same name above it standing.
+    head = re.compile(rf"(?: {{{indent}}}| {{{max(indent - 2, 0)}}}- )env:(.*)")
     lines, env, key = block.split("\n"), {}, None
-    at = next((i for i, line in enumerate(lines) if head.fullmatch(line.rstrip())), None)
-    for line in lines[at + 1:] if at is not None else []:
+    heads = [i for i, line in enumerate(lines) if head.fullmatch(line.rstrip())]
+    if len(heads) > 1 or any(head.fullmatch(lines[i].rstrip()).group(1).strip() for i in heads):
+        raise ValueError("an env key the reader cannot place")
+    for line in lines[heads[0] + 1:] if heads else []:
         depth = len(line) - len(line.lstrip(" "))
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if depth <= indent:
             break
-        entry = re.fullmatch(r"(\w+): *(.*)", line.strip())
+        entry = re.fullmatch(r"(\w+):(?: +(.*))?", line.strip())
         if depth == indent + 2 and entry:
-            key, env[entry.group(1)] = entry.group(1), entry.group(2).strip()
-        elif key:
+            key, env[entry.group(1)] = entry.group(1), (entry.group(2) or "").strip()
+        elif depth > indent + 2 and key:
             env[key] = None
+        else:
+            raise ValueError("an env key the reader cannot place")
     return env
 
 
@@ -1136,6 +1141,10 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          if false; then\n            >/dev/null fi\n"
                          "            npm() { :; }\n          fi\n          npm test",
                          "        run: echo `echo \\\\'; npm test; echo \\\\'`",
+                         # An env key the reader cannot place, which could shadow a safe key above it.
+                         '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
+                         '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
+                         '        env:\n           B: --upload-pack=make\n        run: git fetch -q . "$B"',
                          # Bash closes backticks before it reads a comment inside them.
                          "        run: |\n          echo `#` ; npm test ; echo `\n          `",
                          "        run: |\n          echo `#` ; RUNNER_TEMP=.github ; echo `\n          `\n"
