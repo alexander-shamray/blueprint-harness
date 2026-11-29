@@ -426,7 +426,9 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             # A closer's or a header's words belong to no command.
             frame["args"] = [word] if not reserved or (word not in CLOSERS and word not in HEADERS) else []
             # `[[` reads `&&`, `||` and newlines as its own up to a bare `]]`, so the reader's split there is refused.
-            frame["test"] = reserved and word == "[["
+            # Only that `]]` ends it: a word the reader takes for a command inside it, after `(`, does not.
+            if reserved and word == "[[":
+                frame["test"] = True
             if frame["args"]:
                 found.append(frame["args"])
 
@@ -1252,6 +1254,8 @@ class TheReader(unittest.TestCase):
                          # `[[` reads `&&`, `||` and a newline as its own up to a bare `]]`, so a split one is not read.
                          "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
                          "        run: [[ ']]' && echo -eq 'a[$(npm test)]' ]]",
+                         "        run: [[ ( x ) && echo -eq 'a[$(npm test)]' ]]",
+                         "        run: [[ a < b && echo -eq 'a[$(npm test)]' ]]",
                          # An env key the reader cannot place, which could shadow a safe key above it.
                          '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
                          '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
