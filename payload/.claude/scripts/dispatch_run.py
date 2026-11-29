@@ -22,7 +22,7 @@ from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, ROW_GROUP, SENT_BACK, Group,
                             OpenIssues,
-                            Refusal, _blocker, _bodies, _held, _number, _own_issues,
+                            Refusal, _blocker, _bodies, _every_text, _held, _number, _own_issues,
                             _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
                             parse_tasks, path_which, pick, released, row_branch, runnable, strangers)
 from sync_pr import SYNC_HEAD
@@ -2030,8 +2030,10 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     held_keys = {r.key for r in tasks.in_progress}
     running = [_entry_group(gid, entry) for gid, entry in entries.items()
                if "rows" in entry and set(_field(entry, gid, "keys", _texts)) & held_keys]
-    claims.update({g.id: group_claim(g, bodies) for g in running})
-    taken = [claim for claim, _ in _held(tasks, bodies, branch_source)]
+    # A running claim keeps the paths of every text the run read, since its executor may have started on any.
+    wide = _every_text(directory, bodies)
+    claims.update({g.id: group_claim(g, wide) for g in running})
+    taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed)
     if chosen:
         # An executor launched now would spend its session and stop at `/ship` step 6 on that issue.

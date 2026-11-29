@@ -2050,6 +2050,35 @@ class WakeTests(InRoot):
         dr.save_state(state_dir(), state)
         self.assertEqual("launch: B1 C1", self.wake(tasks_of(b1, c1))[-1])
 
+    def test_an_edit_narrows_no_claim_a_running_group_started_under(self):
+        # A1's issue named `src/shared/q.cs` when it launched; the owner's edit drops it, and B1 still waits (#708).
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `src/shared/q.cs` | code | none | Opus | none |"
+        texts, stamps = {1711: "and src/shared/q.cs", 1712: ""}, {1711: "t1", 1712: "t1"}
+
+        def wake(text=None):
+            if text is not None:
+                Path("todo.md").write_text(text, encoding="utf-8", newline="")
+            listed = db.OpenIssues(set(), known=set(texts), updated=dict(stamps))
+            with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                               body_source=lambda n: texts.get(n, ""), open_source=lambda: listed,
+                               branch_source=NO_BRANCH).splitlines()[-1]
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        self.assertEqual("launch: A1", wake(tasks_of(a1, b1)))
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        state = dr.load_state(state_dir())
+        state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
+        dr.save_state(state_dir(), state)
+        make_worktree(".claude/worktrees/dispatch-a1")
+        self.assertEqual("launch: none", wake())
+        texts[1711], stamps[1711] = "nothing shared", "t2"
+        self.assertEqual("launch: none", wake())
+        self.assertIn("src/shared/q.cs", (state_dir() / "bodies" / "1711.earlier.txt").read_text("utf-8"))
+        # A group not yet running is judged on the body as it now reads.
+        self.assertEqual({1711: "nothing shared", 1712: ""}, db._bodies(
+            db.parse_tasks(tasks_of(a1, b1)), state_dir(), texts.get, stamps))
+
     def test_a_stop_file_ends_a_wait_whose_reset_has_already_passed(self):
         record(RUN, "S1", status="window", resets_at=(NOW - timedelta(minutes=5)).isoformat())
         (state_dir() / "STOP").write_text("", encoding="utf-8")

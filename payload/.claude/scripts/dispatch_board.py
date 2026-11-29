@@ -1255,10 +1255,24 @@ def _bodies(tasks, run, fetch, updated=None):
         found[n] = fetch(n)
         if cached:
             cached.parent.mkdir(parents=True, exist_ok=True)
+            earlier = cache / f"{n}.earlier.txt"
+            old = _read(cached) if cached.is_file() else None
+            if old is not None and old != found[n]:
+                _write(earlier, (_read(earlier) + "\n" if earlier.is_file() else "") + old)
             _write(cached, found[n])
             if now is not None:
                 _write(stamp, now)
     return found
+
+
+def _every_text(run, bodies):
+    """The bodies a running claim is read from: each with every earlier text the run read of it, so an edit made
+    while an executor works can widen the paths that executor holds but never narrow them."""
+    cache = Path(run) / "bodies" if run else None
+    if cache is None:
+        return bodies
+    earlier = {n: cache / f"{n}.earlier.txt" for n in bodies}
+    return {n: f"{text}\n{_read(earlier[n])}" if earlier[n].is_file() else text for n, text in bodies.items()}
 
 
 def _held(tasks, bodies, branch_source):
@@ -1270,12 +1284,12 @@ def _held(tasks, bodies, branch_source):
 
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
-          kept=frozenset(), *, owned, resumed=None, restored=None):
+          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None):
     """One line per Remaining group, then, from `resumed` (group id to its line and its worktree), a `resumed` line
     for each resumed group that is ready and a `resume held` line for each that is not: one a restored question
     still holds is the interview's, as any row waiting on a human is."""
     tasks = parse_tasks(text)
-    held = _held(tasks, bodies, branch_source)
+    held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source)
     out, resumed, ready_resumed = [], resumed or {}, []
     for group in groups(tasks):
         claim = group_claim(group, bodies)
@@ -1825,7 +1839,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             found, holds = dispatch_run.resumes(root, groups(tasks))
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             print("\n".join(board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(),
-                                  resumed=lines, restored=dispatch_run.restored(found)) + holds))
+                                  resumed=lines, restored=dispatch_run.restored(found),
+                                  held_bodies=_every_text(directory, bodies)) + holds))
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":
