@@ -255,8 +255,8 @@ HOME_FILES = frozenset({
 # so a `core.fsmonitor` or `core.sshCommand` there runs at the next git call; and npm reads its global
 # config from its prefix, which on Windows is `%APPDATA%\npm`, below the home and the session's to write.
 HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc")})
-# Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's in turn, and a
-# per-user Windows install's own site-packages, before any script: planted there, it runs in every guard. Folded here.
+# Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's, in each
+# interpreter the guard launcher does not start, and a per-user Windows install's site-packages in the guards too.
 HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
                      ("appdata", "local", "programs", "python"))
 # npm reads its user config from this variable in place of `~/.npmrc`; `npm_userconfig` reads it in any case.
