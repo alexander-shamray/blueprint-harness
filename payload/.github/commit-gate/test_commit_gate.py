@@ -439,8 +439,14 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
         while at < len(script):
             depth += {"{": 1, "}": -1}.get(script[at], 0)
             if depth == 0:
-                if "$(" in script[start:at] or "`" in script[start:at]:
+                inner = script[start + 1:at]
+                if "$(" in inner or "`" in inner:
                     raise ValueError("a substitution inside ${ in a run script")
+                # Indirection, a subscript or a substring offset evaluates a value as a name or as arithmetic, which
+                # runs a `$(...)` inside a subscript it holds; an expression `${{ }}` is read elsewhere.
+                if not inner.startswith("{") and (inner.startswith("!") or "[" in inner
+                                                  or re.match(r"\w+:(?![-=+?])", inner)):
+                    raise ValueError("an indirection, subscript or offset inside ${ in a run script")
                 return at
             at += 1
         raise ValueError("an unclosed ${ in a run script")
@@ -738,7 +744,8 @@ def safe_test(word: str, args: list[str]) -> bool:
     if any(arg in TEST_EVALUATES for arg in words):
         return False
     if word == "[[":
-        return True
+        # The reader splits at `&&` and `||`, which `[[` reads as its own, so a `[[` it split ends in no `]]`.
+        return words[-1:] == ["]]"]
     if any(arg.startswith(UNQUOTED) for arg in args):
         return False
     operands = args[:-1] if word == "[" and words[-1:] == ["]"] else args
@@ -1078,6 +1085,8 @@ class TheReader(unittest.TestCase):
                          # A runner variable, which bash or the runner sets, however the script sets it.
                          '        run: |\n          if false; then\n            GITHUB_WORKSPACE="$RUNNER_TEMP/w"\n'
                          '          fi\n          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+                         "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
+                         '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
                          # `"$@"` past a word's start still splits, and a jq program held in a variable is unread.
                          "        run: |\n          set -- '' '--upload-pack=npm test #'\n          git fetch \".$@\"",
                          "        run: |\n          y='import \"x\" as x {search: \"./.github\"}; x::f'\n"
@@ -1090,8 +1099,7 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          o=-v\n          test ! \"$o\" 'a[$(npm test)]'",
                          "        run: test $o 'a[$(npm test)]'",
                          "        run: |\n          a='!'\n          b=-v\n          [ \"$a\" \"$b\" 'a[$(npm test)]' ]",
-                         "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
-                         '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+                         "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
                          # A backslash-newline joins the lines, so a `#` after it is inside a word.
                          "        run: |\n          echo a\\\n          #; npm test",
                          # A `#` line inside a quoted string in a run block is the script's, not a comment.
@@ -1230,6 +1238,10 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          if false; then\n            >/dev/null fi\n"
                          "            npm() { :; }\n          fi\n          npm test",
                          "        run: echo `echo \\\\'; npm test; echo \\\\'`",
+                         # A variable's value read as a name or as arithmetic, which runs a subscript it holds.
+                         "        run: |\n          x='a[$(npm test)]'\n          : \"${!x}\"",
+                         "        run: |\n          x='b[$(npm test)]'\n          : \"${a[x]}\"",
+                         "        run: |\n          o='b[$(npm test)]'\n          : \"${x:o}\"",
                          # An env key the reader cannot place, which could shadow a safe key above it.
                          '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
                          '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
