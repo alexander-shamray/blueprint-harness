@@ -738,21 +738,21 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
         elif command[0] not in defined and (command[0] not in SAFE_COMMANDS
                                             or not safe_arguments(command, script, env, judged, inputs)):
             return True
-    return not all(safe_target(*target, script, env, judged | inputs) for target in targets)
+    return not all(safe_target(*target, script, env, judged | inputs, frozenset(defined)) for target in targets)
 
 
 def safe_target(op: str, target: str, command: list[str] | None, script: str, env: dict[str, str | None],
-                written: frozenset[str]) -> bool:
+                written: frozenset[str], defined: frozenset[str] = frozenset()) -> bool:
     """Whether a redirection writes nothing a later step reads: it reads, duplicates a descriptor, or writes the null
     device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed, from `git
-    show` of a path at the base commit. Any other target, `~/.gitconfig` or a `.git` file under the runner's temp
-    directory, would hand a later safe word or judge what the head wrote."""
+    show` of a path at the base commit, `git` being no function the script defines. Any other target, `~/.gitconfig`
+    or a `.git` file under the runner's temp directory, would hand a later safe word or judge what the head wrote."""
     if ">" not in op or "&" in op and re.fullmatch(r"\d+|-", target) or target == "/dev/null":
         return True
     if target == LEADS + "$GITHUB_OUTPUT":
         return "GITHUB_OUTPUT" not in env and not re.search(r"(?<![\w$])GITHUB_OUTPUT\b", script)
     paths = runner_temp_paths(target, script, env)
-    return bool(paths) and set(paths) <= written and a_base_show(command, script, env)
+    return bool(paths) and set(paths) <= written and "git" not in defined and a_base_show(command, script, env)
 
 
 def a_base_show(command: list[str] | None, script: str, env: dict[str, str | None]) -> bool:
@@ -767,13 +767,14 @@ def a_base_show(command: list[str] | None, script: str, env: dict[str, str | Non
 
 
 def runner_temp_paths(arg: str, script: str, env: dict[str, str | None]) -> list[str]:
-    """Every path an argument may name under the runner's temp directory, as `under_runner_temp` reads one, where each
-    segment after its first is a literal or a `for` loop's variable as `loop_values` reads one; none where any of them
-    is not."""
+    """Every path an argument may name under the runner's temp directory, as `under_runner_temp` reads one, where its
+    last segment may be a `for` loop's variable as `loop_values` reads one; none where it is not. Empty, such a
+    variable leaves a directory no redirection writes; anywhere else it would drop a segment from the path."""
     if not arg.startswith(LEADS):
         return []
     first, *rest = arg[1:].split("/")
-    segments = [loop_values(segment[1:], script, env) if segment.startswith("$") else [segment] for segment in rest]
+    segments = [loop_values(segment[1:], script, env) if segment.startswith("$") and at == len(rest) - 1
+                else [segment] for at, segment in enumerate(rest)]
     if any(segment is None for segment in segments):
         return []
     paths = [under_runner_temp(LEADS + "/".join((first, *chosen)), script) for chosen in itertools.product(*segments)]
@@ -782,7 +783,8 @@ def runner_temp_paths(arg: str, script: str, env: dict[str, str | None]) -> list
 
 def loop_values(name: str, script: str, env: dict[str, str | None]) -> list[str] | None:
     """The words a name takes when the script sets it only as the variable of one `for` loop over literal words, on a
-    line of its own, and no env key holds it; otherwise None. Read before or outside the loop it is empty."""
+    line of its own, and no env key holds it; otherwise None. After the loop it holds the last word, and before the
+    loop, or where the loop never runs, it is empty."""
     loops = list(re.finditer(rf"(?m)^[ \t]*for {name} in ([\w.-]+(?: [\w.-]+)*); do$", script))
     if (name in env or not re.fullmatch(r"[a-z][a-z0-9_]*", name) or len(loops) != 1
             or len(re.findall(rf"(?<![\w$-]){name}\b", script)) != 1):
@@ -826,6 +828,16 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
     while args[:1] == ["-C"] and len(args) > 1 and (into := under_runner_temp(marked[1], script)) is not None:
         args, marked = args[2:], marked[2:]
     if not args or args[0] not in GIT_OPTIONS:
+        return False
+    # A checkout's source is what a fetch took from `origin`, which only an https URL an env key holds may name, so a
+    # remote or repository path in the checkout never reaches what a judge reads.
+    url = SAFE_VALUE.fullmatch(env.get(marked[3][2:], "") or "") if len(args) == 4 and marked[3][:2] == LEADS + "$" \
+        else None
+    if args[0] == "remote" and not (args[1:3] == ["add", "origin"] and url and url.group(0).startswith("https://")
+                                    and not re.search(rf"(?<![\w$])(?<!\$\{{){marked[3][2:]}(?!\w)", script)):
+        return False
+    if args[0] == "fetch" and [arg for at, arg in enumerate(args[1:]) if not arg.startswith("-")
+                               and args[at] != "--depth"][:1] != ["origin"]:
         return False
     # A checkout writes each path after `--` under its `-C` directory, or the whole tree where none follows it.
     paths = args[args.index("--") + 1:] if "--" in args else []
@@ -1305,6 +1317,18 @@ class TheReader(unittest.TestCase):
                          '        run: echo "[alias]" >> "$GITHUB_OUTPUT"',
                          '        run: |\n          GITHUB_OUTPUT=~/.gitconfig\n'
                          '          echo "[alias]" >> "$GITHUB_OUTPUT"',
+                         # A base read by a `git` the script defines, which prints the head's file.
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         "          git() { grep '' .github/x.py; }\n"
+                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/gate.py"',
+                         # A loop variable as a middle segment, read before its loop, where it is empty.
+                         '        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/$f/gate.py"\n          for f in gate; do\n'
+                         '            :\n          done',
+                         # A remote or fetch source in the checkout, or a URL that is not https.
+                         '        run: git -C "$RUNNER_TEMP/h" remote add origin ../x',
+                         '        env:\n          R: ../x\n        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
+                         '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- ../x main',
                          # A checkout writing beside a judge, into the checkout, or the whole tree.
                          '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD -- json.py',
                          "        run: git checkout -q FETCH_HEAD -- payload",
@@ -1364,6 +1388,8 @@ class TheReader(unittest.TestCase):
                          '        run: echo "own=true" >> "$GITHUB_OUTPUT"',
                          '        run: |\n          {\n            echo a=1\n          } >> "$GITHUB_OUTPUT"',
                          '        run: grep -q x <<<"$y" < .harness/manifest.json',
+                         '        env:\n          R: https://example.com/r\n'
+                         '        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
                          "        run: |\n          take() { git show \"HEAD:$1\"; }\n          take x",
                          "        run: true\n          git log -1",
                          '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
