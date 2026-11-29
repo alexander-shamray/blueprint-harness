@@ -271,10 +271,12 @@ JUDGE_SET = re.compile(r'(?m)^\s*judge=(.*)$')
 JUDGE_WORD = re.compile(r'(?<![\w$-])judge\b')
 # The root both judge forms trust: a step that sets it, or reads it under another spelling, is not trusted.
 RUNNER_TEMP_WORD = re.compile(r'(?<![\w${])RUNNER_TEMP\b')
-# The hooks ENV_HOOKS names but for the two judge words, which the word checks above cover, and PATH, set in the
-# script itself: as a line, or as a command's prefix.
-SCRIPT_HOOKS = re.compile(r'(?<![\w$-])(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN\b)\w*|HOME|XDG_\w*|LD_PRELOAD'
-                          r'|NODE_OPTIONS|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PATH)\+?=')
+# The hooks ENV_HOOKS names but for the two judge words, which the word checks above cover, and PATH, written in the
+# script itself in any form: a line, a command's prefix, a loop variable, an `export` or `read`, or `${name:=...}`.
+# So, as for `judge`, any bare word of these names counts.
+HOOK_NAMES = (r'(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN\b)\w*|HOME|XDG_\w*|LD_PRELOAD|NODE_OPTIONS|BROWSER'
+              r'|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|PATH)\b')
+SCRIPT_HOOKS = re.compile(rf'(?<![\w$-])(?<!\$\{{){HOOK_NAMES}|\$\{{{HOOK_NAMES}:?=')
 UNDER_RUNNER_TEMP = re.compile(r'"\$RUNNER_TEMP/([\w./-]+\.py)"')
 # Reads no module from the checkout: how the drift gate reads its manifest ahead of the judge. Only the programs
 # gates.yml runs are named, since `-c` runs whatever it is handed.
@@ -326,9 +328,11 @@ RUN = re.compile(r"^(?:      - |        )run:(.*)$", re.M)
 RUNNER_FILES = re.compile(r"GITHUB_(?:ENV|PATH)\b")
 # Variables that make a safe word or a judge load a file or run a program: bash sources one, Python imports from one,
 # git and gh read config, aliases and extensions through theirs and run the program any of `GIT_*`, `GH_*` but the
-# token, a pager, an editor or a browser names.
+# token, a pager, an editor or a browser names; bash expands PS4 on each traced command, takes `xtrace` from
+# SHELLOPTS and imports a function from a BASH_FUNC_ key.
 ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_PRELOAD|NODE_OPTIONS"
-                       r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|RUNNER_TEMP|judge):", re.M)
+                       r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|BASH_FUNC_[^:\s]*"
+                       r"|RUNNER_TEMP|judge):", re.M)
 
 
 def run_script(step: str) -> str | None:
@@ -610,7 +614,28 @@ def env_of(block: str, indent: int) -> dict[str, str | None]:
     return env
 
 
-def runs_head_code(step: str, outer: dict[str, str | None] | None = None) -> bool:
+def uncommented(script: str) -> str:
+    """The script with each comment blanked: a word in one is neither a write nor a read."""
+    spans: list[tuple[int, int]] = []
+    commands(script, spans)
+    for start, end in spans:
+        script = script[:start] + " " * (end - start) + script[end:]
+    return script
+
+
+def judged_paths(steps: list[str]) -> set[str]:
+    """The files the judges among these steps run, spelled from the runner's temp directory: the only paths cp may
+    write, since a module beside one is imported ahead of the standard library."""
+    paths = set()
+    for script in (uncommented(script) for step in steps if (script := run_script(step))):
+        for found in JUDGE.finditer(script):
+            held = "$RUNNER_TEMP/" + found.group(1) if found.group(1) is not None else runner_temp_name("judge", script)
+            if held is not None and a_judge(found, script):
+                paths.add(held)
+    return paths
+
+
+def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged: frozenset[str] = frozenset()) -> bool:
     shell, uses = SHELL.search(step), USES.search(step)
     if STEP_HEAD_CODE.search(step) or (shell and shell.group(1).strip() not in SAFE_SHELLS):
         return True
@@ -624,11 +649,7 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None) -> boo
     # An expression is pasted into the script before bash reads it, so one holding text the author wrote is code.
     if any(found.strip() not in SAFE_CONTEXTS for found in EXPRESSION.findall(script)):
         return True
-    # A word in a comment is neither a write nor a read, so the word checks below read the script without them.
-    spans: list[tuple[int, int]] = []
-    commands(script, spans)
-    for start, end in spans:
-        script = script[:start] + " " * (end - start) + script[end:]
+    script = uncommented(script)
     env = {**(outer or {}), **env_of(step, 8)}
     if RUNNER_TEMP_WORD.search(script) or SCRIPT_HOOKS.search(script):
         return True
@@ -642,16 +663,17 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None) -> boo
         if command[0].endswith("()"):
             defined.add(command[0][:-2])
         elif command[0] not in defined and (command[0] not in SAFE_COMMANDS
-                                            or not safe_arguments(command, script, env)):
+                                            or not safe_arguments(command, script, env, judged)):
             return True
     return False
 
 
-def safe_arguments(command: list[str], script: str, env: dict[str, str | None] | None = None) -> bool:
+def safe_arguments(command: list[str], script: str, env: dict[str, str | None] | None = None,
+                   judged: frozenset[str] = frozenset()) -> bool:
     """Whether a safe word's arguments keep it from running a program, read as an allow-list of what gates.yml
     passes: git as its subcommands with their own options, after no global option but a `-C` into the runner's temp
     directory; jq with its own options and a program that loads nothing; gh as `pr view` or `api`; cp as one file
-    copied to a `.py` path under the runner's temp directory."""
+    copied to a file a judge runs."""
     word, args, env = command[0], command[1:], env or {}
     if word not in ARGUMENT_WORDS:
         return True
@@ -667,8 +689,7 @@ def safe_arguments(command: list[str], script: str, env: dict[str, str | None] |
         values = 2 if word == "jq" and arg in ("--arg", "--argjson") else max(values - 1, 0)
     marked, args = args, [arg.removeprefix(LEADS) for arg in args]
     if word == "cp":
-        target = under_runner_temp(marked[-1], script)
-        return len(args) == 2 and not args[0].startswith("-") and target is not None and target.endswith(".py")
+        return len(args) == 2 and not args[0].startswith("-") and under_runner_temp(marked[1], script) in judged
     if word == "jq":
         return all(arg in JQ_OPTIONS or not arg.startswith("-") and not JQ_LOADS.search(arg) for arg in args)
     if word == "gh":
@@ -747,7 +768,9 @@ def head_code_before_the_verdicts(text: str, job: str = "gates") -> list[str]:
     # The env keys above reach every step too, and a step's own override theirs.
     workflow_head, job_head = text.split("\njobs:\n", 1)[0], job_of(text, job).split("\n    steps:\n", 1)[0]
     outer = {**env_of(workflow_head, 0), **env_of(job_head, 4)}
-    return hooked + [name_of(step) for step in steps[:verdicts_at(steps) + 1] if runs_head_code(step, outer)]
+    ahead = steps[:verdicts_at(steps) + 1]
+    judged = frozenset(judged_paths(ahead))
+    return hooked + [name_of(step) for step in ahead if runs_head_code(step, outer, judged)]
 
 
 def workflow(*steps: str) -> str:
@@ -967,6 +990,16 @@ class TheReader(unittest.TestCase):
                          '        run: cp .github/repo/config "$RUNNER_TEMP/h/config"',
                          '        run: cp .github/x.py "$RUNNER_TEMP/../x.py"',
                          '        run: cp .github/x.py "$RUNNER_TEMP/a.py" "$RUNNER_TEMP/b.py"',
+                         # A module beside a judge, which Python imports ahead of the standard library.
+                         '        run: cp .github/x.py "$RUNNER_TEMP/gate/json.py"',
+                         "        run: cp",
+                         # A hook written as a loop variable or a default, and bash's own tracing hooks.
+                         "        run: for PATH in .github/bin; do git log -1; done",
+                         "        run: |\n          : ${GIT_DIR:=.github/repo}\n          git fetch -q origin",
+                         "        run: |\n          PS4='$(npm test)'\n          set -x\n          true",
+                         "        env:\n          PS4: $(npm test)\n        run: set -x; true",
+                         "        env:\n          SHELLOPTS: xtrace\n        run: true",
+                         "        env:\n          BASH_FUNC_git%%: () { npm test; }\n        run: git log -1",
                          # A `#` line inside a quoted string in a run block is the script's, not a comment.
                          '        run: |\n          echo "a\n          #" ; npm test ; echo "\n          b"',
                          # A function stands in for a name only once defined, and a blank line ends a plain run's
@@ -1063,7 +1096,8 @@ class TheReader(unittest.TestCase):
                          '        env:\n          B: ${{ github.event.pull_request.base.sha }}\n'
                          '        run: git fetch -q origin "$B"',
                          '        env:\n          GATE: .github/gate/gate.py\n        run: |\n'
-                         '          out="$RUNNER_TEMP/x"\n          cp "$GATE" "$out/gate.py"',
+                         '          out="$RUNNER_TEMP/gate"\n          cp "$GATE" "$out/gate.py"',
+                         '        run: cp .github/gate/gate.py "$RUNNER_TEMP/gate/gate.py"',
                          '        run: |\n          sha=$(git log -1 --format=%H)\n'
                          '          git merge-base --is-ancestor -- "$sha" HEAD',
                          "        run: jq -s --argjson pr \"$pr_json\" '$pr + {files: .}' x.json",
