@@ -2404,8 +2404,9 @@ moves it and npm's Windows global config,
 home (#611), and Python's user site, `~/AppData/Roaming/Python`,
 `~/.local/lib/python*` and `~/Library/Python`, with a per-user Windows
 install's `~/AppData/Local/Programs/Python`, whose `.pth` files and
-`usercustomize` run inside every later interpreter, each guard's included
-(#720), run at login under every session, and
+`usercustomize` run inside every interpreter the guard launcher does not
+start, and the install's inside the guards too (#720), run at login under
+every session, and
 `~/.claude.json` and `~/.claude`'s credentials, settings, hooks, commands,
 agents, plugins, scripts, skills and sandbox apply to every project (#585),
 judged on the first component only, so a name below `projects` is a session's
