@@ -2024,6 +2024,22 @@ class BoardTests(unittest.TestCase):
         db._bodies(tasks, run, fetch, {some: "2026-11-01T00:00:00Z"})
         self.assertEqual([some], calls)
 
+    def test_every_text_keeps_each_texts_paths_whatever_another_leaves_open(self):
+        # An unclosed backtick in one text must not pair with the next one's and drop the directory it names: the
+        # current body before the earlier ones, and each earlier one before the next in `<n>.earlier.txt`.
+        tasks = db.parse_tasks(self.path.read_text("utf-8"))
+        number = sorted({r.number for r in tasks.remaining if r.number is not None})[0]
+        for run, versions in (("current", ("touches `docs/harness/`", "edited, `half quoted")),
+                              ("earlier", ("edited, `half quoted", "touches `docs/harness/`", "edited again"))):
+            with self.subTest(run=run):
+                texts = {}
+                for stamp, text in enumerate(versions):
+                    texts[number] = text
+                    bodies = db._bodies(tasks, Path(self.tmp.name) / run, lambda n: texts.get(n, ""),
+                                        {number: str(stamp)})
+                joined = db._every_text(Path(self.tmp.name) / run, bodies)[number]
+                self.assertIn("docs/harness", db.extract_paths(joined), joined)
+
     def test_the_open_list_carries_each_issues_update_stamp(self):
         data = json.dumps([{"number": 1681, "title": "x", "state": "OPEN", "labels": [],
                             "updatedAt": "2026-11-01T00:00:00Z"},
