@@ -491,6 +491,10 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list
             frame["word"] += script[at + 1:end]
             at = end
         elif char == "#" and not frame["word"] and not frame.get("started"):
+            # Bash ends backticks at the next backtick before it reads a comment inside them, so one there could
+            # hide the command after that backtick.
+            if any(f["kind"] == "code" and f["closer"] == "`" for f in frames):
+                raise ValueError("a comment inside backticks in a run script")
             end = script.find("\n", at)
             end = end if end >= 0 else len(script)
             if comments is not None:
@@ -1097,7 +1101,11 @@ class TheReader(unittest.TestCase):
                          "          fi\n          npm test",
                          "        run: |\n          if false; then\n            >/dev/null fi\n"
                          "            npm() { :; }\n          fi\n          npm test",
-                         "        run: echo `echo \\\\'; npm test; echo \\\\'`"):
+                         "        run: echo `echo \\\\'; npm test; echo \\\\'`",
+                         # Bash closes backticks before it reads a comment inside them.
+                         "        run: |\n          echo `#` ; npm test ; echo `\n          `",
+                         "        run: |\n          echo `#` ; RUNNER_TEMP=.github ; echo `\n          `\n"
+                         '          python "$RUNNER_TEMP/x.py"'):
             with self.subTest(spelling=spelling), self.assertRaises(ValueError):
                 head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS))
 
