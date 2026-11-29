@@ -825,6 +825,8 @@ PAUSED_RESUME = "the paused label is removed"
 CALLER_CELLS = ("wave", "group", "task", "depends", "model", "conflicts", "why", "resume")
 # Set in a /dispatch executor's environment: the dispatcher is the list's one writer while it runs.
 DISPATCHED = "HARNESS_DISPATCHED"
+# The `tasks` actions that take --run, every one refused under DISPATCHED.
+RUN_ACTIONS = ("move", "done", "back", "place", "rewrite")
 
 
 def issues_from(data):
@@ -1752,7 +1754,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             _cell_options(s)
     for action in ("init", "reconcile"):
         actions.add_parser(action)
-    for action in ("move", "done", "back", "place", "rewrite"):
+    for action in RUN_ACTIONS:
         s = actions.add_parser(action)
         s.add_argument("--tasks", required=action not in day)
         s.add_argument("--run", required=action not in day)
