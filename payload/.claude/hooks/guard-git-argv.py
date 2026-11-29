@@ -281,7 +281,8 @@ STANDING_FILES = frozenset({"claude.md"})
 def home_place(parts):
     """What the path `parts` spells below the home is: `login`, `control` or `None`.
 
-    `parts` are folded by the caller: the edit guard as the filesystem does, this one always.
+    `parts` are folded by the caller: the edit guard as the filesystem does, this one always. The Python trees fold
+    always, so a case-sensitive mount's recased spelling of one, which Python never reads, is refused too.
     """
     if parts[0] in HOME_TREES or (len(parts) == 1 and parts[0] in HOME_FILES) or (
             tuple(parts) in HOME_NESTED_FILES) or python_tree(parts):
