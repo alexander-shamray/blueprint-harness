@@ -237,8 +237,11 @@ def gates_job(text: str) -> str:
 
 
 def steps_of(text: str, job: str = "gates") -> list[str]:
-    """One job's steps, comments dropped, or the one ahead of the next step reads as the end of this one's script."""
-    code = "\n".join(line for line in job_of(text, job).splitlines() if not line.lstrip().startswith("#"))
+    """One job's steps, comments at a step's own keys dropped, or the one ahead of the next step reads as the end of
+    this one's script. A deeper `#` line is kept: inside a run block it may sit in a quoted string, and the shell
+    reader drops the ones that are comments."""
+    code = "\n".join(line for line in job_of(text, job).splitlines()
+                     if not line.lstrip().startswith("#") or len(line) - len(line.lstrip(" ")) > 8)
     parts = code.split("\n    steps:\n") if not code.startswith("    steps:\n") else ["", code[len("    steps:\n"):]]
     if len(parts) != 2:
         raise ValueError(f"expected one steps list in {job}, found {len(parts) - 1}")
@@ -270,8 +273,8 @@ JUDGE_WORD = re.compile(r'(?<![\w$-])judge\b')
 RUNNER_TEMP_WORD = re.compile(r'(?<![\w${])RUNNER_TEMP\b')
 # The hooks ENV_HOOKS names but for the two judge words, which the word checks above cover, and PATH, set in the
 # script itself: as a line, or as a command's prefix.
-SCRIPT_HOOKS = re.compile(r'(?<![\w$-])(?:BASH_ENV|ENV|PYTHON\w*|GIT_CONFIG\w*|GIT_EXEC_PATH|GIT_DIR|GIT_WORK_TREE'
-                          r'|HOME|XDG_CONFIG_HOME|LD_PRELOAD|NODE_OPTIONS|PATH)\+?=')
+SCRIPT_HOOKS = re.compile(r'(?<![\w$-])(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN\b)\w*|HOME|XDG_\w*|LD_PRELOAD'
+                          r'|NODE_OPTIONS|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PATH)\+?=')
 UNDER_RUNNER_TEMP = re.compile(r'"\$RUNNER_TEMP/([\w./-]+\.py)"')
 # Reads no module from the checkout: how the drift gate reads its manifest ahead of the judge. Only the programs
 # gates.yml runs are named, since `-c` runs whatever it is handed.
@@ -284,15 +287,26 @@ SAFE_COMMANDS = frozenset({":", "[", "[[", "cp", "echo", "exit", "false", "gh", 
                            "set", "test", "true"})
 # Three safe words run a program when told to: git through an alias, `-c`, a subcommand such as `submodule foreach`
 # or an option such as `--upload-pack`; jq through a program or module file; gh through an alias or an extension.
-# Their arguments are read as an allow-list of what gates.yml passes. `cp` is still read by its first word alone.
+# Their arguments are read as an allow-list of what gates.yml passes, and so are cp's, which could write a program
+# where a later word runs it.
 GIT_OPTIONS = {"cat-file": {"-e", "-t"}, "checkout": {"-q", "--"}, "diff": {"--quiet", "--"},
                "fetch": {"-q", "--no-tags", "--depth", "--"}, "init": {"-q"}, "log": {"-1"},
-               "merge-base": {"--is-ancestor"}, "remote": set(), "show": set()}
+               "merge-base": {"--is-ancestor", "--"}, "remote": set(), "show": set()}
 GIT_VALUED = ("--format=", "--filter=blob:none")
 JQ_OPTIONS = frozenset({"-s", "-r", "-n", "-c", "-e", "-rs", "-sr", "--arg", "--argjson"})
 JQ_LOADS = re.compile(r"\b(?:import|include)\b")
-# Marks an argument holding an unquoted expansion, which the shell may split into options.
+# Marks an argument holding an unquoted expansion or glob, brace or tilde character, which the shell may split or
+# expand into options.
 UNQUOTED = "\0"
+# Marks an argument opening with an expansion, quoted or not: its value decides whether it is an option.
+LEADS = "\1"
+ARGUMENT_WORDS = frozenset({"cp", "gh", "git", "jq"})
+# The workflow expressions whose value is a number, a SHA or the repository's name, never text the author wrote.
+SAFE_CONTEXTS = frozenset({"github.event.pull_request.number", "github.event.pull_request.base.sha",
+                           "github.event.pull_request.head.sha", "github.repository"})
+EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+# An env value a step may hand a safe word as an argument: one of those expressions, or a literal no option opens.
+SAFE_VALUE = re.compile(r"\$\{\{ *([\w.]+) *\}\}|[\w./:+@][\w./:+@-]*")
 # Words after which the shell expects a command, words that close a compound, and words whose header runs nothing.
 OPENERS = frozenset({"!", "{", "if", "then", "elif", "else", "while", "until", "do"})
 CLOSERS = frozenset({"}", "fi", "done"})
@@ -310,9 +324,11 @@ SAFE_SHELLS = frozenset({"bash", "sh"})
 RUN = re.compile(r"^(?:      - |        )run:(.*)$", re.M)
 # A write to either file reaches every later step's environment or PATH, the head's code at one remove.
 RUNNER_FILES = re.compile(r"GITHUB_(?:ENV|PATH)\b")
-# Variables that make a safe word or a judge load a file: bash sources one, Python imports from one, git reads one.
-ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_CONFIG\w*|GIT_EXEC_PATH|GIT_DIR|GIT_WORK_TREE|HOME"
-                       r"|XDG_CONFIG_HOME|LD_PRELOAD|NODE_OPTIONS|RUNNER_TEMP|judge):", re.M)
+# Variables that make a safe word or a judge load a file or run a program: bash sources one, Python imports from one,
+# git and gh read config, aliases and extensions through theirs and run the program any of `GIT_*`, `GH_*` but the
+# token, a pager, an editor or a browser names.
+ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_PRELOAD|NODE_OPTIONS"
+                       r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|RUNNER_TEMP|judge):", re.M)
 
 
 def run_script(step: str) -> str | None:
@@ -331,6 +347,8 @@ def run_script(step: str) -> str | None:
         # newlines, each of which ends a command.
         folded, blank = value, 0
         for line in lines:
+            if line.lstrip().startswith("#"):
+                continue
             if not line.strip():
                 blank += 1
                 continue
@@ -345,26 +363,27 @@ def command_words(script: str) -> list[str]:
     return [command[0] for command in commands(script)]
 
 
-def commands(script: str) -> list[list[str]]:
+def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list[list[str]]:
     """Every command in a script, substitutions included, as its words but for assignments, openers and redirection
     targets; a function's definition is listed as its name and `()`, where it falls. Quotes and escapes are followed,
     and what it cannot place, a heredoc, an unclosed quote, a backtick nested in another or a function defined
-    anywhere but at the start of a line at the top, it refuses."""
+    anywhere but at the start of a line at the top, it refuses. Each comment's span is added to `comments`."""
     found: list[list[str]] = []
     frames: list[dict] = [{"kind": "code", "closer": "", "word": "", "head": True, "depth": 0, "target": False,
                             "prefixed": False}]
 
     def end_word(frame: dict) -> None:
-        word, quoted, bare = frame["word"], frame.get("started"), frame.get("bare", False)
-        frame["word"], frame["started"], frame["bare"] = "", False, False
+        word, quoted, bare, lead = frame["word"], frame.get("started"), frame.get("bare", False), frame.get("lead")
+        frame["word"], frame["started"], frame["bare"], frame["lead"] = "", False, False, False
         if not word:
             return
         if frame["target"]:
             frame["target"] = False
             frame["prefixed"] = frame["prefixed"] or frame["head"]
         elif not frame["head"]:
-            # An unquoted expansion splits into words no reader here can see, so it is marked for `safe_arguments`.
-            frame.setdefault("args", []).append(UNQUOTED + word if bare else word)
+            # An unquoted expansion splits into words no reader here can see, and one opening a word may hold an
+            # option, so each is marked for `safe_arguments`.
+            frame.setdefault("args", []).append(UNQUOTED + word if bare else LEADS + word if lead else word)
         else:
             # A command follows any `&&`, `||` or `|` before it. A quoted or escaped word, or one after an assignment
             # or a redirection, is no reserved word, so only a bare first word moves how deep the compound commands
@@ -424,6 +443,8 @@ def commands(script: str) -> list[list[str]]:
                 end_word(frame)
             at += 2
             continue
+        if char in "$`" and not word["word"]:
+            word["lead"] = True
         if char == "$" and ahead in "{(" and frame["kind"] == "code":
             frame["bare"] = True
         if char == "$" and ahead == "{":
@@ -471,7 +492,10 @@ def commands(script: str) -> list[list[str]]:
             at = end
         elif char == "#" and not frame["word"] and not frame.get("started"):
             end = script.find("\n", at)
-            at = (end if end >= 0 else len(script)) - 1
+            end = end if end >= 0 else len(script)
+            if comments is not None:
+                comments.append((at, end))
+            at = end - 1
         elif char in " \t":
             end_word(frame)
         elif char in "\n;&|":
@@ -523,7 +547,8 @@ def commands(script: str) -> list[list[str]]:
             else:
                 raise ValueError("an unmatched ) in a run script")
         else:
-            frame["bare"] = frame.get("bare", False) or char == "$"
+            # A glob, a brace list or a tilde expands to words the reader cannot see, as an unquoted `$` does.
+            frame["bare"] = frame.get("bare", False) or char in "$*?[{~"
             frame["word"] += char
         at += 1
     if len(frames) != 1 or frames[0]["depth"]:
@@ -561,7 +586,27 @@ def a_judge(found: re.Match, script: str) -> bool:
     return bool(under) and outside_the_checkout(under.group(1))
 
 
-def runs_head_code(step: str) -> bool:
+def env_of(block: str, indent: int) -> dict[str, str | None]:
+    """The keys of the `env:` whose own key sits at column `indent`, each with its one-line value, or None for a value
+    running onto more lines."""
+    head = re.compile(rf"(?: {{{indent}}}| {{{max(indent - 2, 0)}}}- )env:")
+    lines, env, key = block.split("\n"), {}, None
+    at = next((i for i, line in enumerate(lines) if head.fullmatch(line.rstrip())), None)
+    for line in lines[at + 1:] if at is not None else []:
+        depth = len(line) - len(line.lstrip(" "))
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if depth <= indent:
+            break
+        entry = re.fullmatch(r"(\w+): *(.*)", line.strip())
+        if depth == indent + 2 and entry:
+            key, env[entry.group(1)] = entry.group(1), entry.group(2).strip()
+        elif key:
+            env[key] = None
+    return env
+
+
+def runs_head_code(step: str, outer: dict[str, str | None] | None = None) -> bool:
     shell, uses = SHELL.search(step), USES.search(step)
     if STEP_HEAD_CODE.search(step) or (shell and shell.group(1).strip() not in SAFE_SHELLS):
         return True
@@ -572,6 +617,15 @@ def runs_head_code(step: str) -> bool:
     script = run_script(step)
     if script is None:
         return False
+    # An expression is pasted into the script before bash reads it, so one holding text the author wrote is code.
+    if any(found.strip() not in SAFE_CONTEXTS for found in EXPRESSION.findall(script)):
+        return True
+    # A word in a comment is neither a write nor a read, so the word checks below read the script without them.
+    spans: list[tuple[int, int]] = []
+    commands(script, spans)
+    for start, end in spans:
+        script = script[:start] + " " * (end - start) + script[end:]
+    env = {**(outer or {}), **env_of(step, 8)}
     if RUNNER_TEMP_WORD.search(script) or SCRIPT_HOOKS.search(script):
         return True
     # A judge and an isolated read stand in as `:`, so their arguments are read as arguments; one that climbs out of
@@ -583,41 +637,97 @@ def runs_head_code(step: str) -> bool:
     for command in commands(script):
         if command[0].endswith("()"):
             defined.add(command[0][:-2])
-        elif command[0] not in defined and (command[0] not in SAFE_COMMANDS or not safe_arguments(command, script)):
+        elif command[0] not in defined and (command[0] not in SAFE_COMMANDS
+                                            or not safe_arguments(command, script, env)):
             return True
     return False
 
 
-def safe_arguments(command: list[str], script: str) -> bool:
+def safe_arguments(command: list[str], script: str, env: dict[str, str | None] | None = None) -> bool:
     """Whether a safe word's arguments keep it from running a program, read as an allow-list of what gates.yml
     passes: git as its subcommands with their own options, after no global option but a `-C` into the runner's temp
-    directory; jq with its own options and a program that loads nothing; gh as `pr view` or `api`."""
-    word, args = command[0], command[1:]
-    if word not in ("git", "jq", "gh"):
+    directory; jq with its own options and a program that loads nothing; gh as `pr view` or `api`; cp as one file
+    copied to a `.py` path under the runner's temp directory."""
+    word, args, env = command[0], command[1:], env or {}
+    if word not in ARGUMENT_WORDS:
         return True
     if any(arg.startswith(UNQUOTED) for arg in args):
         return False
+    # A word opening with an expansion is an option when its value opens with `-`, quoted or not, so it passes only
+    # where that value is known, after git's `--`, or as one of the two values jq's `--arg` takes.
+    values, ended = 0, False
+    for arg in args:
+        if arg.startswith(LEADS) and not (ended or values or a_safe_lead(arg[1:], script, env)):
+            return False
+        ended = ended or (word == "git" and arg == "--")
+        values = 2 if word == "jq" and arg in ("--arg", "--argjson") else max(values - 1, 0)
+    marked, args = args, [arg.removeprefix(LEADS) for arg in args]
+    if word == "cp":
+        target = under_runner_temp(marked[-1], script)
+        return len(args) == 2 and not args[0].startswith("-") and target is not None and target.endswith(".py")
     if word == "jq":
         return all(arg in JQ_OPTIONS or not arg.startswith("-") and not JQ_LOADS.search(arg) for arg in args)
     if word == "gh":
         return args[:2] == ["pr", "view"] or args[:1] == ["api"]
-    while args[:1] == ["-C"] and len(args) > 1 and under_runner_temp(args[1], script):
-        args = args[2:]
+    while args[:1] == ["-C"] and len(args) > 1 and under_runner_temp(marked[1], script) is not None:
+        args, marked = args[2:], marked[2:]
     if not args or args[0] not in GIT_OPTIONS:
         return False
     return all(not arg.startswith("-") or arg in GIT_OPTIONS[args[0]] or arg.startswith(GIT_VALUED) for arg in args[1:])
 
 
-def under_runner_temp(path: str, script: str) -> bool:
-    """Whether a `-C` directory is under the runner's temp directory: spelled there, or a `$name` the script assigns
-    once, on a line of its own, as such a path. The checkout could hold a bare repository whose config runs code."""
-    named = re.fullmatch(r"\$(\w+)", path)
-    if named:
-        sets = re.findall(rf'(?m)^\s*{named.group(1)}=(.*)$', script)
-        if len(sets) != 1 or len(re.findall(rf'(?<![\w$-]){named.group(1)}\b', script)) != 1:
-            return False
-        path = sets[0].strip().strip('"')
+def a_safe_lead(arg: str, script: str, env: dict[str, str | None]) -> bool:
+    """Whether a word opens with an expansion whose value opens with no `-`: an expression `SAFE_CONTEXTS` names, the
+    runner's temp directory, a name the script sets under it, or an env key holding a safe value that the script
+    never writes."""
+    found = re.match(r"\$(?:\{\{([^}]*)\}\}|\{(\w+)\}|(\w+))", arg)
+    if found is None:
+        return False
+    if found.group(1) is not None:
+        return found.group(1).strip() in SAFE_CONTEXTS
+    name = found.group(2) or found.group(3)
+    if name == "RUNNER_TEMP":
+        return True
+    if name not in env:
+        return runner_temp_name(name, script) is not None
+    value = SAFE_VALUE.fullmatch(env[name] or "")
+    written = re.search(rf"(?<![\w$])(?<!\$\{{){name}(?!\w)", script)
+    return bool(value) and (value.group(1) is None or value.group(1) in SAFE_CONTEXTS) and not written
+
+
+def runner_temp_name(name: str, script: str) -> str | None:
+    """The path a name holds when the script sets it once, on a line of its own, under the runner's temp directory,
+    ahead of every read and with no other write; otherwise None. A name set anywhere else may hold an option, or a
+    directory in the checkout. An env key of the name is `a_safe_lead`'s to refuse, as a write of a key."""
+    sets = list(re.finditer(rf"(?m)^[ \t]*{name}=(.*)$", script))
+    read = re.search(rf"\$\{{?{name}(?!\w)", script)
+    if len(sets) != 1 or len(re.findall(rf"(?<![\w$-]){name}\b", script)) != 1:
+        return None
+    if read and read.start() < sets[0].start():
+        return None
+    path = sets[0].group(1).strip().strip('"')
+    return path if spelled_under_runner_temp(path) else None
+
+
+def spelled_under_runner_temp(path: str) -> bool:
     return re.fullmatch(r"\$RUNNER_TEMP/[\w.-]+(?:/[\w.-]+)*", path) is not None and ".." not in path.split("/")
+
+
+def under_runner_temp(arg: str, script: str) -> str | None:
+    """The path spelled from the runner's temp directory, when an argument `commands` marks as opening with an
+    expansion is under it: spelled there, or opening with a `$name` the script sets there, as `runner_temp_name` reads
+    one. A single-quoted or escaped `$` is a directory of that name in the checkout, which could hold a bare repository whose
+    config runs code."""
+    if not arg.startswith(LEADS):
+        return None
+    path = arg[1:]
+    named = re.match(r"\$(\w+)", path)
+    if named and named.group(1) != "RUNNER_TEMP":
+        held = runner_temp_name(named.group(1), script)
+        if held is None:
+            return None
+        path = held + path[named.end():]
+    return path if spelled_under_runner_temp(path) else None
 
 
 def name_of(step: str) -> str:
@@ -630,7 +740,10 @@ def head_code_before_the_verdicts(text: str, job: str = "gates") -> list[str]:
     # The workflow's and the job's own keys reach every step, so a hook or a default shell there is named too.
     above = text.split("\njobs:\n", 1)[0] + "\n" + job_of(text, job).split("\n    steps:\n", 1)[0]
     hooked = ["the workflow or job env"] if ENV_HOOKS.search(above) or re.search(r"(?m)^ *defaults:", above) else []
-    return hooked + [name_of(step) for step in steps[:verdicts_at(steps) + 1] if runs_head_code(step)]
+    # The env keys above reach every step too, and a step's own override theirs.
+    workflow_head, job_head = text.split("\njobs:\n", 1)[0], job_of(text, job).split("\n    steps:\n", 1)[0]
+    outer = {**env_of(workflow_head, 0), **env_of(job_head, 4)}
+    return hooked + [name_of(step) for step in steps[:verdicts_at(steps) + 1] if runs_head_code(step, outer)]
 
 
 def workflow(*steps: str) -> str:
@@ -813,6 +926,45 @@ class TheReader(unittest.TestCase):
                          "        run: |\n          o=--upload-pack=x\n          git fetch $o origin",
                          "        run: gh alias set --shell t 'npm test'",
                          "        run: gh extension install .",
+                         # An argument opening with an expansion whose value may open with `-`: set by the script, a
+                         # wrapper's parameters, a substitution, an env key holding text, or one the script writes.
+                         '        run: |\n          o=--upload-pack=x\n          git fetch "$o" origin',
+                         '        run: |\n          o=-f\n          jq "$o" .github/x.jq',
+                         '        run: |\n          take() { git fetch "$@"; }\n          take --upload-pack=x origin',
+                         "        run: |\n          take() { git show \"$1\"; }\n          take HEAD",
+                         '        run: git fetch "$(echo --upload-pack=x)" origin',
+                         '        env:\n          O: --upload-pack=x\n        run: git fetch "$O" origin',
+                         '        env:\n          T: ${{ github.event.pull_request.title }}\n        run: git log "$T"',
+                         '        env:\n          B: ${{ github.event.pull_request.base.sha }}\n        run: |\n'
+                         '          B=--output=x\n          git log "$B"',
+                         '        run: echo "${{ github.event.pull_request.title }}"',
+                         # A glob, a brace list or a tilde the shell expands into words the reader cannot see.
+                         "        run: git fetch -q origin *",
+                         "        run: git fetch {--upload-pack=x,origin}",
+                         "        run: git -C ~/x log",
+                         # A `-C` directory read before its one assignment, which an env key of its name answers.
+                         '        env:\n          hist: .github/repo\n        run: |\n          git -C "$hist" log\n'
+                         '          hist="$RUNNER_TEMP/h"',
+                         '        run: |\n          git -C "$hist" log\n          hist="$RUNNER_TEMP/h"',
+                         '        env:\n          hist: .github/repo\n        run: |\n          if false; then\n'
+                         '            hist="$RUNNER_TEMP/h"\n          fi\n          git -C "$hist" log',
+                         # A single-quoted `$` names a directory in the checkout, not the runner's temp directory.
+                         "        run: git -C '$RUNNER_TEMP/h' log",
+                         "        run: |\n          hist=\"$RUNNER_TEMP/h\"\n          git -C '$hist' log",
+                         "        run: cp .github/x.py '$RUNNER_TEMP/x.py'",
+                         # A variable git or gh runs a program through, as an env key or the script's own.
+                         "        env:\n          GIT_SSH_COMMAND: make\n        run: git fetch -q origin",
+                         "        env:\n          GH_CONFIG_DIR: .github\n        run: gh pr view 1",
+                         "        run: GIT_EXTERNAL_DIFF=make git diff A B",
+                         "        run: BROWSER=make gh pr view 1",
+                         # cp writing anywhere but one `.py` file under the runner's temp directory.
+                         "        run: cp .github/x /usr/local/bin/git",
+                         '        run: cp -r .github/repo "$RUNNER_TEMP/h"',
+                         '        run: cp .github/repo/config "$RUNNER_TEMP/h/config"',
+                         '        run: cp .github/x.py "$RUNNER_TEMP/../x.py"',
+                         '        run: cp .github/x.py "$RUNNER_TEMP/a.py" "$RUNNER_TEMP/b.py"',
+                         # A `#` line inside a quoted string in a run block is the script's, not a comment.
+                         '        run: |\n          echo "a\n          #" ; npm test ; echo "\n          b"',
                          # A function stands in for a name only once defined, and a blank line ends a plain run's
                          # command.
                          "        run: |\n          npm test\n          npm() { :; }",
@@ -891,16 +1043,29 @@ class TheReader(unittest.TestCase):
                          "'import json, sys; print(json.load(sys.stdin)[\"harness_commit\"])'",
                          '        run: |\n          judge="$RUNNER_TEMP/comment_gate.py"\n          python "$judge"',
                          "        shell: bash\n        env:\n          GATE: .github/gate/gate.py\n        run: true",
+                         "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n"
                          "        run: git show \"$BASE_SHA:$GATE\" > \"$RUNNER_TEMP/gate/gate.py\"",
                          "        # python -m unittest\n        run: true",
                          "        run: echo 'npm test; make' \"a;b | node\"",
                          '        run: git log -1 > "$RUNNER_TEMP/log" 2>&1',
-                         "        run: |\n          take() { git show \"$1\"; }\n          take HEAD",
+                         "        run: |\n          take() { git show \"HEAD:$1\"; }\n          take x",
                          "        run: true\n          git log -1",
                          '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
                          '        run: |\n          hist="$RUNNER_TEMP/history"\n          git -C "$hist" init -q',
                          "        run: |\n          for g in a b; do\n            git show \"HEAD:$g\"\n          done",
-                         "        run: jq -rs --arg pr 1 '.[]' out.json"):
+                         "        run: jq -rs --arg pr 1 '.[]' out.json",
+                         # An expansion whose value opens with no `-`: a safe env key, a name set under the runner's
+                         # temp directory, one after `--`, or the value jq's `--argjson` takes.
+                         '        env:\n          B: ${{ github.event.pull_request.base.sha }}\n'
+                         '        run: git fetch -q origin "$B"',
+                         '        env:\n          GATE: .github/gate/gate.py\n        run: |\n'
+                         '          out="$RUNNER_TEMP/x"\n          cp "$GATE" "$out/gate.py"',
+                         '        run: |\n          sha=$(git log -1 --format=%H)\n'
+                         '          git merge-base --is-ancestor -- "$sha" HEAD',
+                         "        run: jq -s --argjson pr \"$pr_json\" '$pr + {files: .}' x.json",
+                         '        run: gh pr view "${{ github.event.pull_request.number }}"',
+                         # A comment's words are neither writes nor commands.
+                         "        run: |\n          # npm test; RUNNER_TEMP=.github\n          true # judge=.github/x.py"):
             with self.subTest(spelling=spelling):
                 self.assertEqual([], head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS)))
 
