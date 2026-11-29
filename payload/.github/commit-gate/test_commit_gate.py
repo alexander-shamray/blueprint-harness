@@ -271,11 +271,12 @@ JUDGE_SET = re.compile(r'(?m)^\s*judge=(.*)$')
 JUDGE_WORD = re.compile(r'(?<![\w$-])judge\b')
 # The root both judge forms trust: a step that sets it, or reads it under another spelling, is not trusted.
 RUNNER_TEMP_WORD = re.compile(r'(?<![\w${])RUNNER_TEMP\b')
-# The hooks ENV_HOOKS names but for the two judge words, which the word checks above cover, and PATH, written in the
-# script itself in any form: a line, a command's prefix, a loop variable, an `export` or `read`, or `${name:=...}`.
-# So, as for `judge`, any bare word of these names counts.
-HOOK_NAMES = (r'(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN\b)\w*|HOME|XDG_\w*|LD_PRELOAD|NODE_OPTIONS|BROWSER'
-              r'|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|PATH)\b')
+# The hooks ENV_HOOKS names, and PATH, written in the script itself in any form: a line, a command's prefix, a loop
+# variable, an `export` or `read`, or `${name:=...}`. So, as for `judge`, any bare word of these names counts. Not
+# the two judge words, which the word checks above cover, nor a `BASH_FUNC_` key, which no script can assign: a
+# function the script defines is read as one.
+HOOK_NAMES = (r'(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN\b)\w*|HOME|XDG_\w*|LD_\w*|GCONV_PATH|NODE_OPTIONS'
+              r'|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|PATH)\b')
 SCRIPT_HOOKS = re.compile(rf'(?<![\w$-])(?<!\$\{{){HOOK_NAMES}|\$\{{{HOOK_NAMES}:?=')
 UNDER_RUNNER_TEMP = re.compile(r'"\$RUNNER_TEMP/([\w./-]+\.py)"')
 # Reads no module from the checkout: how the drift gate reads its manifest ahead of the judge. Only the programs
@@ -329,8 +330,9 @@ RUNNER_FILES = re.compile(r"GITHUB_(?:ENV|PATH)\b")
 # Variables that make a safe word or a judge load a file or run a program: bash sources one, Python imports from one,
 # git and gh read config, aliases and extensions through theirs and run the program any of `GIT_*`, `GH_*` but the
 # token, a pager, an editor or a browser names; bash expands PS4 on each traced command, takes `xtrace` from
-# SHELLOPTS and imports a function from a BASH_FUNC_ key.
-ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_PRELOAD|NODE_OPTIONS"
+# SHELLOPTS and imports a function from a BASH_FUNC_ key; the loader takes a library from an `LD_*` path, and glibc
+# a converter module from GCONV_PATH.
+ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_\w*|GCONV_PATH|NODE_OPTIONS"
                        r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|BASH_FUNC_[^:\s]*"
                        r"|RUNNER_TEMP|judge):", re.M)
 
@@ -367,11 +369,13 @@ def command_words(script: str) -> list[str]:
     return [command[0] for command in commands(script)]
 
 
-def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list[list[str]]:
+def commands(script: str, comments: list[tuple[int, int]] | None = None,
+             assignments: list[tuple[str, int]] | None = None) -> list[list[str]]:
     """Every command in a script, substitutions included, as its words but for assignments, openers and redirection
-    targets; a function's definition is listed as its name and `()`, where it falls. Quotes and escapes are followed,
-    and what it cannot place, a heredoc, an unclosed quote, a backtick nested in another or a function defined
-    anywhere but at the start of a line at the top, it refuses. Each comment's span is added to `comments`."""
+    targets; a function's definition is listed as its name and `()`, where it falls. Quotes and escapes are followed;
+    a heredoc, an unclosed quote, a nested backtick or a definition off a top-level line start is refused. Comment
+    spans go to `comments`; each assignment the shell always runs, at the top outside any compound, quote,
+    substitution or pending list, goes to `assignments` as its name and line."""
     found: list[list[str]] = []
     frames: list[dict] = [{"kind": "code", "closer": "", "word": "", "head": True, "depth": 0, "target": False,
                             "prefixed": False}]
@@ -392,6 +396,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list
             # A command follows any `&&`, `||` or `|` before it. A quoted or escaped word, or one after an assignment
             # or a redirection, is no reserved word, so only a bare first word moves how deep the compound commands
             # around the next command run, and only a bare `}` back at a definition's own depth closes its body.
+            top = (frame is frames[0] and len(frames) == 1 and not frame["depth"] and not frame.get("compound")
+                   and not frame.get("pending"))
             frame["pending"] = False
             reserved = not quoted and not frame["prefixed"]
             if reserved:
@@ -400,6 +406,8 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list
                     frame["closed"] = True
                     del frame["body"]
             if re.match(r"[A-Za-z_]\w*=", word):
+                if top and assignments is not None:
+                    assignments.append((word.split("=", 1)[0], script.count("\n", 0, at)))
                 frame["prefixed"] = True
                 return
             if reserved and word in OPENERS:
@@ -435,16 +443,16 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None) -> list
         # Inside double quotes a character joins the word the quote stands in.
         word = frame if frame["kind"] == "code" else frame["parent"]
         if char == "\\":
-            # An escaped character quotes the word, as a quote would: bash takes no quoted word for a name.
-            word["started"] = True
             # Inside backticks the shell strips a backslash before `\``, `\\` or `$` ahead of parsing, so any there
             # is refused.
             if any(f["kind"] == "code" and f["closer"] == "`" for f in frames):
                 raise ValueError("a backslash inside backticks in a run script")
+            # A backslash-newline is removed before the line is read, so the word runs on into the next line, and a
+            # `#` there is no comment. Any other escaped character quotes the word, as a quote would: bash takes no
+            # quoted word for a name.
             if ahead != "\n":
+                word["started"] = True
                 word["word"] += ahead
-            elif frame["kind"] == "code":
-                end_word(frame)
             at += 2
             continue
         if char in "$`" and not word["word"]:
@@ -726,12 +734,17 @@ def a_safe_lead(arg: str, script: str, env: dict[str, str | None]) -> bool:
 
 
 def runner_temp_name(name: str, script: str) -> str | None:
-    """The path a name holds when the script sets it once, on a line of its own, under the runner's temp directory,
-    ahead of every read and with no other write; otherwise None. A name set anywhere else may hold an option, or a
-    directory in the checkout. An env key of the name is `a_safe_lead`'s to refuse, as a write of a key."""
+    """The path a name holds when the script sets it once, on a line of its own that its own shell always runs, as
+    `commands` reads one, under the runner's temp directory, ahead of every read and with no other write; otherwise
+    None. A name set anywhere else may hold an option, a directory in the checkout, or what the runner set it to. An
+    env key of the name is `a_safe_lead`'s to refuse, as a write of a key."""
     sets = list(re.finditer(rf"(?m)^[ \t]*{name}=(.*)$", script))
     read = re.search(rf"\$\{{?{name}(?!\w)", script)
     if len(sets) != 1 or len(re.findall(rf"(?<![\w$-]){name}\b", script)) != 1:
+        return None
+    assignments: list[tuple[str, int]] = []
+    commands(script, assignments=assignments)
+    if (name, script.count("\n", 0, sets[0].start())) not in assignments:
         return None
     if read and read.start() < sets[0].start():
         return None
@@ -746,8 +759,8 @@ def spelled_under_runner_temp(path: str) -> bool:
 def under_runner_temp(arg: str, script: str) -> str | None:
     """The path spelled from the runner's temp directory, when an argument `commands` marks as opening with an
     expansion is under it: spelled there, or opening with a `$name` the script sets there, as `runner_temp_name` reads
-    one. A single-quoted or escaped `$` is a directory of that name in the checkout, which could hold a bare repository whose
-    config runs code."""
+    one. A single-quoted or escaped `$` is a directory of that name in the checkout, which could hold a bare
+    repository whose config runs code."""
     if not arg.startswith(LEADS):
         return None
     path = arg[1:]
@@ -1005,6 +1018,17 @@ class TheReader(unittest.TestCase):
                          "        env:\n          PS4: $(npm test)\n        run: set -x; true",
                          "        env:\n          SHELLOPTS: xtrace\n        run: true",
                          "        env:\n          BASH_FUNC_git%%: () { npm test; }\n        run: git log -1",
+                         # A library the loader or glibc takes from a path the step names.
+                         "        env:\n          LD_LIBRARY_PATH: .github/lib\n        run: git log -1",
+                         "        run: LD_AUDIT=.github/x.so git log -1",
+                         "        env:\n          GCONV_PATH: .github/gconv\n        run: git log -1",
+                         # A runner variable set where bash may never run the line, or inside a quoted string.
+                         '        run: |\n          if false; then\n            GITHUB_WORKSPACE="$RUNNER_TEMP/w"\n'
+                         '          fi\n          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+                         "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
+                         '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+                         # A backslash-newline joins the lines, so a `#` after it is inside a word.
+                         "        run: |\n          echo a\\\n          #; npm test",
                          # A `#` line inside a quoted string in a run block is the script's, not a comment.
                          '        run: |\n          echo "a\n          #" ; npm test ; echo "\n          b"',
                          # A function stands in for a name only once defined, and a blank line ends a plain run's
