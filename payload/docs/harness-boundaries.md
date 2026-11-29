@@ -1132,8 +1132,11 @@ refresh refuses nothing.
 PowerShell, which has no `sh`: the command fails with a status that is not
 2, and the guards do not run. Claude Code wants Git Bash on Windows and the
 owner's machines have it, so this is accepted rather than closed. A host
-changing under a mark costs one refused call. A signal sent to the launcher
-from outside ends it as it would end the guard. `test_run_guard.py` holds
+changing under a mark costs one refused call. The guard is the launcher's
+child on both paths, and the launcher forwards no signal: one sent to the
+launcher alone ends the shell, and the guard runs on to its own end with
+its verdict read by nobody, so the call is decided by however the harness
+reads a hook it ended. `test_run_guard.py` holds
 the launcher, its mark and its proof; each guard's suite holds its wiring to
 the launcher, and the launcher and `run-guard.py` to the 3.12 floor.
 
