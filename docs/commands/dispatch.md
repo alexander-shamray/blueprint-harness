@@ -196,6 +196,17 @@ That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
 run recorded when it moved them.
 
+Both judge an issue's body, its `.claude/` reach and the paths it claims,
+from the run's `bodies/` copy only while `gh-issue-list.sh`'s `updatedAt`
+for that issue is the one the copy was read at. An edit made during the
+night moves it, and the next `board`, `wake` or `report` reads the body
+again, so a body that gained a `.claude/` path or another group's file
+reaches the next launch decision rather than the next night's (#708). The
+text it replaces is kept beside it, and a group already running, or an
+*In progress* row, claims the paths of every text the run read, since its
+executor may have started on any of them: an edit can widen a running claim
+and never narrow it.
+
 Another session's *In progress* row is left alone and its paths are taken,
 what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files
