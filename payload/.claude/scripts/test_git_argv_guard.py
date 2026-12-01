@@ -4036,6 +4036,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x > .config/mise.toml", "echo x > .config/mise/config.toml",
                         "echo x > .config/mise/conf.d/py.toml", "echo x > .mise/config.toml",
                         "echo x > mise/config.local.toml", "cp /tmp/a .mise/", "cp /tmp/a .config/mise",
+                        "echo x > mise.lock", "echo x > .miserc.toml", "echo x > .rtx/config.toml",
+                        "echo x > .config/rtx/config.toml", "cp /tmp/config.toml mise/",
                         # A glob whose lead could begin mise's name is asked, as bash would expand it.
                         "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
                         "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",

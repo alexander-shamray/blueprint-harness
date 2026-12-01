@@ -2500,8 +2500,9 @@ included, and a dot-led glob or brace copied into a directory, which can land
 one under a name the guard cannot list. mise's configuration is refused the
 same way (#746), since its `[tools]` picks what its shims start and its `[env]`
 and hooks what that runs with: `mise.toml`, `mise.local.toml`, their dot-led,
-`.rtx` and `MISE_ENV` forms, `config.toml` and `config.local.toml` in a `mise`
-directory, and the `.mise` and `.config/mise` trees whole. A glob is asked of
+`.rtx` and `MISE_ENV` forms, `miserc.toml` and `mise.lock`, `config.toml` and
+`config.local.toml` in a `mise` directory, and the `.mise` and `.config/mise`
+trees whole, with their `rtx` spellings. A glob is asked of
 these names only where the text before its first wildcard could begin one, so
 `m*` is refused and a bare `*` or `*.toml` is not, which would refuse every
 directory glob a session writes. A directory copied whole that holds one of
