@@ -171,9 +171,10 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         conditions = [line.strip() for line in _code_lines(CI)
                       if re.search(r"matrix\.os (?:!= 'ubuntu-latest'|== '(?:windows|macos)-latest')", line)]
         gated = [line for line in conditions if "steps.reach.outputs.test != 'false'" in line]
-        # The positive control: each gated leg-only step is a suite run or the Defender switch, so a step the pattern
-        # stops reading, or a new kind of step, fails here rather than passing unread.
-        self.assertEqual(len(gated), len(re.findall(r'-p "test_|Set-MpPreference', "\n".join(_code_lines(CI)))))
+        # The positive control: each gated leg-only step is a suite run, the Defender switch or the move of TEMP, so a
+        # step the pattern stops reading, or a new kind of step, fails here rather than passing unread.
+        self.assertEqual(len(gated),
+                         len(re.findall(r'-p "test_|Set-MpPreference|"TEMP=', "\n".join(_code_lines(CI)))))
         self.assertEqual(len(conditions), len(gated) + 1, "only the decision itself is ungated")
 
     def test_every_leg_runs_the_suite_through_the_shard_runner(self) -> None:
