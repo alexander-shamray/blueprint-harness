@@ -1129,6 +1129,11 @@ command through its config. It runs the five guards and nothing else.
   `PYTHONNOUSERSITE`, so a `.pth` or `usercustomize` planted there runs in no
   probe, no guard and no Python a guard starts; a flag such as `-s` would hold
   only the line carrying it. The home guards refuse the write as well (#720).
+- **And none it starts reads a site directory at all.** Every probe, guard
+  and remembered run takes `-S`, since an install under the home, pyenv's,
+  conda's or uv's, reads its own site-packages whatever `PYTHONNOUSERSITE`
+  says, and the guards import only the standard library. The variable stays
+  for any Python a guard starts, which the flag does not reach (#731).
 
 **Every other shell launcher takes this rule from
 `.claude/scripts/pick-python.sh` (#723).** `hint-bound.sh`, `index-hook.sh`,
