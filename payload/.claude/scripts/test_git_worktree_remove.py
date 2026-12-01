@@ -572,9 +572,9 @@ class RemoveShape(unittest.TestCase):
         self.assertTrue(self.present(root))
 
     def test_the_lock_is_named_under_the_python_the_shared_rule_chooses(self):
-        """With a refresh state present, a blind `py -3.12` on a host
-        with no 3.12 behind `py`, or a 3.13 `python3` alone, could not name the
-        lock, and the helper exited 5 having removed nothing."""
+        """With a refresh state present, a blind `py -3.12` could not name
+        the lock where `py` holds no 3.12, nor beside a 3.13 `python3` where
+        `py` runs none, and the helper exited 5 having removed nothing."""
         for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
             with self.subTest(chosen=chosen):
                 root, native = self.fixture()
