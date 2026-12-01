@@ -2508,18 +2508,18 @@ these names only where the text before its first wildcard could begin one, so
 directory glob a session writes. A directory that a copy, a move or a link
 lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
-rename, a `.` or a `-T`, with a symbolic link's relative source read from
-the link's directory. A glob or a comma brace in the source is expanded as
-bash expands it, and one command's trees are read to 20,000 entries between
-them (#748). Windows' registry is read as well, with `winreg`, which starts
-no process (#748): the Documents and Startup folders that
-`User Shell Folders` and `Shell Folders` name, wherever below the home a
-redirect moved them, the first holding PowerShell's two trees and the second
-whole, and each install PEP 514 registers below the home, in the user's hive
-and both of the machine's views, whole as a `PATH` directory is, since the
-`py` launcher picks among them when the guards' own fails. Trees past 20,000
-entries, a range or a nested brace in a copied source, a wildcard with no
-lead that lands on `mise.toml`, a Documents or Startup folder redirected
+rename, a `.` or a `-T`, with a symbolic link's relative source read from the
+link's directory unless `-r` reads it from the working one. A glob or a comma
+brace in the source is expanded as bash expands it, and one command's trees
+are read to 20,000 entries between them (#748). Windows' registry is read as
+well, with `winreg`, which starts no process (#748): the Documents and Startup
+folders that `User Shell Folders` and `Shell Folders` name, wherever below the
+home a redirect moved them, the first holding PowerShell's two trees and the
+second whole, and each install PEP 514 registers below the home, in the user's
+hive and both of the machine's views, whole as a `PATH` directory is, since
+the `py` launcher picks among them when the guards' own fails. Trees past
+20,000 entries, a range or a nested brace in a copied source, a wildcard with
+no lead that lands on `mise.toml`, a Documents or Startup folder redirected
 outside the home, an install outside it or one the launcher reaches by no
 `PATH` entry, no name here and no registered key, and what runs at sign-in
 from the registry or a scheduled task rather than a file, are this rule's
