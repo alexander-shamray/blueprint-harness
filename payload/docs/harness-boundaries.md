@@ -1628,8 +1628,9 @@ form is a quoting form inside double quotes, and its closer is escape-aware so
 that `$"\"'"` is not read as opening a single quote.
 
 **What feeds a shell, and what is data.** A heredoc belongs to the run that
-opens it and its bytes to whatever is downstream of the pipe, so `||` ends the
-walk to a shell and a `)` is stepped over. A pipe is not an adjacency, since a
+opens it and its bytes to whatever is downstream of the pipe, and only a `|`
+carries stdout onward, so `||` ends the walk to a shell and a `)` is stepped
+over. A pipe is not an adjacency, since a
 printer writes into a shell through any number of stages, so runs are grouped
 by pipeline. The join of a printer's argv is not the bytes it writes, and where
 the two differ the join is the safe-looking one: `printf 'git p%ssh origin
