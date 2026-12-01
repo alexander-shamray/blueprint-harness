@@ -74,9 +74,10 @@ WRAPPERS = {
 SHELLS = {"bash", "sh", "bash.exe", "sh.exe"}
 # Stands for a heredoc body in the line `prepared` returns: a NUL, which no bash command line can carry.
 BODY = "\x00"
-# Stands for an unquoted `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n>`: the `$` keeps an operand
-# holding one unplaceable. Numbered across every line judged, so one carried into a shell's line names nothing there.
-SUBSTITUTION = re.compile("\\$\x00S(\\d+)")
+# Stands for an unquoted `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`: the `$` keeps an
+# operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number. Numbered
+# across every line judged, so one carried into a shell's line names nothing there.
+SUBSTITUTION = re.compile("\\$\x00S(\\d+)\x00")
 LIFTED = itertools.count()
 # How deep substitutions nest before the rest is read as a subshell that ends the word, as before they were lifted.
 LIFT_DEPTH = 16
@@ -188,7 +189,7 @@ def prepared(command, substitutions=None):
               and not command.startswith("$((", index) and (end := substitution_end(command, index + 1)) is not None):
             number = next(LIFTED)
             substitutions[number] = command[index + 2:end - 1]
-            out.append(f"$\x00S{number}")
+            out.append(f"$\x00S{number}\x00")
             index = end
             word_start = False
             continue
