@@ -4583,6 +4583,16 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                     self.assertIsNotNone(module.home_target(os.path.join(entry, "python3"), home, ""))
                     self.assertIsNone(module.home_target(os.path.join(entry, "repo", "notes.md"), home, ""))
                     self.assertIsNone(module.home_target(os.path.join(entry, "sh"), home, ""))
+        # An empty PATH element is the working directory to `sh`, so its launcher names are refused there too.
+        work = os.path.join(home, "work")
+        for path in (os.pathsep + home, home + os.pathsep, home + os.pathsep * 2 + home):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": path}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "EVENT_CWD", work):
+                with self.subTest(path=path):
+                    self.assertIsNotNone(module.home_target(os.path.join(work, "python3"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(work, "notes.md"), home, ""))
 
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
