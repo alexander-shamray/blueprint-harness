@@ -4524,6 +4524,51 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "ls > ~/.local/share/python/x.pth", "ls > ~/projects/Library/Python/x.pth",
                       "cat ~/.local/lib/python3.12/site-packages/x.pth", env=env)
 
+    def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
+        # A shim put first on PATH, in pyenv's shims or `~/.local/bin`, is what the guard launcher runs (#731).
+        home, env = self.real_home()
+        env["PATH"] = os.pathsep.join([os.path.join(home, ".pyenv", "shims"), os.path.join(home, ".local", "bin"),
+                                       os.environ.get("PATH", "")])
+        for command in ("ls > ~/.pyenv/shims/python3", "cp evil ~/.local/bin/python3", "tee ~/.local/bin/py.exe",
+                        "ln -s evil ~/.pyenv/shims/python", "mv staged ~/.pyenv/shims", "rm -rf ~/.pyenv"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
+        self.admitted("ls > ~/.pyenv/shims/node", "ls > ~/.local/bin/notes", "ls > ~/.pyenv/notes", env=env)
+        # The PATH is what names them: off it, the same directory is the home's like any other.
+        self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": os.environ.get("PATH", "")})
+
+    def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
+        # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete (#731).
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        home = temp_root(self)
+        prefix, base = os.path.join(home, ".pyenv", "versions", "3.12.4"), os.path.join(home, "conda[3]")
+
+        def judged(path, prefixes=(prefix, base), whole=False):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": ""}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.multiple(sys, prefix=prefixes[0], exec_prefix=prefixes[0], base_prefix=prefixes[1],
+                                        base_exec_prefix=prefixes[1]):
+                return module.home_target(path, home, "", whole=whole)
+
+        self.addCleanup(module.derived_python_trees.cache_clear)
+        for path in (os.path.join(prefix, "lib", "python3.12", "site-packages", "x.pth"),
+                     os.path.join(prefix, "lib", "python3.12", "encodings", "__init__.py"),
+                     os.path.join(prefix, "bin", "python3.12"),
+                     os.path.join(base, "Lib", "site-packages", "sitecustomize.py")):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(os.path.join(home, ".pyenv"), whole=True))
+        # The version file, a sibling and a name the bracket would match as a pattern are not the install.
+        for path in (os.path.join(home, ".pyenv", "version"), os.path.join(home, ".pyenv", "versions", "3.13.0", "x"),
+                     os.path.join(home, "conda3", "x.pth")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+        # A prefix that is the home itself names nothing, or every write below it would be refused.
+        self.assertIsNone(judged(os.path.join(home, "notes.md"), prefixes=(home, home)))
+
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
         # Windows alone. Asked of POSIX's path rules on every host.
