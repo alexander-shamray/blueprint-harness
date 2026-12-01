@@ -2987,9 +2987,15 @@ own, in their words, which the interview offers.
 A workflow's issue counts by its author, `app/github-actions` flagged a bot,
 which only a workflow run in that repository writes as, and by its exact title,
 admitted once every workflow that files it, in the payload and in each target,
-was read for text an outside account controls and found to write none: no
+was read for text an outside account controls and found to write none. No
 workflow in any of them runs on `pull_request_target` or an issue event, so a
-fork's run holds a read-only token. Admitted on 2026-12-01 (#741): the red-main
+fork's own run holds a read-only token. The red-main filers that run on
+`workflow_run`, which holds a write token whatever run it heard, and whose
+`branches: [main]` also matches a fork's pull request from a branch named
+`main`, file only for a heard run whose event is `push`, directly or through
+the rerun job they need; that condition is what the red-main admission rests
+on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
+(#741): the red-main
 titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
 repository's file and whose body holds a commit, a run link and job names; the
 failed `Sync` run's, a commit and a run link; and blueprint-admin's drift pin, a
