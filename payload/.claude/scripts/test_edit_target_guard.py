@@ -1035,6 +1035,10 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                                # Judged by its name alone, which errs towards refusing a file of that name.
                                (os.path.join(self.outside, "npm", "userrc"), "cannot be read"),
                                (os.path.join(self.outside, "NuGet.Config"), "cannot be read"),
+                               # mise's names refuse by their shape, not by a `mise` anywhere in the name.
+                               (os.path.join(self.outside, "mise.local.toml"), "picks the Python"),
+                               (os.path.join(self.outside, ".config", "mise", "conf.d", "a.toml"), "picks the Python"),
+                               (os.path.join(self.outside, "promise.ts"), None),
                                (os.path.join(self.outside, "loot.txt"), None)):
             with self.subTest(target=target):
                 result = subprocess.run(
