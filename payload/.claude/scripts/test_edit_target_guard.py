@@ -797,13 +797,16 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
 
     def test_the_install_this_python_starts_from_is_refused(self):
         # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere.
-        home = os.path.normcase(os.path.realpath(self.HOME))
-        if not os.path.normcase(os.path.realpath(sys.prefix)).startswith(home.rstrip(os.sep) + os.sep):
-            print(f"this Python's prefix, {sys.prefix}, is not under the home; the case has no subject here",
-                  file=sys.stderr)
-            return
-        site = sysconfig.get_path("purelib")
-        for target in (os.path.join(site, "x.pth"), os.path.join(sysconfig.get_path("stdlib"), "encodings", "x.py")):
+        # Each target with its own prefix: a venv's site-packages is below `prefix`, its standard library `base_prefix`.
+        home = os.path.normcase(os.path.realpath(self.HOME)).rstrip(os.sep) + os.sep
+        targets = [target for target, prefix in (
+            (os.path.join(sysconfig.get_path("purelib"), "x.pth"), sys.prefix),
+            (os.path.join(sysconfig.get_path("stdlib"), "encodings", "x.py"), sys.base_prefix))
+            if os.path.normcase(os.path.realpath(prefix)).startswith(home)]
+        if not targets:
+            print(f"this Python's prefixes, {sys.prefix} and {sys.base_prefix}, are not under the home; the case has "
+                  "no subject here", file=sys.stderr)
+        for target in targets:
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target))
 
