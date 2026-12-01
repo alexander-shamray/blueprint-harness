@@ -2543,7 +2543,9 @@ class TheDetachedWorkerReallyRuns(unittest.TestCase):
             cwd=self.owner)
         hooks = self.owner / ".claude" / "hooks"
         hooks.mkdir(parents=True)
-        shutil.copyfile(HOOK, hooks / HOOK.name)
+        # With the grammar beside it, as every target has it: without it the hook refuses every path.
+        for name in (HOOK.name, "path_grammar.py"):
+            shutil.copyfile(HOOK.parent / name, hooks / name)
         self.hook = _load()
         self.hook.home = lambda: self.owner
         self.worktree = self.owner / ".claude" / "worktrees" / "feature"
