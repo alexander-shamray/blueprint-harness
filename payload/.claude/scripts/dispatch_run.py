@@ -1618,9 +1618,9 @@ def _unreviewed(entry, result, crashes):
 def _unrecorded(directory, state, gid, entry, line):
     """A `run` that exited refused and left neither a marker from this launch nor a session record not yet read.
 
-    With no pid file it launched nothing and could not write its marker; with one, an executor ran and its record
-    was not written. _launch removes an earlier pid file first, and one a refusal left is read as the latter.
-    """
+    An `account` hold, or `run`'s refusal on a `week` one, reached no _launch, so it keeps its hold unread. Else, no
+    pid file means it launched nothing and could not write its marker; one means an executor ran unrecorded, which
+    is how a pid file a refusal left is read, since _launch removes an earlier one first."""
     why = one_line(line, 200) if isinstance(line, str) and line.strip() else "no reason given"
     status = entry.get("status")
     # Neither hold below reached `_launch`, so its pid file is an earlier session's and is not read.
