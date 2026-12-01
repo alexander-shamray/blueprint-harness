@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import assert_launched_on_the_floor
+from review_helpers import assert_launched_on_the_floor, path_off_the_home
 
 SCRIPTS = Path(__file__).resolve().parent
 HOOK = SCRIPTS.parent / "hooks" / "guard-edit-target.py"
@@ -786,14 +786,14 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                 self.assertAdmitted(target)
 
     def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
-        # A shim put first on PATH is what the guard launcher runs; the PATH, not a list, names the directory (#731).
+        # A shim or an `sh` put first on PATH is what the hook line and the guard launcher run; the PATH, not a
+        # list, names the directory, and refuses it whole (#731).
         shims = os.path.join(self.HOME, ".launcher-shims-case")
-        env = {"PATH": os.pathsep.join([shims, os.environ.get("PATH", "")])}
-        for name in ("python3", "py.exe", "Python.exe"):
+        env = {"PATH": os.pathsep.join([shims, path_off_the_home()])}
+        for name in ("python3", "py.exe", "Python.exe", "sh", "notes.md"):
             with self.subTest(name=name):
                 self.assertIn("what runs at login", self.assertRefused(os.path.join(shims, name), env=env))
-        self.assertAdmitted(os.path.join(shims, "notes.md"), env=env)
-        self.assertAdmitted(os.path.join(shims, "python3"))
+        self.assertAdmitted(os.path.join(shims, "python3"), env={"PATH": path_off_the_home()})
 
     def test_the_install_this_python_starts_from_is_refused(self):
         # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere (#731).
@@ -859,7 +859,9 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             self.assertIn("what runs at login", self.assertRefused(target))
         self.assertIn("what runs at login", self.assertRefused(
             os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "npmrc")))
-        self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"))
+        # Off a PATH whose npm bin, below the home, is refused whole by #731's rule rather than this one.
+        self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"),
+                            env={"PATH": path_off_the_home()})
 
     def test_a_link_into_the_keys_is_held(self):
         # A home built here, so the case has its subject on a host whose real home holds no `.ssh`.
