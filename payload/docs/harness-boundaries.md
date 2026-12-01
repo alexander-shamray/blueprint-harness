@@ -3234,8 +3234,10 @@ take each judge from the base commit, the `report` legs' refusal of a fork,
 and the job names a ruleset requires. A branch that edits it can run its
 own judge, drop a gate's steps, or name a job (in it or in a workflow it
 adds) `closure-gate`, `commit-gate` or `harness-drift` and post a passing
-check of that name, since a job's check run needs no token; the run marks
-the edit with a `::notice::` and nothing more. It held before the `report`
+check of that name, since a job's check run needs no token. The one mark
+such an edit leaves is a `::notice::` from the closure gate's take step, and
+only while the edited copy keeps that step; a workflow the branch adds
+leaves none. It held before the `report`
 legs too, when the verdicts were posted through the API. It is accepted, and
 the fix is not filed again. The three ways to close it each fail here: a
 required workflow taken from `main`, a ruleset `workflows` rule, is offered
