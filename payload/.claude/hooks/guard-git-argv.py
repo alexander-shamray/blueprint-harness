@@ -614,18 +614,18 @@ def tree_selector(top, landed, budget):
     return None
 
 
-def source_tree_offence(sources, destination, into, filled, symbolic, cwd, command, writer):
+def source_tree_offence(sources, destination, into, filled, from_link, cwd, command, writer):
     """The reason to refuse `sources` landing at `destination` a directory holding a version file or mise config.
 
     A tree lands inside a directory under its own name, and as the destination itself for a rename, a `.` or a `-T`
-    (`filled`); a symbolic link's relative source is read from the link's directory. `None` when none does.
+    (`filled`); with `from_link`, a symbolic link without `-r`, a relative source is read from the link's directory.
     """
     path = written_path(destination, cwd, command)
     if path is not None and elsewhere(path):
         return None
     # A trailing slash on a destination that does not exist renames one tree to it, as a missing name does.
     inside = path is not None and (into or os.path.isdir(path))
-    base = os.path.realpath(path if inside else os.path.dirname(path)) if path is not None and symbolic else cwd
+    base = os.path.realpath(path if inside else os.path.dirname(path)) if path is not None and from_link else cwd
     budget = [SOURCE_TREE_ENTRIES]
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
@@ -3457,11 +3457,11 @@ def find_offence(words, cwd, command):
 
 def verb_offence(verb, operands, cwd, command, writer):
     """The reason to refuse writing verb `verb` with `operands`, or `None`."""
-    for word, sources, into, (carried, symbolic) in verb_destinations(verb, operands):
+    for word, sources, into, (carried, from_link) in verb_destinations(verb, operands):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
         if refusal is None and carried:
-            refusal = source_tree_offence(carried, word, into, sources is FILLED, symbolic, cwd, command, writer)
+            refusal = source_tree_offence(carried, word, into, sources is FILLED, from_link, cwd, command, writer)
         if refusal is not None:
             return refusal
         names = [None] if sources is None or verb not in TREE_VERBS else (
