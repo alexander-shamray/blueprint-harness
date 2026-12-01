@@ -4050,6 +4050,45 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
                       "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
 
+    def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
+        # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
+        for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
+                         ("tooled", ".config", "mise", "config.toml"), ("project", "mise", "config.toml"),
+                         ("clean", "notes.md"), ("clean", "sub", "python-version.txt")):
+            os.makedirs(os.path.join(self.root, "staging", *relative[:-1]), exist_ok=True)
+            with open(os.path.join(self.root, "staging", *relative), "w", encoding="utf-8") as handle:
+                handle.write("3.9\n")
+        hook = self.hook_denying()
+        for command in ("cp -r staging/held notes/", "cp -r staging/held/. notes", "cp -rT staging/held notes/x",
+                        "mv staging/held notes/y", "ln -s staging/held notes/z", "cp -r -t notes staging/held",
+                        "cp -r staging/deep notes", "cp -r staging/tooled notes", "cp -r staging/project notes",
+                        "cp -r staging/* notes", "cp -r staging/{clean,held} notes", "cp -r staging/h?ld/ notes",
+                        "git mv staging/held notes/held"):
+            with self.subTest(command=command):
+                self.assertIn("a directory holding", self.assertRefused(command, hook=hook))
+        self.admitted("cp -r staging/clean notes", "cp -r staging/clean/. notes", "mv staging/clean notes/c",
+                      "cp staging/clean/notes.md notes", "cp -r staging/{clean,missing} notes",
+                      "cp -r staging/c* notes", "rm -rf staging/held", hook=hook)
+
+    def test_a_tree_past_the_bound_is_admitted_unread(self):
+        # The walk stops at `SOURCE_TREE_ENTRIES`, so a copy's hook call stays bounded.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        top = os.path.join(self.root, "staging", "wide")
+        os.makedirs(top)
+        for name in ("a.md", "b.md", "c.md", ".python-version"):
+            with open(os.path.join(top, name), "w", encoding="utf-8"):
+                pass
+        self.assertEqual("wide/.python-version", module.tree_selector(top, False))
+        self.assertEqual(".python-version", module.tree_selector(top, True))
+        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 2), mock.patch.object(
+                module.os, "walk", lambda *args, **kwargs: iter([(top, [], ["a.md", "b.md", "c.md", ".python-version"])])):
+            self.assertIsNone(module.tree_selector(top, False))
+        self.assertEqual(["a", "b"], module.brace_alternatives("{a,b}"))
+        self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
+        self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
+
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
