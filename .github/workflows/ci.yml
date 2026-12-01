@@ -63,7 +63,7 @@ jobs:
   # before it is a target's: frontend's first whole run of it off Linux failed 132 cases on macOS and 10 on Windows.
   # The gates run on Linux alone, as backend's workflows run them, and Windows adds the comment gate's suite
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
-  # switch, which only Windows has, runs in PowerShell.
+  # switch and the move of TEMP, which only Windows has, run in PowerShell.
   payload-suites:
     strategy:
       fail-fast: false
@@ -75,7 +75,8 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        # Git's bash on Windows, so the one script below serves all three; the Defender switch sets its own.
+        # Git's bash on Windows, so the one script below serves all three; the Defender switch and the move of TEMP
+        # set their own.
         shell: bash
     steps:
       # Depth 2 keeps the merge commit's parents, which the decision compares.
