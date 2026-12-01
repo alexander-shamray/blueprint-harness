@@ -63,24 +63,20 @@ path=$(mktemp -d "$tmproot/secsweep-XXXXXX") ||
   { echo "cannot create a sweep worktree directory under $tmproot" >&2; exit 4; }
 resolved=$(cd "$path" && pwd -P)
 
-# Every refusal from here on takes the directory with it, because the next
-# run's `mktemp` invents a different name and nothing would revisit this one.
-#
-# `rmdir`, never `rm -rf`: rmdir refuses a non-empty directory, so a
-# half-created worktree is left for inspection rather than deleted by a
-# cleanup path.
+# Every refusal from here on takes the directory with it, since the next run's
+# `mktemp` invents another name. `rmdir`, never `rm -rf`: a half-created
+# worktree is left for inspection rather than deleted.
 refuse() {
   echo "$1" >&2
   rmdir "$resolved" 2>/dev/null || true
   exit "$2"
 }
 
-# The shape check is kept though this script made the path, because it is the
-# contract git-worktree-drop.sh depends on, and a check that holds only while
-# the line above is unedited is not a contract. The direct-child test and the
-# basename match are separate because a bash `case` does no pathname
-# expansion: `?` matches `/`, so one pattern over the whole path would pass
-# `$tmproot/secsweep-a/bbbb`.
+# The shape check stays though this script made the path: it is the contract
+# git-worktree-drop.sh depends on (`docs/harness-boundaries.md`,
+# *Normalisation, residuals and the sweeps*). The direct-child test and the
+# basename match are apart because a bash `case` does no pathname expansion,
+# so `?` matches `/`.
 [ "$(dirname "$resolved")" = "$tmproot" ] ||
   refuse "not a direct child of the temp root: $resolved" 2
 case "$(basename "$resolved")" in

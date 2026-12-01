@@ -97,7 +97,9 @@ work that ends with its issue open, which `/ship` step 6 runs.
   last.
 
 A row the helper adds takes the issue's title as its task only when the
-repository owner opened the issue; any other reads `Issue #<n>, not opened
+repository owner opened the issue, or a workflow of the repository opened it
+under a title `gh-issue-owned.sh` admits (`docs/harness-boundaries.md`,
+*Headless dispatched sessions*); any other reads `Issue #<n>, not opened
 by the repository owner`, since the dispatcher reads the list and a
 stranger's title is text it would read as the owner's.
 

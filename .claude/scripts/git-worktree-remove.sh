@@ -50,9 +50,11 @@ state="$common_here/index-refresh"
 # Where the state exists and the name cannot be had, a refresh may hold the
 # tree and nothing can wait on it, so nothing is removed.
 keyed=
+# pick-python.sh's choice, the one rule every launcher takes.
+. "$(dirname "$0")/pick-python.sh"
 if [ -d "$state" ]; then
-  python=python3
-  command -v py >/dev/null 2>&1 && python="py -3.12"
+  pick_python ||
+    { echo "nothing removed: $path; its refresh lock cannot be named with no Python 3.12 or newer" >&2; exit 5; }
   # Only the hex crosses the pipe: Windows writes a path in the ANSI code page,
   # which bash does not read back as the path it passed in.
   key=$($python -I -c '

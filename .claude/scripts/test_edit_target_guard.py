@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import types
 import unicodedata
@@ -19,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import assert_launched_on_the_floor
+from review_helpers import assert_launched_on_the_floor, path_off_the_home
 
 SCRIPTS = Path(__file__).resolve().parent
 HOOK = SCRIPTS.parent / "hooks" / "guard-edit-target.py"
@@ -766,7 +767,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             self.assertIn("what runs at login", self.assertRefused(target))
 
     def test_what_python_starts_with_is_refused(self):
-        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install, in the guards.
         for target in (
             os.path.join(self.HOME, "AppData", "Roaming", "Python", "Python312", "site-packages", "x.pth"),
             os.path.join(self.HOME, "appdata", "roaming", "python", "Python312", "site-packages", "usercustomize.py"),
@@ -784,6 +785,31 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
 
+    def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
+        # A shim or an `sh` put first on PATH is what the hook line and the guard launcher run; the PATH, not a
+        # list, names the directory, and refuses it whole.
+        shims = os.path.join(self.HOME, ".launcher-shims-case")
+        env = {"PATH": os.pathsep.join([shims, path_off_the_home()])}
+        for name in ("python3", "py.exe", "Python.exe", "sh", "notes.md"):
+            with self.subTest(name=name):
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(shims, name), env=env))
+        self.assertAdmitted(os.path.join(shims, "python3"), env={"PATH": path_off_the_home()})
+
+    def test_the_install_this_python_starts_from_is_refused(self):
+        # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere.
+        # Each target with its own prefix: a venv's site-packages is below `prefix`, its standard library `base_prefix`.
+        home = os.path.normcase(os.path.realpath(self.HOME)).rstrip(os.sep) + os.sep
+        targets = [target for target, prefix in (
+            (os.path.join(sysconfig.get_path("purelib"), "x.pth"), sys.prefix),
+            (os.path.join(sysconfig.get_path("stdlib"), "encodings", "x.py"), sys.base_prefix))
+            if os.path.normcase(os.path.realpath(prefix)).startswith(home)]
+        if not targets:
+            print(f"this Python's prefixes, {sys.prefix} and {sys.base_prefix}, are not under the home; the case has "
+                  "no subject here", file=sys.stderr)
+        for target in targets:
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target))
+
     def test_the_user_site_this_python_reads_is_refused(self):
         # Asked of the interpreter rather than written down, so a host whose user site the names miss is red here.
         env = {name: value for name, value in os.environ.items() if name != "PYTHONUSERBASE"}
@@ -797,6 +823,51 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         for name in ("x.pth", "usercustomize.py"):
             with self.subTest(name=name):
                 self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name)))
+
+    def test_what_picks_the_install_the_guards_start_on_is_refused(self):
+        # pyenv's global version, pyenv-win's and the `py` launcher's `py.ini` choose the interpreter, named or not.
+        off = {"PATH": path_off_the_home()}
+        # This guard folds the names only where the home's mount does, so the Windows spelling is Windows' alone.
+        for target in (os.path.join(self.HOME, ".pyenv", "version"),
+                       os.path.join(self.HOME, ".pyenv", "pyenv-win", "version"),
+                       *([os.path.join(self.HOME, "AppData", "Local", "py.ini")] if os.name == "nt" else []),
+                       os.path.join(self.HOME, "appdata", "local", "py.ini")):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target, env=off))
+        self.assertAdmitted(os.path.join(self.HOME, "AppData", "Local", "other.ini"), env=off)
+
+    def test_the_root_of_a_shims_directory_on_path_is_refused_whole(self):
+        # pyenv's shim runs `libexec/pyenv-exec` from the root holding `shims`, which `$PYENV_ROOT` also names.
+        root = os.path.join(self.HOME, ".shim-root-case")
+        env = {"PATH": os.pathsep.join([os.path.join(root, "shims"), path_off_the_home()])}
+        for target in (os.path.join(root, "libexec", "pyenv-exec"), os.path.join(root, "version"),
+                       os.path.join(root, "versions", "3.12.4", "Lib", "os.py")):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target, env=env))
+                self.assertIn("what runs at login", self.assertRefused(
+                    target, env={"PATH": path_off_the_home(), "PYENV_ROOT": root}))
+        self.assertAdmitted(os.path.join(root, "libexec", "pyenv-exec"), env={"PATH": path_off_the_home()})
+
+    def test_what_windows_runs_at_sign_in_is_refused(self):
+        # PowerShell's profiles and autoloaded modules, in Documents or OneDrive's, and the Startup folder.
+        for target in (
+            os.path.join(self.HOME, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+            os.path.join(self.HOME, "Documents", "WindowsPowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "documents", "powershell", "Modules", "m", "m.psm1"),
+            os.path.join(self.HOME, "OneDrive", "Documents", "PowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "OneDrive - Contoso", "Документы", "WindowsPowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs",
+                         "Startup", "evil.lnk"),
+        ):
+            with self.subTest(target=target):
+                self.assertIn("Windows runs at sign-in", self.assertRefused(target))
+        for target in (os.path.join(self.HOME, "Documents", "notes.md"),
+                       os.path.join(self.HOME, "OneDrive", "Documents", "report.md"),
+                       os.path.join(self.HOME, "Documents", "projects", "PowerShell", "x.ps1"),
+                       os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu",
+                                    "Programs", "other.lnk")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target)
 
     def test_git_reads_its_xdg_config_where_the_variable_moves_it(self):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
@@ -836,7 +907,9 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             self.assertIn("what runs at login", self.assertRefused(target))
         self.assertIn("what runs at login", self.assertRefused(
             os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "npmrc")))
-        self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"))
+        # Off a PATH whose npm bin, below the home, is refused whole by the PATH rule rather than this one.
+        self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"),
+                            env={"PATH": path_off_the_home()})
 
     def test_a_link_into_the_keys_is_held(self):
         # A home built here, so the case has its subject on a host whose real home holds no `.ssh`.
@@ -962,6 +1035,10 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                                # Judged by its name alone, which errs towards refusing a file of that name.
                                (os.path.join(self.outside, "npm", "userrc"), "cannot be read"),
                                (os.path.join(self.outside, "NuGet.Config"), "cannot be read"),
+                               # mise's names refuse by their shape, not by a `mise` anywhere in the name.
+                               (os.path.join(self.outside, "mise.local.toml"), "picks the Python"),
+                               (os.path.join(self.outside, ".config", "mise", "conf.d", "a.toml"), "picks the Python"),
+                               (os.path.join(self.outside, "promise.ts"), None),
                                (os.path.join(self.outside, "loot.txt"), None)):
             with self.subTest(target=target):
                 result = subprocess.run(
@@ -1290,6 +1367,60 @@ class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
             with self.subTest(target=target):
                 self.assertIn("loads from a directory above", self.assertRefused(
                     target, tool="Write", project=worktree, cwd=worktree))
+
+
+class AVersionFilePicksNoPythonForTheGuards(GuardCase):
+    """pyenv, uv, asdf and mise read the nearest version file up from where a shim runs, the guard launcher's too."""
+
+    def test_the_name_is_refused_wherever_it_is_written(self):
+        for target in (os.path.join(self.root, ".python-version"),
+                       os.path.join(self.root, "docs", ".python-version"),
+                       os.path.join(self.outside, ".python-version"),
+                       os.path.join(self.outside, ".PYTHON-VERSION"),
+                       # Windows opens the same file through its default stream and with trailing dots or spaces.
+                       os.path.join(self.root, ".python-version::$DATA"),
+                       os.path.join(self.root, ".python-version. "),
+                       os.path.join(self.root, ".python-versions"),
+                       os.path.join(self.outside, ".tool-versions")):
+            with self.subTest(target=target):
+                self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
+        for target in (os.path.join(self.root, "python-version"),
+                       os.path.join(self.root, ".python-version.txt"),
+                       os.path.join(self.root, ".python-version", "x")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target, tool="Write")
+
+    def test_mise_config_is_refused_wherever_it_is_written(self):
+        # mise reads its config from the working directory up: `[tools]` picks the Python, `[env]` what it runs with.
+        for target in (os.path.join(self.root, "mise.toml"),
+                       os.path.join(self.root, "docs", "mise.local.toml"),
+                       os.path.join(self.outside, ".mise.toml"),
+                       os.path.join(self.outside, ".MISE.LOCAL.TOML"),
+                       os.path.join(self.root, ".rtx.toml"),
+                       os.path.join(self.root, ".rtx.local.toml"),
+                       os.path.join(self.root, "mise.dev.toml"),
+                       os.path.join(self.root, "mise.toml::$DATA"),
+                       os.path.join(self.root, "mise.toml. "),
+                       os.path.join(self.root, ".config", "mise.toml"),
+                       os.path.join(self.root, ".config", "mise", "config.toml"),
+                       os.path.join(self.root, ".config", "mise", "conf.d", "python.toml"),
+                       os.path.join(self.root, ".config", "mise. ", "config.toml"),
+                       os.path.join(self.root, ".mise", "config.toml"),
+                       os.path.join(self.root, ".mise", "config.local.toml"),
+                       os.path.join(self.root, "mise", "config.toml"),
+                       os.path.join(self.root, "mise.lock"),
+                       os.path.join(self.root, ".miserc.toml"),
+                       os.path.join(self.root, ".rtx", "config.toml"),
+                       os.path.join(self.root, ".config", "rtx", "config.toml")):
+            with self.subTest(target=target):
+                self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
+        for target in (os.path.join(self.root, "mise.md"),
+                       os.path.join(self.root, "mise-notes.toml"),
+                       os.path.join(self.root, "config.toml"),
+                       os.path.join(self.root, "docs", "mise", "readme.md"),
+                       os.path.join(self.root, ".config", "other.toml")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target, tool="Write")
 
 
 class WhatThisGuardIsNotTheSubjectOf(GuardCase):

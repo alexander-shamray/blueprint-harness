@@ -755,6 +755,18 @@ def _claimed(entries):
             if isinstance(entry, dict) and entry.get("kind") == "sync" and entry.get("status") == "merged-claimed"]
 
 
+# One line `main-red-open.sh` prints per open issue; a line shaped otherwise names no issue a group could answer.
+RED_LINE = re.compile(r"main is red: #(\d+) \S+")
+
+
+def answers_red(group, red):
+    """Whether `group` is the fix for a red `main`: one `main is red` issue is open and it is all the group holds.
+    Two open are two answers, and `/ship` step 6 lands one over neither; a row beside it would land under the
+    exemption that issue's run holds (docs/commands/dispatch.md, *A red main*)."""
+    found = [RED_LINE.fullmatch(text) for text in red]
+    return len(found) == 1 and found[0] is not None and _own_issues(group) == {int(found[0].group(1))}
+
+
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -782,8 +794,9 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
         raise Refusal(f"{gid} is not launched: {NOT_OWNERS}: {', '.join(held_rows)}")
     # A resumed night launches a group an earlier `wake` named before `main` turned red, and its executor would spend
     # its session to stop at `/ship` step 6 on that issue; so the read is made here again, as `sync-launch` makes it.
+    # A group whose only issue is the one open is the exception, as its executor's step 6 is.
     red = red_source()
-    if red:
+    if red and not answers_red(group, red):
         raise Refusal(f"{gid} is not launched: {'; '.join(red)}")
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
     # A group sent back and launched again starts afresh, as its move did: its state no longer names the earlier
@@ -894,8 +907,22 @@ def run_session(root, run, gid):
     directory = run_dir(root, run)
     state = load_state(directory)
     entry = _entry(state, gid)
-    if entry.get("status") not in ACTIVE:
-        raise Refusal(f"{gid} is {entry.get('status') or 'not launched'}, not waiting for an executor")
+    status = entry.get("status")
+    if status not in ACTIVE:
+        raise Refusal(f"{gid} is {status or 'not launched'}, not waiting for an executor")
+    # `_launch` removes the pid file first, so a second `run` would orphan a live executor and start another in its
+    # worktree; and a held group would be launched straight back into its hold, which `resume` lifts for an account
+    # and the reset ends for a week. A pid file that cannot be read is `_launch`'s to clear, as before.
+    try:
+        pid = _pid(directory, gid)
+    except Refusal:
+        pid = None
+    if pid is not None and alive(pid):
+        raise Refusal(f"{gid}'s executor is still running")
+    if status == "account":
+        raise Refusal(f"{gid} is held on the account until `resume` lifts it")
+    if status == "week" and not _week_passed(entry, now()):
+        raise Refusal(f"{gid} is held until the week resets, {entry.get('resets_at') or 'at an unknown time'}")
     marker = directory / f"{gid}.refused.json"
     try:
         marker.unlink(missing_ok=True)
@@ -1591,10 +1618,19 @@ def _unreviewed(entry, result, crashes):
 def _unrecorded(directory, state, gid, entry, line):
     """A `run` that exited refused and left neither a marker from this launch nor a session record not yet read.
 
-    With no pid file it launched nothing and could not write its marker; with one, an executor ran and its record
-    was not written. _launch removes an earlier pid file first, and one a refusal left is read as the latter.
-    """
+    An `account` hold, or `run`'s refusal on a `week` one, reached no _launch, so it keeps its hold unread. Else, no
+    pid file means it launched nothing and could not write its marker; one means an executor ran unrecorded, which
+    is how a pid file a refusal left is read, since _launch removes an earlier one first."""
     why = one_line(line, 200) if isinstance(line, str) and line.strip() else "no reason given"
+    status = entry.get("status")
+    # Neither hold below reached `_launch`, so its pid file is an earlier session's and is not read.
+    if status == "account":
+        # The group keeps its slot and its hold, and the line names the hold as a session that ended on it would.
+        return [f"{gid}: account - run refused, the hold stands: {why}", "transcript: not found"]
+    if status == "week" and f"{gid} is held until the week resets" in why:
+        # A reset that passed after `run` looked frees the group for another `run`, which the runbook starts.
+        decision = "relaunch" if _week_passed(entry, now()) else "week"
+        return [f"{gid}: {decision} - run refused on the week's hold: {why}", "transcript: not found"]
     path = Path(directory) / f"{gid}.pid"
     pid = _pid(directory, gid)
     if pid is not None and alive(pid):
@@ -2036,10 +2072,16 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed)
     if chosen:
-        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue.
+        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a
+        # group whose only issue it is, which is then the one thing this wake may launch.
         red = red_source()
         if red:
-            return out + red + ["launch: none"]
+            fixes = [g for g in candidates if answers_red(g, red)]
+            chosen = pick(fixes + running, ready_map, claims, [g.id for g in running], taken, slots, lifted,
+                          resumed) if fixes else []
+            if not chosen:
+                return out + red + ["launch: none"]
+            out += red
         named = {gid: lifted[gid] for gid in chosen if gid in lifted}
         # The report names what the flag released, so it is recorded from the one read that launched it.
         _note_released(directory, named)

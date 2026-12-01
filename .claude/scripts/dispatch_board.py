@@ -825,6 +825,8 @@ PAUSED_RESUME = "the paused label is removed"
 CALLER_CELLS = ("wave", "group", "task", "depends", "model", "conflicts", "why", "resume")
 # Set in a /dispatch executor's environment: the dispatcher is the list's one writer while it runs.
 DISPATCHED = "HARNESS_DISPATCHED"
+# The `tasks` actions that take --run, every one refused under DISPATCHED.
+RUN_ACTIONS = ("move", "done", "back", "place", "rewrite")
 
 
 def issues_from(data):
@@ -892,8 +894,9 @@ def _fresh_group(tasks):
 
 def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     """The cells of `issue`'s row in `section`: the caller's first, then what the row had in Remaining or Tracking,
-    then what the issue says. A row nobody placed waits as unplaced, and a `question` as OWNER. A title the owner did
-    not write never reaches the list, which the dispatcher reads: the cell says whose it is instead."""
+    then what the issue says. A row nobody placed waits as unplaced, and a `question` as OWNER. A title neither the
+    owner nor an admitted workflow wrote never reaches the list, which the dispatcher reads: the cell says whose it is
+    instead."""
     labels = ", ".join(issue.labels) or "none"
     title = _title_cell(issue.title) if issue.number in owned else f"Issue #{issue.number}, {NOT_OWNERS}"
     task = cells.get("task") or (old.cells[TASK_AT[old.section]] if old else title)
@@ -963,7 +966,8 @@ def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset()):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
     `issues` is every issue, open and closed; `merged(branch)` says whether a branch's pull request merged; `owned`
-    the issues the repository owner opened, whose titles alone a new row may carry."""
+    the issues `gh-issue-owned.sh` names, the owner's and admitted workflows', whose titles alone a new row may
+    carry."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
@@ -1132,7 +1136,7 @@ def _whole_list(args, path, issues_source, merged_source, owned_source):
 def _day_command(args, issues_source, merged_source, owned_source):
     # The settings base grants every session these prefixes, so the run-less forms write only the list the config
     # names. The same `done`, `back`, `place` and `rewrite` prefixes reach the --run forms, which refuse without the
-    # run's state.json.
+    # run's state.json, and refuse under the executor's mark in `main`.
     if getattr(args, "tasks", None) or args.root != ".":
         raise Refusal(f"tasks {args.action} without --run writes only the list .harness/config.json names; "
                       "it takes no --tasks or --root")
@@ -1180,26 +1184,24 @@ def _day_command(args, issues_source, merged_source, owned_source):
     # What `start` took out of Remaining, kept beside the list so `back` puts the whole row back, cells and all.
     saved = path.with_name(f"{path.stem}.started") / f"{number}.md"
     if args.action == "start":
-        took = []
+        try:
+            saved.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise Refusal(f"could not make {saved.parent}: {error}") from None
+        took = [None]
 
         def edit(text):
-            result, line = start_issue(text, number, args.branch, args.worktree, args.what)
-            if line is not None:
-                try:
-                    saved.parent.mkdir(parents=True, exist_ok=True)
-                except OSError as error:
-                    raise Refusal(f"could not make {saved.parent}: {error}") from None
-                _write(saved, line)
-                took.append(line)
+            result, took[0] = start_issue(text, number, args.branch, args.worktree, args.what)
             return result
-        try:
-            wrote = _swap(path, edit)
-        except Refusal:
-            # The list was not written, so a row saved on the way would name a start that never happened.
-            if took:
-                with contextlib.suppress(OSError):
-                    saved.unlink()
-            raise
+        # The row is saved only once the list holds this start: a session that loses the race to another branch
+        # refuses inside `_swap`, and a file it wrote or removed on the way would be the winner's only copy.
+        wrote = _swap(path, edit)
+        if wrote and took[0] is not None:
+            try:
+                _write(saved, took[0])
+            except Refusal as error:
+                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will refuse "
+                              f"it: {error}") from None
         print(f"started #{number}" if wrote else f"#{number} is already in progress on {args.branch}; nothing written")
         return
     if args.action == "state":
@@ -1713,7 +1715,8 @@ def pr_merged(root, branch):
 
 
 def owned_issues(root):
-    """The issues the repository owner opened, which a failed read leaves refused rather than empty or assumed."""
+    """The issues the repository owner opened, and those an admitted workflow opened, as `gh-issue-owned.sh` names
+    them; a failed read leaves them refused rather than empty or assumed."""
     try:
         data = json.loads(helper(root, "gh-issue-owned.sh"))
     except ValueError:
@@ -1755,8 +1758,7 @@ def _run_less_place(args):
     args.wave, args.group, args.issue = int(args.spec[0]), args.spec[1], int(args.spec[2])
 
 
-def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
-         red_source=None, issues_source=None, merged_source=None):
+def _parser():
     import dispatch_run
     parser = argparse.ArgumentParser(prog="dispatch_board.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1783,7 +1785,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             _cell_options(s)
     for action in ("init", "reconcile"):
         actions.add_parser(action)
-    for action in ("move", "done", "back", "place", "rewrite"):
+    for action in RUN_ACTIONS:
         s = actions.add_parser(action)
         s.add_argument("--tasks", required=action not in day)
         s.add_argument("--run", required=action not in day)
@@ -1804,7 +1806,13 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     # The task actions resolve their run under the root too, so each takes it after its own name.
     for command in [c for name, c in sub.choices.items() if name != "tasks"] + list(actions.choices.values()):
         command.add_argument("--root", default=".")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
+         red_source=None, issues_source=None, merged_source=None):
+    import dispatch_run
+    args = _parser().parse_args(argv)
     if args.command == "tasks" and args.action in ("done", "back") and args.run is None:
         args.issue, args.group = args.group, None
     root = args.root

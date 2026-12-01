@@ -69,18 +69,8 @@ def alternate_alphabet(path):
 def case_insensitive(path):
     """Whether `path`'s filesystem resolves a differently-cased spelling to it.
 
-    `os.path.normcase` folds case on Windows alone, which is a statement about
-    the platform where what matters is the filesystem: macOS mounts APFS
-    case-insensitively by default, and a Linux mount can be too, so a
-    comparison built on `normcase` would place a differently-cased target under
-    no anchor — the branch that admits.
-
-    A component is case-flipped and both spellings are `stat`ed; one device
-    and inode under two spellings is the answer. Every component is tried,
-    deepest first, because a last component with nothing to flip
-    (`/Users/me/123`) would leave the answer to the platform default. A path
-    with no cased component anywhere cannot arise under a root that holds a
-    `.git`.
+    A component is case-flipped, deepest first, and both spellings are
+    `stat`ed (`docs/harness-boundaries.md`, *Edit guard path resolution*).
     """
     normalised = os.path.normpath(path)
     parts = normalised.split(os.sep)
@@ -101,13 +91,8 @@ def case_insensitive(path):
 def form_insensitive(path):
     """Whether the filesystem resolves NFC and NFD spellings to one file.
 
-    The twin of `case_insensitive`: on a normalisation-sensitive filesystem,
-    ext4 among them, a composed name and its decomposed sibling are two
-    directories that can coexist, so composing unconditionally would let a link
-    into the sibling compare equal to a path inside the checkout. Where no
-    component has a distinct alternate form the answer is `False` by
-    construction: a path that re-normalises to itself has no
-    differently-normalised spelling to be confused with.
+    The twin of `case_insensitive`; why composing is not unconditional:
+    `docs/harness-boundaries.md`, *Normalisation, residuals and the sweeps*.
     """
     normalised = os.path.normpath(path)
     parts = normalised.split(os.sep)
@@ -135,10 +120,8 @@ def traits_of(path):
 def key(path, traits):
     """One comparable spelling of `path`, under its filesystem's equivalences.
 
-    Both halves are asked of the mount rather than assumed, because folding
-    nothing on a case-insensitive volume lets a differently-cased prefix match
-    no anchor, and folding normalisation everywhere collapses two coexisting
-    names into one.
+    Both halves are asked of the mount, not assumed:
+    `docs/harness-boundaries.md`, *Normalisation, residuals and the sweeps*.
     """
     folded, composed = traits
     spelling = os.path.normcase(os.path.normpath(path))
@@ -177,15 +160,8 @@ def below(child, parent):
 def checkout_root(path):
     """The nearest ancestor of `path` holding a `.git`, or `None`.
 
-    An anchor has to be a checkout root rather than any directory the session
-    stands in, because an anchor excuses the one link traversal on its own
-    prefix: an anchor at `<checkout>/docs/tree`, where `tree` links into
-    `.claude/scripts`, would make the spelling `docs/tree/helper.sh` and its
-    resolution `.claude/scripts/helper.sh` agree.
-
-    Walked lexically from the spelling, so `<checkout>/docs/tree` walks up to
-    `<checkout>`, where the `.git` is. A worktree's `.git` is a file rather
-    than a directory, so this asks whether the entry exists at all.
+    A worktree's `.git` is a file, so any entry counts; why an anchor is a root:
+    `docs/harness-boundaries.md`, *Edit guard path resolution*.
     """
     current = os.path.abspath(path)
     while True:
@@ -350,8 +326,9 @@ def home_offence(spelled, lexical, resolved, cwd=None):
             if place == "login":
                 return (
                     f"guard-edit-target: {spelled} resolves to {resolved}, "
-                    "a key, a shell profile, git's or npm's own configuration or what "
-                    "Python starts with, below the home: what runs at login, under every session, which "
+                    "a key, a shell profile, git's or npm's own configuration, what "
+                    "Python starts with or picks, or what Windows runs at sign-in, below the home: what runs at "
+                    "login, under every session, which "
                     "no checkout's rules own (docs/harness-boundaries.md)."
                 )
             if place == "control":
@@ -391,20 +368,8 @@ def home_offence(spelled, lexical, resolved, cwd=None):
 def anchors(event):
     """The checkouts this guard is standing in: spelling, resolution, traits.
 
-    Three sources, because no one of them is right in every session:
-    `CLAUDE_PROJECT_DIR` is what the harness sets; the event's `cwd` is where
-    the session is, which differs once `/branch` moves it into a sibling
-    worktree; and this file's own location is the checkout that owns the
-    guard. The first and last are roots by construction; `cwd` is walked up to
-    its checkout root and dropped when it has none (`checkout_root`).
-
-    Each keeps its spelling and its resolution, because the judgement below
-    compares the two, and an anchor reached through a link would otherwise make
-    every edit under it look like the thing this file refuses.
-
-    Adding an anchor can only narrow this guard, because every anchor
-    containing the target must agree; that is what makes an
-    environment-supplied `CLAUDE_PROJECT_DIR` safe to trust.
+    `CLAUDE_PROJECT_DIR`, the event's `cwd` and this file's checkout; why
+    all must agree: `docs/harness-boundaries.md`, *Edit guard path resolution*.
     """
     here = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
@@ -533,6 +498,26 @@ def target_offence(event, spelled):
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )
 
+    # pyenv, uv, asdf and mise read the nearest version file or mise config up from where a shim runs; unreadable,
+    # the names, mise's own config names and a `.mise` or `.config/mise` tree, or its `rtx` form, refuse.
+    try:
+        selector = git_guard().version_selector((lexical, resolved))
+    except (OSError, ValueError, TypeError, AttributeError):
+        selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() in (
+            ".python-version", ".python-versions", ".tool-versions")
+            or re.fullmatch(r"\.?(mise|rtx)(rc)?(\..+)?\.(toml|lock)",
+                            os.path.basename(place).split(":")[0].rstrip(". ").lower())
+            or re.search(r"[\\/](\.mise|\.rtx|\.config[\\/]+(mise|rtx))[. ]*(:[^\\/]*)?([\\/]|$)", place.lower())
+            for place in (lexical, resolved))
+    if selector:
+        return (
+            f"guard-edit-target: {spelled} is a version file or mise config "
+            "such as `.python-version` or `mise.toml`, which picks the Python that pyenv, uv, asdf or "
+            "mise start from its directory down, the guards' own among them, "
+            "and no deny names it. Hand it to the owner "
+            "(docs/harness-boundaries.md, *The edit-target guard*)."
+        )
+
     # A rule anchored at the session's root misses a worktree it has not entered,
     # so the target's denies judge it, and it becomes an anchor so that a link
     # inside it is judged. The one the session stands in is the project.
@@ -582,15 +567,11 @@ def target_offence(event, spelled):
         expected = os.path.normpath(
             os.path.join(real_root, below(lexical, base)))
 
-        # The traits are measured at the root and a child can disagree: Windows
-        # sets case sensitivity per directory (`fsutil file
-        # setCaseSensitiveInfo`), and a mount below the root can differ
-        # outright, so `docs/Sub/x.md`, a junction beside a real `docs/sub/`, is
-        # two files the anchor's folding calls one. Where the two agree only
-        # because of an equivalence, `samefile` asks the filesystem, which is
-        # safe here because it compares two concrete paths rather than deciding
-        # what counts as a root. When either does not exist yet — the ordinary
-        # case for `Write` — the folded verdict stands, which is the residual.
+        # The traits are the root's and a child can disagree, so where the two
+        # agree only through an equivalence `samefile` asks the filesystem;
+        # when either does not exist yet the folded verdict stands, the
+        # residual (`docs/harness-boundaries.md`, *Normalisation, residuals
+        # and the sweeps*).
         if (same(resolved, expected, traits)
                 and os.path.normpath(resolved) != os.path.normpath(expected)):
             try:
