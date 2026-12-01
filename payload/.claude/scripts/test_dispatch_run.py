@@ -491,7 +491,7 @@ class LaunchTests(InRoot):
         self.move("S1")
         listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
         argv = ["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE]
-        # S1 holds #1683 beside it, which would land under the exemption #1682's run holds.
+        # S1 holds a second row beside the red issue, which would land under the exemption the issue's run holds.
         with mock.patch.object(dr, "git", lambda root, *args: listed):
             out = run_cli(argv, red_source=lambda: ["main is red: #1682 u1"])
         self.assertIn("refused: S1 is not launched: main is red: #1682 u1", out)
@@ -1822,7 +1822,7 @@ class WakeTests(InRoot):
     def test_the_group_holding_the_one_red_issue_is_all_a_red_main_launches(self):
         red = ["main is red: #1681 u1"]
         self.assertEqual([*red, "launch: S3"], self.wake(red_source=lambda: red)[-2:])
-        # S1 holds #1683 beside #1682, so it is no fix and nothing launches.
+        # S1 holds a second row beside the red issue, so it is no fix and nothing launches.
         beside = ["main is red: #1682 u1"]
         self.assertEqual([*beside, "launch: none"], self.wake(red_source=lambda: beside)[-2:])
         # Two open: landing on one goes over the other, so nothing launches.
