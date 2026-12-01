@@ -259,6 +259,10 @@ HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roamin
 # interpreter the guard launcher does not start, and a per-user Windows install's site-packages in the guards too.
 HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
                      ("appdata", "local", "programs", "python"))
+# The names the guard launcher runs from PATH, as a shim may be put first there: `~/.pyenv/shims`, `~/.local/bin` or
+# Windows' app execution aliases. The installs and directories themselves are asked of this interpreter and this
+# PATH by `derived_python_trees`, since no list of pyenv's, conda's and uv's layouts is complete (#731).
+LAUNCHER_NAMES = ("py", "py.exe", "python", "python.exe", "python3", "python3.exe")
 # npm reads its user config from this variable in place of `~/.npmrc`; `npm_userconfig` reads it in any case.
 NPM_USERCONFIG_VARIABLES = ("NPM_CONFIG_USERCONFIG", "npm_config_userconfig")
 # Beside `~/.claude` rather than in it: Claude Code's user state, whose MCP servers
@@ -300,7 +304,37 @@ def python_tree(parts, whole=False):
     """Whether `parts` below the home is in a tree Python's startup reads; `whole` counts a directory holding one."""
     folded = [part.lower() for part in parts]
     return any((whole or len(folded) >= len(tree)) and all(
-        fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree)) for tree in HOME_PYTHON_TREES)
+        fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree))
+        for tree in HOME_PYTHON_TREES + derived_python_trees())
+
+
+@functools.lru_cache(maxsize=None)
+def derived_python_trees():
+    """The trees below a home this guard's interpreter starts from, and its launcher's names in PATH's directories.
+
+    The interpreter's own prefixes, a venv's and its base's, hold the standard library and the site-packages it reads,
+    whatever `-S` and `PYTHONNOUSERSITE` say of the latter. Folded and escaped as `python_tree` matches them, counted
+    off `HOME` and the process's own home as `home_target` counts; a prefix that is the home itself names nothing.
+    """
+    homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
+             for root in (os.path.abspath(home), os.path.realpath(home))}
+    places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
+        "prefix", "exec_prefix", "base_prefix", "base_exec_prefix")} if prefix]
+    places += [(entry, LAUNCHER_NAMES) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    trees = set()
+    for place, names in places:
+        for spelled in {os.path.abspath(place), os.path.realpath(place)}:
+            for home in homes:
+                folded, base = os.path.normcase(spelled).lower(), os.path.normcase(home).lower()
+                if not beneath(folded, base):
+                    continue
+                depth = len([part for part in re.split(r"[\\/]+", os.path.normpath(home)) if part])
+                parts = tuple(re.sub(r"([*?[])", r"[\1]", part.lower())
+                              for part in re.split(r"[\\/]+", os.path.normpath(spelled)) if part)[depth:]
+                trees.update(parts + (name,) for name in names)
+                if parts and not names:
+                    trees.add(parts)
+    return tuple(sorted(trees))
 
 
 def moved_file(value, tail, path, cwd=None, whole=False):

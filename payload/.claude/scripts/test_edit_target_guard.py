@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import types
 import unicodedata
@@ -783,6 +784,28 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                        os.path.join(self.HOME, "projects", "Library", "Python", "x.pth")):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
+
+    def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
+        # A shim put first on PATH is what the guard launcher runs; the PATH, not a list, names the directory (#731).
+        shims = os.path.join(self.HOME, ".launcher-shims-case")
+        env = {"PATH": os.pathsep.join([shims, os.environ.get("PATH", "")])}
+        for name in ("python3", "py.exe", "Python.exe"):
+            with self.subTest(name=name):
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(shims, name), env=env))
+        self.assertAdmitted(os.path.join(shims, "notes.md"), env=env)
+        self.assertAdmitted(os.path.join(shims, "python3"))
+
+    def test_the_install_this_python_starts_from_is_refused(self):
+        # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere (#731).
+        home = os.path.normcase(os.path.realpath(self.HOME))
+        if not os.path.normcase(os.path.realpath(sys.prefix)).startswith(home.rstrip(os.sep) + os.sep):
+            print(f"this Python's prefix, {sys.prefix}, is not under the home; the case has no subject here",
+                  file=sys.stderr)
+            return
+        site = sysconfig.get_path("purelib")
+        for target in (os.path.join(site, "x.pth"), os.path.join(sysconfig.get_path("stdlib"), "encodings", "x.py")):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target))
 
     def test_the_user_site_this_python_reads_is_refused(self):
         # Asked of the interpreter rather than written down, so a host whose user site the names miss is red here.
