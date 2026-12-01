@@ -498,8 +498,9 @@ checks pass whenever it does not recur, so a night can land a revert of a pull
 request that did not turn `main` red. The issue opens only once the workflow's
 own rerun was red too, or could not run, which most flakes do not reach, and
 the revert is itself undone with `git-revert-pr.sh`; telling a flake from a
-breakage needs the rerun the dispatcher holds no grant for. The merge bar is the pull request's required checks,
-since none can show a green `main` behind it, and `verify` reads the merge from
+breakage needs the rerun the dispatcher holds no grant for. The merge bar is
+the pull request's required checks, since none can show a green `main` behind
+it, and `verify` reads the merge from
 GitHub as it does for every group. Its pull request closes the issue on merge,
 since `/pr` writes `Closes`, before `main`'s push run has said green, so the
 next `wake` may launch the held groups on a `main` the fix has not yet proved.
