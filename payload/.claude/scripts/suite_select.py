@@ -58,6 +58,9 @@ PAYLOAD_TREE_READERS = (
     (".claude/scripts/**", ("test_pr_helpers.NoHelperNeedsBash4",)),
     (".claude/hooks/**", ("test_pr_helpers.NoHelperNeedsBash4",)),
     (".claude/skills/**", ("test_pr_helpers.NoHelperNeedsBash4",)),
+    (".claude/**/*.sh", ("test_pick_python.NoOtherCopy",)),
+    (".claude/**/*.ps1", ("test_pick_python.NoOtherCopy",)),
+    (".claude/**/cbx", ("test_pick_python.NoOtherCopy",)),
     (".claude/skills/codebase-index/**/*.md", ("test_cbx.CbxWrapper", "test_index_query_hint.TheSkillAgrees",
                                                "test_index_skill_examples")),
 )
