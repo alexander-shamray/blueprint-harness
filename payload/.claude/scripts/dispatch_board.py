@@ -892,8 +892,9 @@ def _fresh_group(tasks):
 
 def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     """The cells of `issue`'s row in `section`: the caller's first, then what the row had in Remaining or Tracking,
-    then what the issue says. A row nobody placed waits as unplaced, and a `question` as OWNER. A title the owner did
-    not write never reaches the list, which the dispatcher reads: the cell says whose it is instead."""
+    then what the issue says. A row nobody placed waits as unplaced, and a `question` as OWNER. A title neither the
+    owner nor an admitted workflow wrote never reaches the list, which the dispatcher reads: the cell says whose it is
+    instead."""
     labels = ", ".join(issue.labels) or "none"
     title = _title_cell(issue.title) if issue.number in owned else f"Issue #{issue.number}, {NOT_OWNERS}"
     task = cells.get("task") or (old.cells[TASK_AT[old.section]] if old else title)
@@ -963,7 +964,8 @@ def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset()):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
     `issues` is every issue, open and closed; `merged(branch)` says whether a branch's pull request merged; `owned`
-    the issues the repository owner opened, whose titles alone a new row may carry."""
+    the issues `gh-issue-owned.sh` names, the owner's and admitted workflows', whose titles alone a new row may
+    carry."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
@@ -1711,7 +1713,8 @@ def pr_merged(root, branch):
 
 
 def owned_issues(root):
-    """The issues the repository owner opened, which a failed read leaves refused rather than empty or assumed."""
+    """The issues the repository owner opened, and those an admitted workflow opened, as `gh-issue-owned.sh` names
+    them; a failed read leaves them refused rather than empty or assumed."""
     try:
         data = json.loads(helper(root, "gh-issue-owned.sh"))
     except ValueError:
