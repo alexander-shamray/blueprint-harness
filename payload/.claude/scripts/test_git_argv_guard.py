@@ -3893,6 +3893,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         hook = self.hook_denying()
         for command in ("cp stage/* notes/", "cp stage/*.toml notes/", "mv stage/?ise.toml notes/",
                         "cp stage/[[:alpha:]]ise.toml notes/", "cp stage/{x,m}ise.toml notes/",
+                        "cp stage/[[:alpha:][:digit:]]ise.toml notes/", "cp stage/[![:digit:]]ise.toml notes/",
+                        "cp stage/[]x[:alpha:]]ise.toml notes/",
                         "cp -t notes/ stage/*", "echo x > held/*.toml", "echo x | tee held/*",
                         "echo x > tooled/*/config.toml", "sed -i s/a/b/ held/*"):
             with self.subTest(command=command):
