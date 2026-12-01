@@ -85,7 +85,7 @@ class TheCopies(unittest.TestCase):
     def test_run_guard_probes_in_the_same_order_against_the_same_floor(self):
         text = RUN_GUARD.read_text(encoding="utf-8")
         self.assertIn(f"probe='import sys; {FLOOR}'", text)
-        # Each with `-S`, which no other launcher's copy takes: a guard's start reads no site directory (#731).
+        # Each with `-S`, which no other launcher's copy takes: a guard's start reads no site directory.
         probed = re.findall(r'^if command -v \S+ >/dev/null 2>&1 && (.+?) -S -c "\$probe"', text, re.M)
         self.assertEqual(ORDER, probed)
 
