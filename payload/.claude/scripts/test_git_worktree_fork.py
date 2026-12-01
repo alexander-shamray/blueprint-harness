@@ -166,7 +166,8 @@ class ForkShape(unittest.TestCase):
                              WHERE=f"{root}/checkout", FORK=str(FORK), SHIM=bash_path(shim))
 
     def test_the_approval_is_copied_under_the_python_the_shared_rule_chooses(self):
-        # A blind `py -3.12`, on a host with no 3.12 behind `py` or a 3.13 `python3` alone, copied nothing.
+        # A `py` with no 3.12 copied nothing under a blind `py -3.12`,
+        # nor did a 3.13 `python3` beside a `py` that runs none.
         for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
             with self.subTest(chosen=chosen):
                 root = self.fixture()

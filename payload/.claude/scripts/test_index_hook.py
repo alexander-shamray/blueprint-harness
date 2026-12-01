@@ -120,7 +120,8 @@ class TheLauncher(unittest.TestCase):
                 self.assertIn(f"{hook} did not run (exit 2 under python3)", out["additionalContext"])
 
     def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
-        # `py` with no 3.12 behind it, or only a 3.13 `python3`, ran neither hook under a blind `py -3.12`.
+        # A `py` with no 3.12 ran neither hook under a blind `py -3.12`,
+        # nor did a 3.13 `python3` beside a `py` that runs none.
         for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
             for (event, hook) in WIRED:
                 with self.subTest(chosen=chosen, event=event, hook=hook):
