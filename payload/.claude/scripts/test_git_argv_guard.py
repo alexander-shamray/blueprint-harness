@@ -4021,7 +4021,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         self.admitted("echo x > python-version", "echo x > .python-version.txt", "cat .python-version",
-                      "rm -rf notes/*", "cp /tmp/{a,b} notes", "cp /tmp/x/*.md notes", hook=self.hook_denying())
+                      "rm -rf notes/*", "cp /tmp/{a,b} notes", "cp /tmp/x/*.md notes",
+                      # Into a file only the destination's name lands, and it is not a version file.
+                      "cp .python-version .python-version.bak", "cp .python-version /tmp/pv.txt",
+                      hook=self.hook_denying())
 
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")
