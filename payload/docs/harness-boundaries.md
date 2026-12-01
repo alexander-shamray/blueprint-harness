@@ -1537,6 +1537,122 @@ memory (`docs/harness/pitfalls.md` holds the traps no guard can see). The
 refusal of a heredoc handed to a shell names the same kind of remedy: a
 script's input goes through `< <path>`, written with `Write`.
 
+**Why the hook is shaped as it is.** The deny list's `--output` spelling is one
+case of a general limit: a permission rule matches the typed string and the
+shell executes an argv. The push half of the hook is an allow-list, because a
+deny-list of dangerous spellings trails git's grammar —
+`--force-with-lease=<ref>`, the abbreviation `--for`, the bundle `-fv`, `--all`
+and `--mirror` with no refspec to inspect, a wildcard destination that includes
+`main`, and `git push origin HEAD`, which names no destination, each walk past
+one — so a push is refused unless one remote, one refspec that names a
+destination and options from a fixed set are all recognised. What a
+value-taking flag is depends on the subcommand (`-m` takes a value for `commit`
+and none for `log`), so the map is consulted per subcommand and skips nothing
+by default: not skipping costs a false positive, skipping wrongly a bypass, and
+the map is load-bearing for false positives only. The hook answers with the
+deny JSON at exit 0 rather than exit 2, because the JSON carries a reason the
+caller can read and a guard that refuses without saying why gets worked around
+rather than fixed. A `-c` after `commit` and a `-c` before the subcommand are
+told apart by where they stand, since refusing the first would break an
+ordinary commit. Git accepts any unambiguous abbreviation of a long option
+(`git fetch --upl=<cmd>` runs the command), so the forbidden-flag test runs
+both ways, the element starting with a flag and a flag starting with the
+element, and an abbreviation of something harmless that prefixes one is refused
+too, which is the direction to be wrong in.
+
+**The parser reads a command in the order bash does.** A heredoc body is data
+the shell hands to a command, so it is removed before anything tokenises, and
+in one pass of the quote scanner that opener, body and closing line share:
+feeding spans back between whole passes recovers one body per pass, which is
+quadratic, and a timeout fails open. An opener counts only in executable
+position, so `git status # <<EOF` does not delete the next line. A delimiter is
+a shell word read as bash reads it: `<<E"OF"`, `<<'EOF'` and `<<\EOF` name
+`EOF` and take their bodies verbatim, only a wholly bare `<<EOF` expands, a
+newline after `<<` is not a heredoc, and a delimiter read short or long shifts
+the body over a command line. One this file cannot read exactly, an ANSI-C
+fragment with an escape it does not decode or a locale-quoted one, opens no
+body, so the following lines are judged as commands and a delimiter read too
+long cannot swallow them. A reading that rewrites expansions skips a quoted
+body, where a `${x:-EOF}` line would otherwise become an early terminator, and
+does not skip an unquoted one, where bash expands and removes a line
+continuation too. The same scan reads the order of the passes: heredoc bodies
+and comments go once, ahead of both paths, because each is data on every path;
+redirections go outermost, because one inside a body or a comment is not
+performed; and continuations join after comments, because a backslash ending a
+comment continues nothing.
+
+**One model of quoting, and one parse of a word.** Every scanner reads quotes,
+comments and escapes through `quote_states`, because a copy that misses a form,
+`$'…'` for one, leaves its pass a quote out of step and `$( )`, `${x:-push}`, a
+continuation or a nested substitution then walks past the pass meant to catch
+it. Where a scanner must know where an escape sits it keeps its own backslash
+branch: a continuation join deletes the pair and an expansion rewrite copies it
+through. A substitution body is re-parsed as a fresh command line, so the
+closer of `$(`, and of Bash 5.3's `${ cmd; }` and `${| cmd; }`, is found over
+the body alone, with quotes tracked: absolute positions would mark the whole of
+`"$(printf x)"` as double-quoted, and a raw paren count closes
+`"$(printf ')'; git push origin +HEAD:main)"` at the quoted one. The function
+substitution is closed whether or not the host's bash supports it, because an
+exemption resting on a version expires silently. A process substitution is
+extracted as a command wherever bash performs it, including where the
+redirection strip would consume it as a target, and not in a heredoc body,
+which performs no process substitution. A redirection is removed whole, target
+included, so what remains is the argv bash passes: the descriptor in
+`2>&1` is bash's own token and `shlex` would otherwise count it as a refspec,
+while one in `echo foo2>x` is part of the word. The strip and `stdin_scripts`
+share one parse of a word, because two disagree: ending a here-string at the
+first metacharacter yields `$` as the script of
+`bash <<<$(printf 'git push origin +HEAD:main')`. A substitution is part of
+the word, an unbalanced opener stops it, and a word never begins at `(`,
+since `echo <(git push …)` is a process substitution that runs. An unquoted
+newline becomes `;` before tokenising, because `shlex` reads it as whitespace
+and every line of a script would join the run before it, so a push after an
+`echo` would be exempt as data.
+
+**Readings of an expansion are bounded by what is written.** The special
+parameters `$@`, `$*` and `$!` are empty in the shell the commands run in, so
+`git $@push …` closes up into the push; `$#`, `$?`, `$$`, `$-` and `$0` expand
+to something and cannot join two words. An expansion is deleted only where it
+is glued into a word, whose boundary is whitespace, a metacharacter or the end
+of the string and never a quote (`git $x'push' …` runs the push):
+`git push origin $BRANCH` is traffic written here, and deleting a whole word
+would refuse it for naming no destination. A command substitution is deleted
+rather than tokenised, because one that prints nothing joins the words around
+it while `shlex` emits its parentheses and ends the run there, and both
+readings are judged. A `$'…'` or `$"…"` has no rule in `shlex`, so `$'git'`
+would tokenise as `$git` and skip every check; the escapes are decoded rather
+than refused so that `grep -n $'\t' file` passes, and the list of known escapes
+only sizes the honest traffic admitted, because an unknown one refuses. Neither
+form is a quoting form inside double quotes, and its closer is escape-aware so
+that `$"\"'"` is not read as opening a single quote.
+
+**What feeds a shell, and what is data.** A heredoc belongs to the run that
+opens it and its bytes to whatever is downstream of the pipe, so `||` ends the
+walk to a shell and a `)` is stepped over. A pipe is not an adjacency, since a
+printer writes into a shell through any number of stages, so runs are grouped
+by pipeline. The join of a printer's argv is not the bytes it writes, and where
+the two differ the join is the safe-looking one: `printf 'git p%ssh origin
++HEAD:main' u | bash` runs the push while the join reads as harmless, and
+reproducing `printf` is a specification this file will not carry. The leading
+word of a run, not where `git` sits in it, decides whether it is an invocation,
+because a wrapper puts the real command in the middle; `DATA_ONLY_COMMANDS` is
+an allow-list because the converse fails open on the first wrapper nobody
+listed. A token made wholly of punctuation ends a run whatever it is glued
+into, so in `git log -1; (echo ok);git push …` the push stays out of the
+`echo` run.
+
+**Cost and failure direction.** Nested readings and extracted substitutions
+each recurse onto a string barely shorter than the one they came from, so a
+short `$( echo ${a:-{z,X}} )` nest runs past the hook timeout, which produces
+no verdict, which `PreToolUse` treats as non-blocking. The cache holds the
+verdict, not the visit, since remembering only that a string was seen returns
+no refusal the second time it appears, and a string reached inside its own
+evaluation is recorded as no verdict first so a cycle ends. The scanners as a
+whole grow faster than linearly: measured, 200,000 plain characters took 6
+seconds and 1,000,000 took 58, against a default timeout of 60. So a command
+past `LENGTH_BUDGET` is refused before any scan runs, which fails closed where
+the timeout fails open.
+
 ## The ext transport and pinned grants
 
 **The `::` in a value collides with the `:*` suffix syntax, and the collision
