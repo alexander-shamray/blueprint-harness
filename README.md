@@ -282,11 +282,12 @@ holds no concurrency group, so a run it read as having nothing red cannot take
 a red run's waiting place in `sync-issue`'s, and a run somebody cancels whole
 files nothing, because the job's `!cancelled()` is false only there.
 
-None of this has met a job past its limit yet. The real `sync-issue` has filed
-and commented only for legs that failed (#560, from run 43607820850 on), so
-its filing for a leg past its limit rests on the stub in
-`test_sync_issue_job.py`. The first red `Sync` run from a job past its limit
-shows whether an issue was filed.
+No real `Sync` run has had a job past its limit yet. Scratch run 42575459566
+had one, but echoed in place of filing, and the real `sync-issue` has filed and
+commented only for legs that failed (#560, from run 43607820850 on), so its
+filing for a leg past its limit rests on the stub in `test_sync_issue_job.py`.
+The first red `Sync` run from a job past its limit shows whether an issue was
+filed.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
