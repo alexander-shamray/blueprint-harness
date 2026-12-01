@@ -1582,7 +1582,8 @@ performed; and continuations join after comments, because a backslash ending a
 comment continues nothing.
 
 **One model of quoting, and one parse of a word.** Every scanner reads quotes,
-comments and escapes through `quote_states`, because a copy that misses a form,
+comments and escapes through `_quoting`, the one model, by way of its
+adapters `quote_states` and `shell_positions`: a copy that misses a form,
 `$'…'` for one, leaves its pass a quote out of step and `$( )`, `${x:-push}`, a
 continuation or a nested substitution then walks past the pass meant to catch
 it. Where a scanner must know where an escape sits it keeps its own backslash

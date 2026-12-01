@@ -639,8 +639,8 @@ def shell_positions(command, data=()):
 def quote_states(command, quotes=True):
     """`command`'s quoting state at each character.
     `state[i]` is `"single"`, `"double"`, `"comment"` or `""`; `quotes` is false
-    for a heredoc body, where a quote is ordinary. The one model every scanner
-    reads (`docs/harness-boundaries.md`, *Git argv guard hook*).
+    for a heredoc body, where a quote is ordinary. The other adapter over
+    `_quoting` (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
     states = [""] * len(command)
     for index, state, _escaped in _quoting(command, quotes=quotes):
