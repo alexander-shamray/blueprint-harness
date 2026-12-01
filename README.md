@@ -270,18 +270,22 @@ The `sync-red` job tells them apart. A failed job is red with no read. Else it
 reads the run's jobs: a cancelled job that ran steps is red, and one that ran
 none is red unless its check run's annotations say a higher priority waiting
 request cancelled it, which is how run 42575459566 recorded a superseded job.
-A leg GitHub cancels from the runner queue ran none either, and its check run
-says something else, so it files. Only a `sync-red` that read red files. It
-tries each read three times; one still unread fails `sync-red`, which makes
-the run red and files nothing, since no answer could be for a run with nothing
-red. It holds no concurrency group, so a run it read as having nothing red
-cannot take a red run's waiting place in `sync-issue`'s, and a run somebody
-cancels whole files nothing, because the job's `!cancelled()` is false only
-there.
+A leg GitHub cancels from the runner queue ran none either, and files as long
+as its check run lacks that message; no such leg's annotations have been read
+yet. The match is on GitHub's wording, so a reworded message would make a
+superseded leg file falsely: then read that check run's annotations and widen
+the match in `sync-red`. Only a `sync-red` that read red files. It tries each
+read three times; one still unread fails `sync-red`, which makes the run red
+and files nothing, since no answer could be for a run with nothing red. It
+holds no concurrency group, so a run it read as having nothing red cannot take
+a red run's waiting place in `sync-issue`'s, and a run somebody cancels whole
+files nothing, because the job's `!cancelled()` is false only there.
 
-None of this has met a real hang yet: the scratch runs echoed in place of
-filing, so the filing rests on the stub in `test_sync_issue_job.py`. The first
-red `Sync` run from a job past its limit shows whether an issue was filed.
+None of this has met a job past its limit yet. The real `sync-issue` has filed
+and commented only for legs that failed (#560, from run 43607820850 on), so
+its filing for a leg past its limit rests on the stub in
+`test_sync_issue_job.py`. The first red `Sync` run from a job past its limit
+shows whether an issue was filed.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
