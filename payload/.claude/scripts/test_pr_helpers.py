@@ -23,9 +23,9 @@ from review_helpers import (
 )
 
 
-# A `gh` grant in any spelling: the bare prefix, a wildcard, a subcommand, `.exe`, any case, and `gh` as a command
-# word anywhere, behind an env prefix, `env`, `command` or a path. Searched, not matched.
-GH_GRANT = re.compile(r"(?:^|[\s/])gh(?:\.exe)?(?:\s|\*|$)", re.IGNORECASE)
+# A `gh` grant in any spelling: the bare prefix, a wildcard, a subcommand, `.exe`, `.cmd` or `.bat`, any case, and
+# `gh` as a command word anywhere, behind an env prefix, `env`, `command` or a path. Searched, not matched.
+GH_GRANT = re.compile(r"(?:^|[\s/])gh(?:\.(?:exe|cmd|bat))?(?:\s|\*|$)", re.IGNORECASE)
 # `gh` run as a command word, quoted or not, which the pull request helpers may spell only as their bounded `gh_read`.
 BARE_GH = re.compile(r"""(?<![\w-])(["']?)gh\1\s""")
 
@@ -138,8 +138,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             self.assertNotIn(banned, self.GH_GRANTS_THAT_CANNOT_REACH_A_FEED)
 
     def test_a_gh_grant_is_seen_in_every_spelling(self):
-        for grant in ("gh:*", "gh", "gh*", "gh issue:*", "gh api:*", "gh.exe:*", "GH:*", "GH_TOKEN=x gh:*",
-                      "env gh:*", "command gh issue:*", "/usr/bin/gh:*", "env GH_TOKEN=x gh"):
+        for grant in ("gh:*", "gh", "gh*", "gh issue:*", "gh api:*", "gh.exe:*", "gh.cmd:*", "gh.cmd pr view",
+                      "GH.BAT:*", "GH:*", "GH_TOKEN=x gh:*", "env gh:*", "command gh issue:*", "/usr/bin/gh:*",
+                      "env GH_TOKEN=x gh"):
             command = grant[:-2] if grant.endswith(":*") else grant
             with self.subTest(grant=grant):
                 self.assertTrue(GH_GRANT.search(command))
