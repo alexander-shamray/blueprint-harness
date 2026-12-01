@@ -23,6 +23,7 @@ from review_helpers import (
     NEWLINE,
     SETTINGS,
     assert_launched_on_the_floor,
+    path_off_the_home,
     run_bash,
     setUpModule,
     temp_root,
@@ -4508,7 +4509,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "rm -rf ~/AppData/Roaming/npm/etc"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
-        self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env=env)
+        # Off a PATH whose npm bin, below the home, is refused whole by #731's rule rather than this one.
+        self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env={**env, "PATH": path_off_the_home()})
 
     def test_what_python_starts_with_is_refused(self):
         # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
@@ -4525,17 +4527,19 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "cat ~/.local/lib/python3.12/site-packages/x.pth", env=env)
 
     def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
-        # A shim put first on PATH, in pyenv's shims or `~/.local/bin`, is what the guard launcher runs (#731).
+        # A shim, or an `sh` or `dirname`, put first on PATH, in pyenv's shims or `~/.local/bin`, is what the hook
+        # line and the guard launcher run, so a PATH directory below the home is refused whole (#731).
         home, env = self.real_home()
         env["PATH"] = os.pathsep.join([os.path.join(home, ".pyenv", "shims"), os.path.join(home, ".local", "bin"),
-                                       os.environ.get("PATH", "")])
+                                       path_off_the_home()])
         for command in ("ls > ~/.pyenv/shims/python3", "cp evil ~/.local/bin/python3", "tee ~/.local/bin/py.exe",
-                        "ln -s evil ~/.pyenv/shims/python", "mv staged ~/.pyenv/shims", "rm -rf ~/.pyenv"):
+                        "ln -s evil ~/.pyenv/shims/python", "mv staged ~/.pyenv/shims", "rm -rf ~/.pyenv",
+                        "ls > ~/.pyenv/shims/node", "cp evil ~/.local/bin/sh", "tee ~/.local/bin/dirname"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
-        self.admitted("ls > ~/.pyenv/shims/node", "ls > ~/.local/bin/notes", "ls > ~/.pyenv/notes", env=env)
+        self.admitted("ls > ~/.pyenv/notes", "ls > ~/.local/share/notes", env=env)
         # The PATH is what names them: off it, the same directory is the home's like any other.
-        self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": os.environ.get("PATH", "")})
+        self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": path_off_the_home()})
 
     def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
         # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete (#731).
@@ -4568,6 +4572,17 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 self.assertIsNone(judged(path))
         # A prefix that is the home itself names nothing, or every write below it would be refused.
         self.assertIsNone(judged(os.path.join(home, "notes.md"), prefixes=(home, home)))
+        # A PATH directory holding the session's working directory keeps the launcher's names alone, as does the
+        # home on PATH: refused whole, it would refuse the checkout or the home.
+        for entry, cwd in ((os.path.join(home, "work"), os.path.join(home, "work", "repo")), (home, None)):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": entry}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "EVENT_CWD", cwd):
+                with self.subTest(entry=entry):
+                    self.assertIsNotNone(module.home_target(os.path.join(entry, "python3"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(entry, "repo", "notes.md"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(entry, "sh"), home, ""))
 
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on

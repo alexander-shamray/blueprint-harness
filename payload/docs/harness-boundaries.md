@@ -2464,13 +2464,16 @@ another case on a folding POSIX mount still names them (#719). An
 interpreter installed elsewhere under the home, by pyenv, conda or uv, is
 asked rather than named: the prefixes of the interpreter running the guard,
 a venv's and its base's, are refused whole when they lie below the home, and
-so are `py`, `python` and `python3`, bare or `.exe`, in each directory on
-`PATH` below it, where a shim put first, in `~/.pyenv/shims`,
-`~/.local/bin` or Windows' app execution aliases, is what the guard
-launcher runs (#731). What picks among installs rather than being one,
+so is each directory on `PATH` below it, where a shim, an `sh` or a
+`dirname` put first, in `~/.pyenv/shims`, `~/.local/bin` or Windows' app
+execution aliases, is what the hook line and the guard launcher run; one
+that is relative or holds the session's working directory or the home keeps
+only `py`, `python` and `python3`, bare or `.exe` (#731). The rest of an
+install's own tooling, pyenv's `libexec` behind its shims among it, and
+what picks among installs rather than being one,
 pyenv's `version` file, a `.python-version` and the `py` launcher's
 `py.ini`, and an install the guards are not running on, which the launcher
-reaches only when theirs fails, are this rule's residual. An
+reaches only when theirs fails, are this rule's residual (#739). An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`

@@ -270,6 +270,16 @@ def interpreter_stand_in(name, versions, log, modules=()):
     return _STAND_IN % json.dumps(conf)
 
 
+def path_off_the_home():
+    """This process's PATH less every directory below the home, which the home guards refuse whole (#731).
+
+    For a case whose admissions are about another rule, so a host whose PATH holds, say, npm's global bin below the
+    home does not turn a sibling it admits into a refusal."""
+    home = os.path.normcase(os.path.realpath(os.path.expanduser("~"))).rstrip(os.sep) + os.sep
+    return os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep)
+                           if entry and not os.path.normcase(os.path.realpath(entry)).startswith(home))
+
+
 def bash_path(directory):
     """`directory` in bash's own form, for a PATH entry set inside bash: a Windows drive's colon splits one."""
     resolved = Path(directory).resolve()
