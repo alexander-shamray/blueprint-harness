@@ -455,14 +455,16 @@ process holds.
 
 An open `main is red` issue stops every dispatched executor at `/ship` step 6,
 whatever its own checks read, but for the run answering it: one whose leading
-tag holds the issue's number (`docs/commands/ship.md`, *Step 6: the gates*). A
+tag holds the issue's number and no other (`docs/commands/ship.md`, *Step 6:
+the gates*). A
 group launched beside one spends its session and goes back. On
 blueprint-backend's run 20261109-093606 a group stopped there after 15 million
 tokens and about $10.53, every check on its pull request green, and `wake` then
 named the next group to the same stop, which the dispatcher held by hand.
 
 So `wake` reads `main-red-open.sh` once it has a group to launch. Where one
-issue is open and a ready, free group holds it, that group is all it launches,
+issue is open and a ready, free group holds it and nothing else, that group is
+all it launches, since a row beside the issue would land under its exemption,
 printed as `launch: <g>` below the issue's line; otherwise it prints each open
 issue and `launch: none` in place of the launch. It reads nothing
 where no launch is at stake, so a drained night stays `end: drained` and a
@@ -513,8 +515,8 @@ it would save a night a flake holds; it is rejected because it needs a new write
 grant on a session nobody is watching.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
-an earlier `wake` named before `main` turned red: unless the group holds the one
-open issue, as `wake` would have chosen it, it refuses, and the
+an earlier `wake` named before `main` turned red: unless the one open issue is
+all the group holds, as `wake` would have chosen it, it refuses, and the
 dispatcher puts the group `tasks back` as for any refused launch, so its rows
 return marked `OWNER`, no later `wake` launches it, and its worktree stays for
 the owner. That group is not held for a green `main`; the alternative, leaving

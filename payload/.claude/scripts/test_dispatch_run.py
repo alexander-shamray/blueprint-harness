@@ -491,16 +491,28 @@ class LaunchTests(InRoot):
         self.move("S1")
         listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
         argv = ["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE]
+        # S1 holds #1683 beside it, which would land under the exemption #1682's run holds.
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            out = run_cli(argv, red_source=lambda: ["main is red: #1682 u1"])
+        self.assertIn("refused: S1 is not launched: main is red: #1682 u1", out)
+        self.assertIsNone(group_state(RUN, "S1").get("status"))
+        branch, worktree = "chore/dispatch-s3", ".claude/worktrees/dispatch-s3"
+        self.move("S3", branch, worktree)
+        listed = f"worktree {(self.root / worktree).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{branch}\n\n"
+        argv = ["launch", RUN, "S3", "--tasks", "todo.md", "--branch", branch, "--worktree", worktree]
         # A second open issue is one this group's landing would go over, so it holds as any red main does.
         with mock.patch.object(dr, "git", lambda root, *args: listed):
-            out = run_cli(argv, red_source=lambda: ["main is red: #1682 u1", "main is red: #1895 u2"])
-        self.assertIn("refused: S1 is not launched: main is red: #1682 u1; main is red: #1895 u2", out)
+            out = run_cli(argv, red_source=lambda: ["main is red: #1681 u1", "main is red: #1895 u2"])
+        self.assertIn("refused: S3 is not launched: main is red: #1681 u1; main is red: #1895 u2", out)
         with mock.patch.object(dr, "git", lambda root, *args: listed):
-            self.assertEqual("", run_cli(argv, red_source=lambda: ["main is red: #1682 u1"]))
-        self.assertEqual("running", group_state(RUN, "S1")["status"])
+            self.assertEqual("", run_cli(argv, red_source=lambda: ["main is red: #1681 u1"]))
+        self.assertEqual("running", group_state(RUN, "S3")["status"])
 
     def test_only_a_line_the_helper_shapes_names_the_issue_a_group_answers(self):
         group = dr.Group("S1", 1, (), "Opus")
+        # A row beside the issue would land under the exemption its run holds, so a group of two is no fix.
+        with mock.patch.object(dr, "_own_issues", return_value={1682, 1683}):
+            self.assertFalse(dr.answers_red(group, ["main is red: #1682 u"]))
         with mock.patch.object(dr, "_own_issues", return_value={1682}):
             self.assertTrue(dr.answers_red(group, ["main is red: #1682 https://x/issues/1682"]))
             for red in (["main is red: #16820 u"], ["main is red: #1682"], ["main is red: #1682 u", "main is red: #9 u"],
@@ -1808,8 +1820,11 @@ class WakeTests(InRoot):
         self.assertEqual("launch: S1 S3", self.wake()[-1], "a later wake reads it again, so a green main launches")
 
     def test_the_group_holding_the_one_red_issue_is_all_a_red_main_launches(self):
-        red = ["main is red: #1682 u1"]
-        self.assertEqual([*red, "launch: S1"], self.wake(red_source=lambda: red)[-2:])
+        red = ["main is red: #1681 u1"]
+        self.assertEqual([*red, "launch: S3"], self.wake(red_source=lambda: red)[-2:])
+        # S1 holds #1683 beside #1682, so it is no fix and nothing launches.
+        beside = ["main is red: #1682 u1"]
+        self.assertEqual([*beside, "launch: none"], self.wake(red_source=lambda: beside)[-2:])
         # Two open: landing on one goes over the other, so nothing launches.
         two = [*red, "main is red: #1895 u2"]
         self.assertEqual([*two, "launch: none"], self.wake(red_source=lambda: two)[-3:])

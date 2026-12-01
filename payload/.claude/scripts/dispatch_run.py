@@ -760,10 +760,11 @@ RED_LINE = re.compile(r"main is red: #(\d+) \S+")
 
 
 def answers_red(group, red):
-    """Whether `group` is the fix for a red `main`: one `main is red` issue is open and the group holds it. Two open
-    are two answers, and `/ship` step 6 lands one over neither (docs/commands/dispatch.md, *A red main*)."""
+    """Whether `group` is the fix for a red `main`: one `main is red` issue is open and it is all the group holds.
+    Two open are two answers, and `/ship` step 6 lands one over neither; a row beside it would land under the
+    exemption that issue's run holds (docs/commands/dispatch.md, *A red main*)."""
     found = [RED_LINE.fullmatch(text) for text in red]
-    return len(found) == 1 and found[0] is not None and int(found[0].group(1)) in _own_issues(group)
+    return len(found) == 1 and found[0] is not None and _own_issues(group) == {int(found[0].group(1))}
 
 
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
