@@ -9,7 +9,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, SCRIPTS, code_lines, setUpModule  # noqa: F401
 
 OWNED = SCRIPTS / "gh-issue-owned.sh"
 
@@ -61,13 +61,18 @@ class OwnedIssues(unittest.TestCase):
     def test_the_admitted_titles_are_the_ones_the_red_main_read_matches_and_the_reviewed_list(self):
         # A title added beside these without its workflow read would launch unread; one main-red-open.sh matches
         # and this list did not would leave the red-main group unlaunchable.
-        text = OWNED.read_text(encoding="utf-8")
-        block = text[text.index("ADMITTED=("):text.index(")", text.index("ADMITTED=("))]
+        lines = code_lines(OWNED.read_text(encoding="utf-8"))
+        start = lines.index("ADMITTED=(")
         self.assertEqual(['"A sync run failed, so a target may be behind the payload"',
                           '"drift pin is behind blueprint-backend\'s main"'],
-                         [entry.strip() for entry in block.splitlines()[1:] if entry.strip()])
-        red = (SCRIPTS / "main-red-open.sh").read_text(encoding="utf-8")
-        self.assertIn('select(.title == $title or (.title | startswith($title + ": ")))', red)
+                         [entry.strip() for entry in lines[start + 1:lines.index(")", start)]])
+        owned = "\n".join(lines)
+        self.assertIn('$title == "main is red" or', owned)
+        self.assertIn('($title | startswith("main is red: "))', owned)
+        red = code_lines((SCRIPTS / "main-red-open.sh").read_text(encoding="utf-8"))
+        self.assertIn('TITLE="main is red"', red)
+        self.assertIn("  '.[] | select(.title == $title or (.title | startswith($title + \": \"))) | "
+                      "\"\\(.number) \\(.url)\"' |", red)
 
     def test_no_owners_issue_is_an_empty_list_not_a_failure(self):
         self.assertEqual("[]\n", self.run_it([{"number": 2, "author": {"login": "mallory"}}]).stdout)
