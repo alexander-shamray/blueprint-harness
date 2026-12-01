@@ -755,6 +755,17 @@ def _claimed(entries):
             if isinstance(entry, dict) and entry.get("kind") == "sync" and entry.get("status") == "merged-claimed"]
 
 
+# One line `main-red-open.sh` prints per open issue; a line shaped otherwise names no issue a group could answer.
+RED_LINE = re.compile(r"main is red: #(\d+) \S+")
+
+
+def answers_red(group, red):
+    """Whether `group` is the fix for a red `main`: one `main is red` issue is open and the group holds it. Two open
+    are two answers, and `/ship` step 6 lands one over neither (docs/commands/dispatch.md, *A red main*)."""
+    found = [RED_LINE.fullmatch(text) for text in red]
+    return len(found) == 1 and found[0] is not None and int(found[0].group(1)) in _own_issues(group)
+
+
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -782,8 +793,9 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
         raise Refusal(f"{gid} is not launched: {NOT_OWNERS}: {', '.join(held_rows)}")
     # A resumed night launches a group an earlier `wake` named before `main` turned red, and its executor would spend
     # its session to stop at `/ship` step 6 on that issue; so the read is made here again, as `sync-launch` makes it.
+    # The group that holds the one open issue is the exception, as its executor's step 6 is.
     red = red_source()
-    if red:
+    if red and not answers_red(group, red):
         raise Refusal(f"{gid} is not launched: {'; '.join(red)}")
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
     # A group sent back and launched again starts afresh, as its move did: its state no longer names the earlier
@@ -2036,10 +2048,16 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed)
     if chosen:
-        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue.
+        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for the
+        # group that holds it, which is then the one thing this wake may launch.
         red = red_source()
         if red:
-            return out + red + ["launch: none"]
+            fixes = [g for g in candidates if answers_red(g, red)]
+            chosen = pick(fixes + running, ready_map, claims, [g.id for g in running], taken, slots, lifted,
+                          resumed) if fixes else []
+            if not chosen:
+                return out + red + ["launch: none"]
+            out += red
         named = {gid: lifted[gid] for gid in chosen if gid in lifted}
         # The report names what the flag released, so it is recorded from the one read that launched it.
         _note_released(directory, named)
