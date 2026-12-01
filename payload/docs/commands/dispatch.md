@@ -485,9 +485,10 @@ left unstarted would otherwise read as nothing being ready.
 **The fix is the one launch.** The owner's decision of 2026-12-01 (#741): a
 red `main` held a night to its end and waited for an attended session, with
 finished work behind it; blueprint-admin#909 stopped the night of 2026-11-29 at
-01:10 and held `main` red until 2026-12-01. The issue is a workflow's, so it
-reaches a row only because `gh-issue-owned.sh` admits its title, and a session
-places it as any row; the night files and groups nothing. Its executor runs
+01:10 and held `main` red until 2026-12-01. The issue is a workflow's, so its
+row is launchable, and carries its title, only because `gh-issue-owned.sh`
+admits it; a session places it as any row, and the night files and groups
+nothing. Its executor runs
 `/ship` as any does, and the issue's own text says what it owes: revert the pull
 request that turned `main` red first, with `git-revert-pr.sh`, and fix forward
 after. A red no pull request can turn green, such as an advisory no bump
