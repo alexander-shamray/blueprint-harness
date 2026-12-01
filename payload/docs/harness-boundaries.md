@@ -2630,7 +2630,7 @@ as a pattern, so it is listed on disk as bash expands it, a source's in its
 own directory, a POSIX class read as any character, and each name it matches
 is asked: `cp /tmp/stage/* notes/` is refused only where a `mise.toml` is
 staged there, and a glob matching past 20,000 names is refused unread
-(#755). A directory that a copy, a move or a link
+(#755). It is asked of the `MISE_ENV` forms' shape too, so `mise.d*` and `mise.dev.t?ml` are refused, and each word of a comma brace is asked on its own, whatever text leads it (#756). A directory that a copy, a move or a link
 lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
