@@ -111,6 +111,17 @@ jobs:
             Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
           }
 
+      # The fixtures' directories come from Python's `tempfile`, so they land under TEMP on the OS disk, where the same
+      # git work timed 7.8 s against 6.0 under RUNNER_TEMP and 6.2 on a ReFS Dev Drive, on one runner. TEMP and TMP
+      # move to the runner's temp disk for the steps after.
+      - name: Put the temporary directory on the runner's temp disk
+        if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
+        shell: pwsh
+        run: |
+          $temp = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP tmp)).FullName
+          "TEMP=$temp" >> $env:GITHUB_ENV
+          "TMP=$temp" >> $env:GITHUB_ENV
+
       # The config is copied in rather than passed, so apply reads it from the
       # path every target keeps it at.
       - name: Apply the payload to a worktree of this commit
