@@ -254,11 +254,19 @@ HOME_FILES = frozenset({
 # Deeper files that run as `.gitconfig` and `.npmrc` do: git reads its XDG config beside the home one,
 # so a `core.fsmonitor` or `core.sshCommand` there runs at the next git call; and npm reads its global
 # config from its prefix, which on Windows is `%APPDATA%\npm`, below the home and the session's to write.
-HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc")})
+# pyenv's global `version`, pyenv-win's and the `py` launcher's `py.ini` pick the install the guards start on.
+HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc"),
+                               (".pyenv", "version"), (".pyenv", "pyenv-win", "version"),
+                               ("appdata", "local", "py.ini")})
 # Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's, in each
 # interpreter the guard launcher does not start, and a per-user Windows install's standard library in the guards.
 HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
                      ("appdata", "local", "programs", "python"))
+# What Windows runs at sign-in or in the next shell: PowerShell's profiles and the modules it autoloads, in Documents
+# and in the Documents OneDrive redirects, whose folder it may name in the owner's language, and the Startup folder.
+HOME_AUTORUN_TREES = (("documents", "powershell"), ("documents", "windowspowershell"),
+                      ("onedrive*", "*", "powershell"), ("onedrive*", "*", "windowspowershell"),
+                      ("appdata", "roaming", "microsoft", "windows", "start menu", "programs", "startup"))
 # The names the guard launcher runs from PATH, refused in a PATH directory that holds the session's working directory,
 # which is not refused whole. The installs and directories themselves are asked of this interpreter and this PATH by
 # `derived_python_trees`, since no list of pyenv's, conda's and uv's layouts is complete.
@@ -285,11 +293,11 @@ STANDING_FILES = frozenset({"claude.md"})
 def home_place(parts):
     """What the path `parts` spells below the home is: `login`, `control` or `None`.
 
-    `parts` are folded by the caller: the edit guard as the filesystem does, this one always. The Python trees fold
-    always, so a case-sensitive mount's recased spelling of one, which Python never reads, is refused too.
+    `parts` are folded by the caller: the edit guard as the filesystem does, this one always. The Python and autorun
+    trees fold always, so a case-sensitive mount's recased spelling of one, which nothing reads, is refused too.
     """
     if parts[0] in HOME_TREES or (len(parts) == 1 and parts[0] in HOME_FILES) or (
-            tuple(parts) in HOME_NESTED_FILES) or python_tree(parts):
+            tuple(parts) in HOME_NESTED_FILES) or startup_tree(parts):
         return "login"
     if len(parts) == 1 and parts[0] in HOME_CONTROL_FILES:
         return "control"
@@ -300,12 +308,12 @@ def home_place(parts):
     return None
 
 
-def python_tree(parts, whole=False):
-    """Whether `parts` below the home is in a tree Python's startup reads; `whole` counts a directory holding one."""
+def startup_tree(parts, whole=False):
+    """Whether `parts` below the home is in a tree Python's or Windows' startup reads; `whole` counts one holding it."""
     folded = [part.lower() for part in parts]
     return any((whole or len(folded) >= len(tree)) and all(
         fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree))
-        for tree in HOME_PYTHON_TREES + derived_python_trees())
+        for tree in HOME_PYTHON_TREES + HOME_AUTORUN_TREES + derived_python_trees())
 
 
 @functools.lru_cache(maxsize=None)
@@ -313,8 +321,9 @@ def derived_python_trees():
     """The trees below a home this guard's interpreter starts from, its prefixes, and PATH's directories there.
 
     A shim, `sh` or `dirname` put first on PATH is what the hook line and the launcher run, so a PATH directory is
-    whole; a relative one, or one holding the working directory or the home, keeps only the launcher's names. Folded,
-    escaped and counted off the homes as `python_tree` and `home_target` read them."""
+    whole; a relative one, or one holding the working directory or the home, keeps only the launcher's names. So is
+    the root of a `shims` on PATH and `$PYENV_ROOT`, whose `libexec` runs behind each shim and whose `version` picks
+    the install. Folded, escaped and counted off the homes as `startup_tree` and `home_target` read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
              for root in (os.path.abspath(home), os.path.realpath(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
@@ -322,11 +331,17 @@ def derived_python_trees():
     cwd = EVENT_CWD or os.getcwd()
     # The working directory and the homes: a PATH directory holding one of them is never refused whole.
     kept = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd), *homes)}
+
+    def entry_place(entry):
+        holds = any(beneath(held, os.path.normcase(form).lower())
+                    for held in kept for form in (os.path.abspath(entry), os.path.realpath(entry)))
+        return entry, LAUNCHER_NAMES if holds or not os.path.isabs(entry) else ()
+
     # An empty element is the working directory to `sh`, as `.` is.
-    for entry in (part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)):
-        holds = any(beneath(place, os.path.normcase(form).lower())
-                    for place in kept for form in (os.path.abspath(entry), os.path.realpath(entry)))
-        places.append((entry, LAUNCHER_NAMES if holds or not os.path.isabs(entry) else ()))
+    entries = [part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)]
+    roots = {os.path.dirname(form) for entry in entries for form in (os.path.abspath(entry), os.path.realpath(entry))
+             if os.path.basename(form).lower() == "shims"}
+    places.extend(entry_place(entry) for entry in [*entries, *roots, os.environ.get("PYENV_ROOT") or ""] if entry)
     trees = set()
     for place, names in places:
         for spelled in {os.path.abspath(place), os.path.realpath(place)}:
@@ -446,6 +461,26 @@ def build_ancestor(places, roots, shell=False):
 
     return above_checkout([os.path.dirname(folded_place(place)) for place in places
                            if place and named(os.path.basename(folded_place(place)))], roots)
+
+
+# pyenv and uv read the nearest `.python-version` from the working directory up, and it picks the install a shim
+# starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it.
+VERSION_SELECTOR_FILES = frozenset({".python-version"})
+
+
+def version_selector(places, shell=False):
+    """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
+
+    A `:` stream and trailing dots and spaces are dropped, as Windows opens the name; bash matches a leading `.` only
+    with a `.`, so a `*` in a directory is not asked.
+    """
+    for place in places:
+        last = os.path.basename(folded_place(place)) if place else ""
+        for form in (last, last.split(":")[0].rstrip(". ")):
+            if form in VERSION_SELECTOR_FILES or (shell and form.startswith(".") and any(
+                    fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in VERSION_SELECTOR_FILES)):
+                return True
+    return False
 
 
 def unknown_landing_offence(word, sources, cwd, command, writer):
@@ -3228,7 +3263,7 @@ def home_target(path, cwd, command, whole=False, removing=False):
             if home_place(parts) is not None or (parts[0] == ".claude" and (
                     (len(parts) > 1 and parts[1] in STANDING_DIRECTORIES)
                     or (len(parts) == 2 and parts[1] in STANDING_FILES)
-                    or (whole and len(parts) == 1))) or (whole and (python_tree(parts, whole) or any(
+                    or (whole and len(parts) == 1))) or (whole and (startup_tree(parts, whole) or any(
                         tuple(parts) == nested[:len(parts)] for nested in HOME_NESTED_FILES))):
                 return "~/" + "/".join(parts)
     return moved_config(path, cwd, whole)
@@ -3265,6 +3300,12 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"the checkout `{above}` into its next build, and no deny reaches above a checkout's root. Hand it to "
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
+    if path is not None and version_selector((path, os.path.realpath(path)), True):
+        return (
+            f"{writer} would write `{path}`, a `.python-version`, which picks the Python that pyenv and uv start "
+            "from its directory down, the guards' own among them, and no deny names it. Hand it to the owner "
+            "(docs/harness-boundaries.md, *The edit-target guard*)."
+        )
     named = protected_target(path, whole) if path is not None else None
     if named is None:
         home = home_target(path, cwd, command, whole, removing) if path is not None else None
@@ -3272,8 +3313,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             return None
         return (
             f"{writer} would write `{path}`, which is `{home}`: a key, a shell "
-            "profile, git's or npm's own configuration, what Python starts with, or what `~/.claude` or "
-            "`~/.claude.json` applies to later sessions. No rule judges a shell write there. Use an editing "
+            "profile, git's or npm's own configuration, what Python starts with or picks, what Windows runs at "
+            "sign-in, or what `~/.claude` or `~/.claude.json` applies to later sessions. No rule judges a shell "
+            "write there. Use an editing "
             "tool, where one does, or hand it to the owner "
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )

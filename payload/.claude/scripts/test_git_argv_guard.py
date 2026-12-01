@@ -4009,6 +4009,17 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertIn("loads from a directory above", self.assertRefused(
             "echo x > ../../../Directory.Build.props", cwd=worktree))
 
+    def test_no_version_file_picks_the_guards_python(self):
+        # pyenv and uv read the nearest `.python-version` up from where a shim runs, the guard launcher's included.
+        for command in ("echo 3.9 > .python-version", "ls > notes/.python-version", "echo x > ../.python-version",
+                        "echo x | tee .PYTHON-VERSION", "cp /tmp/a .python-version", "mv /tmp/a notes/.python-version",
+                        "ln -s /tmp/a .python-version", "echo x > .python-versio?", "echo x > '.python-version.'",
+                        "echo x > .python-version:x", "cp /tmp/.python-version notes"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
+        self.admitted("echo x > python-version", "echo x > .python-version.txt", "cat .python-version",
+                      hook=self.hook_denying())
+
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")
 
@@ -4537,7 +4548,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "ls > ~/.pyenv/shims/node", "cp evil ~/.local/bin/sh", "tee ~/.local/bin/dirname"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
-        self.admitted("ls > ~/.pyenv/notes", "ls > ~/.local/share/notes", env=env)
+        self.admitted("ls > ~/.local/share/notes", env=env)
         # The PATH is what names them: off it, the same directory is the home's like any other.
         self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": path_off_the_home()})
 
@@ -4565,8 +4576,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNotNone(judged(path))
         self.assertIsNotNone(judged(os.path.join(home, ".pyenv"), whole=True))
-        # The version file, a sibling and a name the bracket would match as a pattern are not the install.
-        for path in (os.path.join(home, ".pyenv", "version"), os.path.join(home, ".pyenv", "versions", "3.13.0", "x"),
+        # A note beside it, a sibling and a name the bracket would match as a pattern are not the install.
+        for path in (os.path.join(home, ".pyenv", "notes"), os.path.join(home, ".pyenv", "versions", "3.13.0", "x"),
                      os.path.join(home, "conda3", "x.pth")):
             with self.subTest(path=path):
                 self.assertIsNone(judged(path))
@@ -4593,6 +4604,40 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertIsNotNone(module.home_target(os.path.join(work, "python3"), home, ""))
                     self.assertIsNone(module.home_target(os.path.join(work, "notes.md"), home, ""))
+
+    def test_what_picks_the_install_the_guards_start_on_is_refused(self):
+        # pyenv's root behind a `shims` on PATH or `$PYENV_ROOT` runs `libexec/pyenv-exec` behind each shim and holds
+        # the version file; that file, pyenv-win's and the `py` launcher's `py.ini` are refused by name off it too.
+        home, env = self.real_home()
+        shims = {**env, "PATH": os.pathsep.join([os.path.join(home, ".pyenv", "shims"), path_off_the_home()])}
+        for command in ("ls > ~/.pyenv/libexec/pyenv-exec", "cp evil ~/.pyenv/versions/3.12.4/lib/python3.12/os.py",
+                        "echo 3.9 > ~/.pyenv/version", "ln -s evil ~/.pyenv/bin/pyenv", "mv staged ~/.pyenv"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=shims))
+        root = {**env, "PATH": path_off_the_home(), "PYENV_ROOT": os.path.join(home, "pyroot")}
+        self.assertIn("No rule judges a shell write", self.assertRefused("ls > ~/pyroot/libexec/pyenv-exec", env=root))
+        off = {**env, "PATH": path_off_the_home()}
+        for command in ("echo 3.9 > ~/.pyenv/version", "echo 3.9 >> ~/.pyenv/pyenv-win/version",
+                        "ls > ~/AppData/Local/py.ini", "tee ~/appdata/local/py.ini", "rm -rf ~/AppData/Local"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=off))
+        self.admitted("ls > ~/.pyenv/libexec/pyenv-exec", "ls > ~/pyroot/libexec/pyenv-exec",
+                      "ls > ~/AppData/Local/other.ini", env=off)
+
+    def test_what_windows_runs_at_sign_in_is_refused(self):
+        # PowerShell's profiles and autoloaded modules, in Documents or OneDrive's, and the Startup folder.
+        _, env = self.real_home()
+        startup = '"$HOME/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup'
+        for command in ("ls > ~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
+                        "echo x >> ~/Documents/WindowsPowerShell/profile.ps1",
+                        "cp a ~/documents/powershell/Modules/m/m.psm1",
+                        'tee "$HOME/OneDrive - Contoso/Documents/PowerShell/profile.ps1"',
+                        "ls > ~/OneDrive/Документы/WindowsPowerShell/profile.ps1",
+                        f'cp evil.lnk {startup}/evil.lnk"', "rm -rf ~/Documents", "mv staged ~/OneDrive"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
+        self.admitted("ls > ~/Documents/notes.md", "ls > ~/OneDrive/Documents/report.md",
+                      "ls > ~/Documents/projects/PowerShell/x.ps1", f'ls > {startup}/../other.lnk"', env=env)
 
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on

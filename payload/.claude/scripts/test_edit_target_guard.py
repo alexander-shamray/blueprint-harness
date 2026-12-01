@@ -824,6 +824,50 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             with self.subTest(name=name):
                 self.assertIn("what runs at login", self.assertRefused(os.path.join(site, name)))
 
+    def test_what_picks_the_install_the_guards_start_on_is_refused(self):
+        # pyenv's global version, pyenv-win's and the `py` launcher's `py.ini` choose the interpreter, named or not.
+        off = {"PATH": path_off_the_home()}
+        for target in (os.path.join(self.HOME, ".pyenv", "version"),
+                       os.path.join(self.HOME, ".pyenv", "pyenv-win", "version"),
+                       os.path.join(self.HOME, "AppData", "Local", "py.ini"),
+                       os.path.join(self.HOME, "appdata", "local", "py.ini")):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target, env=off))
+        self.assertAdmitted(os.path.join(self.HOME, "AppData", "Local", "other.ini"), env=off)
+
+    def test_the_root_of_a_shims_directory_on_path_is_refused_whole(self):
+        # pyenv's shim runs `libexec/pyenv-exec` from the root holding `shims`, which `$PYENV_ROOT` also names.
+        root = os.path.join(self.HOME, ".shim-root-case")
+        env = {"PATH": os.pathsep.join([os.path.join(root, "shims"), path_off_the_home()])}
+        for target in (os.path.join(root, "libexec", "pyenv-exec"), os.path.join(root, "version"),
+                       os.path.join(root, "versions", "3.12.4", "Lib", "os.py")):
+            with self.subTest(target=target):
+                self.assertIn("what runs at login", self.assertRefused(target, env=env))
+                self.assertIn("what runs at login", self.assertRefused(
+                    target, env={"PATH": path_off_the_home(), "PYENV_ROOT": root}))
+        self.assertAdmitted(os.path.join(root, "libexec", "pyenv-exec"), env={"PATH": path_off_the_home()})
+
+    def test_what_windows_runs_at_sign_in_is_refused(self):
+        # PowerShell's profiles and autoloaded modules, in Documents or OneDrive's, and the Startup folder.
+        for target in (
+            os.path.join(self.HOME, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+            os.path.join(self.HOME, "Documents", "WindowsPowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "documents", "powershell", "Modules", "m", "m.psm1"),
+            os.path.join(self.HOME, "OneDrive", "Documents", "PowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "OneDrive - Contoso", "Документы", "WindowsPowerShell", "profile.ps1"),
+            os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs",
+                         "Startup", "evil.lnk"),
+        ):
+            with self.subTest(target=target):
+                self.assertIn("Windows runs at sign-in", self.assertRefused(target))
+        for target in (os.path.join(self.HOME, "Documents", "notes.md"),
+                       os.path.join(self.HOME, "OneDrive", "Documents", "report.md"),
+                       os.path.join(self.HOME, "Documents", "projects", "PowerShell", "x.ps1"),
+                       os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu",
+                                    "Programs", "other.lnk")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target)
+
     def test_git_reads_its_xdg_config_where_the_variable_moves_it(self):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
         moved = os.path.join(self.outside, "xdg")
@@ -1318,6 +1362,26 @@ class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
             with self.subTest(target=target):
                 self.assertIn("loads from a directory above", self.assertRefused(
                     target, tool="Write", project=worktree, cwd=worktree))
+
+
+class AVersionFilePicksNoPythonForTheGuards(GuardCase):
+    """pyenv and uv read the nearest `.python-version` up from where a shim runs, the guard launcher's included."""
+
+    def test_the_name_is_refused_wherever_it_is_written(self):
+        for target in (os.path.join(self.root, ".python-version"),
+                       os.path.join(self.root, "docs", ".python-version"),
+                       os.path.join(self.outside, ".python-version"),
+                       os.path.join(self.outside, ".PYTHON-VERSION"),
+                       # Windows opens the same file through its default stream and with trailing dots or spaces.
+                       os.path.join(self.root, ".python-version::$DATA"),
+                       os.path.join(self.root, ".python-version. ")):
+            with self.subTest(target=target):
+                self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
+        for target in (os.path.join(self.root, "python-version"),
+                       os.path.join(self.root, ".python-version.txt"),
+                       os.path.join(self.root, ".python-version", "x")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target, tool="Write")
 
 
 class WhatThisGuardIsNotTheSubjectOf(GuardCase):

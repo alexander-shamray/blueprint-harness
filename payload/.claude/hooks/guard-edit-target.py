@@ -350,8 +350,9 @@ def home_offence(spelled, lexical, resolved, cwd=None):
             if place == "login":
                 return (
                     f"guard-edit-target: {spelled} resolves to {resolved}, "
-                    "a key, a shell profile, git's or npm's own configuration or what "
-                    "Python starts with, below the home: what runs at login, under every session, which "
+                    "a key, a shell profile, git's or npm's own configuration, what "
+                    "Python starts with or picks, or what Windows runs at sign-in, below the home: what runs at "
+                    "login, under every session, which "
                     "no checkout's rules own (docs/harness-boundaries.md)."
                 )
             if place == "control":
@@ -530,6 +531,20 @@ def target_offence(event, spelled):
             "the .NET SDK or NuGet loads from a directory above the "
             f"checkout {above} into its next build, and no deny reaches above "
             "a checkout's root. Hand it to the owner "
+            "(docs/harness-boundaries.md, *The edit-target guard*)."
+        )
+
+    # pyenv and uv read the nearest `.python-version` up from where a shim runs; unreadable, the name is refused.
+    try:
+        selector = git_guard().version_selector((lexical, resolved))
+    except (OSError, ValueError, TypeError, AttributeError):
+        selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() == ".python-version"
+                       for place in (lexical, resolved))
+    if selector:
+        return (
+            f"guard-edit-target: {spelled} is a `.python-version`, which picks "
+            "the Python that pyenv and uv start from its directory down, the "
+            "guards' own among them, and no deny names it. Hand it to the owner "
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )
 
