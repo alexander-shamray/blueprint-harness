@@ -12,7 +12,9 @@ from pathlib import Path
 
 from review_helpers import (
     SCRIPTS,
+    bash_path,
     code_lines,
+    interpreter_stand_ins,
     setUpModule,
     temp_root,
     run_bash,
@@ -155,6 +157,33 @@ class ForkShape(unittest.TestCase):
         self.assertEqual(0, linked.returncode, "git checked the link out as a file")
         self.assertNotEqual(0, run_bash('[ -e "$R/outside.json" ]', R=root).returncode,
                             "the approval was written through the link")
+
+    def fork_with(self, root, **stand_ins):
+        shim = Path(root) / "shim"
+        shim.mkdir()
+        log = interpreter_stand_ins(shim, **stand_ins)
+        return log, run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$FORK" .claude/worktrees/probe feat/probe',
+                             WHERE=f"{root}/checkout", FORK=str(FORK), SHIM=bash_path(shim))
+
+    def test_the_approval_is_copied_under_the_python_the_shared_rule_chooses(self):
+        # A blind `py -3.12`, on a host with no 3.12 behind `py` or a 3.13 `python3` alone, copied nothing.
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
+            with self.subTest(chosen=chosen):
+                root = self.fixture()
+                self.local_settings(root, json.dumps({"enabledMcpjsonServers": ["codebase-index"]}))
+                log, result = self.fork_with(root, **stand_ins)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn("MCP approval", result.stderr)
+                self.assertTrue(log.read_text(encoding="utf-8").startswith(f"{chosen} -I - "))
+
+    def test_no_python_on_the_floor_still_forks_and_says_what_it_skipped(self):
+        root = self.fixture()
+        self.local_settings(root, json.dumps({"enabledMcpjsonServers": ["codebase-index"]}))
+        log, result = self.fork_with(root, py={"-3": (3, 11, 0)}, python3=(3, 11, 0), python=(3, 10, 0))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("no Python 3.12 or newer to copy the MCP approval", result.stderr)
+        self.assertNotEqual(0, self.probe_settings(root).returncode)
+        self.assertFalse(log.exists(), "an interpreter below the floor ran")
 
     def test_a_checkout_approving_nothing_gives_the_worktree_no_settings(self):
         root = self.fixture()
