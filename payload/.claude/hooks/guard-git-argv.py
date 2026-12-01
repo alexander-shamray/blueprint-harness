@@ -625,7 +625,7 @@ def source_tree_offence(sources, destination, into, filled, symbolic, cwd, comma
         return None
     inside = path is not None and (into or (target_literal(destination) or "").endswith(("/", "\\"))
                                    or os.path.isdir(path))
-    base = (path if inside else os.path.dirname(path)) if path is not None and symbolic else cwd
+    base = os.path.realpath(path if inside else os.path.dirname(path)) if path is not None and symbolic else cwd
     budget = [SOURCE_TREE_ENTRIES]
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
@@ -3268,7 +3268,7 @@ def verb_destinations(verb, words):
 
     A hard link makes its source writable under another name, so its sources count; a symbolic link is judged where
     it lands; a `-i` backup is a write. The last item holds the sources even under `-T`, whose second is `FILLED`,
-    and whether the link is symbolic."""
+    and whether a symbolic link's source is read from the link's directory, as it is without `-r`."""
     literals = [target_literal(word) for word in words]
     model = WRITING_VERBS[verb]
     if model == "of":
@@ -3278,7 +3278,7 @@ def verb_destinations(verb, words):
 
     operands, targets, suffixes = [], [], []
     in_place = script_given = directory_mode = options_done = False
-    symbolic = hard_link = no_target = no_dereference = False
+    symbolic = hard_link = no_target = no_dereference = relative = False
     short_values = SHORT_VALUE_OPTIONS.get(verb, "")
     long_values = LONG_VALUE_OPTIONS.get(verb, ())
     position = 0
@@ -3312,6 +3312,8 @@ def verb_destinations(verb, words):
                     suffixes.append(literal[len(name) + 1:])
             elif verb == "ln" and abbreviates("--symbolic") and not abbreviates("--suffix"):
                 symbolic = True
+            elif verb == "ln" and abbreviates("--relative"):
+                relative = True
             elif verb == "ln" and abbreviates("--no-dereference"):
                 no_dereference = True
             elif verb == "cp" and abbreviates("--link"):
@@ -3334,6 +3336,9 @@ def verb_destinations(verb, words):
                 break
             if verb == "ln" and letter == "s":
                 symbolic = True
+                continue
+            if verb == "ln" and letter == "r":
+                relative = True
                 continue
             # BSD's `-h` is GNU's `-n`; GNU has no `-h`.
             if verb == "ln" and letter in "hn":
@@ -3373,7 +3378,7 @@ def verb_destinations(verb, words):
                 targets or len(operands) > 1):
             sources = operands if targets else operands[:-1]
             landed = [(word, FILLED if no_target else sources,
-                       bool(targets) or len(sources) > 1, (tuple(sources), symbolic))
+                       bool(targets) or len(sources) > 1, (tuple(sources), symbolic and not relative))
                       for word in (targets or operands[-1:])]
             # `ln -n` replaces a link to a directory, which `landings` reads as the
             # directory and links inside, so the destination is judged itself as well.
