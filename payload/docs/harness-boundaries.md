@@ -16,7 +16,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper argv guard. |
 | The guards' threat model | What the guard hooks are written against, which guard findings are filed, and which are recorded as out of scope. |
 | Paths on another machine | Why no hook opens a share or device path a proposed call names before the prompt, what each one does with it instead, and the places that stay the session's own. |
-| The guard launcher | run-guard.sh starting the five guards on any host's Python 3.12, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, and the residuals. |
+| The guard launcher | run-guard.sh starting the five guards on any host's Python 3.12, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
@@ -465,9 +465,16 @@ file.
 **`cbx` asks the same judgement before it starts the CLI.** `gate.sh` runs
 `gate-index.py`, which loads this hook and asks `index_openable` of the
 working directory and of the checkout git puts it in; exit 3 is a refusal,
-and no Python 3.12 is exit 4 rather than a pass, since the CLI would open an
-index nobody judged. `cbx.ps1` runs the same `gate-index.py` inside its `try`,
-under the first `py -3.12` or 3.12 `python`; the gate's exit becomes the
+and no Python 3.12 or newer is exit 4 rather than a pass, since the CLI would
+open an index nobody judged. The gate takes the interpreter by
+`pick-python.sh`'s rule (*The guard launcher*), 3.12 or newer, and not
+exactly 3.12: `gate-index.py` asks this hook's `index_openable`, which
+`index-hook.sh` already runs on whatever interpreter that rule picks, and
+uses nothing a newer release removes, so a pin would refuse on a 3.13-only
+host the judgement its own refresh makes there (#723). The CLI fallback
+takes the same rule with `codebase_index` importable. `cbx.ps1` runs the same
+`gate-index.py` inside its `try`, under the first interpreter that rule
+reaches, restated in PowerShell; the gate's exit becomes the
 script's and the CLI starts only when none was set, so the one `exit` after
 the `finally` still holds. `test_cbx.py`'s launcher stubs answer the gate's
 `-I` call with the exit `CBX_STUB_GATE_EXIT` names; the bash wrapper's
@@ -674,10 +681,12 @@ residual is the one this wrapper closes: an interpreter start that stalls
 past the settings timeout is killed by the harness and leaves no line, so
 a root check or refresh that did not run then looks like one with nothing
 to say, as it did under a raw `py -3.12`.
-Both wrappers take `py -3.12` where a `py` is on `PATH`, else `python3`,
-else `python`, in *The guard launcher*'s order, because a raw `py -3.12`
-exits 127 on every call on a host without the Windows launcher (#543); an
-interpreter older than `-P` fails into the line. Two residuals are
+Both wrappers take the interpreter from `pick-python.sh`, *The guard
+launcher*'s order and 3.12 floor with each candidate probed before it is
+chosen (#723), because a raw `py -3.12` exits 127 on every call on a host
+without the Windows launcher (#543) and fails on one whose launcher holds
+no 3.12; none passing is exit 127, into the line. `hint-bound.sh` chooses
+inside its bound. Two residuals are
 accepted, because neither can be reported from inside the hook and neither
 has been seen: a wrapper's own start, where `bash` stalling past the
 settings timeout is a case no hook can report, and a machine without Git
@@ -1117,6 +1126,26 @@ command through its config. It runs the five guards and nothing else.
   `PYTHONNOUSERSITE`, so a `.pth` or `usercustomize` planted there runs in no
   probe, no guard and no Python a guard starts; a flag such as `-s` would hold
   only the line carrying it. The home guards refuse the write as well (#720).
+
+**Every other shell launcher takes this rule from
+`.claude/scripts/pick-python.sh` (#723).** `hint-bound.sh`, `index-hook.sh`,
+`gate.sh` and through it `cbx`, `git-worktree-remove.sh`,
+`git-worktree-fork.sh` and `gh-issue-create.sh` source it, and it probes
+`py -3.12`, `py -3`, `python3` and `python` in this launcher's order
+against the same 3.12 floor, a module probe adding the import `cbx` runs,
+and hands back the first that passes; `cbx.ps1` restates
+it, since PowerShell cannot source a shell file. The launchers had drifted
+to four rules, a blind `py -3.12`, a `python3` with no version check and an
+exact 3.12 in the index gate among them, so a host whose only Python was 3.13
+ran its guards and failed its index hooks, its `cbx` gate and three helpers.
+This launcher keeps its own copy, unrolled, because its marks name the
+candidate; `test_pick_python.py` holds that copy and `cbx.ps1`'s to the
+helper's order and floor, and fails on any other launcher under `.claude/`
+that names an interpreter itself. The probe costs each hint and index hook
+one interpreter start more per call, which is accepted rather than
+remembered as this launcher's marks are, for one rule over a second cache;
+`hint-bound.sh` runs it inside its bound, so a stalled probe still leaves
+the hint's line.
 
 The hints keep `hint-bound.sh`, which bounds them, and the root check and
 the refresh take `index-hook.sh`, and both leave with 0 (*Index hint hooks
