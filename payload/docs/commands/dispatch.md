@@ -446,7 +446,13 @@ With no pid file, `result` records
 `crash-hand-back`, since the executor ran and may have merged and only its
 worktree says so; with one still alive, it refuses. A refusal before that
 removal, or of it, leaves the earlier pid file, which reads as an executor
-that ran: a hand-back, the cautious side. Recording either writes
+that ran: a hand-back, the cautious side. Before any of this, `run` refuses
+a group whose recorded executor is alive, since its removal would orphan
+it, and a group held at `account`, or at `week` before its reset, which it
+would launch straight back into its hold. Neither reaches the pid file, so
+`result --refused` reads no pid file for a hold: an `account` group keeps
+its hold, and a `week` group refused on its hold prints `week`, or
+`relaunch` once the reset has passed, never a hand-back. Recording either writes
 `state.json` in the same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
