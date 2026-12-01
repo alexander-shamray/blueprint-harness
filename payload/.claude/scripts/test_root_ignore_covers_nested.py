@@ -1,11 +1,7 @@
 """The root ignore file names every directory a nested ignore blanks out.
 
-A directory whose own `.gitignore` is a single `*` is scratch by declaration.
-Git honours that file wherever it sits; a reader that opens only the ignore
-files named in its own configuration — the code index is one — never
-sees it, so the directory stays indexed. The root file is the one both
-readers agree on. The shared harness, and the reason this shells out rather
-than re-implementing, are `review_helpers.py`'s.
+A nested `.gitignore` of a single `*` is invisible to the code index, which
+reads only configured ignore files. The harness is `review_helpers.py`'s.
 """
 
 import os
@@ -73,11 +69,8 @@ def matching_ignore_file(root, directory):
 class EveryBlankedDirectoryIsNamedAtTheRoot(unittest.TestCase):
     """The root ignore file, not only a nested one, excludes each of them.
 
-    The failure this refuses is invisible in `git status` and visible only in
-    the index: scratch competes with code in every search result until
-    somebody measures the index and asks why. A blanked directory is untracked
-    by construction, so a fresh checkout has no subject here and this passes
-    vacuously; the control below is what keeps the walk honest instead.
+    The failure shows only in the index; a fresh checkout has no subject, so
+    the control below keeps the walk honest.
     """
 
     def test_each_of_them_is_excluded_by_the_root_file(self):
@@ -92,10 +85,8 @@ class EveryBlankedDirectoryIsNamedAtTheRoot(unittest.TestCase):
 class TheCheckFailsWhereTheRootRuleIsAbsent(unittest.TestCase):
     """The positive control the check needs to mean anything.
 
-    It plants a blanked directory, so the walk is asserted to find one
-    somewhere whatever the checkout holds, and asserts the check reports it
-    when the root file does not name it. Without that, a check that never
-    reports and a check that cannot report read the same on a green run.
+    It plants a blanked directory and asserts the walk finds it and the check
+    reports it when the root file does not name it.
     """
 
     def scratch_repository(self, root_rule):
