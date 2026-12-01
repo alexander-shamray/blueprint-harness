@@ -1017,7 +1017,8 @@ five hooks that open a path a call names — the git argv, edit-target and
 sed guards, the search hint and the index refresh — load it by path. The
 refresh runs after the call and at session start, not before the prompt,
 but it opens what a checkout's `.git` file points at, and an unpacked
-archive or a command can write that file, though no commit can carry it. It is the grammar the
+archive or a command can write that file, though no commit can carry it.
+It is the grammar the
 edit-target guard refuses (*Edit guard path resolution*): any spelling
 opening with two
 separators, either way round — a UNC share, `\\?\` or `\\.\` — and,
