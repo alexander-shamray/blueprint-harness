@@ -3237,16 +3237,16 @@ adds) `closure-gate`, `commit-gate` or `harness-drift` and post a passing
 check of that name, since a job's check run needs no token. The only mark
 such an edit leaves is a `::notice::` from the closure gate's take step, and
 the locality gate's where a target has one, and only while the edited copy
-keeps those steps; a workflow the branch adds leaves none. It held before the `report`
-legs too, when the verdicts were posted through the API. It is accepted, and
-the fix is not filed again. The three ways to close it each fail here: a
-required workflow taken from `main`, a ruleset `workflows` rule, is offered
-to organisation repositories only; a CODEOWNERS review required on
-`.github/workflows/**` and the gate trees asks the owner, who opens every
-pull request that edits them but Dependabot's action-pin bumps, for a
-review GitHub never lets an author give; and verdicts
-posted from a `pull_request_target` or `workflow_run` workflow are a
-redesign that runs judges beside a token and a pull request's refs. What
+keeps those steps; a workflow the branch adds leaves none. It held before
+the `report` legs too, when the verdicts were posted through the API. It is
+accepted, and the fix is not filed again. The three ways to close it each
+fail here: a required workflow taken from `main`, a ruleset `workflows`
+rule, is offered to organisation repositories only; a CODEOWNERS review
+required on `.github/workflows/**` and the gate trees asks the owner, who
+opens every pull request that edits them but Dependabot's action-pin bumps,
+for a review GitHub never lets an author give; and verdicts posted from a
+`pull_request_target` or `workflow_run` workflow are a redesign that runs
+judges beside a token and a pull request's refs. What
 bounds a branch that sets out to rewrite a gate is the owner's review of
 every merged pull request, which sees the edit to `gates.yml`, as *The
 guards' threat model* bounds the guards. A target's own workflow that takes
