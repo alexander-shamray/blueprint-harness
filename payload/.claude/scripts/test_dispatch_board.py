@@ -1494,6 +1494,27 @@ class DayTests(unittest.TestCase):
         self.assertEqual("In progress", self.row(1681).section)
         self.assertGreater(len(calls), 2)
 
+    def test_a_start_that_loses_the_race_keeps_the_winners_saved_row(self):
+        # Two branches start one issue at once: the other session's start lands between this one's read and its
+        # compare, so this one starts again from the fresh list and is refused there.
+        real, calls = db._read, []
+
+        def read(path):
+            text = real(path)
+            if Path(path) == self.path:
+                calls.append(path)
+                if len(calls) == 1:
+                    self.assertEqual(0, self.start(1681, "fix/other")[0])
+            return text
+        with mock.patch.object(db, "_read", read):
+            code, out = self.start(1681)
+        self.assertEqual(2, code)
+        self.assertIn("already in progress", out)
+        self.assertIn("`fix/other`", self.row(1681).line)
+        self.assertTrue((self.saved / "1681.md").is_file())
+        self.assertEqual(0, self.cli("back", "1681")[0])
+        self.assertEqual(FIXTURE, self.read())
+
     def test_a_list_that_never_holds_still_is_not_written(self):
         real, count = db._read, [0]
 

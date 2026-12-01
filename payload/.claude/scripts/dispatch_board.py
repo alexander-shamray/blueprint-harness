@@ -1180,26 +1180,24 @@ def _day_command(args, issues_source, merged_source, owned_source):
     # What `start` took out of Remaining, kept beside the list so `back` puts the whole row back, cells and all.
     saved = path.with_name(f"{path.stem}.started") / f"{number}.md"
     if args.action == "start":
-        took = []
+        try:
+            saved.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise Refusal(f"could not make {saved.parent}: {error}") from None
+        took = [None]
 
         def edit(text):
-            result, line = start_issue(text, number, args.branch, args.worktree, args.what)
-            if line is not None:
-                try:
-                    saved.parent.mkdir(parents=True, exist_ok=True)
-                except OSError as error:
-                    raise Refusal(f"could not make {saved.parent}: {error}") from None
-                _write(saved, line)
-                took.append(line)
+            result, took[0] = start_issue(text, number, args.branch, args.worktree, args.what)
             return result
-        try:
-            wrote = _swap(path, edit)
-        except Refusal:
-            # The list was not written, so a row saved on the way would name a start that never happened.
-            if took:
-                with contextlib.suppress(OSError):
-                    saved.unlink()
-            raise
+        # The row is saved only once the list holds this start: a session that loses the race to another branch
+        # refuses inside `_swap`, and a file it wrote or removed on the way would be the winner's only copy.
+        wrote = _swap(path, edit)
+        if wrote and took[0] is not None:
+            try:
+                _write(saved, took[0])
+            except Refusal as error:
+                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will refuse "
+                              f"it: {error}") from None
         print(f"started #{number}" if wrote else f"#{number} is already in progress on {args.branch}; nothing written")
         return
     if args.action == "state":
