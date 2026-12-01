@@ -677,8 +677,8 @@ def source_tree_offence(sources, destination, into, filled, symbolic, cwd, comma
     path = written_path(destination, cwd, command)
     if path is not None and elsewhere(path):
         return None
-    inside = path is not None and (into or (target_literal(destination) or "").endswith(("/", "\\"))
-                                   or os.path.isdir(path))
+    # A trailing slash on a destination that does not exist renames one tree to it, as a missing name does.
+    inside = path is not None and (into or os.path.isdir(path))
     base = os.path.realpath(path if inside else os.path.dirname(path)) if path is not None and symbolic else cwd
     budget = [SOURCE_TREE_ENTRIES]
     for source in sources:
