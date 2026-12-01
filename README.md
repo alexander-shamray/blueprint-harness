@@ -62,11 +62,12 @@ This repository is its own fourth sync target (spec 5.1, *Self-hosting*), and
 its sessions run under the harness it develops.
 
 - **Rendered from `payload/`**: `.claude/**`, `docs/commands/**`,
-  `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under `.github/` (the gate
-  directories but `output-gate`, a .NET gate `.harness/config.json` excludes
-  here, `ISSUE_TEMPLATE/`, and `gates.yml`, the one workflow running the
-  closure, comment, commit and drift gates, and the locality gate of a
-  target whose base carries `.github/locality-gate/locality_gate.py`),
+  `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
+  `.github/` (the gate directories but `output-gate`, a .NET gate
+  `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
+  the one workflow running the closure, comment, commit and drift gates, and
+  the locality gate of a target whose base carries
+  `.github/locality-gate/locality_gate.py`),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
