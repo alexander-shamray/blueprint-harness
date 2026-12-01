@@ -51,7 +51,8 @@ fence="" fence_open='^ {0,3}(`{3,}|~{3,})(.*)$' fence_close='^ {0,3}(`{3,}|~{3,}
 container='^ {0,3}([-+*]|[0123456789]{1,9}[.)])([[:blank:]]|$)|^ {0,3}[<>]'
 rowish='^[[:blank:]]*\|?[[:blank:]]*(Class|Touch set)[[:blank:]]*\|'
 after_container=0 contained=0
-# GitHub hides an HTML comment. A `<!--` outside a fence with no `-->` after it on its line leaves one open, and it
+# GitHub hides an HTML comment. A `<!--` outside a fence with no `-->` after it on its line leaves one open, the
+# `-->` free to reuse the opener's own `--`, so `<!-->` and `<!--->` close on their line. An open one
 # is never closed here: whether a later `-->` ends it turns on block or inline context and paragraph ends, which a line
 # reader cannot tell. So every row or fence line after one is refused, as after such a `<!--` inside a fence opened
 # after a container, which GitHub may have ended. A backtick is no code span here, so a quoted `<!--` is an opener.
