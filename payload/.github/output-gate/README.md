@@ -30,6 +30,13 @@ none of that reasoning.
   They are reconciled by path, and a duplicate `.csproj` stem is refused
   before anything is looked up by name, because `UseArtifactsOutput` keys a
   project's output on the stem and two projects sharing one share an entry.
+  Stems are compared case-folded, because the collision is the filesystem's:
+  two stems differing only in case are two directories on the Linux runner
+  and one on Windows and a default macOS install. A project listed and not
+  walked is reported as not found by the walk rather than missing from disk,
+  since one listed outside `SOURCE_ROOTS` is on disk; and neither direction
+  means CI skipped a build, because MSBuild builds the `ProjectReference`
+  closure, so an unlisted project a listed one references still compiles.
 
 ## What it does not claim
 

@@ -256,9 +256,7 @@ class FakeGh:
     """Answers the `gh api` calls the ruleset commands make, and records them.
 
     `rulesets` maps a repository to its live rulesets by id; a PUT or POST
-    stores the body it is given, as GitHub does, so a check after an apply
-    reads it back.
-    """
+    stores its body, as GitHub does, so a check after an apply reads it back."""
 
     def __init__(self, rulesets: dict[str, dict[int, dict]] | None = None, effective: dict[str, list] | None = None):
         self.rulesets = rulesets or {}

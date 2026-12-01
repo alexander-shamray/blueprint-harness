@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""Negative cases for the closure gate.
-
-Running the gate against a well-formed pull request passes, which says nothing
-about what it would catch. Every test below is a defect the gate has to find,
-or a *non*-defect it must not invent — and the largest block is the keyword
-parser, because a keyword the parser misses is the one failure shape that
-passes silently while the merge closes an issue nobody declared.
-"""
+"""Negative cases for the closure gate: each test is a defect it must find, or
+a non-defect it must not invent. The keyword parser gets the most cases, since
+a keyword it misses passes silently while the merge closes an undeclared issue."""
 
 from __future__ import annotations
 
@@ -58,10 +53,8 @@ def oid(index: int) -> str:
 class KeywordParser(unittest.TestCase):
     """All nine spellings, each one on its own.
 
-    A list that quietly produces eight is the defect this block exists for, so
-    the spellings are asserted individually rather than in a loop over the same
-    list the parser is built from.
-    """
+    Asserted one by one, not in a loop over the list the parser is built
+    from, so a list that quietly yields eight fails."""
 
     def assert_finds(self, text: str, expected: set[int]) -> None:
         numbers, unreadable = closing_references(text, REPO)

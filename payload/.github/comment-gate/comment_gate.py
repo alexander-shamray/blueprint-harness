@@ -307,10 +307,8 @@ _SH_WORD_BREAK = " \t\r\n;&|()"
 def _sh_heredoc_word(text, i):
     """The delimiter after `<<` or `<<-`, quotes removed, and where it ends.
 
-    The whole word, as the shell reads it: a delimiter cut short at the first
-    character a narrower pattern did not expect never matches its terminator,
-    and everything after it would be read as heredoc body.
-    """
+    The whole word, as the shell reads it: a delimiter cut short never matches
+    its terminator, so the rest of the script would read as heredoc body."""
     n = len(text)
     while i < n and text[i] in " \t":
         i += 1
