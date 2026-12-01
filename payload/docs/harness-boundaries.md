@@ -2478,9 +2478,11 @@ shim, or picks among installs rather than being one, is refused too (#739):
 the root holding a `shims` directory on `PATH`, and `$PYENV_ROOT`, whole, as
 a `PATH` directory is, which takes in pyenv's `libexec` and its `version`
 file; that file, pyenv-win's and the `py` launcher's
-`~/AppData/Local/py.ini` by name off `PATH`; and a `.python-version`, which
-pyenv and uv read from the working directory up, by name wherever it is
-written, the checkout included. An install the guards are not running on,
+`~/AppData/Local/py.ini` by name off `PATH`; and a `.python-version`,
+`.python-versions` or `.tool-versions`, which pyenv, uv, asdf and mise read
+from the working directory up, by name wherever it is written, the checkout
+included. A directory copied whole that holds one of those three, which the
+shell guard does not open to read, an install the guards are not running on,
 which the launcher reaches only when theirs fails and which lies neither on
 `PATH` nor under a name here, such as one the `py` launcher finds through the
 registry, a Documents folder redirected anywhere but OneDrive, and what runs
