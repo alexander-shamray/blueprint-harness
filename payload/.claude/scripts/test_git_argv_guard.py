@@ -2632,11 +2632,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash <<<'git log --grep=$x -5'")
 
     def test_a_body_does_not_carry_its_quotes_into_the_next_heredoc(self):
-        # `shell_positions` has no notion of a heredoc body, so an
-        # apostrophe in one opens a quote running to the end of the
-        # command: every later opener sits `in_quotes` and
-        # `strip_heredocs` leaves that body standing, its lines
-        # tokenised as commands. Every direction over-refuses.
+        # The defect pinned: `shell_positions` had no notion of a
+        # heredoc body, so an apostrophe in one opened a quote running
+        # to the end of the command; every later opener sat `in_quotes`
+        # and `strip_heredocs` left that body standing, its lines
+        # tokenised as commands. Every direction over-refused.
         guard = self.guard_module()
         command = ("cat > a.md <<'EOF'\n"
                    "it is the reviewer's point\n"
