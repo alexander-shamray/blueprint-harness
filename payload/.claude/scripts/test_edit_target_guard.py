@@ -767,7 +767,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             self.assertIn("what runs at login", self.assertRefused(target))
 
     def test_what_python_starts_with_is_refused(self):
-        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install, in the guards.
         for target in (
             os.path.join(self.HOME, "AppData", "Roaming", "Python", "Python312", "site-packages", "x.pth"),
             os.path.join(self.HOME, "appdata", "roaming", "python", "Python312", "site-packages", "usercustomize.py"),

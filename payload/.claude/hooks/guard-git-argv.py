@@ -256,7 +256,7 @@ HOME_FILES = frozenset({
 # config from its prefix, which on Windows is `%APPDATA%\npm`, below the home and the session's to write.
 HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc")})
 # Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's, in each
-# interpreter the guard launcher does not start, and a per-user Windows install's site-packages in the guards too.
+# interpreter the guard launcher does not start, and a per-user Windows install's standard library in the guards.
 HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
                      ("appdata", "local", "programs", "python"))
 # The names the guard launcher runs from PATH, refused in a PATH directory that holds the session's working directory,
