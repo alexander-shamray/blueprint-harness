@@ -1,12 +1,8 @@
 """The rulesets of `main` as data, and their comparison (spec 5.5).
 
-`rulesets/main.json` holds the floor every repository's `main` ruleset must
-meet and, per repository, the status checks it requires. `desired` renders
-that into the body the rulesets API takes; `normal_form` reduces a body, or
-the API's reading of one, to the fields the floor and the checks name, so
-`compare` can set the data against a live ruleset without the ids, the
-timestamps and the name.
-"""
+`desired` renders `rulesets/main.json`'s floor and per-repository checks into
+the body the API takes; `normal_form` reduces a body to the fields they name,
+so `compare` judges a live ruleset without its ids, timestamps and name."""
 
 import json
 import subprocess
@@ -145,10 +141,9 @@ def normal_form(api: dict) -> dict:
 def compare(want: dict, have: dict) -> list[str]:
     """One line per way `have` falls short of `want`; empty when they match.
 
-    Both are normal forms. A rule type `want` does not name is admitted, as it
-    only makes `have` stricter; a bypass actor `have` carries is a difference
-    whatever `want` says, because the floor has none.
-    """
+    Both are normal forms. A rule type `want` does not name only makes `have`
+    stricter and passes; a bypass actor `have` carries always differs, as the
+    floor has none."""
     lines = []
     if have["target"] != want["target"]:
         lines.append(f"target is {have['target']!r}, want {want['target']!r}")
@@ -180,10 +175,8 @@ def compare(want: dict, have: dict) -> list[str]:
 def floor_breaches(body: dict) -> list[str]:
     """One line per way a body falls below the floor of spec 5.5.
 
-    Takes a `desired` body or the API's reading of a ruleset. It judges the
-    body alone, and the minimum is held here in code, apart from the data, as
-    the floor's own guard against data that has been weakened.
-    """
+    Takes a `desired` body or the API's reading of a ruleset. The minimum is
+    held here in code, apart from the data, so weakened data cannot lower it."""
     have = normal_form(body)
     lines = [f"rule missing: {kind}" for kind in _FLOOR_TYPES if kind not in have["rules"]]
     contexts = have["rules"].get("required_status_checks", {}).get("contexts")
@@ -211,15 +204,11 @@ def floor_breaches(body: dict) -> list[str]:
     return lines
 
 
-# ---------------------------------------------------------------------------
-# Reading and applying the rulesets over `gh api`.
-#
-# Exit codes of `ruleset-check` and `ruleset-apply`: 0 the live ruleset
-# matches the data; 1 it differs, one line per difference, each prefixed with
-# the repository; 2 a refusal or an error: a repository outside the data,
-# data below the floor, two rulesets that match one repository, or a `gh`
-# call that failed.
-# ---------------------------------------------------------------------------
+# Reading and applying the rulesets over `gh api`. `ruleset-check` and
+# `ruleset-apply` exit 0 when the live ruleset matches the data, 1 when it
+# differs (one line per difference, prefixed with the repository), and 2 on a
+# refusal or an error: a repository outside the data, data below the floor,
+# two rulesets matching one repository, or a `gh` call that failed.
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "rulesets" / "main.json"
 
@@ -275,10 +264,9 @@ def _find(gh, data: Rulesets, repo: str) -> int | None:
 def _merge_effective(rules: list[dict]) -> list[dict]:
     """One rule per type from the flat list of rules in force on a branch.
 
-    Rulesets stack, so the strictest reading of each type is the one that
-    holds: the most approvals, the merge methods every pull_request rule
-    allows, and the checks of every required_status_checks rule together.
-    """
+    Rulesets stack, so the strictest of each type holds: the most approvals,
+    the merge methods every pull_request rule allows, and the checks of every
+    required_status_checks rule together."""
     merged: dict[str, dict] = {}
     for rule in rules:
         kind, params = rule["type"], rule.get("parameters") or {}
@@ -300,13 +288,10 @@ def _merge_effective(rules: list[dict]) -> list[dict]:
 
 
 def _read(gh, data: Rulesets, repo: str, effective: bool) -> dict | None:
-    """The live ruleset as a body `normal_form` takes, or None when it does
-    not exist.
+    """The live ruleset as a body `normal_form` takes, or None if absent.
 
-    The effective reading carries rules only, so the fields it cannot know
-    (target, enforcement, condition, bypass) are taken from the data and
-    `compare` judges rules and checks alone.
-    """
+    The effective reading carries rules only, so target, enforcement, condition
+    and bypass come from the data, and `compare` judges rules and checks alone."""
     if effective:
         body = desired(data, repo)
         body["rules"] = _merge_effective(gh.call("GET", f"repos/{repo}/rules/branches/main?per_page=100", paginate=True))

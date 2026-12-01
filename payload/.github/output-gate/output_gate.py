@@ -105,19 +105,9 @@ def walked_projects(repo_root: Path) -> list[Path]:
 def compare_subject(walked: list[Path], listed: list[Path], solution: str) -> list[str]:
     """The two views of what this gate is looking at, reconciled.
 
-    Both directions are findings, and they are different defects. A project the
-    solution lists and the walk cannot find means the walk is reading the wrong
-    tree, and every assertion made from it is worth nothing. A project the walk
-    finds and the solution does not list means the solution has stopped being
-    an independent inventory, so the reconciliation itself no longer
-    establishes anything.
-
-    Neither says CI skipped a build: MSBuild builds the `ProjectReference`
-    closure, so an unlisted project a listed one references still compiles.
-    The first says the walk did not find the project rather than that it is
-    not on disk, because a project listed outside `SOURCE_ROOTS` is on disk and
-    absent from this walk.
-    """
+    Listed but not walked: the walk reads the wrong tree. Walked but not listed:
+    the solution is no longer an independent inventory. The README's *What it
+    reads* says why neither means a skipped build."""
     if not walked and not listed:
         roots = spoken("and")
         return [
@@ -149,19 +139,9 @@ def compare_subject(walked: list[Path], listed: list[Path], solution: str) -> li
 def find_duplicate_names(walked: list[Path]) -> list[str]:
     """Two projects cannot share a stem, because their output would collide.
 
-    This is a defect in the repository before it is a problem for the gate:
-    `UseArtifactsOutput` pivots on `MSBuildProjectName`, so a shared stem means
-    a shared `artifacts/obj/` and `artifacts/bin/` entry. It is checked here
-    rather than left to the SDK because everything below this line looks a
-    project up by name, and a name that means two projects makes those lookups
-    answer for whichever one it happens to find.
-
-    Stems are compared with `casefold()`, because the collision is the
-    filesystem's: two stems differing only in case are two directories on the
-    Linux runner and one on Windows and a default macOS install, so a
-    case-sensitive check would pass in CI on the pair that collides where the
-    repository is developed.
-    """
+    Everything below looks a project up by name, so a stem naming two answers
+    for whichever it finds. Stems are case-folded, as the collision is the
+    filesystem's; the README's *What it reads* names the platforms."""
     counted = Counter(path.stem.casefold() for path in walked)
 
     findings: list[str] = []
@@ -181,16 +161,9 @@ def find_duplicate_names(walked: list[Path]) -> list[str]:
 def find_missing_output(artifacts: Path, walked: list[Path], solution: str) -> list[str]:
     """Every walked project appears under `artifacts/obj/` and `artifacts/bin/`.
 
-    This is the assertion that makes a green result mean something. Without it
-    the gate passes on a fresh checkout, on a failed build, and on a build of
-    some other solution — three states in which `src/` holds no output for the
-    uninteresting reason.
-
-    The two stages are asked separately because a tree can be in between them.
-    `dotnet restore` writes every `artifacts/obj/<Project>/` and not one
-    `artifacts/bin/` entry, so a gate asking only about `obj` reports a fully
-    built solution to anyone who has run restore and nothing else.
-    """
+    Without it a fresh checkout, a failed build or another solution's build
+    passes. The stages are asked apart because `dotnet restore` writes every
+    `obj` entry and no `bin` one, so `obj` alone would pass a bare restore."""
     names = sorted(path.stem for path in walked)
 
     for directory, stage in ARTIFACT_STAGES:
