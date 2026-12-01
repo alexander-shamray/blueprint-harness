@@ -243,8 +243,8 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
     """The helper is run against a stubbed `gh`, and the stub records the merge.
 
     A refusal is asserted by its message and by the merge never being reached,
-    because an exit code alone stays red when the guard is deleted.
-    """
+    because an exit code alone stays red when the guard is deleted and the
+    script fails for another reason."""
 
     OID = "a" * 40
     OTHER = "b" * 40
