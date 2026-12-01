@@ -6,6 +6,7 @@ and the residuals: `docs/harness-boundaries.md`, *Git argv guard hook*.
 
 import fnmatch
 import functools
+import glob
 import json
 import os
 import re
@@ -494,6 +495,76 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
                 "above a checkout's root. Name each file, or hand it to the owner "
                 "(docs/harness-boundaries.md, *The edit-target guard*)."
             )
+    return None
+
+
+# A directory copied, moved or linked lands every name below it, so a version file or mise config inside one lands as
+# surely as one named: the tree is read for them, to this many entries, past which it is admitted unread.
+SOURCE_TREE_ENTRIES = 20000
+# A comma brace with no brace inside it, which bash expands to each of its words.
+COMMA_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+BRACE_ALTERNATIVES = 64
+
+
+def brace_alternatives(text):
+    """`text` with each comma brace expanded as bash expands it, a word that would pass `BRACE_ALTERNATIVES` left whole."""
+    words, done = [text], []
+    while words:
+        word = words.pop(0)
+        match = COMMA_BRACE.search(word)
+        parts = match.group(1).split(",") if match else []
+        if not parts or len(done) + len(words) + len(parts) > BRACE_ALTERNATIVES:
+            done.append(word)
+            continue
+        words.extend(word[:match.start()] + part + word[match.end():] for part in parts)
+    return done
+
+
+def source_trees(source, cwd, command):
+    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would."""
+    path = written_path(source, cwd, command)
+    if path is None or elsewhere(path):
+        return []
+    found = []
+    for word in brace_alternatives(path):
+        places = glob.glob(word.replace("[^", "[!")) if any(mark in word for mark in "*?[") else [word]
+        found.extend(place for place in places if not elsewhere(place) and os.path.isdir(place))
+    return found
+
+
+def tree_selector(top, filled):
+    """The first name below directory `top` that `version_selector` refuses, from where it lands, or `None`.
+
+    It lands under `top`'s own name unless `filled`, a `.` that pours its contents out. Links are listed, not followed.
+    """
+    lead = () if filled else (os.path.basename(os.path.normpath(top)),)
+    seen = 0
+    for place, directories, files in os.walk(top, followlinks=False):
+        relative = os.path.relpath(place, top)
+        parts = lead + tuple(part for part in re.split(r"[\\/]", relative) if part not in ("", "."))
+        for name in directories + files:
+            seen += 1
+            if seen > SOURCE_TREE_ENTRIES:
+                return None
+            if version_selector((os.path.join(os.sep, *parts, name),)):
+                return "/".join(parts + (name,))
+    return None
+
+
+def source_tree_offence(sources, cwd, command, writer):
+    """The reason to refuse `sources` landing a directory that holds a version file or mise config, or `None`."""
+    for source in sources:
+        spelled = (target_literal(source) or "").rstrip("/\\")
+        filled = re.split(r"[\\/]", spelled)[-1] == "."
+        for top in source_trees(source, cwd, command):
+            found = tree_selector(top, filled)
+            if found is not None:
+                return (
+                    f"{writer} would land `{source}`, a directory holding `{found}`, a version file or mise config "
+                    "such as `.python-version`, which picks the Python that pyenv, uv, asdf or mise start from where "
+                    "it lands down, the guards' own among them. Copy the other files by name, or hand it to the owner "
+                    "(docs/harness-boundaries.md, *The edit-target guard*)."
+                )
     return None
 
 
@@ -3116,15 +3187,16 @@ def backup_word(word, suffix):
 
 
 def verb_destinations(verb, words):
-    """The raw words `verb` writes, each with the sources a copy puts inside it.
+    """The raw words `verb` writes, each with the sources a copy puts inside it and the source words that land.
 
     A hard link makes its source writable under another name, so its sources
     count; a symbolic link is judged where it lands; a `-i` backup is a write.
+    The last item is the sources themselves even under `-T`, whose second is `FILLED`.
     """
     literals = [target_literal(word) for word in words]
     model = WRITING_VERBS[verb]
     if model == "of":
-        return [(_glued_raw(raw, literal, 3), None, False)
+        return [(_glued_raw(raw, literal, 3), None, False, ())
                 for raw, literal in zip(words, literals)
                 if literal and literal.startswith("of=")]
 
@@ -3225,18 +3297,18 @@ def verb_destinations(verb, words):
                 targets or len(operands) > 1):
             sources = operands if targets else operands[:-1]
             landed = [(word, FILLED if no_target else sources,
-                       bool(targets) or len(sources) > 1)
+                       bool(targets) or len(sources) > 1, tuple(sources))
                       for word in (targets or operands[-1:])]
             # `ln -n` replaces a link to a directory, which `landings` reads as the
             # directory and links inside, so the destination is judged itself as well.
-            landed += [(word, None, False) for word in operands[-1:]
+            landed += [(word, None, False, ()) for word in operands[-1:]
                        if no_dereference and not (no_target or targets)]
-            return [(word, None, False) for word in sources] * whole_list + landed
-        return [(word, None, False) for word in operands + targets] * whole_list
+            return [(word, None, False, ()) for word in sources] * whole_list + landed
+        return [(word, None, False, ()) for word in operands + targets] * whole_list
     if not in_place:
         return []
     files = operands if script_given else operands[1:]
-    return [(word, None, False) for word in files + [
+    return [(word, None, False, ()) for word in files + [
         backup_word(word, suffix) for suffix in suffixes for word in files]]
 
 
@@ -3304,9 +3376,11 @@ def find_offence(words, cwd, command):
 
 def verb_offence(verb, operands, cwd, command, writer):
     """The reason to refuse writing verb `verb` with `operands`, or `None`."""
-    for word, sources, into in verb_destinations(verb, operands):
+    for word, sources, into, carried in verb_destinations(verb, operands):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
+        if refusal is None and verb in TREE_VERBS:
+            refusal = source_tree_offence(carried, cwd, command, writer)
         if refusal is not None:
             return refusal
         names = [None] if sources is None or verb not in TREE_VERBS else (
