@@ -1142,8 +1142,9 @@ This launcher keeps its own copy, unrolled, because its marks name the
 candidate; `test_pick_python.py` holds that copy and `cbx.ps1`'s to the
 helper's order and floor, and fails on any other launcher under `.claude/`
 that names an interpreter itself. The probe costs each hint and index hook
-one interpreter start more per call, which is accepted rather than
-remembered as this launcher's marks are, for one rule over a second cache;
+one interpreter start per candidate it tries, so at least one more per call
+and two where `py` holds no 3.12, which is accepted rather than remembered
+as this launcher's marks are, for one rule over a second cache;
 `hint-bound.sh` runs it inside its bound, so a stalled probe still leaves
 the hint's line.
 
