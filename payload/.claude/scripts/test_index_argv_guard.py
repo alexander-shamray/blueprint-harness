@@ -1,6 +1,6 @@
 """What `.claude/hooks/guard-index-argv.py` refuses, and what it must not.
 
-Why: `docs/harness-boundaries.md`, *Prefix grants and wildcard denies*.
+Why: `docs/harness-boundaries.md`, *Edit denies and agent self-protection*.
 Registration is separate: every verdict is silent if settings omits the file.
 """
 
