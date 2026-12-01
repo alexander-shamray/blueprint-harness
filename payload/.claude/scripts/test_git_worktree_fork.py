@@ -415,12 +415,18 @@ class NeitherCreatorShadowsAPackedBranch(unittest.TestCase):
         # A `grep -q` on a pipe under `pipefail` reads as "absent" once the list outgrows the pipe's buffer, as it
         # stops at its match and the writer dies of SIGPIPE, so the probe sorts first among heads that fill several.
         root = self.packed()
-        lines = "".join(f"create refs/heads/zz/filler-{n:04d}-{'x' * 80} HEAD\n" for n in range(3000))
-        Path(root, "heads.txt").write_text(lines, encoding="utf-8", newline="\n")
-        made = run_bash('cd "$C" && git update-ref --stdin < "$L" && git pack-refs --all',
-                        C=f"{root}/checkout", L=f"{root}/heads.txt")
-        self.assertEqual(0, made.returncode, made.stderr)
+        # Written into packed-refs, sorted as its header promises, rather than made loose and packed: that is 3000
+        # files written and removed, most of this case's time on Windows.
+        head = run_bash('git -C "$C" rev-parse HEAD', C=f"{root}/checkout").stdout.strip()
+        packed = Path(root, "checkout", ".git", "packed-refs")
+        header, *lines = packed.read_text(encoding="utf-8").splitlines(keepends=True)
+        self.assertTrue(header.startswith("# pack-refs with:") and " sorted" in header, header)
+        lines += [f"{head} refs/heads/zz/filler-{n:04d}-{'x' * 80}\n" for n in range(3000)]
+        packed.write_text(header + "".join(sorted(lines, key=lambda line: line.split(" ", 1)[1])), encoding="utf-8",
+                          newline="\n")
         before = self.refs(root)
+        self.assertEqual(3000, sum(line.startswith("refs/heads/zz/filler-") for line in before.splitlines()),
+                         "git does not read the heads written into packed-refs")
         result = run_bash('cd "$C" && bash "$H" Feat/Probe HEAD', C=f"{root}/checkout", H=str(self.CREATE))
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertIn("branch already exists", result.stderr)
