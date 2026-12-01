@@ -452,8 +452,9 @@ it, and a group held at `account`, or at `week` before its reset, which it
 would launch straight back into its hold. Neither reaches the pid file, so
 `result --refused` reads no pid file for a hold: an `account` group keeps
 its hold, and a `week` group refused on its hold prints `week`, or
-`relaunch` once the reset has passed, never a hand-back. Recording either writes
-`state.json` in the same directory, so a directory refusing every write
+`relaunch` once the reset has passed, never a hand-back. Recording
+`crashed-before-launch` or `crash-hand-back` writes `state.json` in the
+same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
 
