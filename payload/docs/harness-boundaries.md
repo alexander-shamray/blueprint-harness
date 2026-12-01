@@ -2883,9 +2883,10 @@ there would block a harmless edit, the false refusal *The guards' threat
 model* files.
 
 **The line reader is one scan that tracks quotes**, because each of its
-three jobs turns on whether a character sits inside one: a backslash-newline
+four jobs turns on whether a character sits inside one: a backslash-newline
 inside single quotes is kept, a `#` starts a comment only where it begins a
-word, and a `<<` opens a heredoc only outside quotes. `shlex` knows none of
+word, a `<<` opens a heredoc only outside quotes, and only an unquoted
+`$(…)` is lifted out of its word. `shlex` knows none of
 this, so an indented continuation would reach it as a newline token, read
 as a separator, and an apostrophe in a comment as an unbalanced quote.
 
