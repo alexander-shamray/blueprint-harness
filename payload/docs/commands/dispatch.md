@@ -499,7 +499,13 @@ own rerun was red too, or could not run, which most flakes do not reach, and
 the revert is itself undone with `git-revert-pr.sh`; telling a flake from a
 breakage needs the rerun the dispatcher holds no grant for. The merge bar is the pull request's required checks,
 since none can show a green `main` behind it, and `verify` reads the merge from
-GitHub as it does for every group.
+GitHub as it does for every group. Its pull request closes the issue on merge,
+since `/pr` writes `Closes`, before `main`'s push run has said green, so the
+next `wake` may launch the held groups on a `main` the fix has not yet proved.
+Where it is still red the workflow files again once its rerun is red, and each
+executor's step 6 reads that as it reads any red. Rejected: naming the issue
+with `Refs`, which would hold the night until the owner closes it, the wait
+this change ends.
 
 One attempt a night: a returned group goes `tasks back`, marked `OWNER`, and no
 later `wake` launches it, so the night tries the fix once and then leaves `main`
