@@ -2623,9 +2623,13 @@ and hooks what that runs with: `mise.toml`, `mise.local.toml`, their dot-led,
 `.rtx` and `MISE_ENV` forms, `miserc.toml` and `mise.lock`, `config.toml` and
 `config.local.toml` in a `mise` directory, and the `.mise` and `.config/mise`
 trees whole, with their `rtx` spellings. A glob is asked of
-these names only where the text before its first wildcard could begin one, so
-`m*` is refused and a bare `*` or `*.toml` is not, which would refuse every
-directory glob a session writes. A directory that a copy, a move or a link
+these names where the text before its first wildcard could begin one, so
+`m*` is refused wherever it is written; one whose lead begins none, a bare
+`*` or `*.toml`, would refuse every directory glob a session writes if asked
+as a pattern, so it is listed on disk as bash expands it, a source's in its
+own directory, to 20,000 names, and each name it matches is asked: `cp
+/tmp/stage/* notes/` is refused only where a `mise.toml` is staged there
+(#755). A directory that a copy, a move or a link
 lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
@@ -2639,7 +2643,8 @@ second whole, and each install PEP 514 registers below the home, in the user's
 hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
 20,000 entries, a range or a nested brace in a copied source, a wildcard with
-no lead that lands on `mise.toml`, a Documents or Startup folder redirected
+no lead whose `mise.toml` the same command line stages or that matches past
+20,000 names, since the guard lists the disk before the line runs, a Documents or Startup folder redirected
 outside the home, an install outside it or one the launcher reaches by no
 `PATH` entry, no name here and no registered key, and what runs at sign-in
 from the registry or a scheduled task rather than a file, are this rule's
