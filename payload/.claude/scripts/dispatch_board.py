@@ -1726,8 +1726,7 @@ def _run_less_place(args):
     args.wave, args.group, args.issue = int(args.spec[0]), args.spec[1], int(args.spec[2])
 
 
-def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
-         red_source=None, issues_source=None, merged_source=None):
+def _parser():
     import dispatch_run
     parser = argparse.ArgumentParser(prog="dispatch_board.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1775,7 +1774,13 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     # The task actions resolve their run under the root too, so each takes it after its own name.
     for command in [c for name, c in sub.choices.items() if name != "tasks"] + list(actions.choices.values()):
         command.add_argument("--root", default=".")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
+         red_source=None, issues_source=None, merged_source=None):
+    import dispatch_run
+    args = _parser().parse_args(argv)
     if args.command == "tasks" and args.action in ("done", "back") and args.run is None:
         args.issue, args.group = args.group, None
     root = args.root

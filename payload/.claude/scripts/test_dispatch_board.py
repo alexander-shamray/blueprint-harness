@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import ctypes
 import hashlib
@@ -1569,6 +1570,14 @@ def every_fixture_issue(**changes):
     return found
 
 
+def run_actions():
+    """The `tasks` actions the parser main() parses with takes `--run` on, read from the parser built."""
+    def commands(parser):
+        return next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
+    tasks = commands(db._parser())["tasks"]
+    return {name for name, action in commands(tasks).items() if "--run" in action._option_string_actions}
+
+
 class EventTests(unittest.TestCase):
     """Every other event the working rules list, each one helper call: a filing, a close, a reopen, a pause, a
     tracking label, a reconcile from GitHub, a regrouping, and work with no issue. Each writes a list `board` reads."""
@@ -1829,12 +1838,12 @@ class EventTests(unittest.TestCase):
         run = self.dir / "artifacts" / "dispatch" / RUN
         run.mkdir(parents=True)
         (run / "state.json").write_text("{}", encoding="utf-8")
-        # Every action the parser gives --run, so one added later fails here until its case is written.
+        # Every action the built parser gives --run, so one added later fails here until its case is written.
         given = {"move": ("S1",), "back": ("S1",), "done": ("S1",), "place": ("1", "S3", "1700"),
                  "rewrite": ("--from", "x")}
-        self.assertEqual(set(db.RUN_ACTIONS), set(given))
+        self.assertEqual(run_actions(), set(given))
         with mock.patch.dict(os.environ, {db.DISPATCHED: ""}):
-            for args in ((action, *given[action]) for action in db.RUN_ACTIONS):
+            for args in ((action, *given[action]) for action in sorted(given)):
                 with self.subTest(args=args):
                     err = io.StringIO()
                     with contextlib.redirect_stderr(err):
