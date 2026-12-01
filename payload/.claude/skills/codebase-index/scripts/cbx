@@ -38,13 +38,10 @@ gate_index "$here" || exit $?
 
 if command -v codebase-index >/dev/null 2>&1; then
   exec codebase-index "$@"
-elif command -v py >/dev/null 2>&1 && py -3.12 -P -c "import codebase_index" >/dev/null 2>&1; then
-  exec py -3.12 -P -m codebase_index "$@"
-elif command -v python3 >/dev/null 2>&1 && python3 -P -c "import sys, codebase_index; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)" >/dev/null 2>&1; then
-  exec python3 -P -m codebase_index "$@"
-elif command -v python >/dev/null 2>&1 && python -P -c "import sys, codebase_index; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)" >/dev/null 2>&1; then
-  exec python -P -m codebase_index "$@"
+elif pick_python codebase_index; then
+  # gate.sh sourced pick-python.sh. Unquoted on purpose: 'py -3.12' is a command and its argument.
+  exec $python -P -m codebase_index "$@"
 else
-  echo "cbx: codebase-index CLI not on PATH and no Python 3.12 environment can import codebase_index" >&2
+  echo "cbx: codebase-index CLI not on PATH and no Python 3.12 or newer can import codebase_index" >&2
   exit 127
 fi

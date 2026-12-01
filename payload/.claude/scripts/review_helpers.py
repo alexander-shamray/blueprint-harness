@@ -5,6 +5,7 @@ specification, and call-site cases may use `re`. To run it, see the testing docu
 """
 
 import importlib
+import json
 import os
 import re
 import shutil
@@ -226,13 +227,73 @@ def copy_template(case, template, root=None):
 def python_as_py(env, directory):
     """`env` with a `py` first on PATH that runs this interpreter and drops the launcher's version argument.
 
-    hint-bound.sh and index-hook.sh start their hook as `py -3.12` wherever a `py` is on PATH, so the shim makes that
-    this interpreter, whatever else the runner has.
+    pick-python.sh probes `py -3.12` first wherever a `py` is on PATH, so the shim makes that this interpreter,
+    whatever else the runner has.
     """
     shim = Path(directory) / "py"
     shim.write_text('#!/usr/bin/env bash\nexec "' + Path(sys.executable).as_posix() + '" "${@:2}"\n', encoding="utf-8")
     shim.chmod(0o755)
     return dict(env, PATH=str(directory) + os.pathsep + env["PATH"])
+
+
+# A stand-in interpreter for pick-python.sh's candidates. A probe, any `-c` naming `sys.version_info`, is run by this
+# interpreter as written, with the stand-in's version put for `sys.version_info` and its modules taken as importable,
+# so a launcher's probe is judged by what it says rather than by a match on its text. Any other call is logged, and
+# prints `RAN <name>` and leaves 0. A stand-in with no version fails every call, as a launcher with no such runtime
+# or Windows' Store alias does.
+_STAND_IN = '''import json, re, sys
+conf = json.loads(%r)
+args = sys.argv[1:]
+selector = args[0] if conf["name"] == "py" and args else ""
+if selector not in conf["versions"]:
+    sys.exit(103)
+lead, args = ([selector], args[1:]) if selector else ([], args)
+version = tuple(conf["versions"][selector])
+if "-c" in args and "sys.version_info" in args[args.index("-c") + 1]:
+    code = args[args.index("-c") + 1].replace("sys.version_info", repr(version))
+    held = re.search(r"import sys, (\\w+)", code)
+    if held:
+        if held.group(1) not in conf["modules"]:
+            sys.exit(1)
+        code = code.replace(held.group(0), "import sys")
+    exec(compile(code, "<probe>", "exec"))
+    sys.exit(0)
+with open(conf["log"], "a", encoding="utf-8") as log:
+    log.write(" ".join([conf["name"]] + lead + args) + "\\n")
+print("RAN " + " ".join([conf["name"]] + lead))
+'''
+
+
+def interpreter_stand_in(name, versions, log, modules=()):
+    """The Python source of one stand-in, for a caller that wraps it itself, as test_cbx.py does for PowerShell."""
+    conf = {"name": name, "versions": versions, "modules": list(modules), "log": str(log)}
+    return _STAND_IN % json.dumps(conf)
+
+
+def bash_path(directory):
+    """`directory` in bash's own form, for a PATH entry set inside bash: a Windows drive's colon splits one."""
+    resolved = Path(directory).resolve()
+    if resolved.drive:
+        return "/" + resolved.drive[0].lower() + resolved.as_posix()[2:]
+    return resolved.as_posix()
+
+
+def interpreter_stand_ins(directory, py=None, python3=None, python=None, modules=()):
+    """Stand-ins for pick-python.sh's candidates in `directory`, which the caller puts first on PATH; returns the log
+    each non-probe call is written to. `py` maps a launcher selector, `-3.12` or `-3`, to the version it reaches,
+    and any selector it lacks fails as the launcher does with no such runtime; `python3` and `python` are versions.
+    A name left None gets a stand-in that fails every call, so a real interpreter later on PATH is never reached."""
+    directory = Path(directory)
+    log = directory / "interpreters.log"
+    for name, versions in (("py", py), ("python3", {"": python3} if python3 else None),
+                           ("python", {"": python} if python else None)):
+        body = directory / f"{name}-stand-in.py"
+        body.write_text(interpreter_stand_in(name, versions or {}, log, modules), encoding="utf-8")
+        program = directory / name
+        program.write_text(
+            f"#!/bin/sh\nexec '{Path(sys.executable).as_posix()}' '{body.as_posix()}' \"$@\"\n", encoding="utf-8")
+        program.chmod(0o755)
+    return log
 
 
 def code_lines(text):
