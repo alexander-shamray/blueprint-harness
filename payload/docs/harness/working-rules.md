@@ -160,7 +160,7 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `main is red: <workflow>` and labelled `bug`, is the signal: `/ship` step 6
   reads it with `main-red-open.sh` and stops as on a red check, but for a run
   started as `/ship #<n>` to answer it. While it is open `/dispatch`'s `wake`
-  names only the group that holds it, the one fix a night may launch, its sync
+  names only a group whose one issue it is, the fix a night may launch, its sync
   launches refuse, and on a night the rerun and the close are the owner's
   (`docs/commands/dispatch.md`, *A red main*).
 - **A check red on a pull request that touched none of it belongs to
