@@ -386,9 +386,7 @@ def derived_python_trees():
 
     What PATH puts first is what the hook line and launcher run, so a PATH directory is whole, as are a `shims`' root
     and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative or holding the working directory or
-    the home keeps only the launcher's names. The registry's installs and Startup folders are whole as a PATH directory
-    is, and its Documents folders hold PowerShell's two trees. Folded and escaped as `startup_tree` and `home_target`
-    read them."""
+    the home keeps only the launcher's names. Folded and escaped as `startup_tree` and `home_target` read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
              for root in (os.path.abspath(home), os.path.realpath(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
@@ -3631,10 +3629,8 @@ def backup_word(word, suffix):
 def verb_destinations(verb, words):
     """The raw words `verb` writes, each with the sources a copy puts inside it and the source words that land.
 
-    A hard link makes its source writable under another name, so its sources
-    count; a symbolic link is judged where it lands; a `-i` backup is a write.
-    The last item is the sources themselves even under `-T`, whose second is `FILLED`.
-    """
+    A hard link makes its source writable under another name, so its sources count; a symbolic link is judged where
+    it lands; a `-i` backup is a write. The last item holds the sources even under `-T`, whose second is `FILLED`."""
     literals = [target_literal(word) for word in words]
     model = WRITING_VERBS[verb]
     if model == "of":
