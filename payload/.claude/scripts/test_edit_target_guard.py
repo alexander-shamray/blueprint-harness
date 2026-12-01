@@ -827,9 +827,10 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
     def test_what_picks_the_install_the_guards_start_on_is_refused(self):
         # pyenv's global version, pyenv-win's and the `py` launcher's `py.ini` choose the interpreter, named or not.
         off = {"PATH": path_off_the_home()}
+        # This guard folds the names only where the home's mount does, so the Windows spelling is Windows' alone.
         for target in (os.path.join(self.HOME, ".pyenv", "version"),
                        os.path.join(self.HOME, ".pyenv", "pyenv-win", "version"),
-                       os.path.join(self.HOME, "AppData", "Local", "py.ini"),
+                       *([os.path.join(self.HOME, "AppData", "Local", "py.ini")] if os.name == "nt" else []),
                        os.path.join(self.HOME, "appdata", "local", "py.ini")):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target, env=off))
