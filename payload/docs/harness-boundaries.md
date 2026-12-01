@@ -1013,8 +1013,11 @@ command: the fourth in-scope case of *The guards' threat model*, which holds
 however the session came to propose the call.
 
 **One predicate, `.claude/hooks/path_grammar.py`, names the paths**, and the
-four hooks that open a path a call names — the git argv, edit-target and
-sed guards and the search hint — load it by path. It is the grammar the
+five hooks that open a path a call names — the git argv, edit-target and
+sed guards, the search hint and the index refresh — load it by path. The
+refresh runs after the call and at session start, not before the prompt,
+but it opens what a checkout's `.git` file points at, and a branch or an
+unpacked archive can carry that file. It is the grammar the
 edit-target guard refuses (*Edit guard path resolution*): any spelling
 opening with two
 separators, either way round — a UNC share, `\\?\` or `\\.\` — and,
@@ -1043,6 +1046,9 @@ is foreign too.
   runs no git in a checkout whose `.git` file points at one.
 - `index-search-hint.py` gives no hint for a search of one, and follows no
   `gitdir:` pointer into one.
+- `refresh-index.py` refreshes no checkout an event places on one, and
+  follows no `gitdir:` pointer, backlink or `commondir` into one; where its
+  grammar will not load it refreshes nothing, and still exits 0.
 
 Each judges a pointer or an operand as spelled as well as where it lands,
 because a join or `abspath` puts the working directory's drive before
