@@ -486,6 +486,28 @@ class LaunchTests(InRoot):
             self.assertEqual("", run_cli(argv))
         self.assertEqual("running", group_state(RUN, "S1")["status"], "a green main launches the same group")
 
+    def test_a_launch_of_the_group_holding_the_one_red_issue_goes_ahead(self):
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
+        argv = ["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE]
+        # A second open issue is one this group's landing would go over, so it holds as any red main does.
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            out = run_cli(argv, red_source=lambda: ["main is red: #1682 u1", "main is red: #1895 u2"])
+        self.assertIn("refused: S1 is not launched: main is red: #1682 u1; main is red: #1895 u2", out)
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            self.assertEqual("", run_cli(argv, red_source=lambda: ["main is red: #1682 u1"]))
+        self.assertEqual("running", group_state(RUN, "S1")["status"])
+
+    def test_only_a_line_the_helper_shapes_names_the_issue_a_group_answers(self):
+        group = dr.Group("S1", 1, (), "Opus")
+        with mock.patch.object(dr, "_own_issues", return_value={1682}):
+            self.assertTrue(dr.answers_red(group, ["main is red: #1682 https://x/issues/1682"]))
+            for red in (["main is red: #16820 u"], ["main is red: #1682"], ["main is red: #1682 u", "main is red: #9 u"],
+                        ["something else: #1682 u"], ["main is red: #1682 u extra"], []):
+                with self.subTest(red=red):
+                    self.assertFalse(dr.answers_red(group, red))
+
     def test_a_launch_after_a_hand_back_removes_the_earlier_launchs_files_or_is_refused(self):
         # tasks move reset the group, so nothing names the earlier launch's record as read: one a later run met beside
         # its own marker would be refused as unread, and the group would hold its slot all night.
@@ -1784,6 +1806,13 @@ class WakeTests(InRoot):
         self.assertEqual([*red, "launch: none"], lines[-3:])
         self.assertEqual(1, sum(text.startswith("launch:") for text in lines), lines)
         self.assertEqual("launch: S1 S3", self.wake()[-1], "a later wake reads it again, so a green main launches")
+
+    def test_the_group_holding_the_one_red_issue_is_all_a_red_main_launches(self):
+        red = ["main is red: #1682 u1"]
+        self.assertEqual([*red, "launch: S1"], self.wake(red_source=lambda: red)[-2:])
+        # Two open: landing on one goes over the other, so nothing launches.
+        two = [*red, "main is red: #1895 u2"]
+        self.assertEqual([*two, "launch: none"], self.wake(red_source=lambda: two)[-3:])
 
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
