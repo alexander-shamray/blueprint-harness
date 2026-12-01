@@ -169,6 +169,9 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             "cat lf.txt > $(sed -i 's/one/uno/' crlf.txt; echo out.txt)",
             "> $(sed -i 's/one/uno/' crlf.txt)",
             "cd sub && echo $(sed -i 's/one/uno/' inner.txt)",
+            # A digit glued after a substitution, bare or quoted, is no part of the number it was lifted under.
+            "echo $(true) x=$(sed -i 's/one/uno/' crlf.txt)1",
+            "echo $(true) x=$(sed -i 's/one/uno/' crlf.txt)\"1\"",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command, ".txt")
