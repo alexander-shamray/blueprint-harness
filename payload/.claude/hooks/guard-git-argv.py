@@ -589,10 +589,32 @@ def brace_alternatives(text):
     return done
 
 
-# A bracket holding a POSIX class, `[[:alpha:]]`, which `fnmatch` cannot read: listed as `?`, which matches more.
-POSIX_BRACKET = re.compile(r"\[[^\]]*\[[:=.][^\]]*[:=.]\][^\]]*\]")
 # A glob is listed to this many names, past which the rest are admitted unread.
 EXPANDED_NAMES = 20000
+
+
+def classes_as_any(word):
+    """`word` with each bracket holding a POSIX class, `[[:alpha:][:digit:]]`, read as `?`, which matches more.
+
+    `fnmatch` reads no class, so the bracket is scanned as bash scans it: a `!` or `^` and then a `]` lead it
+    literally, each `[:`, `[=` or `[.` runs to its own close, and the first `]` after those ends it.
+    """
+    out, start = [], 0
+    while start < len(word):
+        end, classed = start + 1, False
+        if word[start] == "[":
+            end += word[end:end + 1] in ("!", "^")
+            end += word[end:end + 1] == "]"
+            while end < len(word) and word[end] != "]":
+                close = word.find(word[end + 1] + "]", end + 2) if word[end:end + 2] in ("[:", "[=", "[.") else -1
+                classed, end = (True, close + 2) if close != -1 else (classed, end + 1)
+        if classed and end < len(word):
+            out.append("?")
+            start = end + 1
+        else:
+            out.append(word[start])
+            start += 1
+    return "".join(out)
 
 
 def expanded_places(path):
@@ -608,7 +630,7 @@ def expanded_places(path):
         if not any(mark in word for mark in "*?["):
             found.append(word)
             continue
-        for place in glob.iglob(POSIX_BRACKET.sub("?", word).replace("[^", "[!")):
+        for place in glob.iglob(classes_as_any(word).replace("[^", "[!")):
             if len(found) >= EXPANDED_NAMES:
                 return found
             if not elsewhere(place):
