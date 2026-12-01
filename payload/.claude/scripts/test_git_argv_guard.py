@@ -4017,7 +4017,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x > .python-version:x", "cp /tmp/.python-version notes", "ls > .python-versions",
                         "ls > notes/.tool-versions", "echo x > .tool-version{s,}", "echo x > .tool-version[[:alpha:]]",
                         # A dot-led glob copied into a directory lands under names the guard cannot list.
-                        "cp /tmp/stage/.* notes", "cp /tmp/stage/.p* notes/", "mv /tmp/stage/.{a,b} notes"):
+                        "cp /tmp/stage/.* notes", "cp /tmp/stage/.p* notes/", "mv /tmp/stage/.{a,b} notes",
+                        # Beside a glob a literal source is not listed either, and lands under its own name.
+                        "cp /tmp/.python-version /tmp/x/*.md notes"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         self.admitted("echo x > python-version", "echo x > .python-version.txt", "cat .python-version",

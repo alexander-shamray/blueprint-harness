@@ -491,13 +491,12 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     path = written_path(word, cwd, command)
     if path is None or elsewhere(path):
         return None
-    # A dot-led glob or brace can land a version file in any directory, which `version_selector` reads as bash does;
-    # into a file, only the destination's own name lands, which `destination_offence` judges.
+    # Into a directory each source lands under its own name, a dot-led glob or brace under any, which `version_selector`
+    # reads as bash does; into a file, only the destination's own name lands, which `destination_offence` judges.
     directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
     for source in sources if directory else ():
-        spelled = (target_literal(source) or "").rstrip("/\\")
-        last = re.split(r"[\\/]", spelled)[-1]
-        if any(mark in spelled for mark in "*?[{") and version_selector((last,), True):
+        last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
+        if last not in ("", ".", "..") and version_selector((last,), True):
             return (
                 f"{writer} would put `{source}` in `{path}` under a name that may be a version file such as "
                 "`.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
