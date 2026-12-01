@@ -4028,6 +4028,26 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "cp .python-version .python-version.bak", "cp .python-version /tmp/pv.txt",
                       hook=self.hook_denying())
 
+    def test_no_mise_config_picks_the_guards_python(self):
+        # mise reads its config from the working directory up: `[tools]` picks the Python, `[env]` what it runs with.
+        for command in ("echo x > mise.toml", "ls > notes/mise.local.toml", "echo x > .mise.toml",
+                        "echo x | tee .MISE.LOCAL.TOML", "cp /tmp/a .rtx.toml", "mv /tmp/a .rtx.local.toml",
+                        "echo x > mise.dev.toml", "echo x > 'mise.toml. '", "echo x > mise.toml:x",
+                        "echo x > .config/mise.toml", "echo x > .config/mise/config.toml",
+                        "echo x > .config/mise/conf.d/py.toml", "echo x > .mise/config.toml",
+                        "echo x > mise/config.local.toml", "cp /tmp/a .mise/", "cp /tmp/a .config/mise",
+                        # A glob whose lead could begin mise's name is asked, as bash would expand it.
+                        "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
+                        "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
+                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
+        # A bare `*` is not asked of a name with no leading dot, or every directory glob would be refused.
+        self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
+                      "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
+                      "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
+                      "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
+
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")
 

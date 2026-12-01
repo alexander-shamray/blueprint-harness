@@ -2497,16 +2497,21 @@ file; that file, pyenv-win's and the `py` launcher's
 `.python-versions` or `.tool-versions`, which pyenv, uv, asdf and mise read
 from the working directory up, by name wherever it is written, the checkout
 included, and a dot-led glob or brace copied into a directory, which can land
-one under a name the guard cannot list. A directory copied whole that holds
-one of those three, which the shell guard does not open to read, an install
-the guards are not running on,
+one under a name the guard cannot list. mise's configuration is refused the
+same way (#746), since its `[tools]` picks what its shims start and its `[env]`
+and hooks what that runs with: `mise.toml`, `mise.local.toml`, their dot-led,
+`.rtx` and `MISE_ENV` forms, `config.toml` and `config.local.toml` in a `mise`
+directory, and the `.mise` and `.config/mise` trees whole. A glob is asked of
+these names only where the text before its first wildcard could begin one, so
+`m*` is refused and a bare `*` or `*.toml` is not, which would refuse every
+directory glob a session writes. A directory copied whole that holds one of
+those files, which the shell guard does not open to read, a wildcard with no
+lead that lands on `mise.toml`, an install the guards are not running on,
 which the launcher reaches only when theirs fails and which lies neither on
 `PATH` nor under a name here, such as one the `py` launcher finds through the
-registry, a Documents folder redirected anywhere but OneDrive, mise's own
-configuration, `mise.toml` and its aliases in the checkout and
-`~/.config/mise/config.toml`, whose `[tools]` picks what its shims start
-(#746), and what runs at sign-in from the registry or a scheduled task
-rather than a file, are this rule's residual. An
+registry, a Documents folder redirected anywhere but OneDrive, and what runs
+at sign-in from the registry or a scheduled task rather than a file, are this
+rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`
