@@ -1561,11 +1561,19 @@ class DayTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             db.main(["tasks", "start", "1681", "--branch", "b", "--worktree", "w", "--tasks", str(self.path)])
 
-    def test_a_saved_row_that_cannot_be_kept_is_a_refusal_and_writes_nothing(self):
+    def test_a_saved_rows_directory_that_cannot_be_made_is_a_refusal_and_writes_nothing(self):
         self.saved.write_text("not a directory", encoding="utf-8")
         code, out = self.start(1681)
         self.assertEqual((2, FIXTURE), (code, self.read()))
         self.assertIn("could not make", out)
+
+    def test_a_saved_row_that_cannot_be_written_after_the_start_landed_says_so(self):
+        # The row is saved after the list is replaced, so a write that fails then leaves the start in place.
+        (self.saved / "1681.md").mkdir(parents=True)
+        code, out = self.start(1681)
+        self.assertEqual(2, code)
+        self.assertIn("was not kept", out)
+        self.assertEqual("In progress", self.row(1681).section)
 
     def test_a_crlf_list_stays_crlf(self):
         self.write(FIXTURE.replace("\n", "\r\n"))
