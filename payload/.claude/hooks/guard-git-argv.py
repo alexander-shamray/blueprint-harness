@@ -465,11 +465,12 @@ def build_ancestor(places, roots, shell=False):
 # pyenv, uv, asdf and mise read the nearest of these from the working directory up, and it picks the install a shim
 # starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it. mise's
 # config is read the same way, its `[tools]` picking the Python and its `[env]` and hooks what that process runs with:
-# the names are mise's and its `MISE_ENV` forms', and `.mise/` and `.config/mise/` are refused whole.
+# the names are mise's, its `MISE_ENV` forms', its `miserc` and its lock's, and `.mise/` and `.config/mise/`, with
+# their legacy `rtx` spellings, are refused whole.
 VERSION_SELECTOR_FILES = frozenset({".python-version", ".python-versions", ".tool-versions"})
-MISE_CONFIG_FILES = frozenset({"mise.toml", "mise.local.toml", ".mise.toml", ".mise.local.toml",
-                               ".rtx.toml", ".rtx.local.toml"})
-MISE_CONFIG_SHAPE = re.compile(r"\.?(?:mise|rtx)(?:\..+)?\.toml")
+MISE_CONFIG_FILES = frozenset({"mise.toml", "mise.local.toml", ".mise.toml", ".mise.local.toml", "mise.lock",
+                               ".miserc.toml", "miserc.toml", ".rtx.toml", ".rtx.local.toml"})
+MISE_CONFIG_SHAPE = re.compile(r"\.?(?:mise|rtx)(?:rc)?(?:\..+)?\.(?:toml|lock)")
 MISE_TREE_CONFIG = re.compile(r"config(?:\..+)?\.toml")
 GLOB_MARK = re.compile(r"[*?\[{`]")
 
@@ -504,11 +505,11 @@ def version_selector(places, shell=False):
                 return True
             if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_name(
                     form, {"config.toml", "config.local.toml"}, shell)) and any(
-                        may_name(parent, {"mise"}, shell) for parent in forms[-2]):
+                        may_name(parent, {"mise", "rtx"}, shell) for parent in forms[-2]):
                 return True
         for index, components in enumerate(forms):
             for form in components:
-                if may_name(form, {".mise"}, shell) or index and may_name(form, {"mise"}, shell) and any(
+                if may_name(form, {".mise", ".rtx"}, shell) or index and may_name(form, {"mise", "rtx"}, shell) and any(
                         may_name(parent, {".config"}, shell) for parent in forms[index - 1]):
                     return True
     return False

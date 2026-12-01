@@ -1403,7 +1403,11 @@ class AVersionFilePicksNoPythonForTheGuards(GuardCase):
                        os.path.join(self.root, ".config", "mise. ", "config.toml"),
                        os.path.join(self.root, ".mise", "config.toml"),
                        os.path.join(self.root, ".mise", "config.local.toml"),
-                       os.path.join(self.root, "mise", "config.toml")):
+                       os.path.join(self.root, "mise", "config.toml"),
+                       os.path.join(self.root, "mise.lock"),
+                       os.path.join(self.root, ".miserc.toml"),
+                       os.path.join(self.root, ".rtx", "config.toml"),
+                       os.path.join(self.root, ".config", "rtx", "config.toml")):
             with self.subTest(target=target):
                 self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
         for target in (os.path.join(self.root, "mise.md"),
