@@ -1645,8 +1645,9 @@ into, so in `git log -1; (echo ok);git push …` the push stays out of the
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a
-short `$( echo ${a:-{z,X}} )` nest runs past the hook timeout, which produces
-no verdict, which `PreToolUse` treats as non-blocking. The cache holds the
+short `$( echo ${a:-{z,X}} )` nest would run past the hook timeout, which
+produces no verdict, which `PreToolUse` treats as non-blocking; the verdict
+cache, one entry per string judged, is what keeps the cost finite. It holds the
 verdict, not the visit, since remembering only that a string was seen returns
 no refusal the second time it appears, and a string reached inside its own
 evaluation is recorded as no verdict first so a cycle ends. The scanners as a
