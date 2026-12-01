@@ -295,10 +295,15 @@ class TheRefreshHook(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
 
     def test_a_gitdir_pointer_to_a_share_is_not_followed(self):
+        # A stand-in main checkout with a `.git` directory, so `registered` reaches the pointer whatever runs this.
+        main = pathlib.Path(self.root, "main")
+        (main / ".git").mkdir(parents=True)
+        root = pathlib.Path(self.root, "checkout")
         for pointer in POINTERS:
-            write(os.path.join(self.root, ".git"), f"gitdir: {pointer}\n")
-            root = pathlib.Path(self.root)
-            with self.subTest(pointer=pointer), grammar_on(self.hook), nothing_leaves(self):
+            write(str(root / ".git"), f"gitdir: {pointer}\n")
+            with self.subTest(pointer=pointer), mock.patch.object(self.hook, "home", return_value=main), \
+                    grammar_on(self.hook), nothing_leaves(self):
+                self.assertIsNotNone(self.hook.common_dir(main))
                 self.assertIsNone(self.hook.common_dir(root))
                 self.assertIsNone(self.hook.main_checkout(root))
                 self.assertFalse(self.hook.registered(root))
