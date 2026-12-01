@@ -463,22 +463,23 @@ def build_ancestor(places, roots, shell=False):
                            if place and named(os.path.basename(folded_place(place)))], roots)
 
 
-# pyenv and uv read the nearest `.python-version` from the working directory up, and it picks the install a shim
+# pyenv, uv, asdf and mise read the nearest of these from the working directory up, and it picks the install a shim
 # starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it.
-VERSION_SELECTOR_FILES = frozenset({".python-version"})
+VERSION_SELECTOR_FILES = frozenset({".python-version", ".python-versions", ".tool-versions"})
 
 
 def version_selector(places, shell=False):
     """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
 
     A `:` stream and trailing dots and spaces are dropped, as Windows opens the name; bash matches a leading `.` only
-    with a `.`, so a `*` in a directory is not asked.
+    with a `.`, so a `*` in a directory is not asked, and a brace or a class after one is any name.
     """
     for place in places:
         last = os.path.basename(folded_place(place)) if place else ""
         for form in (last, last.split(":")[0].rstrip(". ")):
-            if form in VERSION_SELECTOR_FILES or (shell and form.startswith(".") and any(
-                    fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in VERSION_SELECTOR_FILES)):
+            if form in VERSION_SELECTOR_FILES or (shell and form.startswith(".") and (
+                    any(mark in form for mark in ("{", "[:", "[=", "[.", "`")) or any(
+                        fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in VERSION_SELECTOR_FILES))):
                 return True
     return False
 
@@ -3302,9 +3303,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
         )
     if path is not None and version_selector((path, os.path.realpath(path)), True):
         return (
-            f"{writer} would write `{path}`, a `.python-version`, which picks the Python that pyenv and uv start "
-            "from its directory down, the guards' own among them, and no deny names it. Hand it to the owner "
-            "(docs/harness-boundaries.md, *The edit-target guard*)."
+            f"{writer} would write `{path}`, a version file such as `.python-version`, which picks the Python that "
+            "pyenv, uv, asdf or mise start from its directory down, the guards' own among them, and no deny names "
+            "it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     named = protected_target(path, whole) if path is not None else None
     if named is None:

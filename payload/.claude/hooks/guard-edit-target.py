@@ -534,17 +534,18 @@ def target_offence(event, spelled):
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )
 
-    # pyenv and uv read the nearest `.python-version` up from where a shim runs; unreadable, the name is refused.
+    # pyenv, uv, asdf and mise read the nearest version file up from where a shim runs; unreadable, the names refuse.
     try:
         selector = git_guard().version_selector((lexical, resolved))
     except (OSError, ValueError, TypeError, AttributeError):
-        selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() == ".python-version"
-                       for place in (lexical, resolved))
+        selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() in (
+            ".python-version", ".python-versions", ".tool-versions") for place in (lexical, resolved))
     if selector:
         return (
-            f"guard-edit-target: {spelled} is a `.python-version`, which picks "
-            "the Python that pyenv and uv start from its directory down, the "
-            "guards' own among them, and no deny names it. Hand it to the owner "
+            f"guard-edit-target: {spelled} is a version file such as "
+            "`.python-version`, which picks the Python that pyenv, uv, asdf or "
+            "mise start from its directory down, the guards' own among them, "
+            "and no deny names it. Hand it to the owner "
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )
 

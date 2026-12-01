@@ -1365,7 +1365,7 @@ class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
 
 
 class AVersionFilePicksNoPythonForTheGuards(GuardCase):
-    """pyenv and uv read the nearest `.python-version` up from where a shim runs, the guard launcher's included."""
+    """pyenv, uv, asdf and mise read the nearest version file up from where a shim runs, the guard launcher's too."""
 
     def test_the_name_is_refused_wherever_it_is_written(self):
         for target in (os.path.join(self.root, ".python-version"),
@@ -1374,7 +1374,9 @@ class AVersionFilePicksNoPythonForTheGuards(GuardCase):
                        os.path.join(self.outside, ".PYTHON-VERSION"),
                        # Windows opens the same file through its default stream and with trailing dots or spaces.
                        os.path.join(self.root, ".python-version::$DATA"),
-                       os.path.join(self.root, ".python-version. ")):
+                       os.path.join(self.root, ".python-version. "),
+                       os.path.join(self.root, ".python-versions"),
+                       os.path.join(self.outside, ".tool-versions")):
             with self.subTest(target=target):
                 self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
         for target in (os.path.join(self.root, "python-version"),
