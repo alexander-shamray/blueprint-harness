@@ -3990,7 +3990,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # A glob whose lead could begin mise's name is asked, as bash would expand it.
                         "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
                         "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
-                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
+                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes",
+                        # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes (#756).
+                        "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes", "echo x > mise.d*",
+                        "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k", "echo x > mise.dev.{toml,md}",
+                        "echo x > {m,x}ise.dev.toml", "echo x > .config/mise/config.d*",
+                        "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml", "echo x > {m,x}ise/config.toml"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         # A bare `*` is not asked as a pattern, or every directory glob would be refused; `staging` holds no selector.
@@ -4000,7 +4005,11 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
                       "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
                       "rm -rf notes/*", "cp staging/* notes", "cp staging/*.toml notes", "echo x > a*",
-                      "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
+                      "cp mise.toml /tmp/m.txt",
+                      # A glob that cannot expand to one of mise's shapes is admitted (#756).
+                      "echo x > mise-notes.t?t", "echo x > mise.d*.md", "echo x > notes.t?ml",
+                      "echo x > {a,b}.d*.toml", "echo x > docs/config.d*", "echo x > {a,b}ise/config.toml",
+                      hook=self.hook_denying())
 
     def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
         # A bare `*` is listed on disk, so a staged `mise.toml` it matches lands under that name and is refused.
