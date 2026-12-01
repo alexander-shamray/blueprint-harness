@@ -3988,8 +3988,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         for command in writes:
             with self.subTest(command=command):
                 self.assertIn("loads from a directory above", self.assertRefused(command))
+        # Asked of a copy denying nothing: blueprint-admin's own denies name both in-checkout files.
         self.admitted("echo x > Directory.Build.props", "echo x > notes/nuget.config",
-                      "echo x > ../sibling/NuGet.Config", "echo x > ../notes.md")
+                      hook=self.hook_denying())
+        self.admitted("echo x > ../sibling/NuGet.Config", "echo x > ../notes.md")
         # A glob, a brace or a `.` lands under names not known: refused where it can be a build's.
         for command in ("mv * ..", "cp /tmp/x/*.config ..", "cp -r /tmp/x/. ..", "cp /tmp/{a,b} ..",
                         "mv /tmp/x/?uget.config ../", "cp -rT /tmp/x ..", "cp /tmp/x/[^x]uget.config ..",
