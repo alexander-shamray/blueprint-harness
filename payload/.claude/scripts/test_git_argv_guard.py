@@ -3903,7 +3903,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "ln -sr staging/held notes/z", "ln -s --relative staging/held notes/z",
                         # A tree renamed, poured or `-T` copied lands as the destination, under its name.
                         "cp -r staging/bare notes/mise", "mv staging/bare notes/mise", "cp -rT staging/bare notes/mise",
-                        "cp -r staging/bare/. notes/mise/"):
+                        "cp -r staging/bare/. notes/mise/", "cp -r staging/bare notes/mise/",
+                        "mv staging/bare notes/mise/"):
             with self.subTest(command=command):
                 self.assertIn("from the directory", self.assertRefused(command, hook=hook))
         self.admitted("cp -r staging/clean notes", "cp -r staging/clean/. notes", "mv staging/clean notes/c",
