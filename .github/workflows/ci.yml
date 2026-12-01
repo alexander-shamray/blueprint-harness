@@ -94,6 +94,18 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         run: python -m harness_sync legs --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
+      # Defender's real-time scan reads every file the fixtures write, and the hosted runner is thrown away after the
+      # job, so the scan guards nothing the job keeps. Before the payload is applied, so the rendered tree is not
+      # scanned either. The status line says whether it took; a refusal costs speed, not the leg, so it does not fail
+      # the job.
+      - name: Turn off Defender's real-time scan
+        if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+
       # The config is copied in rather than passed, so apply reads it from the
       # path every target keeps it at.
       - name: Apply the payload to a worktree of this commit
