@@ -496,10 +496,6 @@ def may_name(form, names, shell):
     """
     if form in names:
         return True
-    # A comma brace is a word each, as bash expands it, so a brace before any literal text is asked too (#756).
-    if shell and "{" in form and len(alternatives := brace_alternatives(form)) > 1 and any(
-            may_name(word, names, shell) for word in alternatives):
-        return True
     mark = GLOB_MARK.search(form) if shell else None
     if mark is None or not mark.start() or not any(name.startswith(form[:mark.start()]) for name in names):
         return False
@@ -519,19 +515,22 @@ GLOB_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:=.][^\]]*[:=.]\]|[^\]])*\]")
 def glob_tokens(word):
     """Shell glob `word` as a tuple of literal characters, `?` for any one and `*` for any run.
 
-    A bracket is any one character, and a command substitution or a brace left unexpanded any run, which matches more.
+    A bracket is any one character, and a command substitution, or a comma brace `brace_alternatives` left whole, any
+    run to its last `}`, which matches more; a brace with no comma is the literal text bash leaves it.
     """
     tokens, index = [], 0
     while index < len(word):
         bracket = GLOB_BRACKET.match(word, index) if word[index] == "[" else None
-        closer = {"`": "`", "{": "}"}.get(word[index])
+        end = {"`": word.find("`", index + 1), "{": word.rfind("}")}.get(word[index], -1)
         if bracket:
             tokens.append("?")
             index = bracket.end()
-        elif closer:
-            end = word.find(closer, index + 1)
+        elif end > index and (word[index] == "`" or "," in word[index:end]):
             tokens.append("*")
-            index = len(word) if end < 0 else end + 1
+            index = end + 1
+        elif word[index] == "`":
+            tokens.append("*")
+            index = len(word)
         else:
             tokens.append(word[index])
             index += 1
@@ -563,17 +562,14 @@ def globs_meet(left, right):
 def may_fit(form, shapes, shell):
     """Whether folded name component `form`, read as bash expands it, may be a name one of glob `shapes` matches.
 
-    Each comma brace's word is asked on its own; as in `may_name`, a glob is asked only where literal text leads it,
-    so a bare `*` is not, and bash matches a leading `.` only with a `.`.
+    `version_selector` has expanded each comma brace already. A glob that a `*` leads is not asked, as that would
+    refuse every write a directory glob makes; one that a `?` or a bracket leads is, but not of a dot-led name, as bash
+    matches a leading `.` only with a `.`; and a command substitution or a brace left whole may lead any name.
     """
-    if not shell or not GLOB_MARK.search(form):
+    if not shell or not GLOB_MARK.search(form) or form.startswith("*"):
         return False
-    for word in brace_alternatives(form):
-        mark = GLOB_MARK.search(word)
-        if (mark is None or mark.start()) and any(
-                globs_meet(glob_tokens(word), glob_tokens(shape)) for shape in shapes):
-            return True
-    return False
+    tokens, dotless = glob_tokens(form), form.startswith(("?", "["))
+    return any(globs_meet(tokens, glob_tokens(shape)) for shape in shapes if not (dotless and shape.startswith(".")))
 
 
 def version_selector(places, shell=False):
@@ -581,16 +577,24 @@ def version_selector(places, shell=False):
 
     A `:` stream and trailing dots and spaces are dropped from each component, as Windows opens the name; bash
     matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
+    Bash expands a comma brace before anything splits the word, so each of its words is asked as a whole place, a
+    brace spanning a `/` included, beside the place as written, whose dot-led brace `may_name` reads as any name;
+    `may_fit` asks only the words, as it would read the brace as written as any name at all (#756).
     """
-    for place in places:
+    def expanded(place):
+        words = brace_alternatives(place) if shell and place and "{" in place else [place]
+        return [(place, True)] if len(words) < 2 else [(place, False)] + [(word, True) for word in words]
+
+    for place, fits in (pair for place in places for pair in expanded(place)):
+        fit = shell and fits
         parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else []
         parts = parts or [""]
         forms = [{part, part.split(":")[0].rstrip(". ")} for part in parts]
         for form in forms[-1]:
             if form in VERSION_SELECTOR_FILES or MISE_CONFIG_SHAPE.fullmatch(form) or may_name(
-                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell) or may_fit(form, MISE_CONFIG_GLOBS, shell):
+                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell) or may_fit(form, MISE_CONFIG_GLOBS, fit):
                 return True
-            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_fit(form, MISE_TREE_GLOBS, shell)
+            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_fit(form, MISE_TREE_GLOBS, fit)
                                    or may_name(form, {"config.toml", "config.local.toml"}, shell)) and any(
                         may_name(parent, {"mise", "rtx"}, shell) for parent in forms[-2]):
                 return True
