@@ -186,8 +186,10 @@ it in another terminal, so watching costs this session nothing.
 
 A group is ready by the spec's §6.1, judged mechanically by `board` and
 `wake` from the list and the open issues, and behind one gate the spec does
-not have: every row's issue is the owner's, which they read from
-`gh-issue-owned.sh`. A ready group is free when no
+not have: every row's issue is one the owner opened, or one a workflow of
+the repository opened under a title that helper admits, which they read from
+`gh-issue-owned.sh` (`docs/harness-boundaries.md`, *Headless dispatched
+sessions*). A ready group is free when no
 running group may touch a path it may touch; the spec leaves the extraction
 to the builder as long as it errs towards exclusive, and it does: a claim
 with no paths at all overlaps everything and runs alone, and a conflicts
@@ -238,7 +240,7 @@ the line.
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, a needed edit under `.claude/` | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
-| An issue the repository owner did not open | Not run | Not run |
+| An issue neither the owner nor an admitted workflow opened | Not run | Not run |
 | A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
 | A sync | First and alone | The same, and its prompt never carries the token |
 
