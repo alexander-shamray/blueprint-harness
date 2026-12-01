@@ -42,7 +42,8 @@ RAN = [{"conclusion": "success"}, {"conclusion": "cancelled"}, {"conclusion": "s
 PAST_ITS_LIMIT = {"name": "sync (a/b)", "conclusion": "cancelled", "steps": RAN}
 SUPERSEDED = {"name": "sync (a/c)", "conclusion": "cancelled", "steps": [],
               "check_run_url": "https://api.github.com/repos/a/h/check-runs/31"}
-# A leg GitHub cancelled from the runner queue ran no steps either, and its check run says nothing of a waiting request.
+# A leg GitHub cancelled from the runner queue ran no steps either. No such check run has been read: this stands for any
+# whose text does not name a waiting request.
 QUEUED = {"name": "sync (a/f)", "conclusion": "cancelled", "steps": [],
           "check_run_url": "https://api.github.com/repos/a/h/check-runs/32"}
 # The annotation run 42575459566's superseded job carried, check run 129023631731, word for word but the group.
