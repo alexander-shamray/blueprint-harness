@@ -496,11 +496,84 @@ def may_name(form, names, shell):
     """
     if form in names:
         return True
+    # A comma brace is a word each, as bash expands it, so a brace before any literal text is asked too (#756).
+    if shell and "{" in form and len(alternatives := brace_alternatives(form)) > 1 and any(
+            may_name(word, names, shell) for word in alternatives):
+        return True
     mark = GLOB_MARK.search(form) if shell else None
     if mark is None or not mark.start() or not any(name.startswith(form[:mark.start()]) for name in names):
         return False
     return any(sign in form for sign in ("{", "[:", "[=", "[.", "`")) or any(
         fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in names)
+
+
+# The names `MISE_CONFIG_SHAPE` and `MISE_TREE_CONFIG` match, `MISE_ENV`'s forms among them, spelled as globs, so that
+# a glob can be asked whether it may expand to one: `mise.d*` and `mise.dev.t?ml` may be `mise.dev.toml` (#756).
+MISE_CONFIG_GLOBS = tuple(f"{dot}{name}{rc}.{middle}{end}" for dot in ("", ".") for name in ("mise", "rtx")
+                          for rc in ("", "rc") for middle in ("", "?*.") for end in ("toml", "lock"))
+MISE_TREE_GLOBS = ("config.toml", "config.?*.toml")
+# A bracket expression, a POSIX class and a leading `]` inside it included, which matches one character.
+GLOB_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:=.][^\]]*[:=.]\]|[^\]])*\]")
+
+
+def glob_tokens(word):
+    """Shell glob `word` as a tuple of literal characters, `?` for any one and `*` for any run.
+
+    A bracket is any one character, and a command substitution or a brace left unexpanded any run, which matches more.
+    """
+    tokens, index = [], 0
+    while index < len(word):
+        bracket = GLOB_BRACKET.match(word, index) if word[index] == "[" else None
+        closer = {"`": "`", "{": "}"}.get(word[index])
+        if bracket:
+            tokens.append("?")
+            index = bracket.end()
+        elif closer:
+            end = word.find(closer, index + 1)
+            tokens.append("*")
+            index = len(word) if end < 0 else end + 1
+        else:
+            tokens.append(word[index])
+            index += 1
+    return tuple(tokens)
+
+
+def globs_meet(left, right):
+    """Whether glob token tuples `left` and `right` both match some one name, walked as a pair without recursion."""
+    seen, todo = set(), [(0, 0)]
+    while todo:
+        state = todo.pop()
+        if state in seen:
+            continue
+        seen.add(state)
+        i, j = state
+        if i == len(left) and j == len(right):
+            return True
+        one = left[i] if i < len(left) else None
+        other = right[j] if j < len(right) else None
+        if one == "*":
+            todo.extend([(i + 1, j)] + ([(i, j + 1)] if other is not None else []))
+        if other == "*":
+            todo.extend([(i, j + 1)] + ([(i + 1, j)] if one is not None else []))
+        if one not in (None, "*") and other not in (None, "*") and (one == other or "?" in (one, other)):
+            todo.append((i + 1, j + 1))
+    return False
+
+
+def may_fit(form, shapes, shell):
+    """Whether folded name component `form`, read as bash expands it, may be a name one of glob `shapes` matches.
+
+    Each comma brace's word is asked on its own; as in `may_name`, a glob is asked only where literal text leads it,
+    so a bare `*` is not, and bash matches a leading `.` only with a `.`.
+    """
+    if not shell or not GLOB_MARK.search(form):
+        return False
+    for word in brace_alternatives(form):
+        mark = GLOB_MARK.search(word)
+        if (mark is None or mark.start()) and any(
+                globs_meet(glob_tokens(word), glob_tokens(shape)) for shape in shapes):
+            return True
+    return False
 
 
 def version_selector(places, shell=False):
@@ -515,10 +588,10 @@ def version_selector(places, shell=False):
         forms = [{part, part.split(":")[0].rstrip(". ")} for part in parts]
         for form in forms[-1]:
             if form in VERSION_SELECTOR_FILES or MISE_CONFIG_SHAPE.fullmatch(form) or may_name(
-                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell):
+                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell) or may_fit(form, MISE_CONFIG_GLOBS, shell):
                 return True
-            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_name(
-                    form, {"config.toml", "config.local.toml"}, shell)) and any(
+            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_fit(form, MISE_TREE_GLOBS, shell)
+                                   or may_name(form, {"config.toml", "config.local.toml"}, shell)) and any(
                         may_name(parent, {"mise", "rtx"}, shell) for parent in forms[-2]):
                 return True
         for index, components in enumerate(forms):
