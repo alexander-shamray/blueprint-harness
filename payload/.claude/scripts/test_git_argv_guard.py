@@ -3878,8 +3878,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes (#756).
                         "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes", "echo x > mise.d*",
                         "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k", "echo x > mise.dev.{toml,md}",
-                        "echo x > {m,x}ise.dev.toml", "echo x > .config/mise/config.d*",
-                        "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml", "echo x > {m,x}ise/config.toml"):
+                        "echo x > {m,x}ise.dev.toml", "echo x > mise/config.d*", "echo x > rtxrc.d*",
+                        "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml", "echo x > {m,x}ise/config.toml",
+                        # A brace is expanded before the path splits, and a `?` or bracket lead is asked too.
+                        "echo x | tee {notes/a,mise.dev.toml}", "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
+                        # A brace past `BRACE_ALTERNATIVES` that leads the name may be any name.
+                        "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70))):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         # A bare `*` is not asked as a pattern, or every directory glob would be refused; `staging` holds no selector.
@@ -3893,7 +3897,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       # A glob that cannot expand to one of mise's shapes is admitted (#756).
                       "echo x > mise-notes.t?t", "echo x > mise.d*.md", "echo x > notes.t?ml",
                       "echo x > {a,b}.d*.toml", "echo x > docs/config.d*", "echo x > {a,b}ise/config.toml",
-                      hook=self.hook_denying())
+                      "echo x > ?mise.toml", "echo x > {}", "echo x > {x}.toml",
+                      # Braces are expanded once, to `BRACE_ALTERNATIVES` words, however many a word holds.
+                      "echo x > notes" + "{a,b}" * 30 + ".md", hook=self.hook_denying())
 
     def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
         # A bare `*` is listed on disk, so a staged `mise.toml` it matches lands under that name and is refused.
