@@ -322,7 +322,8 @@ def derived_python_trees():
     cwd = EVENT_CWD or os.getcwd()
     # The working directory and the homes: a PATH directory holding one of them is never refused whole.
     kept = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd), *homes)}
-    for entry in filter(None, os.environ.get("PATH", "").split(os.pathsep)):
+    # An empty element is the working directory to `sh`, as `.` is.
+    for entry in (part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)):
         holds = any(beneath(place, os.path.normcase(form).lower())
                     for place in kept for form in (os.path.abspath(entry), os.path.realpath(entry)))
         places.append((entry, LAUNCHER_NAMES if holds or not os.path.isabs(entry) else ()))
