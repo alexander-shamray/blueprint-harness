@@ -320,10 +320,9 @@ def startup_tree(parts, whole=False):
 def derived_python_trees():
     """The trees below a home this guard's interpreter starts from: its prefixes, PATH's directories, pyenv's root.
 
-    A shim, `sh` or `dirname` first on PATH is what the hook line and the launcher run, so a PATH directory is whole,
-    as are the root holding a `shims` on it and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative
-    or holding the working directory or the home keeps only the launcher's names. Folded, escaped and counted off the
-    homes as `startup_tree` and `home_target` read them."""
+    What PATH puts first is what the hook line and launcher run, so a PATH directory is whole, as are a `shims`' root
+    and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative or holding the working directory or
+    the home keeps only the launcher's names. Folded and escaped as `startup_tree` and `home_target` read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
              for root in (os.path.abspath(home), os.path.realpath(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
