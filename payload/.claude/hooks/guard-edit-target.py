@@ -535,13 +535,14 @@ def target_offence(event, spelled):
         )
 
     # pyenv, uv, asdf and mise read the nearest version file or mise config up from where a shim runs; unreadable,
-    # the names, a `mise` or `rtx` in the last name and a `.mise` or `.config/mise` tree, or its `rtx` form, refuse.
+    # the names, mise's own config names and a `.mise` or `.config/mise` tree, or its `rtx` form, refuse.
     try:
         selector = git_guard().version_selector((lexical, resolved))
     except (OSError, ValueError, TypeError, AttributeError):
         selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() in (
             ".python-version", ".python-versions", ".tool-versions")
-            or re.search(r"mise|rtx", os.path.basename(place).lower())
+            or re.fullmatch(r"\.?(mise|rtx)(rc)?(\..+)?\.(toml|lock)",
+                            os.path.basename(place).split(":")[0].rstrip(". ").lower())
             or re.search(r"[\\/](\.mise|\.rtx|\.config[\\/]+(mise|rtx))[. ]*(:[^\\/]*)?([\\/]|$)", place.lower())
             for place in (lexical, resolved))
     if selector:
