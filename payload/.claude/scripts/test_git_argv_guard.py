@@ -4509,7 +4509,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "rm -rf ~/AppData/Roaming/npm/etc"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
-        # Off a PATH whose npm bin, below the home, is refused whole by #731's rule rather than this one.
+        # Off a PATH whose npm bin, below the home, is refused whole by the PATH rule rather than this one.
         self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env={**env, "PATH": path_off_the_home()})
 
     def test_what_python_starts_with_is_refused(self):
@@ -4528,7 +4528,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
         # A shim, or an `sh` or `dirname`, put first on PATH, in pyenv's shims or `~/.local/bin`, is what the hook
-        # line and the guard launcher run, so a PATH directory below the home is refused whole (#731).
+        # line and the guard launcher run, so a PATH directory below the home is refused whole.
         home, env = self.real_home()
         env["PATH"] = os.pathsep.join([os.path.join(home, ".pyenv", "shims"), os.path.join(home, ".local", "bin"),
                                        path_off_the_home()])
@@ -4542,7 +4542,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": path_off_the_home()})
 
     def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
-        # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete (#731).
+        # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete.
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

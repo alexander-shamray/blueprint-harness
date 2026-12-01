@@ -261,7 +261,7 @@ HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python
                      ("appdata", "local", "programs", "python"))
 # The names the guard launcher runs from PATH, refused in a PATH directory that holds the session's working directory,
 # which is not refused whole. The installs and directories themselves are asked of this interpreter and this PATH by
-# `derived_python_trees`, since no list of pyenv's, conda's and uv's layouts is complete (#731).
+# `derived_python_trees`, since no list of pyenv's, conda's and uv's layouts is complete.
 LAUNCHER_NAMES = ("py", "py.exe", "python", "python.exe", "python3", "python3.exe")
 # npm reads its user config from this variable in place of `~/.npmrc`; `npm_userconfig` reads it in any case.
 NPM_USERCONFIG_VARIABLES = ("NPM_CONFIG_USERCONFIG", "npm_config_userconfig")
@@ -310,15 +310,11 @@ def python_tree(parts, whole=False):
 
 @functools.lru_cache(maxsize=None)
 def derived_python_trees():
-    """The trees below a home this guard's interpreter starts from, and PATH's directories there.
+    """The trees below a home this guard's interpreter starts from, its prefixes, and PATH's directories there.
 
-    The interpreter's own prefixes, a venv's and its base's, hold the standard library and the site-packages it reads,
-    whatever `-S` and `PYTHONNOUSERSITE` say of the latter. A PATH directory is whole, since a shim, `sh`, `dirname` or
-    `git` put first there is what the hook line, the launcher or a guard runs; one that is relative, or holds the
-    session's working directory, keeps only the launcher's names, so a checkout is never refused whole. Folded and
-    escaped as `python_tree` matches them, counted off `HOME` and the process's own home as `home_target` counts; a
-    place that is the home itself names nothing whole.
-    """
+    A shim, `sh` or `dirname` put first on PATH is what the hook line and the launcher run, so a PATH directory is
+    whole; a relative one, or one holding the working directory or the home, keeps only the launcher's names. Folded,
+    escaped and counted off the homes as `python_tree` and `home_target` read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
              for root in (os.path.abspath(home), os.path.realpath(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (

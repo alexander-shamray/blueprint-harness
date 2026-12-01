@@ -271,7 +271,7 @@ def interpreter_stand_in(name, versions, log, modules=()):
 
 
 def path_off_the_home():
-    """This process's PATH less every directory below the home, which the home guards refuse whole (#731).
+    """This process's PATH less every directory below the home, which the home guards refuse whole.
 
     For a case whose admissions are about another rule, so a host whose PATH holds, say, npm's global bin below the
     home does not turn a sibling it admits into a refusal."""

@@ -787,7 +787,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
 
     def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
         # A shim or an `sh` put first on PATH is what the hook line and the guard launcher run; the PATH, not a
-        # list, names the directory, and refuses it whole (#731).
+        # list, names the directory, and refuses it whole.
         shims = os.path.join(self.HOME, ".launcher-shims-case")
         env = {"PATH": os.pathsep.join([shims, path_off_the_home()])}
         for name in ("python3", "py.exe", "Python.exe", "sh", "notes.md"):
@@ -796,7 +796,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         self.assertAdmitted(os.path.join(shims, "python3"), env={"PATH": path_off_the_home()})
 
     def test_the_install_this_python_starts_from_is_refused(self):
-        # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere (#731).
+        # Asked of the interpreter, as pyenv's, conda's and uv's installs are named nowhere.
         home = os.path.normcase(os.path.realpath(self.HOME))
         if not os.path.normcase(os.path.realpath(sys.prefix)).startswith(home.rstrip(os.sep) + os.sep):
             print(f"this Python's prefix, {sys.prefix}, is not under the home; the case has no subject here",
@@ -859,7 +859,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             self.assertIn("what runs at login", self.assertRefused(target))
         self.assertIn("what runs at login", self.assertRefused(
             os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "npmrc")))
-        # Off a PATH whose npm bin, below the home, is refused whole by #731's rule rather than this one.
+        # Off a PATH whose npm bin, below the home, is refused whole by the PATH rule rather than this one.
         self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"),
                             env={"PATH": path_off_the_home()})
 

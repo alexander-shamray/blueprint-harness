@@ -138,9 +138,8 @@ class ALauncherCheckout:
     def stand_in(self, name, probe=0, proves=91, runs=0, real=None, hold=False):
         """A candidate that logs what it was asked for, then leaves with `probe`, `proves` or `runs`.
 
-        `probe` may be keyed by `py`'s selector; `real` hands every call to a real interpreter after logging it, and
-        `hold` keeps a probe waiting until the gate file exists. A start without `-S`, which the launcher gives every
-        start, is logged as one, so each case's log comparison also asks that no start reads a site directory.
+        `probe` may be keyed by `py`'s selector, `real` hands each call on to a real interpreter, `hold` keeps a
+        probe waiting for the gate file, and a start without `-S` is logged, so each log comparison asks for the flag.
         """
         def leave(status):
             if real is not None:
@@ -414,7 +413,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                     self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
 
     def test_a_pth_planted_in_the_interpreters_own_site_packages_runs_in_no_guard(self):
-        # pyenv's, conda's and uv's installs read their own site-packages whatever `PYTHONNOUSERSITE` says (#731). A
+        # pyenv's, conda's and uv's installs read their own site-packages whatever `PYTHONNOUSERSITE` says. A
         # venv stands in for one: the only candidate on PATH, its site-packages planted, the plant leaving a file.
         box = self.checkout(guards=True)
         venv = box.root / "venv"
