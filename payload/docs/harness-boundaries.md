@@ -2973,15 +2973,31 @@ After `verify`, the dispatcher pulls with `--ff-only`, checks
 containment with `git merge-base --is-ancestor`, runs `tasks done` and
 removes the worktree with `git-worktree-remove.sh`.
 
-**An issue is a work order only from the repository owner.** The repositories
-are public, so anyone can open an issue, and a row the night launches merges
-with nobody watching. `dispatch_board.py` takes `gh-issue-owned.sh`'s numbers in
+**An issue is a work order only from the repository owner, or from one of its
+own workflows under an admitted title.** The repositories are public, so anyone
+can open an issue, and a row the night launches merges with nobody watching. `dispatch_board.py` takes `gh-issue-owned.sh`'s numbers in
 code, never from the session: `board`, `wake` and `report` hold back a row whose
 issue is not among them, `launch` refuses one, `--berserk` lifts neither, and a
 failed read refuses rather than reading as empty. The test is authorship, as
 `gh-issue-suppresses.sh`'s is, and not a label: a label stays on an issue its
 author then rewrites. Work the owner wants from such an issue is filed as their
 own, in their words, which the interview offers.
+
+A workflow's issue counts by its author, `app/github-actions` flagged a bot,
+which only a workflow run in that repository writes as, and by its exact title,
+admitted once every workflow that files it, in the payload and in each target,
+was read for text an outside account controls and found to write none: no
+workflow in any of them runs on `pull_request_target` or an issue event, so a
+fork's run holds a read-only token. Admitted on 2026-12-01 (#741): the red-main
+titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
+repository's file and whose body holds a commit, a run link and job names; the
+failed `Sync` run's, a commit and a run link; and blueprint-admin's drift pin, a
+commit, the backend's tip and a fixed verdict. Held: the NuGet audit, whose body
+quotes advisory text; the ruleset read-back, answered by a ruleset; and the
+deployed object store and realm checks, answered by a deployment. Accepted
+residual: a workflow later changed to write an admitted title, or outside text
+under one, is not caught by the helper, so a title's reading is redone with any
+change to a workflow that files it.
 
 **What an executor reports is not trusted.** A prompt-injected body, which is
 now text an owner's issue quotes, reaches an executor as it reaches any
