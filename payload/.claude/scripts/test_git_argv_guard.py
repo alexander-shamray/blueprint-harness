@@ -4054,37 +4054,50 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
         for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
                          ("tooled", ".config", "mise", "config.toml"), ("project", "mise", "config.toml"),
-                         ("clean", "notes.md"), ("clean", "sub", "python-version.txt")):
+                         ("bare", "config.toml"), ("clean", "notes.md"), ("clean", "sub", "python-version.txt")):
             os.makedirs(os.path.join(self.root, "staging", *relative[:-1]), exist_ok=True)
             with open(os.path.join(self.root, "staging", *relative), "w", encoding="utf-8") as handle:
                 handle.write("3.9\n")
         hook = self.hook_denying()
         for command in ("cp -r staging/held notes/", "cp -r staging/held/. notes", "cp -rT staging/held notes/x",
-                        "mv staging/held notes/y", "ln -s staging/held notes/z", "cp -r -t notes staging/held",
+                        "mv staging/held notes/y", "cp -r -t notes staging/held",
                         "cp -r staging/deep notes", "cp -r staging/tooled notes", "cp -r staging/project notes",
                         "cp -r staging/* notes", "cp -r staging/{clean,held} notes", "cp -r staging/h?ld/ notes",
-                        "git mv staging/held notes/held"):
+                        "git mv staging/held notes/held",
+                        # A symbolic link's relative source is read from the link's own directory.
+                        "ln -s ../staging/held notes/z", "ln -s ../staging/held notes/",
+                        # A tree renamed, poured or `-T` copied lands as the destination, under its name.
+                        "cp -r staging/bare notes/mise", "mv staging/bare notes/mise", "cp -rT staging/bare notes/mise",
+                        "cp -r staging/bare/. notes/mise/"):
             with self.subTest(command=command):
-                self.assertIn("a directory holding", self.assertRefused(command, hook=hook))
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
         self.admitted("cp -r staging/clean notes", "cp -r staging/clean/. notes", "mv staging/clean notes/c",
                       "cp staging/clean/notes.md notes", "cp -r staging/{clean,missing} notes",
-                      "cp -r staging/c* notes", "rm -rf staging/held", hook=hook)
+                      "cp -r staging/c* notes", "rm -rf staging/held", "cp -r staging/bare notes/other",
+                      # Under `-T` the source's own name does not land; a link from the cwd's spelling dangles.
+                      "cp -rT staging/project/mise notes/other", "ln -s staging/held notes/z", hook=hook)
 
     def test_a_tree_past_the_bound_is_admitted_unread(self):
-        # The walk stops at `SOURCE_TREE_ENTRIES`, so a copy's hook call stays bounded.
+        # One count of `SOURCE_TREE_ENTRIES` for every tree a command lands, so its hook call stays bounded.
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        top = os.path.join(self.root, "staging", "wide")
-        os.makedirs(top)
-        for name in ("a.md", "b.md", "c.md", ".python-version"):
-            with open(os.path.join(top, name), "w", encoding="utf-8"):
-                pass
-        self.assertEqual("wide/.python-version", module.tree_selector(top, False))
-        self.assertEqual(".python-version", module.tree_selector(top, True))
-        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 2), mock.patch.object(
-                module.os, "walk", lambda *args, **kwargs: iter([(top, [], ["a.md", "b.md", "c.md", ".python-version"])])):
-            self.assertIsNone(module.tree_selector(top, False))
+        tops = [os.path.join(self.root, "staging", name) for name in ("wide", "wider")]
+        for top in tops:
+            os.makedirs(top)
+            for name in ("a.md", "b.md", "c.md"):
+                with open(os.path.join(top, name), "w", encoding="utf-8"):
+                    pass
+        with open(os.path.join(tops[1], ".python-version"), "w", encoding="utf-8"):
+            pass
+        landed = os.path.join(self.root, "notes", "wider")
+        self.assertEqual(os.path.normpath(os.path.join(landed, ".python-version")),
+                         module.tree_selector(tops[1], landed, [10]))
+        # The first tree spends the whole count, so the second is admitted before its version file is read.
+        budget = [3]
+        self.assertIsNone(module.tree_selector(tops[0], landed, budget))
+        self.assertIsNone(module.tree_selector(tops[1], landed, budget))
+        self.assertLess(budget[0], 0)
         self.assertEqual(["a", "b"], module.brace_alternatives("{a,b}"))
         self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
         self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
