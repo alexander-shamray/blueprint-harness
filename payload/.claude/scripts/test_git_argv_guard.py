@@ -4551,6 +4551,95 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("ls > ~/Documents/notes.md", "ls > ~/OneDrive/Documents/report.md",
                       "ls > ~/Documents/projects/PowerShell/x.ps1", f'ls > {startup}/../other.lnk"', env=env)
 
+    def test_what_the_registry_names_under_the_home_is_refused(self):
+        # A Documents or Startup folder a redirect moved, and an install the `py` launcher finds through PEP 514's keys.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        home = temp_root(self)
+        documents, startup = os.path.join(home, "Dokumente"), os.path.join(home, "Autostart")
+        install = os.path.join(home, "tools", "Python312")
+
+        def judged(path, whole=False):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": ""}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "registry_places", lambda: ((documents,), (startup,), (install,))):
+                return module.home_target(path, home, "", whole=whole)
+
+        self.addCleanup(module.derived_python_trees.cache_clear)
+        for path in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                     os.path.join(documents, "WindowsPowerShell", "Modules", "m", "m.psm1"),
+                     os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site-packages", "x.pth"),
+                     os.path.join(install, "python.exe")):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(documents, whole=True))
+        for path in (os.path.join(documents, "notes.md"), os.path.join(home, "tools", "notes.md"),
+                     os.path.join(home, "Autostart2", "x.lnk")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+
+    def test_the_registry_is_read_for_the_shell_folders_and_the_registered_installs(self):
+        # `winreg` opens no process; asked of a stand-in for it on every host.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        folders, shell = module.SHELL_FOLDER_KEYS
+        hive = {
+            ("user", 0, folders): ({"Personal": "%USERPROFILE%\\Dokumente", "Startup": "  "}, []),
+            ("user", 0, shell): ({"Startup": "C:\\Users\\me\\Autostart"}, []),
+            ("user", 0, "Software\\Python"): ({}, ["PythonCore", "Astral"]),
+            ("user", 0, "Software\\Python\\PythonCore"): ({}, ["3.12"]),
+            ("user", 0, "Software\\Python\\PythonCore\\3.12\\InstallPath"): (
+                {"": "C:\\Users\\me\\tools\\Python312", "ExecutablePath": "C:\\Users\\me\\bin\\python.exe"}, []),
+            ("user", 0, "Software\\Python\\Astral"): ({}, ["cpython-3.13"]),
+            ("machine", 2, "Software\\Python"): ({}, ["PythonCore"]),
+            ("machine", 2, "Software\\Python\\PythonCore"): ({}, ["3.11"]),
+            ("machine", 2, "Software\\Python\\PythonCore\\3.11\\InstallPath"): ({"": "D:\\Python311"}, []),
+        }
+        winreg = types.ModuleType("winreg")
+        winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE = "user", "machine"
+        winreg.KEY_READ, winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY = 1, 2, 4
+
+        class Key:
+            def __init__(self, entry):
+                self.entry = entry
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def open_key(root, key, reserved, access):
+            entry = hive.get((root, access & 6, key))
+            if entry is None:
+                raise OSError(2, "not found")
+            return Key(entry)
+
+        def query(handle, name):
+            if name not in handle.entry[0]:
+                raise OSError(2, "not found")
+            return handle.entry[0][name], 1
+
+        def enum(handle, index):
+            if index >= len(handle.entry[1]):
+                raise OSError(259, "no more")
+            return handle.entry[1][index]
+
+        winreg.OpenKey, winreg.QueryValueEx, winreg.EnumKey = open_key, query, enum
+        winreg.ExpandEnvironmentStrings = lambda value: value.replace("%USERPROFILE%", "C:\\Users\\me")
+        with mock.patch.dict(sys.modules, {"winreg": winreg}):
+            documents, startup, installs = module.registry_places()
+        self.assertEqual(("C:\\Users\\me\\Dokumente",), documents)
+        self.assertEqual(("C:\\Users\\me\\Autostart",), startup)
+        self.assertEqual({"C:\\Users\\me\\tools\\Python312", os.path.dirname("C:\\Users\\me\\bin\\python.exe"),
+                          "D:\\Python311"}, set(installs))
+        # Off Windows there is no `winreg`, and nothing is named.
+        with mock.patch.dict(sys.modules, {"winreg": None}):
+            self.assertEqual(((), (), ()), module.registry_places())
+
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
         # Windows alone. Asked of POSIX's path rules on every host.
