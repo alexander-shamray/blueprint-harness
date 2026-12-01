@@ -4015,11 +4015,13 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x | tee .PYTHON-VERSION", "cp /tmp/a .python-version", "mv /tmp/a notes/.python-version",
                         "ln -s /tmp/a .python-version", "echo x > .python-versio?", "echo x > '.python-version.'",
                         "echo x > .python-version:x", "cp /tmp/.python-version notes", "ls > .python-versions",
-                        "ls > notes/.tool-versions", "echo x > .tool-version{s,}", "echo x > .tool-version[[:alpha:]]"):
+                        "ls > notes/.tool-versions", "echo x > .tool-version{s,}", "echo x > .tool-version[[:alpha:]]",
+                        # A dot-led glob copied into a directory lands under names the guard cannot list.
+                        "cp /tmp/stage/.* notes", "cp /tmp/stage/.p* notes/", "mv /tmp/stage/.{a,b} notes"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         self.admitted("echo x > python-version", "echo x > .python-version.txt", "cat .python-version",
-                      "rm -rf notes/*", "cp /tmp/{a,b} notes", hook=self.hook_denying())
+                      "rm -rf notes/*", "cp /tmp/{a,b} notes", "cp /tmp/x/*.md notes", hook=self.hook_denying())
 
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")

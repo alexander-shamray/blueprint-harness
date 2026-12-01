@@ -2481,8 +2481,10 @@ file; that file, pyenv-win's and the `py` launcher's
 `~/AppData/Local/py.ini` by name off `PATH`; and a `.python-version`,
 `.python-versions` or `.tool-versions`, which pyenv, uv, asdf and mise read
 from the working directory up, by name wherever it is written, the checkout
-included. A directory copied whole that holds one of those three, which the
-shell guard does not open to read, an install the guards are not running on,
+included, and a dot-led glob or brace copied into a directory, which can land
+one under a name the guard cannot list. A directory copied whole that holds
+one of those three, which the shell guard does not open to read, an install
+the guards are not running on,
 which the launcher reaches only when theirs fails and which lies neither on
 `PATH` nor under a name here, such as one the `py` launcher finds through the
 registry, a Documents folder redirected anywhere but OneDrive, mise's own

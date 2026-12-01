@@ -491,6 +491,16 @@ def unknown_landing_offence(word, sources, cwd, command, writer):
     path = written_path(word, cwd, command)
     if path is None or elsewhere(path):
         return None
+    # A dot-led glob or brace can land a version file in any directory, which `version_selector` reads as bash does.
+    for source in sources:
+        last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
+        if last not in ("", ".", "..") and version_selector((last,), True):
+            return (
+                f"{writer} would put `{source}` in `{path}` under a name that may be a version file such as "
+                "`.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
+                "the guards' own among them. Name each file, or hand it to the owner "
+                "(docs/harness-boundaries.md, *The edit-target guard*)."
+            )
     above = above_checkout((path, os.path.realpath(path)), known_checkouts(cwd))
     if above is None:
         return None
