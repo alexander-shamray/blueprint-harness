@@ -490,9 +490,14 @@ reaches a row only because `gh-issue-owned.sh` admits its title, and a session
 places it as any row; the night files and groups nothing. Its executor runs
 `/ship` as any does, and the issue's own text says what it owes: revert the pull
 request that turned `main` red first, with `git-revert-pr.sh`, and fix forward
-after. A red no pull request can turn green, an advisory no bump answers or a
-flake only a rerun settles, stops it at its own checks or hands it back, and it
-returns as any group does. The merge bar is the pull request's required checks,
+after. A red no pull request can turn green, such as an advisory no bump
+answers, stops it at its own checks or hands it back, and it returns as any
+group does. Accepted residual: a flake reaches the fix as a red, and a revert's
+checks pass whenever it does not recur, so a night can land a revert of a pull
+request that did not turn `main` red. The issue opens only once the workflow's
+own rerun was red too, or could not run, which most flakes do not reach, and
+the revert is itself undone with `git-revert-pr.sh`; telling a flake from a
+breakage needs the rerun the dispatcher holds no grant for. The merge bar is the pull request's required checks,
 since none can show a green `main` behind it, and `verify` reads the merge from
 GitHub as it does for every group.
 
