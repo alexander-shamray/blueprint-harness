@@ -263,13 +263,78 @@ def startup_tree(parts, whole=False):
         for tree in HOME_PYTHON_TREES + HOME_AUTORUN_TREES + derived_python_trees())
 
 
+# Windows' registry names what no list here can: a Documents or Startup folder a redirect moved, whose PowerShell
+# profiles and startup items run at sign-in, and the installs PEP 514 registers, among which the `py` launcher picks
+# the guards' own wherever they sit. `winreg` reads them without starting a process.
+SHELL_FOLDER_KEYS = (r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                     r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
+DOCUMENTS_VALUES = ("Personal", "{F42EE2D3-909F-4907-8871-4C22FC0BF756}")
+STARTUP_VALUES = ("Startup",)
+PYTHON_REGISTRY_KEY = r"Software\Python"
+AUTORUN_DOCUMENTS_NAMES = ("powershell", "windowspowershell")
+
+
+def registry_places():
+    """The Documents folders, the Startup folders and the Python installs this host's registry names; empty off Windows.
+
+    An install is its `InstallPath` and the directory of its `ExecutablePath`, in the user's hive and both of the
+    machine's views, as the `py` launcher reads them; a key or value that cannot be read names nothing.
+    """
+    try:
+        import winreg
+    except ImportError:
+        return (), (), ()
+
+    def values(root, key, names, view=0):
+        found = []
+        try:
+            with winreg.OpenKey(root, key, 0, winreg.KEY_READ | view) as handle:
+                for name in names:
+                    try:
+                        value = winreg.QueryValueEx(handle, name)[0]
+                    except OSError:
+                        continue
+                    if isinstance(value, str) and value.strip():
+                        found.append(winreg.ExpandEnvironmentStrings(value.strip()))
+        except OSError:
+            pass
+        return found
+
+    def subkeys(root, key, view):
+        found = []
+        try:
+            with winreg.OpenKey(root, key, 0, winreg.KEY_READ | view) as handle:
+                while True:
+                    try:
+                        found.append(winreg.EnumKey(handle, len(found)))
+                    except OSError:
+                        return found
+        except OSError:
+            return found
+
+    user = winreg.HKEY_CURRENT_USER
+    documents = tuple(path for key in SHELL_FOLDER_KEYS for path in values(user, key, DOCUMENTS_VALUES))
+    startup = tuple(path for key in SHELL_FOLDER_KEYS for path in values(user, key, STARTUP_VALUES))
+    installs = []
+    for root, view in ((user, 0), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
+                       (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY)):
+        for company in subkeys(root, PYTHON_REGISTRY_KEY, view):
+            for tag in subkeys(root, "\\".join((PYTHON_REGISTRY_KEY, company)), view):
+                key = "\\".join((PYTHON_REGISTRY_KEY, company, tag, "InstallPath"))
+                installs.extend(values(root, key, ("",), view))
+                installs.extend(os.path.dirname(path) for path in values(root, key, ("ExecutablePath",), view))
+    return documents, startup, tuple(installs)
+
+
 @functools.lru_cache(maxsize=None)
 def derived_python_trees():
     """The trees below a home this guard's interpreter starts from: its prefixes, PATH's directories, pyenv's root.
 
     What PATH puts first is what the hook line and launcher run, so a PATH directory is whole, as are a `shims`' root
     and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative or holding the working directory or
-    the home keeps only the launcher's names. Folded and escaped as `startup_tree` and `home_target` read them."""
+    the home keeps only the launcher's names. The registry's installs and Startup folders are whole as a PATH directory
+    is, and its Documents folders hold PowerShell's two trees. Folded and escaped as `startup_tree` and `home_target`
+    read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
              for root in (os.path.abspath(home), os.path.realpath(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
@@ -287,7 +352,10 @@ def derived_python_trees():
     entries = [part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)]
     roots = {os.path.dirname(form) for entry in entries for form in (os.path.abspath(entry), os.path.realpath(entry))
              if os.path.basename(form).lower() == "shims"}
-    places.extend(entry_place(entry) for entry in [*entries, *roots, os.environ.get("PYENV_ROOT") or ""] if entry)
+    documents, startup, installs = registry_places()
+    places.extend(entry_place(entry) for entry in [*entries, *roots, os.environ.get("PYENV_ROOT") or "",
+                                                   *startup, *installs] if entry)
+    places.extend((folder, AUTORUN_DOCUMENTS_NAMES) for folder in documents if os.path.isabs(folder))
     trees = set()
     for place, names in places:
         for spelled in {os.path.abspath(place), os.path.realpath(place)}:
