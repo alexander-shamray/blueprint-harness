@@ -23,6 +23,7 @@ from review_helpers import (
     NEWLINE,
     SETTINGS,
     assert_launched_on_the_floor,
+    path_off_the_home,
     run_bash,
     setUpModule,
     temp_root,
@@ -35,11 +36,10 @@ HOOK_TIMEOUT = 20
 
 
 class _TallyingList(list):
-    """A list that records how many elements are read out of it.
+    """A list that counts the elements read out of it.
 
-    The instrument for the heredoc scan's cost case, which needs a count rather
-    than a clock: re-reading the list is what the defect costs, and reads are
-    deterministic where a clock is not.
+    The heredoc scan's cost case needs a count, not a clock: reads are
+    deterministic.
     """
 
     def __init__(self, items, tally):
@@ -75,30 +75,10 @@ class _TallyingView:
 
 
 class TheGitArgvGuard(unittest.TestCase):
-    """Two holes a permission rule cannot close, closed at argv.
-
-    Both are the same defect in different grammars: a permission rule matches
-    the typed string and the shell executes an argv.
-
-    The first is a write primitive that reads as inspection. `Bash(git log:*)`,
-    `Bash(git diff:*)` and `Bash(git show:*)` are auto-approved as read-only and
-    are not: all three take `--output=<path>`, with `--format=` choosing the
-    bytes. `.claude/settings.json` denies `Bash(git *--output*)`, which closes
-    the naive spelling only — the shell reassembles adjacent quoted fragments
-    before `exec`, so `--out''put=` arrives at git intact while never showing
-    the matcher a contiguous `--output`.
-
-    The second is the push deny-list. Two broad allows pair with a list of exact
-    spellings, so `git push origin +HEAD:main` — a force push to main carrying
-    neither `--force` nor the literal `origin main` — is auto-approved. An
-    enumeration trails git's refspec grammar forever, so the guard parses the
-    refspec and judges three properties instead.
-
-    The hook is the mechanism `docs/harness-boundaries.md` names as owed, a
-    rule over the executed argv rather than the typed string, and the cases
-    below are what establish it is looking at anything. It fires for `git log`,
-    which the harness treats as a promptless read-only built-in, so it reaches
-    commands no allow or deny rule is consulted for.
+    """Two holes a permission rule cannot close, closed at argv: the
+    `--output=<path>` write primitive of `git log`, `diff` and `show`, and
+    force pushes no deny entry spells (`docs/harness-boundaries.md`, *Git
+    argv guard hook*).
     """
 
     def judge(self, command, tool="Bash", cwd=None):
@@ -350,14 +330,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git commit -m 'push origin +HEAD:main'")
 
     def test_the_dangerous_push_flags_are_matched_by_name_and_prefix(self):
-        # Three spellings a membership test over full flag names misses:
-        #   * `--force-with-lease=feature` is not equal to the set entry;
-        #   * git accepts any unambiguous abbreviation, so `--for` is a force
-        #     push a list of full spellings never sees; and
-        #   * `--all`, `--mirror` and `--prune` need no refspec at all, so the
-        #     loop that inspects refspecs has nothing to inspect — `--all`
-        #     updates every shared branch including `main`, `--mirror`
-        #     force-updates and deletes.
+        # Three spellings a membership test over full flag names
+        # misses: `--force-with-lease=feature`, any unambiguous
+        # abbreviation such as `--for`, and `--all`, `--mirror` and
+        # `--prune`, which need no refspec for the refspec loop to
+        # inspect.
         for command in (
             "git push origin feature --force-with-lease=feature",
             "git push origin feature --force-with-lease=main:abc123",
@@ -371,15 +348,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertRefused(command)
 
     def test_a_push_is_refused_unless_every_part_is_recognised(self):
-        # The check is an allow-list, and these are why a deny-list cannot be:
-        #
-        #   `-fv`          bundled shorts; not equal to `-f`
-        #   `--branches`   git's synonym for `--all`
-        #   `refs/heads/*` a wildcard destination that includes `main` and
-        #                  equals nothing, so an equality test never fires
-        #
-        # Asking the opposite question refuses a spelling nobody has thought of
-        # for being unrecognised, rather than admitting it for being unlisted.
+        # An allow-list, because a deny-list misses `-fv` (bundled
+        # shorts), `--branches` (a synonym of `--all`) and
+        # `refs/heads/*` (a wildcard destination that includes `main`
+        # and equals nothing). Refusing the unrecognised beats
+        # admitting the unlisted.
         for command in (
             "git push origin feature -fv",
             "git push origin --branches",
@@ -392,12 +365,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertRefused(command)
 
     def test_a_push_naming_no_destination_is_refused(self):
-        # The same reach as `--all`, arriving as a missing refspec rather than
-        # as a flag: `git push origin` with an upstream of `origin/main`
-        # updates `main`, and `git push origin HEAD` updates whatever branch
-        # the caller is standing on. Neither names a destination, so neither
-        # can be shown not to be protected — and a hook is given no repository
-        # state to resolve them against.
+        # The reach of `--all` as a missing refspec: `git push
+        # origin` with an upstream of `origin/main` updates `main`,
+        # and `git push origin HEAD` the current branch. Neither
+        # names a destination, and a hook has no repository state to
+        # resolve them against.
         for command in (
             "git push origin",
             "git push origin HEAD",
@@ -1014,12 +986,10 @@ class TheGitArgvGuard(unittest.TestCase):
         )
 
     def test_two_heredocs_on_one_line_stack(self):
-        # `cat <<A <<B` introduces both bodies before either starts: A's body
-        # begins on the next line and B's begins where A terminated. Nothing
-        # here is reachable with one heredoc, so a suite without this case says
-        # nothing about the stacking — and an ordering test would discard the
-        # second opener, since B introduces before A's body starts. Containment
-        # is the right test.
+        # `cat <<A <<B` introduces both bodies before either starts,
+        # so only a two-opener case exercises the stacking.
+        # Containment is the right test, not ordering: B introduces
+        # before A's body starts.
         self.assertAdmitted(
             f"cat <<'A' <<'B'{NEWLINE}$(git push origin +HEAD:main){NEWLINE}A"
             f"{NEWLINE}$(git push origin +HEAD:main){NEWLINE}B"
@@ -1030,23 +1000,18 @@ class TheGitArgvGuard(unittest.TestCase):
         )
 
     def test_process_substitution_is_a_command(self):
-        # `<(…)` and `>(…)` are executed by the shell, and the guard reaches
-        # them through the tokeniser rather than through `substitutions` —
-        # `punctuation_chars` splits the parens off, so the inner `git` stands
-        # alone as its own segment. Pinned because that is a property of the
-        # lexer configuration rather than of anything the guard states, and a
-        # change to that configuration could take it away.
+        # `<(...)` and `>(...)` are executed by the shell. The guard
+        # reaches them because `punctuation_chars` splits the parens
+        # off, a property of the lexer configuration that nothing in
+        # the guard states, so it is pinned here.
         self.assertRefused("git log <(git push origin +HEAD:main)")
         self.assertRefused("git log >(git push origin +HEAD:main)")
 
     def guard_module(self):
         """The hook imported directly.
 
-        Every other case here goes through `judge`, because a verdict is what
-        the harness acts on. One property cannot be reached that way: whether
-        the scanner hands the later stages back the command it was given,
-        unedited. Two defects cancelling produce the right verdict, and only a
-        direct read separates them.
+        Whether the scanner returns the command unedited is invisible
+        through `judge`: two defects cancelling give the right verdict.
         """
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)
@@ -1165,12 +1130,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash --noprofile -i")
 
     def test_a_tab_stripping_heredoc_is_still_a_heredoc(self):
-        # `<<-` strips leading tabs from the body and from the terminator, so
-        # the delimiter search has to tolerate the indent. Its quoting decides
-        # expansion exactly as `<<` does. `HEREDOC` taking `<<-?` and the
-        # terminator search allowing leading whitespace are incidental rather
-        # than argued, and an incidental property with no test is one the next
-        # edit removes.
+        # `<<-` strips leading tabs from the body and the terminator,
+        # so the delimiter search tolerates the indent, and its
+        # quoting decides expansion as `<<` does. Both are incidental
+        # to the code, and an untested incidental property is the
+        # next edit's casualty.
         tab = chr(9)
         self.assertAdmitted(
             f"git commit -F - <<-'A'{NEWLINE}{tab}git push origin +HEAD:main"
@@ -1182,13 +1146,11 @@ class TheGitArgvGuard(unittest.TestCase):
         )
 
     def test_git_config_options_are_refused(self):
-        # `git -c` is arbitrary command execution: setting configuration for
-        # one invocation reaches a long list of keys git executes — `alias.*`,
-        # `core.pager`, `core.editor`, `core.sshCommand`, `core.hooksPath`,
-        # `diff.external`, `credential.helper`, `uploadpack.packObjectsHook`.
-        # Enumerating them would be a deny-list that grows on git's schedule,
-        # so the option goes, which is affordable because nothing here passes
-        # one.
+        # `git -c` is arbitrary command execution through keys git
+        # runs (`alias.*`, `core.pager`, `core.sshCommand`,
+        # `core.hooksPath`, `credential.helper`). A key deny-list
+        # would grow on git's schedule, so the option is refused
+        # outright; nothing here passes one.
         for command in (
             "git -c core.pager=id log",
             "git -c core.sshCommand=id fetch origin",
@@ -1345,13 +1307,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("timeout 5 bash -c 'git push origin +HEAD:main'")
 
     def test_the_git_this_repository_actually_runs_is_admitted(self):
-        # The other half of every refusal in this class: a guard is judged on
-        # what it lets through as much as on what it stops, and a suite made
-        # only of refusals establishes one half. This is the corpus — the git
-        # commands /ship, the two sweeps, the helpers in `.claude/scripts/` and
-        # an ordinary session run. It is what bounds the abbreviation check,
-        # which refuses any long option prefixing a forbidden one and is
-        # deliberately over-broad.
+        # The other half of every refusal: a guard is judged on what
+        # it admits too. This is the corpus of git commands /ship,
+        # the sweeps, the `.claude/scripts/` helpers and an ordinary
+        # session run; it bounds the deliberately over-broad
+        # abbreviation check.
         for command in (
             "git status --short",
             "git log --oneline -20",
@@ -1387,12 +1347,10 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_glued_operator_still_ends_a_run(self):
-        # `shlex(punctuation_chars=True)` emits a maximal run of punctuation as
-        # one token, so `);` arrives glued and matches no separator by name:
-        # `git log -1; (echo ok);git push origin +HEAD:main` leaves the push
-        # inside a run still led by `echo` and the data-only exemption skips
-        # it. An exemption is only as good as its boundary, where a guard with
-        # none has no boundary to get wrong.
+        # `shlex(punctuation_chars=True)` emits `);` glued, matching
+        # no separator by name, so the push after `(echo ok);` stays
+        # in a run led by `echo` and the data-only exemption skips
+        # it. An exemption is only as good as its boundary.
         for command in (
             "git log -1; (echo ok);git push origin +HEAD:main",
             "echo ok;git push origin +HEAD:main",
@@ -1454,22 +1412,20 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_quoted_operator_is_refused_and_that_is_the_only_answer(self):
-        # A limit, pinned as a passing test. `shlex` discards quoting, so
-        # `echo '&&' git push origin +HEAD:main` and
-        # `echo && git push origin +HEAD:main` produce the same token list and
-        # the second runs the push. The information needed to separate them is
-        # gone before the run splitting happens, so refusing both is the only
-        # answer wrong in the safe direction.
+        # A limit pinned as a passing test: `shlex` discards quoting,
+        # so `echo '&&' git push origin +HEAD:main` and `echo && git
+        # push origin +HEAD:main` tokenise alike and the second runs
+        # the push. Refusing both is the only answer wrong in the
+        # safe direction.
         self.assertRefused("echo '&&' git push origin +HEAD:main")
         self.assertRefused("echo '|' git push origin +HEAD:main")
 
     def test_an_escaped_space_does_not_begin_a_word(self):
-        # A `#` starts a comment where a word starts, and the previous
-        # character cannot tell a separating space from an escaped one: in
-        # `git log --grep=foo\ #bar;git push origin +HEAD:main` bash keeps
-        # `#bar` inside the `--grep` argument and runs the push. The scanner
-        # tracks word-start state, and an unquoted backslash consumes the
-        # character after it.
+        # A `#` starts a comment only where a word starts: in `git
+        # log --grep=foo\ #bar;git push origin +HEAD:main` bash keeps
+        # `#bar` in the argument and runs the push. The scanner
+        # tracks word-start state, and an unquoted backslash consumes
+        # the next character.
         self.assertRefused(
             "git log --grep=foo\\ #bar;git push origin +HEAD:main")
         self.assertRefused(
@@ -1541,13 +1497,11 @@ class TheGitArgvGuard(unittest.TestCase):
             f"{NEWLINE}EOF")
 
     def test_a_function_substitution_is_a_command(self):
-        # bash 5.3's function substitution — `${ cmd; }` and `${| cmd; }` — runs
-        # a command, where every other `${…}` expands a parameter and runs
-        # nothing. Handled ahead of the host's own bash, because the
-        # alternative is an exemption resting on a version and a shell upgrade
-        # would open it silently. The character after the brace separates the
-        # two forms from `${VAR}`, and the controls below are why that is safe
-        # to add: every ordinary parameter expansion has to keep working.
+        # bash 5.3's `${ cmd; }` and `${| cmd; }` run a command where
+        # every other `${...}` runs nothing. Handled ahead of the
+        # host's bash so no exemption rests on its version; the
+        # character after the brace separates them from `${VAR}`, and
+        # the controls show ordinary expansions still work.
         for command in (
             "echo ${ git push origin +HEAD:main; }",
             "echo ${| git push origin +HEAD:main; }",
@@ -1570,12 +1524,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_newline_separates_commands(self):
-        # With `whitespace_split=True` a newline is whitespace: `shlex` never
-        # emits it as a token, so a `"\n"` in `SEPARATORS` matches nothing and
-        # every line of a script joins the run before it. Harmless while a
-        # `git` token anywhere is an invocation, and a bypass alongside
-        # `DATA_ONLY_COMMANDS` — a script whose first line is `echo` would
-        # exempt every line after it.
+        # With `whitespace_split=True` `shlex` never emits a newline,
+        # so a `"\n"` in `SEPARATORS` matches nothing and every line
+        # joins the run before it: a bypass alongside
+        # `DATA_ONLY_COMMANDS`, since a script opening with `echo`
+        # would exempt every later line.
         for command in (
             f"echo hi{NEWLINE}git push origin +HEAD:main",
             f"true{NEWLINE}git push origin +HEAD:main",
@@ -1632,13 +1585,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("git log `git push origin +HEAD:main`")
 
     def test_the_multi_line_scripts_this_repository_writes_are_admitted(self):
-        # The corpus test's other half: `separate_lines` decides how every
-        # multi-line command is parsed, which a single-line corpus cannot
-        # bound, and over-reach here breaks the delivery chain. These are the
-        # shapes /ship produces — a `cd` and a command, a commit sequence, a
-        # heredoc commit body with a blank line in it, a quoted multi-line
-        # message, a continued command, a leading comment, and shell constructs
-        # whose bodies span lines.
+        # The corpus's other half: `separate_lines` decides how
+        # multi-line commands parse, which a single-line corpus
+        # cannot bound. These are the shapes /ship produces: `cd` and
+        # a command, a commit sequence, a heredoc commit body with a
+        # blank line, quoted multi-line messages, continuations.
         for command in (
             f"cd /c/dev/harness-bounds{NEWLINE}git status --short",
             f"git add -A{NEWLINE}git commit -F /tmp/msg.txt"
@@ -1713,12 +1664,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git log `git status`")
 
     def test_a_comment_hides_no_brace_either(self):
-        # `_closing_brace` owes what `_closing_paren` has: a function
-        # substitution's body is a command list, so a `}` inside a comment
-        # closes nothing. Forward-looking, like the feature itself, since the
-        # host's bash has no function substitution. A brace that closes early
-        # reaches the same verdict by the wrong route — the tail scanned as an
-        # ordinary command line — so what this holds is the route.
+        # `_closing_brace` owes what `_closing_paren` has: a `}`
+        # inside a comment closes nothing in a function
+        # substitution's body. A brace closing early reaches the same
+        # verdict by the wrong route, so the route is what this
+        # holds; the host's bash has no function substitution yet.
         self.assertRefused(
             f"echo ${{ echo ok # }}{NEWLINE}git push origin +HEAD:main; }}")
 
@@ -1741,13 +1691,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused('git log --out""put=/tmp/x "unbalanced')
 
     def test_what_the_shell_computes_is_the_residual(self):
-        # The bound, asserted rather than described. This hook resolves quoting
-        # and does not evaluate, so a command the shell computes is out of
-        # reach in both its shapes — a flag assembled from a variable, and a
-        # substitution whose output becomes the command line. Written as a
-        # passing test because a residual nobody can run is one the next reader
-        # assumes was closed; when one starts being refused, the paragraph in
-        # `docs/harness-boundaries.md` naming the bound is what moves.
+        # The bound, asserted rather than described: the hook
+        # resolves quoting and does not evaluate, so a flag assembled
+        # from a variable and a substitution whose output becomes the
+        # command line are out of reach. When one starts being
+        # refused, `docs/harness-boundaries.md` moves.
         self.assertAdmitted("F='git push origin +HEAD:main'; $F")
         self.assertAdmitted("F=--output=/tmp/x; git log $F")
         self.assertAdmitted(
@@ -1767,15 +1715,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("N=2; git log -${N}")
 
     def test_a_redirection_is_not_an_argument_to_the_program(self):
-        # The file descriptor is the whole of it.
-        # `shlex(punctuation_chars=True)` emits a maximal run of `();<>|&` as
-        # one token, so `>&` arrives whole — but a digit is not punctuation, so
-        # the `2` of `2>&1` detaches and survives as an ordinary word. It then
-        # reaches every check that counts non-flags, and `push_offence` sees
-        # three positionals where it requires two.
-        #
-        # Each of these is a push `ship.md` makes, wearing the redirection that
-        # captures its output.
+        # The file descriptor is the whole of it:
+        # `shlex(punctuation_chars=True)` keeps `>&` whole but a
+        # digit is not punctuation, so the `2` of `2>&1` survives as
+        # a word and `push_offence` sees three positionals where it
+        # requires two. Each case is a push `ship.md` makes.
         for command in (
             "git push -u origin fix/some-branch 2>&1",
             "git push -u origin fix/some-branch 2>&1 | tail -5",
@@ -1790,14 +1734,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_redirection_hides_no_push_from_the_grammar(self):
-        # The half that fails open: the same stray word shifts the positional
-        # unpack rather than merely the count. In
-        # `git push -u origin 2>&1 +HEAD:main` the `2` is taken for the refspec
-        # — it satisfies `SAFE_REF` — while the real `+HEAD:main` falls past the
-        # `>&` boundary into a run of its own, and bash force-pushes to main.
-        # The lexer knows a rule the run splitter does not, so the redirection
-        # is stripped in the one pipeline both paths read rather than counted
-        # loosely in one check.
+        # The half that fails open: in `git push -u origin 2>&1
+        # +HEAD:main` the stray `2` is taken for the refspec (it
+        # satisfies `SAFE_REF`) while the real `+HEAD:main` falls
+        # into a run of its own and is force-pushed. The redirection
+        # is stripped once, in the pipeline both paths read.
         for command in (
             "git push -u origin 2>&1 +HEAD:main",
             "git push origin 2>&1 main",
@@ -1808,12 +1749,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertRefused(command)
 
     def test_a_redirection_before_the_subcommand_hides_no_command(self):
-        # The same root cause reaching the run splitter rather than the push
-        # grammar: `git 2>&1 log --output=/tmp/probe` splits into `['git','2']`
-        # and `['1','log',…]`, the second run holds no `git` token, and
-        # `git_segments` yields nothing at all. The `ext::` check goes the same
-        # way, because `subcommand_of` reads `2` and finds it in no repository
-        # subcommand.
+        # The same root cause at the run splitter: `git 2>&1 log
+        # --output=/tmp/probe` splits into `['git','2']` and
+        # `['1','log',...]`, so `git_segments` yields nothing and
+        # `subcommand_of` finds `2` in no subcommand, skipping the
+        # `ext::` check too.
         for command in (
             "git 2>&1 log --output=/tmp/probe",
             "git 2>&1 push origin +HEAD:main",
@@ -1874,13 +1814,11 @@ class TheGitArgvGuard(unittest.TestCase):
             'git commit -m "a <(git push origin +HEAD:main) quoted"')
 
     def test_a_target_word_carries_its_expansions_whole(self):
-        # Two more shapes of what counts as part of the redirect word. A
-        # backtick scan that is not escape-aware ends the word at the inner
-        # delimiter of a nested backtick and leaves the outer one where the
-        # subcommand goes, which is how `substitutions` already scans. And a
-        # parameter expansion is part of the word, metacharacters and all:
-        # `>${PATH:+/tmp/x;y}` redirects to `/tmp/x;y`, so returning at the `;`
-        # leaves a separator standing.
+        # Two more shapes of the redirect word: a backtick scan that
+        # is not escape-aware ends at a nested backtick's delimiter,
+        # and a parameter expansion is part of the word, so
+        # `>${PATH:+/tmp/x;y}` redirects to `/tmp/x;y` and returning
+        # at the `;` leaves a separator standing.
         for command in (
             "git >/tmp/`echo \\`echo x\\`` push origin +HEAD:main",
             "git >${PATH:+/tmp/x;y} push origin +HEAD:main",
@@ -1890,12 +1828,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertRefused(command)
 
     def test_a_heredoc_delimiter_may_be_quoted_in_parts(self):
-        # A delimiter is a word and a word may be quoted in fragments, which a
-        # fixed set of alternatives cannot express: `<<E"OF"` names `EOF` to
-        # bash and takes its body verbatim, while a pattern matching `<<E`
-        # leaves `"OF"` standing where the subcommand goes. `HEREDOC` and
-        # `_heredoc_delimiter` carry it, so it reaches `strip_heredocs` as well
-        # as the redirection strip — one mis-parse decides where a body ends.
+        # A delimiter is a word quoted in fragments: `<<E"OF"` names
+        # `EOF` and takes its body verbatim, while a pattern matching
+        # `<<E` leaves `"OF"` where the subcommand goes. `HEREDOC`
+        # and `_heredoc_delimiter` carry it into `strip_heredocs` and
+        # the redirection strip alike.
         for command in (
             'git <<E"OF" push origin +HEAD:main\nEOF',
             'git <<"EOF" push origin +HEAD:main\nEOF',
@@ -1967,14 +1904,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("git log > >(git push origin +HEAD:main)")
 
     def test_a_line_continuation_is_removed_before_anything_reads_a_word(self):
-        # Bash deletes a backslash-newline before it tokenises, so
-        # `git 2\<newline>>&1 push origin +HEAD:main` reaches git as
-        # `git push origin +HEAD:main`. Reading the backslash as an ordinary
-        # escape stops the descriptor scan at it, strips `>&1` alone and leaves
-        # `2` sitting where the subcommand goes; the bare form does the same
-        # with no descriptor at all. The bytes are constructed as `\\\n` rather
-        # than pasted, because a backslash and the letter `n` is a different
-        # command that the guard already refuses.
+        # Bash deletes a backslash-newline before tokenising, so `git
+        # 2\<newline>>&1 push origin +HEAD:main` reaches git as `git
+        # push origin +HEAD:main`; an ordinary-escape reading strands
+        # `2` where the subcommand goes. The bytes are built as
+        # `\\\n`: a backslash and the letter `n` differ.
         for command in (
             "git 2\\\n>&1 push origin +HEAD:main",
             "git \\\npush origin +HEAD:main",
@@ -1991,12 +1925,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git commit -m 'a \\\n literal'")
 
     def test_ansi_c_and_locale_quoting_are_quoting(self):
-        # `$'…'` and `$"…"` are quoting forms and `shlex` has no rule for
-        # either, so the `$` stays glued outside the quote and the token is
-        # `$git`: `program_name` matches nothing, `git_segments` yields no
-        # segment, and every check inside that loop — the push allow-list, the
-        # forbidden flags, `ext::` — is skipped at once while bash runs all of
-        # these.
+        # `$'...'` and `$"..."` are quoting forms `shlex` lacks, so
+        # the `$` stays glued outside the quote and the token is
+        # `$git`: `program_name` matches nothing, `git_segments`
+        # yields no segment and every check in that loop is skipped
+        # while bash runs the command.
         for command in (
             "$'git' push origin +HEAD:main",
             '$"git" push origin +HEAD:main',
@@ -2021,13 +1954,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git push -u origin fix/some-branch")
         self.assertAdmitted("git log --grep='$x' -5")
 
-        # The escapes are decoded rather than refused wholesale, because
-        # refusing any `$'…'` carrying a backslash takes `echo $'\\n'` and
-        # `grep -n $'\\t' file.txt` with it — traffic with nothing to do with
-        # git. Decoding is safe because the list decides only how much honest
-        # traffic is admitted: an escape `decode_ansi_c` does not know returns
-        # None and the command is refused, so a gap costs a false positive
-        # rather than a force push.
+        # Escapes are decoded, not refused wholesale, because
+        # refusing every `$'...'` with a backslash takes `echo
+        # $'\\n'` with it. Decoding is safe: an escape
+        # `decode_ansi_c` does not know returns None and is refused,
+        # so a gap costs a false positive, not a force push.
         self.assertAdmitted("echo $'\\n'")
         self.assertAdmitted("printf $'\\t'")
         self.assertAdmitted("grep -n $'\\t' file.txt")
@@ -2086,12 +2017,11 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
-        # The line between the two cases is adjacency, and it is why a
-        # whole-word expansion is left alone: `git push origin $BRANCH` is
-        # traffic this repository writes. That one is refused for a separate
-        # reason — its destination cannot be shown not to be `main` — so the
-        # control is a command where the expansion is a whole word and the push
-        # is not the subject.
+        # The line between the two cases is adjacency: a whole-word
+        # expansion is left alone because `git push origin $BRANCH`
+        # is this repository's traffic, refused separately for its
+        # destination. The control is a whole-word expansion where
+        # the push is not the subject.
         self.assertAdmitted("git log --format=$FORMAT -5")
         self.assertAdmitted("git checkout $BRANCH")
 
@@ -2102,24 +2032,22 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("git push origin main 'unbalanced")
 
     def test_a_continuation_inside_a_heredoc_delimiter(self):
-        # `<<EO\<newline>F` names `EOF` to bash, which removes the pair at the
-        # input level. Reading the delimiter as `EO` starts the body a line
-        # early and ends it a line early, so the real command line is swallowed
-        # as data. `join_continuations` cannot help: `strip_heredocs` runs on
-        # the raw command before it, and must, because a heredoc body is not a
-        # command line.
+        # `<<EO\<newline>F` names `EOF`; reading `EO` starts the body
+        # a line early and ends it early, swallowing the real command
+        # line as data. `join_continuations` cannot help:
+        # `strip_heredocs` runs on the raw command before it, and
+        # must, as a heredoc body is not a command line.
         self.assertRefused(
             "git <<EO\\\nF push origin +HEAD:main\nEO\nEOF\n")
         self.assertRefused(
             "git <<-EO\\\nF push origin --mirror\nEO\nEOF\n")
 
     def test_an_empty_substitution_joins_the_words_around_it(self):
-        # A substitution that prints nothing leaves the words around it joined,
-        # and that is quote removal rather than run-time content: the dangerous
-        # string is in the source. `shlex` emits `(` and `)` as their own
-        # tokens, so `command_runs` ends the run there and the second run holds
-        # no `git` token — `--out$( )put=` and `ext$( )::` go the same way and
-        # all three checks reopen at once.
+        # A substitution printing nothing leaves its neighbours
+        # joined, which is quote removal, not run-time content: the
+        # string is in the source. `shlex` emits `(` and `)` as
+        # tokens, so `command_runs` ends the run and the next holds
+        # no `git`; `--out$( )put=` and `ext$( )::` go the same way.
         for command in (
             "git $( )push origin +HEAD:main",
             "git $(:)push origin +HEAD:main",
@@ -2157,15 +2085,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted('git log "$\'\\x22\'"')
 
     def test_a_locale_quote_is_translated_and_so_cannot_be_read(self):
-        # `$"…"` is a translated double-quoted string, and the translation is
-        # the part that cannot be read: bash resolves it through gettext
-        # against `TEXTDOMAIN` and `TEXTDOMAINDIR` — ordinary environment
-        # variables — so a catalogue placed in the checkout decides what the
-        # word says, and the lookup can return `git`. Refusing only the
-        # expansions inside the body reads `$"safe"` as the word `safe`.
-        #
-        # The mechanism is asserted and not only the verdicts, because every
-        # case below but the first refuses under an expansion-only rule too.
+        # `$"..."` is a translated string: bash looks it up in a
+        # gettext catalogue chosen by `TEXTDOMAIN` and
+        # `TEXTDOMAINDIR`, which can return `git`, so reading
+        # `$"safe"` as `safe` is wrong. The mechanism is asserted:
+        # every later case also refuses under an expansion-only rule.
         guard = self.guard_module()
         self.assertTrue(guard.undecodable_dollar_quote('git $"safe" -5'),
                         "a locale quote is refused for being one")
@@ -2253,14 +2177,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertNotIn("crashed the guard", self.judge(command) or "")
 
     def test_an_expansion_has_more_than_one_reading(self):
-        # An empty expansion joining its neighbours is one reading of four, and
-        # each of the others is what the shell these commands run in does with
-        # no positional parameters and no variables set — so none is the
-        # run-time residual `docs/harness-boundaries.md` names: the dangerous
-        # string is in the source every time.
-        #
-        # The special parameters are expansions a bare-name scan accepting only
-        # `[A-Za-z0-9_]` cannot see.
+        # An empty expansion joining its neighbours is one reading of
+        # four; the others are what the shell does with no positional
+        # parameters and no variables set, so none is the run-time
+        # residual `docs/harness-boundaries.md` names. Special
+        # parameters need more than a `[A-Za-z0-9_]` scan.
         for command in (
             "git $@push origin +HEAD:main",
             "git $*push origin +HEAD:main",
@@ -2310,15 +2231,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_shell_reads_a_script_from_its_stdin(self):
-        # The argv element after `-c` is one channel by which a shell receives
-        # a script and bash has three: it also runs what arrives on stdin, and
-        # both spellings of that put the text in the command string where a
-        # hook can read it.
-        #
-        # None of these is the residual the class docstring names. That one is
-        # `bash script.sh`, a file the hook is not given; here nothing is on
-        # disk and nothing is computed — the script is a literal word in the
-        # argv, exactly as in `bash -c '…'`.
+        # The argv element after `-c` is one channel by which a shell
+        # receives a script; bash also runs what arrives on stdin,
+        # and both spellings put the text in the command string a
+        # hook can read. Unlike `bash script.sh`, nothing is on disk
+        # or computed: the script is a literal word in the argv.
         for command in (
             "bash <<<'git push origin +HEAD:main'",
             "bash <<'EOF'\ngit push origin +HEAD:main\nEOF",
@@ -2343,12 +2260,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash <<<'git log --oneline -5'")
 
     def test_a_printer_that_formats_is_not_read_as_its_arguments(self):
-        # Joining a printer's argv is not the bytes it writes, and where the
-        # two differ the join is the safe-looking one:
-        # `printf 'git p%ssh origin +HEAD:main' u | bash` runs the push while
-        # the join reads as harmless, and `echo -e` does it through escapes.
-        # Reproducing `printf` would be a second specification, so the
-        # unmodellable case refuses rather than being guessed at.
+        # Joining a printer's argv is not the bytes it writes, and
+        # the join is the safe-looking one: `printf 'git p%ssh origin
+        # +HEAD:main' u | bash` runs the push, and `echo -e` does it
+        # through escapes. Reproducing `printf` would be a second
+        # specification, so the unmodellable case refuses.
         self.assertRefused("printf 'git p%ssh origin +HEAD:main' u | bash")
         self.assertRefused("echo -e 'git\\x20push origin +HEAD:main' | bash")
 
@@ -2378,13 +2294,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("echo $'\\0101'")
 
     def test_an_assignment_prefix_is_not_the_command(self):
-        # `X=1 bash` is a run led by `bash`, and reading the first token makes
-        # it a run led by `X=1`: the here-string is stripped as an ordinary
-        # redirect target and the evaluator scan then sees a `bash` with no
-        # script. The same reading is owed at three sites — the stdin scan, the
-        # printer's end of a pipe and the shell's — which is why it is one
-        # function. A printer's arguments are sliced past the command word for
-        # the same reason.
+        # `X=1 bash` is a run led by `bash`; reading the first token
+        # makes it `X=1`, so the here-string is stripped as an
+        # ordinary redirect target and the evaluator scan sees a
+        # `bash` with no script. The reading is owed at the stdin
+        # scan and both ends of a pipe, hence one function.
         for command in (
             "X=1 bash <<<'git push origin +HEAD:main'",
             "X=1 Y=2 bash <<EOF\ngit push origin +HEAD:main\nEOF",
@@ -2452,23 +2366,21 @@ class TheGitArgvGuard(unittest.TestCase):
             "and git push origin +HEAD:main\nEOF")
 
     def test_a_continuation_between_a_sigil_and_its_quote(self):
-        # `<<$\\<newline>'EOF'` names `EOF`, because bash removes the pair
-        # before it reads the word. Reading the `$` as an ordinary character
-        # gives `$EOF`, so the real `EOF` line terminates nothing and every
-        # command after it is swallowed as body text. An expansion reading that
-        # rewrites inside the body reaches the same verdict by another route,
-        # so the delimiter is asserted rather than only the verdict.
+        # `<<$\<newline>'EOF'` names `EOF` because bash removes the
+        # pair before reading the word. Reading `$` as ordinary gives
+        # `$EOF`, so the real `EOF` terminates nothing and later
+        # commands are swallowed. An expansion reading reaches the
+        # same verdict another way, so the delimiter is asserted.
         self.assertRefused(
             "git commit -F - <<$\\\n'EOF'\nEOF\ngit push origin +HEAD:main\n$EOF")
         self.assertAdmitted("git commit -F - <<$\\\n'EOF'\na message\nEOF")
 
     def test_a_delimiter_fragment_ends_at_an_unescaped_quote(self):
-        # `<<"E\\"OF"` names `E"OF` to bash. A fragment closing at the escaped
-        # quote runs on across the newline, takes the next line into the word,
-        # and yields a nonsense delimiter. The parse is asserted rather than
-        # the verdict, because this direction refuses anyway while its mirror —
-        # a nonsense delimiter matching a line the payload plants — swallows
-        # whatever sits between.
+        # `<<"E\\"OF"` names `E"OF`; a fragment closing at the
+        # escaped quote runs across the newline and yields a nonsense
+        # delimiter. The parse is asserted, not the verdict: this
+        # direction refuses anyway, while its mirror (a delimiter
+        # matching a planted line) swallows what is between.
         guard = self.guard_module()
         command = 'git commit -F - <<"E\\"OF"\nE"OF\ngit push origin +HEAD:main\nE\\OF'
         match = guard.HEREDOC.match(command, 16)
@@ -2547,15 +2459,11 @@ class TheGitArgvGuard(unittest.TestCase):
                     "`docs/harness/pitfalls.md`, *Shell and encoding*", reason)
 
     def test_a_stdin_script_that_builds_itself_is_refused(self):
-        # A substitution inside a script a shell will run supplies the command
-        # itself, and no reading models that:
-        # `bash <<<"$(printf git) push origin +HEAD:main"` runs the push, while
-        # the inner `printf git` is judged as the data it is and the
-        # empty-substitution reading leaves a bare `push …`. The same answer
-        # `unmodelled_printer` gives, for the same reason: the text that
-        # decides is not in the source. Quoting the here-string does not help,
-        # because the inner shell performs the substitution when it runs the
-        # line.
+        # A substitution inside a script a shell runs supplies the
+        # command itself, and no reading models that: `bash
+        # <<<"$(printf git) push origin +HEAD:main"` runs the push
+        # while the inner `printf git` is judged as data. Same answer
+        # and reason as `unmodelled_printer`.
         for command in (
             'bash <<<"$(printf git) push origin +HEAD:main"',
             "bash <<<'$(printf git) push origin +HEAD:main'",
@@ -2571,18 +2479,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash <<'EOF'\ngit status\nEOF")
 
     def test_an_ansi_c_word_ends_at_an_unescaped_quote(self):
-        # `$'\''` is the one-character word `'` to bash: inside `$'…'` a
-        # backslash escapes, so the quote after it does not close the word.
-        # Read by the ordinary single-quote rule the word closes at the escaped
-        # quote, the next quote opens one that never closes, and the whole
-        # remainder of the line reads as quoted — so `redirection_spans` leaves
-        # `2>&1` standing, the glued `>&` becomes a run boundary, and `git` is
-        # severed from its own subcommand.
-        #
-        # The scanner is asserted rather than only the verdict: the defect is a
-        # position this file's other passes are read off, so a verdict
-        # assertion pins the symptom and leaves the desynchronisation free to
-        # surface somewhere else.
+        # `$'\''` is the one-character word `'`: inside `$'...'` a
+        # backslash escapes. The ordinary single-quote rule closes at
+        # the escaped quote and reads the rest of the line as quoted,
+        # so `redirection_spans` leaves `2>&1` standing and `git` is
+        # severed from its subcommand. The scanner is asserted too.
         guard = self.guard_module()
         word = "$'\\''"
         quoted = dict((index, in_quotes)
@@ -2630,15 +2531,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("cat <<<'git log --oneline -5' | bash")
 
     def test_a_wrapper_in_front_of_a_shell_still_reads_stdin(self):
-        # `echo '…' | command bash` runs the push, and so does the `env`
-        # spelling, while the run's leading word is `command` or `env` and the
-        # pipeline pass finds no shell.
-        #
-        # The shell is looked for anywhere in the run rather than the wrappers
-        # being enumerated: listing the ones that do exec their argument is the
-        # direction `DATA_ONLY_COMMANDS` argues against in its own comment, and
-        # `command`, `env`, `nohup`, `nice`, `stdbuf`, `setsid`, `timeout`,
-        # `ionice` and `chrt` are nine before anyone has looked hard.
+        # `echo '...' | command bash` and the `env` spelling run the
+        # push while the run's leading word is `command` or `env`.
+        # The shell is looked for anywhere in the run, not through an
+        # enumeration of wrappers that exec their argument, the
+        # direction `DATA_ONLY_COMMANDS` argues against.
         guard = self.guard_module()
         self.assertTrue(guard.reads_stdin_as_script(["command", "bash"]))
         self.assertTrue(guard.reads_stdin_as_script(["stdbuf", "-o0", "sh"]))
@@ -2681,12 +2578,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertRefused(command)
 
     def test_a_sigil_quoted_delimiter_refuses_a_backslash_in_either_form(self):
-        # `<<$"E\"OF"` names `E"OF` to bash, where `word.index` finds the
-        # escaped quote and derives `E\OF` — a delimiter matching nothing, so
-        # a line the payload plants can end the body early or late and take an
-        # intervening push with it. A locale quote carries double-quote
-        # semantics, which is exactly why its closer is not the first quote
-        # it meets.
+        # `<<$"E\"OF"` names `E"OF`, where `word.index` finds the
+        # escaped quote and derives `E\OF`, a delimiter matching
+        # nothing, so a planted line can end the body early or late
+        # around a push. A locale quote has double-quote semantics,
+        # so its closer is not the first quote it meets.
         guard = self.guard_module()
         for word in ('$"E\\"OF"', "$'E\\'OF'"):
             with self.subTest(word=word):
@@ -2736,20 +2632,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash <<<'git log --grep=$x -5'")
 
     def test_a_body_does_not_carry_its_quotes_into_the_next_heredoc(self):
-        # **`shell_positions` had no notion of a heredoc body, so an
-        # apostrophe in one opened a quote that ran to the end of the
-        # command.** Every later opener then sat `in_quotes` and was skipped,
-        # `strip_heredocs` left that body standing, and its lines were
-        # tokenised as commands. Found by hitting it: writing these very
-        # replies to disk with four `cat > f <<'EOF'` heredocs was refused,
-        # because a body quoting `bash -c` reached the evaluator scan as a
-        # command line.
-        #
-        # **Over-refusal in every direction probed, which is why it survived
-        # this long**: a push after such a body was refused before the fix and
-        # is refused after it, on both this branch and its parent. The cost was
-        # honest traffic, and the traffic was this repository writing about
-        # itself.
+        # The defect pinned: `shell_positions` had no notion of a
+        # heredoc body, so an apostrophe in one opened a quote running
+        # to the end of the command; every later opener sat `in_quotes`
+        # and `strip_heredocs` left that body standing, its lines
+        # tokenised as commands. Every direction over-refused.
         guard = self.guard_module()
         command = ("cat > a.md <<'EOF'\n"
                    "it is the reviewer's point\n"
@@ -2772,34 +2659,21 @@ class TheGitArgvGuard(unittest.TestCase):
                            "git push origin +HEAD:main")
 
     def test_finding_the_bodies_stays_one_pass(self):
-        # The spans tell the scanner which characters are body text and the
-        # scanner is what finds the spans, so the two have to be interleaved.
-        # Feeding the spans back between whole passes instead recovers exactly
-        # one body per pass — each newly visible body breaks the state again at
-        # its own apostrophe, so n heredocs take n+1 passes. `heredoc_spans`
-        # appends to the list the scanner is walking rather than repeating
-        # itself.
-        #
-        # A thousand of them, each with an apostrophe, and every one found.
-        # The assertion is the count of spans, not a duration: a timing
-        # assertion on CI is a flake.
+        # The spans tell the scanner which characters are body text
+        # and the scanner finds the spans, so they are interleaved:
+        # feeding spans back between whole passes recovers one body
+        # per pass. A thousand heredocs, each with an apostrophe, are
+        # all found; the count is asserted, not a duration.
         guard = self.guard_module()
         body = "cat > f.md <<'EOF'\ndon't\nEOF\n"
         self.assertEqual(1000, len(guard.heredoc_spans(body * 1000)),
                          "every body, not one per pass")
 
     def test_the_whole_judgement_stays_linear_in_the_heredocs(self):
-        # The test above measures `heredoc_spans` and the hook runs `offence`,
-        # so the whole judgement is measured here: a containment scan in
-        # `stdin_scripts` or `undecodable_heredoc` re-reads every earlier body
-        # for every opener. A guard that runs past its timeout produces no
-        # verdict, and `PreToolUse` reads that as non-blocking.
-        #
-        # Counted rather than timed, because a wall-clock ratio is a flake on a
-        # contended runner. A quadratic pass reads the span list once per
-        # opener, so the instrument is a list that tallies how often it is
-        # iterated: doubling the heredocs doubles the reads when the passes are
-        # linear and quadruples them when they are not.
+        # The test above measures `heredoc_spans`, the hook runs `offence`:
+        # a containment scan in `stdin_scripts` or `undecodable_heredoc`
+        # re-reading earlier bodies per opener is quadratic. A list tallies
+        # iterations; linear passes double.
         guard = self.guard_module()
         body = "cat > f.md <<'EOF'\nplain\nEOF\n"
         original = guard.heredoc_spans
@@ -2850,16 +2724,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("echo 'git push origin +HEAD:main' | ionice -c 2 bash")
 
     def test_a_process_substitution_may_not_feed_a_shell_its_script(self):
-        # `bash < <(printf …)` runs the push while each pass judges the halves
-        # apart: the inner `printf` is data, the redirection strip removes
-        # `< <(…)` whole because a process substitution is the target, and what
-        # is left is a `bash` with no script. `bash <(echo …)` runs it too, the
-        # substitution being a filename the shell is told to execute.
-        #
-        # Refused rather than read, on `unmodelled_printer`'s argument: what
-        # runs is the substitution's output, and reading the inner command
-        # instead would be right for `<(echo '…')` and wrong for every spelling
-        # that computes.
+        # `bash < <(printf ...)` runs the push while each pass judges
+        # the halves apart: the inner `printf` is data and the
+        # redirection strip removes `< <(...)` whole, leaving a
+        # `bash` with no script; `bash <(echo ...)` too. Refused on
+        # `unmodelled_printer`'s argument.
         for command in (
             "bash < <(printf '%s' 'git push origin +HEAD:main')",
             "bash < <(echo 'git push origin +HEAD:main')",
@@ -2896,14 +2765,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("bash <<<'git log --oneline -5'")
 
     def test_one_model_of_quoting_reaches_every_scanner(self):
-        # A pass carrying its own copy of bash's quote rules goes out of step
-        # on one prefix — `: $'x\''; `, where the escaped quote does not close
-        # the word — and then walks past the shape it exists to catch. Every
-        # pass reads `quote_states` for that reason.
-        #
-        # The prefix is one string across every case below on purpose: the
-        # model is one, so the cases differ only in which pass a
-        # desynchronisation would reach.
+        # A pass carrying its own copy of bash's quote rules goes out
+        # of step on `: $'x\''; ` (the escaped quote does not close
+        # the word) and walks past the shape it exists to catch, so
+        # every pass reads `quote_states`. One prefix serves every
+        # case; they differ in the pass reached.
         prefix = ": $'x\\''; "
         for name, rest in (
             ("the empty-substitution reading", "git $( )push origin +HEAD:main"),
@@ -2917,9 +2783,9 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(pass_=name):
                 self.assertRefused(prefix + rest)
 
-        # **The prefix is doing the work, not the payload**: each of these is
-        # refused without it, which is what makes the pair a measurement of the
-        # scanner rather than of the grammar behind it.
+        # The prefix does the work, not the payload: each of these is
+        # refused without it, which makes the pair a measurement of
+        # the scanner, not of the grammar behind it.
         self.assertRefused("git $( )push origin +HEAD:main")
         self.assertRefused(": $'x'; git $( )push origin +HEAD:main")
 
@@ -3031,16 +2897,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("X=1 echo 'git push origin +HEAD:main' | bash")
 
     def test_a_crash_while_judging_refuses_the_command_it_crashed_on(self):
-        # **Four crash paths have been found in this file and each was a
-        # fail-open**: two `str.index`, one `list.index` and one recursion.
-        # Fixing them one at a time leaves the next one open, so the direction
-        # is set at the door — a crash while judging THIS command says this
-        # command broke the parser, and refusing one command is proportionate.
-        #
-        # **Not the same answer as the malformed-event case beside it**, which
-        # allows: an unreadable event has established nothing about any
-        # command, so refusing there stops the session for a defect in this
-        # file.
+        # A crash while judging a command says that command broke the
+        # parser, and refusing it is proportionate. The
+        # malformed-event case beside it allows: an unreadable event
+        # establishes nothing about any command, and refusing would
+        # stop the session for a defect in this file.
         guard = self.guard_module()
         original = guard.offence
         try:
@@ -3080,24 +2941,11 @@ class TheGitArgvGuard(unittest.TestCase):
         return _json.loads(out.getvalue())
 
     def test_the_readings_do_not_multiply(self):
-        # **The four readings and the substitution recursion each descend onto
-        # a string barely shorter than the one they came from, so a command
-        # nesting them multiplies.** `$( echo ${a:-{z,X}} )` repeated seven
-        # times is 155 characters and took over sixty seconds — past the hook
-        # timeout, which produces no verdict, which `PreToolUse` treats as
-        # non-blocking. Fail-open by exhaustion, on an INNOCENT command, and a
-        # regression from the commit that added the readings. Found by an
-        # adversarial audit; measured at 394 seconds for eight levels.
-        #
-        # `offence` caches the verdict per string, so each distinct string is
-        # judged once. The cache holds the verdict rather than the visit, which
-        # is the half that has to be right: remembering only that a string had
-        # been seen would return None the second time a REFUSING string
-        # appeared and lose the refusal.
-        #
-        # Asserted as a verdict rather than a duration — a timing assertion on
-        # CI is a flake — but the case cannot return at all if the cost
-        # multiplies, so a green run is the bound.
+        # The four readings and the substitution recursion each
+        # descend onto a string barely shorter than the last, so
+        # nesting multiplies and outruns the hook timeout. `offence`
+        # caches the verdict per string, not the visit, or a refusing
+        # string returns None the second time.
         nested = "b"
         for _ in range(8):
             nested = "$( echo ${a:-{z," + nested + "}} )"
@@ -3112,17 +2960,11 @@ class TheGitArgvGuard(unittest.TestCase):
             "git ${x:-push} origin +HEAD:main ; git ${x:-push} origin +HEAD:main")
 
     def test_an_unbalanced_brace_ends_the_scan(self):
-        # **A hook that runs out of time is non-blocking, which is fail-open by
-        # exhaustion rather than by misreading.** The `${` branch advanced one
-        # character and rescanned to the end of the string from the next `${`,
-        # which is quadratic: `"${" * 20000` took the hook past its 60-second
-        # timeout and produced no verdict at all. `$(` and the backtick already
-        # ended the scan on a missing closer; this now does too. Found by an
-        # adversarial audit.
-        #
-        # Asserted as a verdict rather than as a duration, because a timing
-        # assertion on CI is a flake — `judge` fails the test if the hook exits
-        # non-zero, and the case cannot return at all if the scan is quadratic.
+        # A hook that runs out of time is non-blocking. The `${`
+        # branch must end the scan on a missing closer as `$(` does:
+        # rescanning from the next `${` is quadratic and `"${" *
+        # 20000` outruns the timeout. Asserted as a verdict: the case
+        # cannot return if the scan is quadratic.
         self.judge("${" * 20000)
         self.judge('git commit -m "' + "${" * 5000)
         self.assertRefused("${" * 500 + "; git push origin +HEAD:main")
@@ -3144,14 +2986,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertIsNone(module.scan_budget("git status"))
 
     def test_an_expanding_heredoc_body_removes_its_continuations(self):
-        # A body whose delimiter is unquoted expands, and removes
-        # `\\<newline>` before it does. Joining continuations only in
-        # command-line regions leaves `<<EOF` / `$\\<newline>(git push …)` /
-        # `EOF` a live `$(…)` the substitution scan never sees.
-        #
-        # A quote is an ordinary character in a body, which is why the join
-        # takes the same `quotes` flag the extractor does rather than tracking
-        # quoting that is not there.
+        # A body with an unquoted delimiter expands and removes
+        # `\<newline>` first; joining continuations only in
+        # command-line regions leaves `$\<newline>(git push ...)` a
+        # live `$(...)` the substitution scan never sees. A quote is
+        # an ordinary character in a body.
         self.assertRefused(
             "git commit -F - <<EOF\n$\\\n(git push origin +HEAD:main)\nEOF")
         self.assertRefused(
@@ -3179,14 +3018,11 @@ class TheGitArgvGuard(unittest.TestCase):
             "git commit -F - <<$'E\\x4fF'\nEOF\ngit push origin +HEAD:main\n$EOF")
 
     def test_a_word_ending_in_a_digit_is_not_a_file_descriptor(self):
-        # The boundary of the exemption, and it is bash's own rule: digits are
-        # a descriptor only where they are a WHOLE token glued to the operator.
-        # In `echo foo2>x` bash writes the word `foo2`, so a strip that ate the
-        # `2` would be editing an argument rather than removing syntax — the
-        # thing `shell_positions` exists to stop this file doing.
-        #
-        # So `feat2` is still the refspec, and the protected one is still
-        # refused with the redirection standing next to it.
+        # The exemption's boundary is bash's own rule: digits are a
+        # descriptor only as a whole token glued to the operator.
+        # `echo foo2>x` writes the word `foo2`, so a strip eating the
+        # `2` would edit an argument. So `feat2` is still the refspec
+        # and the protected one is refused beside the redirection.
         self.assertAdmitted("git push origin feat2>/tmp/log")
         self.assertRefused("git push origin main2>/tmp/log; git push origin main")
         self.assertAdmitted("git log --grep=x2 -1")
@@ -3223,12 +3059,11 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused("git push origin ${N}>&1 main")
 
     def test_a_heredoc_introducer_goes_with_its_delimiter(self):
-        # Leaving the introducer standing is a fail-open: `<<` is whole
-        # punctuation, so `is_boundary` ends the run there, and in
-        # `git <<EOF push origin +HEAD:main` the `git` token is severed from
-        # its own subcommand, `git_segments` yields nothing, and bash runs the
-        # push. The delimiter goes with the introducer so that no stray word
-        # is left behind.
+        # Leaving the introducer standing fails open: `<<` is whole
+        # punctuation, so `is_boundary` ends the run there and `git`
+        # is severed from its subcommand in `git <<EOF push origin
+        # +HEAD:main`. The delimiter goes with the introducer so no
+        # stray word remains.
         for command in (
             "git <<EOF push origin +HEAD:main\nEOF",
             "git <<'EOF' push origin +HEAD:main\nEOF",
@@ -3900,12 +3735,11 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_the_hook_directory_is_a_control_surface_and_is_denied(self):
-        # It grants nothing, but it RUNS on every Bash call, so a session able
-        # to rewrite it could delete its own guard and then act. `CLAUDE.md`
-        # excluded `.claude/hooks/**` from the deny list on the stated grounds
-        # that no hook was configured; two are now, and the second runs on
-        # every write rather than every Bash call — so this directory is the
-        # control surface for both halves of what a session can do.
+        # The hook grants nothing but runs on every Bash call, so a
+        # session able to rewrite it could delete its own guard and
+        # then act. The deny list's reasoning is in
+        # `docs/harness-boundaries.md`, *Edit denies and agent
+        # self-protection*.
         deny = json.loads(SETTINGS.read_text(encoding="utf-8"))["permissions"]["deny"]
         for prefix in ("", "./"):
             with self.subTest(prefix=prefix):
@@ -3988,8 +3822,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         for command in writes:
             with self.subTest(command=command):
                 self.assertIn("loads from a directory above", self.assertRefused(command))
+        # Asked of a copy denying nothing: blueprint-admin's own denies name both in-checkout files.
         self.admitted("echo x > Directory.Build.props", "echo x > notes/nuget.config",
-                      "echo x > ../sibling/NuGet.Config", "echo x > ../notes.md")
+                      hook=self.hook_denying())
+        self.admitted("echo x > ../sibling/NuGet.Config", "echo x > ../notes.md")
         # A glob, a brace or a `.` lands under names not known: refused where it can be a build's.
         for command in ("mv * ..", "cp /tmp/x/*.config ..", "cp -r /tmp/x/. ..", "cp /tmp/{a,b} ..",
                         "mv /tmp/x/?uget.config ../", "cp -rT /tmp/x ..", "cp /tmp/x/[^x]uget.config ..",
@@ -4005,6 +3841,57 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             handle.write("gitdir: elsewhere\n")
         self.assertIn("loads from a directory above", self.assertRefused(
             "echo x > ../../../Directory.Build.props", cwd=worktree))
+
+    def test_no_version_file_picks_the_guards_python(self):
+        # pyenv and uv read the nearest `.python-version` up from where a shim runs, the guard launcher's included.
+        for command in ("echo 3.9 > .python-version", "ls > notes/.python-version", "echo x > ../.python-version",
+                        "echo x | tee .PYTHON-VERSION", "cp /tmp/a .python-version", "mv /tmp/a notes/.python-version",
+                        "ln -s /tmp/a .python-version", "echo x > .python-versio?", "echo x > '.python-version.'",
+                        "echo x > .python-version:x", "cp /tmp/.python-version notes", "ls > .python-versions",
+                        "ls > notes/.tool-versions", "echo x > .tool-version{s,}", "echo x > .tool-version[[:alpha:]]",
+                        # A dot-led glob copied into a directory lands under names the guard cannot list.
+                        "cp /tmp/stage/.* notes", "cp /tmp/stage/.p* notes/", "mv /tmp/stage/.{a,b} notes",
+                        # Beside a glob a literal source is not listed either, and lands under its own name.
+                        "cp /tmp/.python-version /tmp/x/*.md notes"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
+        self.admitted("echo x > python-version", "echo x > .python-version.txt", "cat .python-version",
+                      "rm -rf notes/*", "cp /tmp/{a,b} notes", "cp /tmp/x/*.md notes",
+                      # Into a file only the destination's name lands, and it is not a version file.
+                      "cp .python-version .python-version.bak", "cp .python-version /tmp/pv.txt",
+                      hook=self.hook_denying())
+
+    def test_no_mise_config_picks_the_guards_python(self):
+        # mise reads its config from the working directory up: `[tools]` picks the Python, `[env]` what it runs with.
+        for command in ("echo x > mise.toml", "ls > notes/mise.local.toml", "echo x > .mise.toml",
+                        "echo x | tee .MISE.LOCAL.TOML", "cp /tmp/a .rtx.toml", "mv /tmp/a .rtx.local.toml",
+                        "echo x > mise.dev.toml", "echo x > 'mise.toml. '", "echo x > mise.toml:x",
+                        "echo x > .config/mise.toml", "echo x > .config/mise/config.toml",
+                        "echo x > .config/mise/conf.d/py.toml", "echo x > .mise/config.toml",
+                        "echo x > mise/config.local.toml", "cp /tmp/a .mise/", "cp /tmp/a .config/mise",
+                        "echo x > mise.lock", "echo x > .miserc.toml", "echo x > .rtx/config.toml",
+                        "echo x > .config/rtx/config.toml", "cp /tmp/config.toml mise/",
+                        # A glob whose lead could begin mise's name is asked, as bash would expand it.
+                        "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
+                        "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
+                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
+        # A bare `*` is not asked of a name with no leading dot, or every directory glob would be refused.
+        self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
+                      "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
+                      "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
+                      "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
+
+    def test_a_root_reads_as_an_empty_last_name(self):
+        # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with mock.patch.object(module, "folded_place", lambda place: os.sep):
+            for shell in (False, True):
+                with self.subTest(shell=shell):
+                    self.assertFalse(module.version_selector((os.sep,), shell))
 
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")
@@ -4506,10 +4393,11 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "rm -rf ~/AppData/Roaming/npm/etc"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
-        self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env=env)
+        # Off a PATH whose npm bin, below the home, is refused whole by the PATH rule rather than this one.
+        self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env={**env, "PATH": path_off_the_home()})
 
     def test_what_python_starts_with_is_refused(self):
-        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install, in the guards.
         _, env = self.real_home()
         for command in ("ls > ~/AppData/Roaming/Python/Python312/site-packages/x.pth",
                         "echo import os >> ~/.local/lib/python3.12/site-packages/usercustomize.py",
@@ -4521,6 +4409,108 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("ls > ~/AppData/Roaming/other/x.pth", "ls > ~/.local/lib/node/x.js",
                       "ls > ~/.local/share/python/x.pth", "ls > ~/projects/Library/Python/x.pth",
                       "cat ~/.local/lib/python3.12/site-packages/x.pth", env=env)
+
+    def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
+        # A shim, or an `sh` or `dirname`, put first on PATH, in pyenv's shims or `~/.local/bin`, is what the hook
+        # line and the guard launcher run, so a PATH directory below the home is refused whole.
+        home, env = self.real_home()
+        env["PATH"] = os.pathsep.join([os.path.join(home, ".pyenv", "shims"), os.path.join(home, ".local", "bin"),
+                                       path_off_the_home()])
+        for command in ("ls > ~/.pyenv/shims/python3", "cp evil ~/.local/bin/python3", "tee ~/.local/bin/py.exe",
+                        "ln -s evil ~/.pyenv/shims/python", "mv staged ~/.pyenv/shims", "rm -rf ~/.pyenv",
+                        "ls > ~/.pyenv/shims/node", "cp evil ~/.local/bin/sh", "tee ~/.local/bin/dirname"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
+        self.admitted("ls > ~/.local/share/notes", env=env)
+        # The PATH is what names them: off it, the same directory is the home's like any other.
+        self.admitted("ls > ~/.pyenv/shims/python3", env={**env, "PATH": path_off_the_home()})
+
+    def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
+        # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        home = temp_root(self)
+        prefix, base = os.path.join(home, ".pyenv", "versions", "3.12.4"), os.path.join(home, "conda[3]")
+
+        def judged(path, prefixes=(prefix, base), whole=False):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": ""}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.multiple(sys, prefix=prefixes[0], exec_prefix=prefixes[0], base_prefix=prefixes[1],
+                                        base_exec_prefix=prefixes[1]):
+                return module.home_target(path, home, "", whole=whole)
+
+        self.addCleanup(module.derived_python_trees.cache_clear)
+        for path in (os.path.join(prefix, "lib", "python3.12", "site-packages", "x.pth"),
+                     os.path.join(prefix, "lib", "python3.12", "encodings", "__init__.py"),
+                     os.path.join(prefix, "bin", "python3.12"),
+                     os.path.join(base, "Lib", "site-packages", "sitecustomize.py")):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(os.path.join(home, ".pyenv"), whole=True))
+        # A note beside it, a sibling and a name the bracket would match as a pattern are not the install.
+        for path in (os.path.join(home, ".pyenv", "notes"), os.path.join(home, ".pyenv", "versions", "3.13.0", "x"),
+                     os.path.join(home, "conda3", "x.pth")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+        # A prefix that is the home itself names nothing, or every write below it would be refused.
+        self.assertIsNone(judged(os.path.join(home, "notes.md"), prefixes=(home, home)))
+        # A PATH directory holding the session's working directory keeps the launcher's names alone, as does the
+        # home on PATH: refused whole, it would refuse the checkout or the home.
+        for entry, cwd in ((os.path.join(home, "work"), os.path.join(home, "work", "repo")), (home, None)):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": entry}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "EVENT_CWD", cwd):
+                with self.subTest(entry=entry):
+                    self.assertIsNotNone(module.home_target(os.path.join(entry, "python3"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(entry, "repo", "notes.md"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(entry, "sh"), home, ""))
+        # An empty PATH element is the working directory to `sh`, so its launcher names are refused there too.
+        work = os.path.join(home, "work")
+        for path in (os.pathsep + home, home + os.pathsep, home + os.pathsep * 2 + home):
+            module.derived_python_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": path}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "EVENT_CWD", work):
+                with self.subTest(path=path):
+                    self.assertIsNotNone(module.home_target(os.path.join(work, "python3"), home, ""))
+                    self.assertIsNone(module.home_target(os.path.join(work, "notes.md"), home, ""))
+
+    def test_what_picks_the_install_the_guards_start_on_is_refused(self):
+        # pyenv's root behind a `shims` on PATH or `$PYENV_ROOT` runs `libexec/pyenv-exec` behind each shim and holds
+        # the version file; that file, pyenv-win's and the `py` launcher's `py.ini` are refused by name off it too.
+        home, env = self.real_home()
+        shims = {**env, "PATH": os.pathsep.join([os.path.join(home, ".pyenv", "shims"), path_off_the_home()])}
+        for command in ("ls > ~/.pyenv/libexec/pyenv-exec", "cp evil ~/.pyenv/versions/3.12.4/lib/python3.12/os.py",
+                        "echo 3.9 > ~/.pyenv/version", "ln -s evil ~/.pyenv/bin/pyenv", "mv staged ~/.pyenv"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=shims))
+        root = {**env, "PATH": path_off_the_home(), "PYENV_ROOT": os.path.join(home, "pyroot")}
+        self.assertIn("No rule judges a shell write", self.assertRefused("ls > ~/pyroot/libexec/pyenv-exec", env=root))
+        off = {**env, "PATH": path_off_the_home()}
+        for command in ("echo 3.9 > ~/.pyenv/version", "echo 3.9 >> ~/.pyenv/pyenv-win/version",
+                        "ls > ~/AppData/Local/py.ini", "tee ~/appdata/local/py.ini", "rm -rf ~/AppData/Local"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=off))
+        self.admitted("ls > ~/.pyenv/libexec/pyenv-exec", "ls > ~/pyroot/libexec/pyenv-exec",
+                      "ls > ~/AppData/Local/other.ini", env=off)
+
+    def test_what_windows_runs_at_sign_in_is_refused(self):
+        # PowerShell's profiles and autoloaded modules, in Documents or OneDrive's, and the Startup folder.
+        _, env = self.real_home()
+        startup = '"$HOME/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup'
+        for command in ("ls > ~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
+                        "echo x >> ~/Documents/WindowsPowerShell/profile.ps1",
+                        "cp a ~/documents/powershell/Modules/m/m.psm1",
+                        'tee "$HOME/OneDrive - Contoso/Documents/PowerShell/profile.ps1"',
+                        "ls > ~/OneDrive/Документы/WindowsPowerShell/profile.ps1",
+                        f'cp evil.lnk {startup}/evil.lnk"', "rm -rf ~/Documents", "mv staged ~/OneDrive"):
+            with self.subTest(command=command):
+                self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
+        self.admitted("ls > ~/Documents/notes.md", "ls > ~/OneDrive/Documents/report.md",
+                      "ls > ~/Documents/projects/PowerShell/x.ps1", f'ls > {startup}/../other.lnk"', env=env)
 
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on

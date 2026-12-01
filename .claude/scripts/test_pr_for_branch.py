@@ -23,14 +23,8 @@ from review_helpers import (
 class OnlyThisCheckoutsPullRequestsSurvive(unittest.TestCase):
     """Only this checkout's pull requests survive the branch-name filter.
 
-    `gh pr list --head <branch>` filters on the name, so an outside
-    contributor's same-named branch is a candidate. /ship step 0 reads this to
-    decide whether the branch landed and /pr to decide whether one is open, so
-    the wrong row is the unattended flow acting on a stranger's pull request.
-
-    Real rows go through the real `jq` pipeline behind a stubbed `gh`: a
-    structural mention of `headRepository` cannot tell a working filter from a
-    typo that drops the legitimate row or keeps the fork's.
+    A fork's same-named branch is a candidate of `gh pr list --head`; real
+    rows go through the real `jq` behind a stubbed `gh`.
     """
 
     HELPER = SCRIPTS / "pr-for-branch.sh"

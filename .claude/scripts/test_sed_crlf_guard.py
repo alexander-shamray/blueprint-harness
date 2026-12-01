@@ -137,6 +137,56 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             with self.subTest(command=command):
                 self.assertRefused(command, "crlf.txt")
 
+    def test_a_substitution_leaves_the_operands_after_it_judged(self):
+        # The parentheses of an unquoted `$(…)` were read as a subshell, so the `sed` lost every word after it and its
+        # literal file operand went unjudged.
+        for command in (
+            "sed -i $(cat fix.sed) crlf.txt",
+            "sed -i s/one/$(date +%Y)/ crlf.txt",
+            "sed -i s/one/$(echo $(date))/ crlf.txt",
+            "sed -i s/one/$(echo ')')/ crlf.txt",
+            "sed -i s/one/$(printf '%s' \"(\")/ crlf.txt",
+            "sed -i s/one/$(echo x # a ) here\n)/ crlf.txt",
+            # A substitution standing where the command word does may expand to nothing.
+            "env $(cat .env) sed -i 's/one/uno/' crlf.txt",
+            "$(true) sed -i 's/one/uno/' crlf.txt",
+            "$(true)sed -i 's/one/uno/' crlf.txt",
+            "$(true) bash -c \"sed -i 's/one/uno/' crlf.txt\"",
+            # Nesting past the bound is read as it was before substitutions were lifted, never raised.
+            "$(" * 500 + "true" + ")" * 500 + "; sed -i 's/one/uno/' crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+
+    def test_a_substitutions_own_command_is_still_judged(self):
+        # Lifting a substitution out of its word must not lose the command inside it, nor let its `cd` move the
+        # commands after it: bash runs it in a subshell.
+        for command in (
+            "x=$(sed -i 's/one/uno/' crlf.txt)",
+            "echo $(echo $(sed -i 's/one/uno/' crlf.txt))",
+            "echo $(( $(sed -i 's/one/uno/' crlf.txt) ))",
+            "echo $(cd sub; sed -i 's/one/uno/' inner.txt)",
+            "cat lf.txt > $(sed -i 's/one/uno/' crlf.txt; echo out.txt)",
+            "> $(sed -i 's/one/uno/' crlf.txt)",
+            "cd sub && echo $(sed -i 's/one/uno/' inner.txt)",
+            # A digit glued after a substitution, bare or quoted, is no part of the number it was lifted under.
+            "echo $(true) x=$(sed -i 's/one/uno/' crlf.txt)1",
+            "echo $(true) x=$(sed -i 's/one/uno/' crlf.txt)\"1\"",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, ".txt")
+        self.assertAdmitted("echo $(cd sub) && sed -i 's/one/uno/' inner.txt")
+
+    def test_a_placeholder_handed_to_a_shell_names_no_substitution_of_its_line(self):
+        # The line a shell is handed can hold the placeholder its substitution left, which is judged as a word.
+        for command in (
+            "echo $(cat cmds.sh) | bash; sed -i 's/one/uno/' crlf.txt",
+            "bash <<< $(cat cmds.sh); sed -i 's/one/uno/' crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertRefused("echo \"sed -i s/one/uno/ crlf.txt\" | bash -s $(pwd)", "crlf.txt")
+
     def test_what_only_looks_like_a_heredoc_leaves_the_lines_after_it_judged(self):
         # Review R2: a here-string and an arithmetic shift matched the heredoc opener, and every later line went
         # unjudged.

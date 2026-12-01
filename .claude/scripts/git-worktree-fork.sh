@@ -84,9 +84,10 @@ if [ "$added" -ne 0 ]; then
   fi
   exit "$added"
 fi
-# python3 stands in where the `py` launcher the hooks name does not exist.
-python=python3
-command -v py >/dev/null 2>&1 && python="py -3.12"
+# pick-python.sh's choice, the one rule every launcher takes; with none, the
+# approval is not copied and the index is not seeded, each said below.
+. "$(dirname "$0")/pick-python.sh"
+pick_python || :
 # A session started in the worktree reads that directory's own untracked local
 # settings, where the main checkout's approval of its `.mcp.json` servers does
 # not reach, so the approval crosses as the names it covers, an approve-all
@@ -96,7 +97,9 @@ settings=.claude/settings.local.json
 # -L as well as -e, because -e follows a link and a dangling one reads absent.
 if [ -f "$settings" ] && [ ! -L "$path/$settings" ] && [ ! -e "$path/$settings" ]; then
   # -I keeps a checkout-root json.py off the import path, as the hooks' -P does.
-  if ! $python -I - "$settings" "$path/$settings" .mcp.json <<'PY'; then
+  if [ -z "$python" ]; then
+    echo "warning: no Python 3.12 or newer to copy the MCP approval from $settings; the worktree's MCP servers stay unapproved" >&2
+  elif ! $python -I - "$settings" "$path/$settings" .mcp.json <<'PY'; then
 import json, os, sys
 local = json.load(open(sys.argv[1], encoding="utf-8"))
 servers = local.get("enabledMcpjsonServers", [])
@@ -124,6 +127,6 @@ fi
 # entries are, and with no event it takes the working directory; it detaches
 # its own refresh, so the `&` only spares a wait.
 hook=.claude/hooks/refresh-index.py
-if [ -f "$path/$hook" ]; then
+if [ -n "$python" ] && [ -f "$path/$hook" ]; then
   (cd "$path" && env -u CLAUDE_PROJECT_DIR $python "$hook") </dev/null >/dev/null 2>&1 &
 fi

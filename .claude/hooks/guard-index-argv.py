@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
 """Refuse a codebase-index / cbx invocation that is more than one command.
-
-Prefix grants auto-approve `Bash(… search:*)`, so
-`codebase-index search x; rm -rf /`, `codebase-index search "$(evil)"`
-and `codebase-index search x > src/Foo.cs` keep the approved prefix.
-Matching is against the typed string; the shell still executes operators,
-substitutions and redirections. This hook sees the typed string and
-refuses substitutions, extra command runs, write redirections, and
-subcommands the wrapper itself refuses (`graph`, `clean`, `init`,
-`watch`). Honest traffic is a single `cbx` / `codebase-index`
-invocation with no write redirect.
-
-Protocol: PreToolUse, matcher `Bash`. Exit 0 and print nothing to allow;
-print the deny JSON to refuse. A malformed event is allowed, as
-`guard-git-argv.py` does, so a defect here cannot take the session down.
-"""
+PreToolUse, `Bash`: printing nothing allows, the deny JSON refuses, and a
+malformed event is allowed. Why: `docs/harness-boundaries.md`, *Edit denies
+and agent self-protection*."""
 
 import importlib.util
 import json
@@ -59,9 +47,8 @@ def _is_python_launcher(token):
 def _python_module_argv(words):
     """Tokens after `python [opts] -m codebase_index`, else None.
 
-    Only a Python/py launcher, and only while its interpreter options are
-    still open: `echo -m codebase_index` is echo, and
-    `python script.py -m codebase_index` is a script argument.
+    Only while the launcher's options are open: `python script.py -m x` is
+    a script argument.
     """
     i = 1
     name = _base_name(words[0])
@@ -93,9 +80,8 @@ def _python_module_argv(words):
 def _index_argv(run):
     """Tokens after the index executable, or None if this run is not one.
 
-    Only the executable position counts: `rg codebase-index` is grep, not
-    an index invocation. `python -m codebase_index` is the module form,
-    and only when the executable is a Python/py launcher.
+    Only the executable position counts: `rg codebase-index` is grep.
+    `python -m codebase_index` is the module form.
     """
     if not run:
         return None
@@ -145,11 +131,8 @@ def _descriptor_prefix_length(span):
 def _span_opens_a_file_for_write(span, git):
     """True when `span` truncates, appends, or runs a process substitution.
 
-    Descriptor duplications (`2>&1`, `>&2`, `>&-`) are not file writes.
-    A digit-prefixed name (`>&2file`) is: bash only duplicates when the
-    whole target is digits or `-`. Heredocs, here-strings and input
-    redirects from a path are not writes. `<(…)` / `>(…)` as a target
-    still run a command the prefix grant would auto-approve.
+    Duplications (`2>&1`, `>&-`) are not writes, but `>&2file` is; `<(…)`
+    and `>(…)` still run a command.
     """
     if span.startswith("<<"):
         return False
@@ -191,9 +174,7 @@ def _has_substitutions(command, git):
     """True when bash would run a `$(…)`, backtick, or process substitution.
 
     Continuations are joined per expandable region first, as
-    `guard-git-argv.py` does: bash removes `\\<newline>` inside double quotes
-    too, so `"$\\<newline>(…)"` is a live `$(`. Scanning the raw string
-    never sees the opener.
+    `guard-git-argv.py` does: `"$\\<newline>(…)"` is a live `$(`.
     """
     for text, quotes in git.expandable_regions(command):
         joined = git.join_continuations(text, quotes=quotes)
@@ -220,10 +201,8 @@ def _ordinary(command, git):
 def _run_fragments(command, git):
     """Non-empty slices of `command` split on unquoted run separators.
 
-    posix shlex drops quotes, so `cbx search ";" --json` becomes a `;`
-    token that `command_runs` treats as a boundary. Bash does not: a
-    quoted `;` is an argument. Split the source first, then tokenise
-    each run.
+    posix shlex drops quotes, so a quoted `;` would become a boundary in
+    `command_runs`; split the source first, then tokenise each run.
     """
     ordinary = _ordinary(command, git)
     separators = set("".join(git.SEPARATORS))

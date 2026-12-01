@@ -32,8 +32,9 @@ def _bash():
 
 
 def python_312():
-    probe = "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)"
-    for candidate in (["py", "-3.12"], ["python3"], ["python"]):
+    """Whether pick-python.sh's rule finds an interpreter here: its candidates against its 3.12 floor."""
+    probe = "import sys; sys.exit(sys.version_info < (3, 12))"
+    for candidate in (["py", "-3.12"], ["py", "-3"], ["python3"], ["python"]):
         if shutil.which(candidate[0]) and subprocess.run(
                 [*candidate, "-c", probe], capture_output=True).returncode == 0:
             return True
@@ -43,7 +44,7 @@ def python_312():
 def setUpModule():
     # Not a skip: each is a stated prerequisite, and a skip on a missing tool reports a pass.
     missing = [name for name, found in (("bash", _bash()), ("git", shutil.which("git")),
-                                        ("Python 3.12", python_312())) if not found]
+                                        ("Python 3.12 or newer", python_312())) if not found]
     if missing:
         raise RuntimeError(f"the gate is run, not described, and this host lacks {', '.join(missing)}")
 

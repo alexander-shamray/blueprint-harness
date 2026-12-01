@@ -1,9 +1,7 @@
 """What `.claude/hooks/guard-index-argv.py` refuses, and what it must not.
 
-Prefix grants auto-approve `search:*`, so a second command or a `$(…)` after
-that prefix would run without a prompt. The hook is the argv-level guard.
-Registration is a separate case: every verdict here is silent if settings
-never calls the file.
+Why: `docs/harness-boundaries.md`, *Edit denies and agent self-protection*.
+Registration is separate: every verdict is silent if settings omits the file.
 """
 
 import importlib.util

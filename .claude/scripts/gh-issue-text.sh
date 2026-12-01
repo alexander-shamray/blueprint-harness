@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# The text of one issue, for a sweep deciding whether a finding is a duplicate,
-# and not its author.
-#
-# The field set is fixed: number, title, state, body. A caller holding a raw
-# `gh issue view` grant chooses `author` and takes the suppression decision in
-# passing, where `gh-issue-suppresses.sh` reads authorship in code and reduces
-# it to an exit status. Matching needs the body, so the answer is a helper
-# rather than the grant.
+# The text of one issue (number, title, state, body) and not its author, for a
+# sweep deciding whether a finding is a duplicate. Why a fixed field set:
+# `docs/harness-boundaries.md`, *Pull request reads and the locality verdict*.
 set -euo pipefail
 
 [ "$#" -eq 1 ] ||

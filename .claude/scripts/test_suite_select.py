@@ -146,7 +146,7 @@ class WhatAChangeSelects(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual({"test_leaf", "test_caller", "test_here_string_band",
                           "test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
-                          "test_pr_helpers.NoHelperNeedsBash4"} | ANYWHERE, chosen)
+                          "test_pr_helpers.NoHelperNeedsBash4", "test_pick_python.NoOtherCopy"} | ANYWHERE, chosen)
 
     def test_a_python_module_is_named_by_its_import(self):
         chosen, _ = self.select([".claude/scripts/lib_mod.py"])

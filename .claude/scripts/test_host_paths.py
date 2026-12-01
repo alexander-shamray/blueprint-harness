@@ -286,5 +286,62 @@ class TheEditGuard(unittest.TestCase):
                 self.assertIsNone(self.guard.verified_gitdir(checkout))
 
 
+class TheRefreshHook(unittest.TestCase):
+    """The index refresh follows no pointer git wrote into a share, and places no event on one."""
+
+    def setUp(self):
+        self.hook = load("refresh-index.py")
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_a_gitdir_pointer_to_a_share_is_not_followed(self):
+        # A stand-in main checkout with a `.git` directory, so `registered` reaches the pointer whatever runs this.
+        main = pathlib.Path(self.root, "main")
+        (main / ".git").mkdir(parents=True)
+        root = pathlib.Path(self.root, "checkout")
+        for pointer in POINTERS:
+            write(str(root / ".git"), f"gitdir: {pointer}\n")
+            with self.subTest(pointer=pointer), mock.patch.object(self.hook, "home", return_value=main), \
+                    grammar_on(self.hook), nothing_leaves(self):
+                self.assertIsNotNone(self.hook.common_dir(main))
+                self.assertIsNone(self.hook.common_dir(root))
+                self.assertIsNone(self.hook.main_checkout(root))
+                self.assertFalse(self.hook.registered(root))
+
+    def test_a_commondir_pointer_to_a_share_is_not_followed(self):
+        admin = os.path.join(self.root, "admin")
+        checkout = pathlib.Path(self.root, "checkout")
+        write(str(checkout / ".git"), f"gitdir: {admin}\n")
+        for common in (f"{SHARE}/repo/.git", NT_SHARE + r"\repo\.git"):
+            write(os.path.join(admin, "commondir"), common + "\n")
+            with self.subTest(common=common), grammar_on(self.hook), nothing_leaves(self):
+                self.assertIsNone(self.hook.common_dir(checkout))
+                self.assertIsNone(self.hook.main_checkout(checkout))
+
+    def test_a_backlink_to_a_share_is_not_followed(self):
+        # A worktree of a stand-in main checkout, its admin directory where git keeps one; only the backlink is remote.
+        main = pathlib.Path(self.root, "main")
+        admin = main / ".git" / "worktrees" / "x"
+        checkout = pathlib.Path(self.root, "checkout")
+        write(str(checkout / ".git"), f"gitdir: {admin}\n")
+        for backlink in (f"{SHARE}/x/.git", NT_SHARE + r"\x\.git"):
+            write(str(admin / "gitdir"), backlink + "\n")
+            with self.subTest(backlink=backlink), mock.patch.object(self.hook, "home", return_value=main), \
+                    grammar_on(self.hook), nothing_leaves(self):
+                self.assertFalse(self.hook.registered(checkout))
+
+    def test_an_event_on_a_share_is_not_placed(self):
+        events = [{"tool_name": "Edit", "tool_input": {"file_path": SHARE + "/x.cs"}, "cwd": self.root},
+                  {"tool_name": "Edit", "tool_input": {"file_path": NT_SHARE + r"\x.cs"}, "cwd": self.root},
+                  {"tool_name": "Edit", "tool_input": {"file_path": "x.cs"}, "cwd": SHARE},
+                  {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": SHARE},
+                  {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": NT_SHARE}]
+        for event in events:
+            with self.subTest(event=event), grammar_on(self.hook), nothing_leaves(self):
+                self.assertIsNone(self.hook.target(event))
+        with grammar_on(self.hook), nothing_leaves(self):
+            self.assertFalse(self.hook.admitted(pathlib.Path(SHARE)))
+
+
 if __name__ == "__main__":
     unittest.main()

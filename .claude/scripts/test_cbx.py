@@ -16,6 +16,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from review_helpers import interpreter_stand_in, interpreter_stand_ins
+
 SCRIPTS = Path(__file__).resolve().parent
 CBX = SCRIPTS.parent / "skills" / "codebase-index" / "scripts" / "cbx"
 CBX_PS1 = CBX.with_suffix(".ps1")
@@ -82,9 +84,8 @@ def _keeping_git(case, path):
 def _path_without_launchers(*names):
     """PATH entries that do not contain a named launcher.
 
-    The 127 and Python-fallback cases have to hide `python`/`py`/
-    `codebase-index` without dropping `dotnet`, which the Windows `pwsh`
-    shim needs on PATH to start at all.
+    Hides `python`/`py`/`codebase-index` but keeps `dotnet`, which the
+    Windows `pwsh` shim needs on PATH.
     """
     suffixes = ("", ".exe", ".cmd", ".bat", ".com")
     kept = []
@@ -143,7 +144,7 @@ _PY_LAUNCHER_STUB = (
     "    raise SystemExit(0)\n"
     + _PY_MODULE
 )
-# `python` / `python3` select only when the -c payload is the 3.12 check.
+# `python` / `python3` select only when the -c payload is the 3.12 floor check.
 # Succeeding every -c would admit a 3.11 interpreter.
 _PY_INTERPRETER_STUB = (
     "import sys\n"
@@ -153,7 +154,7 @@ _PY_INTERPRETER_STUB = (
     "    i = args.index('-c')\n"
     "    payload = args[i + 1] if i + 1 < len(args) else ''\n"
     "    raise SystemExit(\n"
-    "        0 if 'version_info[:2] == (3, 12)' in payload else 1)\n"
+    "        0 if 'version_info < (3, 12)' in payload else 1)\n"
     + _PY_MODULE
 )
 # A 3.12 interpreter, so the gate runs, that cannot import `codebase_index`.
@@ -186,7 +187,7 @@ _PY_311_WITH_MODULE_STUB = (
     "if '-c' in args[:3]:\n"
     "    i = args.index('-c')\n"
     "    payload = args[i + 1] if i + 1 < len(args) else ''\n"
-    "    raise SystemExit(1 if 'version_info[:2] == (3, 12)' in payload else 0)\n"
+    "    raise SystemExit(1 if 'version_info < (3, 12)' in payload else 0)\n"
     "if '-m' in args:\n"
     "    print('MODULE')\n"
     "    raise SystemExit(0)\n"
@@ -260,17 +261,11 @@ class CbxWrapper(unittest.TestCase):
         ps1 = self.uncommented(CBX_PS1)
         self.assertIn("export PYTHONSAFEPATH=1", bash)
         self.assertIn('$env:PYTHONSAFEPATH = "1"', ps1)
-        self.assertIn("py -3.12 -P -c", bash)
-        self.assertIn("py -3.12 -P -m", bash)
-        self.assertIn("python3 -P -c", bash)
-        self.assertIn("python3 -P -m", bash)
-        self.assertIn("python -P -c", bash)
-        self.assertIn("python -P -m", bash)
-        # Each spelled with its launcher, so the plain python fallback cannot ride on the py launcher's text.
-        self.assertIn("$pyLauncher.Source -3.12 -P -c", ps1)
-        self.assertIn("$pyLauncher.Source -3.12 -P -m", ps1)
-        self.assertIn("$py.Source -P -c", ps1)
-        self.assertIn("$py.Source -P -m", ps1)
+        # The fallback's module probe is pick-python.sh's, and the run is cbx's own; cbx.ps1 holds both itself.
+        self.assertIn('$python -P -c "import sys, $1;', self.uncommented(SCRIPTS / "pick-python.sh"))
+        self.assertIn("exec $python -P -m codebase_index", bash)
+        self.assertIn('-P -c "import sys, $Module;', ps1)
+        self.assertIn("& $cliPython.Source @lead -P -m codebase_index", ps1)
 
     def test_powershell_restores_the_variables_in_a_finally_with_one_exit_after_it(self):
         """The text of the structure the behavioural case above runs: an
@@ -317,7 +312,7 @@ class CbxWrapper(unittest.TestCase):
                 "case \"$1\" in *gate-index.py) exit 0 ;; esac\n"
                 "if [ \"$1\" = \"-c\" ]; then\n"
                 "  case \"$2\" in\n"
-                "    *'version_info[:2] == (3, 12)'*) exit 0 ;;\n"
+                "    *'version_info < (3, 12)'*) exit 0 ;;\n"
                 "  esac\n"
                 "  exit 1\n"
                 "fi\n"
@@ -336,9 +331,9 @@ class CbxWrapper(unittest.TestCase):
             self.assertEqual(0, out.returncode, out.stderr)
             self.assertIn("MODULE search X", out.stdout)
 
-    def test_python_fallback_rejects_a_non_312_interpreter(self):
-        """The index gate asks for the same 3.12 first, so a 3.11 is refused
-        there, exit 4, before any fallback could take it."""
+    def test_python_fallback_rejects_an_interpreter_below_312(self):
+        """The index gate asks for the same 3.12 floor first, so a 3.11 is
+        refused there, exit 4, before any fallback could take it."""
         with tempfile.TemporaryDirectory(prefix="cbx-py311-") as fake:
             py = Path(fake) / "python3"
             py.write_text(
@@ -370,7 +365,7 @@ class CbxWrapper(unittest.TestCase):
                 "if [ \"$1\" = \"-c\" ]; then\n"
                 "  case \"$2\" in\n"
                 "    *codebase_index*) exit 1 ;;\n"
-                "    *'version_info[:2] == (3, 12)'*) exit 0 ;;\n"
+                "    *'version_info < (3, 12)'*) exit 0 ;;\n"
                 "  esac\n"
                 "  exit 1\n"
                 "fi\n"
@@ -413,7 +408,7 @@ class CbxWrapper(unittest.TestCase):
                 "#!/bin/sh\n"
                 "while [ \"$1\" = \"-P\" ] || [ \"$1\" = \"-I\" ]; do shift; done\n"
                 "if [ \"$1\" = \"-c\" ]; then\n"
-                "  case \"$2\" in *'version_info[:2] == (3, 12)'*) exit 1 ;; esac\n"
+                "  case \"$2\" in *'version_info < (3, 12)'*) exit 1 ;; esac\n"
                 "  exit 0\n"
                 "fi\n"
                 "if [ \"$1\" = \"-m\" ]; then echo MODULE; exit 0; fi\n"
@@ -428,6 +423,24 @@ class CbxWrapper(unittest.TestCase):
             self.assertEqual(127, out.returncode, out.stderr)
             self.assertIn("not on PATH", out.stderr)
             self.assertNotIn("MODULE", out.stdout)
+
+    def test_a_newer_python_judges_the_index_and_runs_the_cli(self):
+        """The gate once asked for exactly 3.12, so a host whose only
+        Python is 3.13, behind `py -3` or as `python3`, refused every call
+        with exit 4 while its guards ran."""
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"),
+                                  ({"python3": (3, 13, 0)}, "python3")):
+            with self.subTest(chosen=chosen), tempfile.TemporaryDirectory(prefix="cbx-313-") as fake:
+                log = interpreter_stand_ins(fake, modules=("codebase_index",), **stand_ins)
+                env = {**os.environ, "PATH": fake}
+                out = subprocess.run(
+                    [_bash(), str(CBX), "search", "X"],
+                    capture_output=True, text=True, encoding="utf-8", env=env)
+                self.assertEqual(0, out.returncode, out.stderr)
+                runs = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(2, len(runs), runs)
+                self.assertTrue(runs[0].startswith(f"{chosen} -I ") and runs[0].endswith("gate-index.py"), runs)
+                self.assertEqual(f"{chosen} -P -m codebase_index search X", runs[1])
 
     def test_wrappers_guard_and_skill_share_one_allow_list(self):
         bash = re.search(
@@ -620,9 +633,9 @@ class CbxWrapper(unittest.TestCase):
             self.assertEqual(0, out.returncode, out.stderr)
             self.assertIn("MODULE search X", out.stdout)
 
-    def test_powershell_python_fallback_rejects_a_non_312_interpreter(self):
-        """The index gate asks for the same 3.12 first, so a 3.11 is refused
-        there, exit 4, before any fallback could take it."""
+    def test_powershell_python_fallback_rejects_an_interpreter_below_312(self):
+        """The index gate asks for the same 3.12 floor first, so a 3.11 is
+        refused there, exit 4, before any fallback could take it."""
         with tempfile.TemporaryDirectory(prefix="cbx-ps-py311-") as fake:
             _write_ps_stub(fake, "python", _PY_WRONG_VERSION_STUB)
             env = {
@@ -650,6 +663,25 @@ class CbxWrapper(unittest.TestCase):
             self.assertEqual(127, out.returncode, out.stderr)
             self.assertIn("not on PATH", out.stderr)
             self.assertNotIn("MODULE", out.stdout)
+
+    def test_powershell_a_newer_python_judges_the_index_and_runs_the_cli(self):
+        """cbx.ps1 restates pick-python.sh's rule, so it takes the same 3.13."""
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"),
+                                  ({"python3": {"": (3, 13, 0)}}, "python3")):
+            with self.subTest(chosen=chosen), tempfile.TemporaryDirectory(prefix="cbx-ps-313-") as fake:
+                log = Path(fake) / "interpreters.log"
+                for name, versions in stand_ins.items():
+                    _write_ps_stub(fake, name, interpreter_stand_in(name, versions, log, ("codebase_index",)))
+                env = {
+                    **os.environ,
+                    "PATH": fake + os.pathsep + _path_without_launchers(*_PS_HIDDEN),
+                }
+                out = _ps_invoke(CBX_PS1, "search", "X", env=env)
+                self.assertEqual(0, out.returncode, out.stderr)
+                runs = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(2, len(runs), runs)
+                self.assertTrue(runs[0].startswith(f"{chosen} -I ") and runs[0].endswith("gate-index.py"), runs)
+                self.assertEqual(f"{chosen} -P -m codebase_index search X", runs[1])
 
     def test_python_fallback_does_not_import_a_checkout_module(self):
         with tempfile.TemporaryDirectory(prefix="cbx-cwd-") as fake:

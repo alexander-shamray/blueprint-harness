@@ -1,58 +1,7 @@
 #!/usr/bin/env python3
 """Judge git on the argv the shell will execute, not on the string a caller types.
-
-A permission rule matches the typed string and the shell executes an argv.
-`.claude/settings.json` denies `Bash(git *--output*)`, which closes the naive
-spelling and nothing more: the shell reassembles adjacent quoted fragments
-before `exec`, so `--out''put=<path>` reaches git as `--output=<path>` while
-never presenting the matcher with a contiguous `--output`.
-`docs/harness-boundaries.md` states that limit and names a rule over the
-executed argv as its fix, which is this file.
-
-It also closes one thing the rule system cannot express. `Bash(git *ext::*)`
-passes settings validation and then matches nothing — the trailing `:*` is
-consumed as the prefix-wildcard form — while `Bash(git *ext::**)` is rejected
-at startup. So `ext::`, a git transport that runs its argument as a command,
-has no expressible Bash deny. It has one here.
-
-The push half is an allow-list, because a deny-list of dangerous spellings
-trails the grammar: `--force-with-lease=<ref>`, the abbreviation `--for`, the
-bundle `-fv`, `--all` and `--mirror` with no refspec to inspect, a wildcard
-destination that includes `main`, and `git push origin HEAD`, which names no
-destination at all, each walk past one. So a push is refused unless every part
-of it is recognised: one remote, one refspec that names a destination, and
-options drawn from a fixed set.
-
-Three things the parser has to do before it can judge anything:
-
-  * heredoc bodies are data. `shlex` knows nothing about them, so a commit
-    body would be tokenised as arguments. Stripped first.
-  * operators without spaces still separate commands. `shlex.split` leaves
-    `--oneline&&git` as one element, so `git log --oneline&&git push origin
-    +HEAD:main` would never start a second segment.
-    `punctuation_chars=True` separates it and leaves quoted content alone.
-  * a command substitution is executed, not quoted away. `git log "$(git
-    push origin +HEAD:main)"` is one `shlex` token and two commands to the
-    shell. Substitutions are extracted and judged in their own right.
-
-What a value-taking flag is depends on the subcommand: `-m` takes a value for
-`commit` and none for `log`, so a global skip-list would let
-`git log -m --out''put=<path> --format=%B` walk the skipped element past the
-check. The map below is consulted per subcommand and skips nothing by default,
-because not skipping costs a false positive and skipping wrongly costs a
-bypass.
-
-The residuals: `shlex` resolves quoting and command substitution is handled,
-but not expansion — a flag assembled at run time,
-`F=--output=x; git log $F`, arrives as the token `$F`, and closing that needs
-the argv after expansion, which no hook is given. And the value-flag map
-trails git's options the way any list does; it is load-bearing for false
-positives, never for a bypass.
-
-Protocol: PreToolUse, matcher `Bash`. Exit 0 and print nothing to allow; print
-the deny JSON to refuse. Exit 2 would also block, but the JSON form carries a
-reason the caller can read, and a guard that refuses without saying why is one
-that gets worked around rather than fixed.
+PreToolUse on `Bash`: print nothing to allow, the deny JSON to refuse. The reasons
+and the residuals: `docs/harness-boundaries.md`, *Git argv guard hook*.
 """
 
 import fnmatch
@@ -104,13 +53,10 @@ WHOLE_OPTIONS = {"--text"}
 # without using it as a transport.
 FORBIDDEN_SUBSTRINGS = ("ext::",)
 
-# `git -c <key>=<value>` sets configuration for one invocation, and many config
-# keys are executed by git — `alias.*`, `core.pager`, `core.sshCommand`,
-# `diff.external`, `filter.*.clean` and `credential.helper` among them — so
-# `git -c "alias.x=!cmd" x` runs `cmd`. A list of the executing keys grows on
-# git's schedule, so the option is refused instead of its values being judged;
-# nothing in this repository passes `-c` or `--config-env` to git. A caller
-# that needs one wants an allow-list of keys.
+# `git -c <key>=<value>` can run a command (`alias.x=!cmd`) and the executing
+# keys grow on git's schedule, so the option is refused whole in the global
+# position rather than its values judged (`docs/harness-boundaries.md`, *Git
+# argv guard hook*).
 CONFIG_OPTIONS = ("-c", "--config-env")
 
 # Subcommands that exist to run something: the flag lists trail git, so these
@@ -254,11 +200,23 @@ HOME_FILES = frozenset({
 # Deeper files that run as `.gitconfig` and `.npmrc` do: git reads its XDG config beside the home one,
 # so a `core.fsmonitor` or `core.sshCommand` there runs at the next git call; and npm reads its global
 # config from its prefix, which on Windows is `%APPDATA%\npm`, below the home and the session's to write.
-HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc")})
+# pyenv's global `version`, pyenv-win's and the `py` launcher's `py.ini` pick the install the guards start on.
+HOME_NESTED_FILES = frozenset({(".config", "git", "config"), ("appdata", "roaming", "npm", "etc", "npmrc"),
+                               (".pyenv", "version"), (".pyenv", "pyenv-win", "version"),
+                               ("appdata", "local", "py.ini")})
 # Python's startup runs each `.pth` and `usercustomize` in the user site, Windows', Linux's and macOS's, in each
-# interpreter the guard launcher does not start, and a per-user Windows install's site-packages in the guards too.
+# interpreter the guard launcher does not start, and a per-user Windows install's standard library in the guards.
 HOME_PYTHON_TREES = (("appdata", "roaming", "python"), (".local", "lib", "python*"), ("library", "python"),
                      ("appdata", "local", "programs", "python"))
+# What Windows runs at sign-in or in the next shell: PowerShell's profiles and the modules it autoloads, in Documents
+# and in the Documents OneDrive redirects, whose folder it may name in the owner's language, and the Startup folder.
+HOME_AUTORUN_TREES = (("documents", "powershell"), ("documents", "windowspowershell"),
+                      ("onedrive*", "*", "powershell"), ("onedrive*", "*", "windowspowershell"),
+                      ("appdata", "roaming", "microsoft", "windows", "start menu", "programs", "startup"))
+# The names the guard launcher runs from PATH, refused in a PATH directory that holds the session's working directory,
+# which is not refused whole. The installs and directories themselves are asked of this interpreter and this PATH by
+# `derived_python_trees`, since no list of pyenv's, conda's and uv's layouts is complete.
+LAUNCHER_NAMES = ("py", "py.exe", "python", "python.exe", "python3", "python3.exe")
 # npm reads its user config from this variable in place of `~/.npmrc`; `npm_userconfig` reads it in any case.
 NPM_USERCONFIG_VARIABLES = ("NPM_CONFIG_USERCONFIG", "npm_config_userconfig")
 # Beside `~/.claude` rather than in it: Claude Code's user state, whose MCP servers
@@ -281,11 +239,11 @@ STANDING_FILES = frozenset({"claude.md"})
 def home_place(parts):
     """What the path `parts` spells below the home is: `login`, `control` or `None`.
 
-    `parts` are folded by the caller: the edit guard as the filesystem does, this one always. The Python trees fold
-    always, so a case-sensitive mount's recased spelling of one, which Python never reads, is refused too.
+    `parts` are folded by the caller: the edit guard as the filesystem does, this one always. The Python and autorun
+    trees fold always, so a case-sensitive mount's recased spelling of one, which nothing reads, is refused too.
     """
     if parts[0] in HOME_TREES or (len(parts) == 1 and parts[0] in HOME_FILES) or (
-            tuple(parts) in HOME_NESTED_FILES) or python_tree(parts):
+            tuple(parts) in HOME_NESTED_FILES) or startup_tree(parts):
         return "login"
     if len(parts) == 1 and parts[0] in HOME_CONTROL_FILES:
         return "control"
@@ -296,11 +254,53 @@ def home_place(parts):
     return None
 
 
-def python_tree(parts, whole=False):
-    """Whether `parts` below the home is in a tree Python's startup reads; `whole` counts a directory holding one."""
+def startup_tree(parts, whole=False):
+    """Whether `parts` below the home is in a tree Python's or Windows' startup reads; `whole` counts one holding it."""
     folded = [part.lower() for part in parts]
     return any((whole or len(folded) >= len(tree)) and all(
-        fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree)) for tree in HOME_PYTHON_TREES)
+        fnmatch.fnmatchcase(part, pattern) for part, pattern in zip(folded, tree))
+        for tree in HOME_PYTHON_TREES + HOME_AUTORUN_TREES + derived_python_trees())
+
+
+@functools.lru_cache(maxsize=None)
+def derived_python_trees():
+    """The trees below a home this guard's interpreter starts from: its prefixes, PATH's directories, pyenv's root.
+
+    What PATH puts first is what the hook line and launcher run, so a PATH directory is whole, as are a `shims`' root
+    and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative or holding the working directory or
+    the home keeps only the launcher's names. Folded and escaped as `startup_tree` and `home_target` read them."""
+    homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
+             for root in (os.path.abspath(home), os.path.realpath(home))}
+    places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
+        "prefix", "exec_prefix", "base_prefix", "base_exec_prefix")} if prefix]
+    cwd = EVENT_CWD or os.getcwd()
+    # The working directory and the homes: a PATH directory holding one of them is never refused whole.
+    kept = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd), *homes)}
+
+    def entry_place(entry):
+        holds = any(beneath(held, os.path.normcase(form).lower())
+                    for held in kept for form in (os.path.abspath(entry), os.path.realpath(entry)))
+        return entry, LAUNCHER_NAMES if holds or not os.path.isabs(entry) else ()
+
+    # An empty element is the working directory to `sh`, as `.` is.
+    entries = [part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)]
+    roots = {os.path.dirname(form) for entry in entries for form in (os.path.abspath(entry), os.path.realpath(entry))
+             if os.path.basename(form).lower() == "shims"}
+    places.extend(entry_place(entry) for entry in [*entries, *roots, os.environ.get("PYENV_ROOT") or ""] if entry)
+    trees = set()
+    for place, names in places:
+        for spelled in {os.path.abspath(place), os.path.realpath(place)}:
+            for home in homes:
+                folded, base = os.path.normcase(spelled).lower(), os.path.normcase(home).lower()
+                if not beneath(folded, base):
+                    continue
+                depth = len([part for part in re.split(r"[\\/]+", os.path.normpath(home)) if part])
+                parts = tuple(re.sub(r"([*?[])", r"[\1]", part.lower())
+                              for part in re.split(r"[\\/]+", os.path.normpath(spelled)) if part)[depth:]
+                trees.update(parts + (name,) for name in names)
+                if parts and not names:
+                    trees.add(parts)
+    return tuple(sorted(trees))
 
 
 def moved_file(value, tail, path, cwd=None, whole=False):
@@ -408,7 +408,61 @@ def build_ancestor(places, roots, shell=False):
                            if place and named(os.path.basename(folded_place(place)))], roots)
 
 
-def unknown_landing_offence(word, sources, cwd, command, writer):
+# pyenv, uv, asdf and mise read the nearest of these from the working directory up, and it picks the install a shim
+# starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it. mise's
+# config is read the same way, its `[tools]` picking the Python and its `[env]` and hooks what that process runs with:
+# the names are mise's, its `MISE_ENV` forms', its `miserc` and its lock's, and `.mise/` and `.config/mise/`, with
+# their legacy `rtx` spellings, are refused whole.
+VERSION_SELECTOR_FILES = frozenset({".python-version", ".python-versions", ".tool-versions"})
+MISE_CONFIG_FILES = frozenset({"mise.toml", "mise.local.toml", ".mise.toml", ".mise.local.toml", "mise.lock",
+                               ".miserc.toml", "miserc.toml", ".rtx.toml", ".rtx.local.toml"})
+MISE_CONFIG_SHAPE = re.compile(r"\.?(?:mise|rtx)(?:rc)?(?:\..+)?\.(?:toml|lock)")
+MISE_TREE_CONFIG = re.compile(r"config(?:\..+)?\.toml")
+GLOB_MARK = re.compile(r"[*?\[{`]")
+
+
+def may_name(form, names, shell):
+    """Whether folded name component `form` is one of `names`, or, read as bash expands it, may be one.
+
+    A glob is asked only where the literal text before its first mark could begin one of `names`, so a bare `*`, which
+    would refuse every write a directory glob makes, is not; a brace or a class after that text is any name.
+    """
+    if form in names:
+        return True
+    mark = GLOB_MARK.search(form) if shell else None
+    if mark is None or not mark.start() or not any(name.startswith(form[:mark.start()]) for name in names):
+        return False
+    return any(sign in form for sign in ("{", "[:", "[=", "[.", "`")) or any(
+        fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in names)
+
+
+def version_selector(places, shell=False):
+    """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
+
+    A `:` stream and trailing dots and spaces are dropped from each component, as Windows opens the name; bash
+    matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
+    """
+    for place in places:
+        parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else []
+        parts = parts or [""]
+        forms = [{part, part.split(":")[0].rstrip(". ")} for part in parts]
+        for form in forms[-1]:
+            if form in VERSION_SELECTOR_FILES or MISE_CONFIG_SHAPE.fullmatch(form) or may_name(
+                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell):
+                return True
+            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_name(
+                    form, {"config.toml", "config.local.toml"}, shell)) and any(
+                        may_name(parent, {"mise", "rtx"}, shell) for parent in forms[-2]):
+                return True
+        for index, components in enumerate(forms):
+            for form in components:
+                if may_name(form, {".mise", ".rtx"}, shell) or index and may_name(form, {"mise", "rtx"}, shell) and any(
+                        may_name(parent, {".config"}, shell) for parent in forms[index - 1]):
+                    return True
+    return False
+
+
+def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     """The reason to refuse `sources` landing under names not known in a directory above a checkout, or `None`.
 
     Each is asked as `build_named` asks a name; an expansion, `.`, `..` or a word not read can be any name.
@@ -416,6 +470,18 @@ def unknown_landing_offence(word, sources, cwd, command, writer):
     path = written_path(word, cwd, command)
     if path is None or elsewhere(path):
         return None
+    # Into a directory each source lands under its own name, a dot-led glob or brace under any, which `version_selector`
+    # reads as bash does; into a file, only the destination's own name lands, which `destination_offence` judges.
+    directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
+    for source in sources if directory else ():
+        last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
+        if last not in ("", ".", "..") and version_selector((os.path.join(path, last),), True):
+            return (
+                f"{writer} would put `{source}` in `{path}` under a name that may be a version file or mise config "
+                "such as `.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
+                "the guards' own among them. Name each file, or hand it to the owner "
+                "(docs/harness-boundaries.md, *The edit-target guard*)."
+            )
     above = above_checkout((path, os.path.realpath(path)), known_checkouts(cwd))
     if above is None:
         return None
@@ -463,25 +529,11 @@ UNRESOLVABLE_SOURCES = {"HEAD", "@", "HEAD~", "@{u}", "@{upstream}"}
 
 PROTECTED_BRANCHES = {"main"}
 
-# Heredoc introducers. The body between the introducer and its delimiter is data
-# the shell hands to a command, not a command line.
-#
-# A delimiter is a shell word, not an identifier-shaped prefix of one: bash
-# terminates `<<EOF-1` at an `EOF-1` line, so reading `EOF` would take the whole
-# tail, and a push after it, for an unterminated body. `[ \t]*` rather than
-# `\s*`, because a newline between `<<` and its delimiter is not a heredoc to
-# bash either. The quote characters are spelled \x27 and \x22 so that neither
-# this pattern nor anything quoting it has to escape them.
-#
-# The word is one or more fragments — single-quoted, double-quoted, `$'…'` or
-# `$"…"`, escaped, a line continuation, or bare — because bash reads
-# `<<E"OF"`, `<<$'EOF'` and `<<EO\<newline>F` all as `EOF`, and a delimiter
-# read short or long shifts the body over a command line such as
-# `git <<E"OF" push origin +HEAD:main`. `\\\n` leads the alternatives because
-# `\\.` cannot match a newline; `join_continuations` cannot help, because
-# `strip_heredocs` runs on the raw command before it. A quoted fragment ends at
-# an unescaped quote and never spans a line, or a planted line could close the
-# body. `_heredoc_delimiter` below does the quote removal the shell does.
+# Heredoc introducers. The delimiter is a shell word read as bash reads it, not
+# an identifier-shaped prefix (`docs/harness-boundaries.md`, *Git argv guard
+# hook*). `[ \t]*`, not `\s*`: a newline after `<<` is no heredoc. `\x27` and
+# `\x22` spell the quotes so nothing quoting this pattern escapes them. A quoted
+# fragment never spans a line, and `\\\n` leads because `\\.` cannot match one.
 HEREDOC = re.compile(
     r"<<(?P<dash>-?)[ \t]*"
     r"(?P<word>(?:\\\n"
@@ -506,22 +558,9 @@ def _sigil_quote(word, index):
 
 def _heredoc_delimiter(word):
     """The literal delimiter `word` names, and whether its body expands.
-
-    Bash removes the quoting from a heredoc delimiter and expands the body only
-    when the word carried no quoting at all — and the quoting may be partial,
-    which is why this is a function rather than a group in the pattern.
-    `<<E"OF"`, `<<"EOF"`, `<<'EOF'` and `<<\\EOF` all name `EOF` and all take
-    their bodies verbatim; only a wholly bare `<<EOF` expands.
-
-    A delimiter this cannot read exactly — an ANSI-C fragment whose escapes
-    need decoding, or a locale-quoted one, which is translated — is returned
-    as `None`, and `heredoc_spans` then opens no body at all, leaving every
-    following line to be judged as the command it may be. A delimiter read
-    too long swallows the commands after it, so refusing is the direction that
-    costs a false positive rather than a force push.
-
-    The pattern admits a fragment only in complete form, so every quote opened
-    here is closed and the searches below cannot fail.
+    Quotes are removed as bash removes them and only a wholly bare `<<EOF`
+    expands; one not readable exactly is `None`, which opens no body. See
+    `docs/harness-boundaries.md`, *Git argv guard hook*.
     """
     out, index, quoted = [], 0, False
     while index < len(word):
@@ -599,20 +638,9 @@ def shell_positions(command, data=()):
 
 def quote_states(command, quotes=True):
     """`command`'s quoting state at each character.
-
-    `state[i]` is `"single"`, `"double"`, `"comment"` or `""`. A scanner that
-    also needs to know where an escape sits keeps its own backslash branch:
-    every caller here already had one, and they differ — a continuation join
-    deletes the pair, an expansion rewrite copies it through.
-
-    The scanners in this file read bash's quote rules through here rather
-    than each carrying a copy, because a copy that misses a form — `$'…'` —
-    leaves its pass one quote out of step, and `$( )`, `${x:-push}`, a line
-    continuation or a nested `$(git push …)` then walks past the pass that
-    exists to catch it.
-
-    `quotes` is false for a heredoc body, where a quote is an ordinary
-    character — the same flag its callers already take.
+    `state[i]` is `"single"`, `"double"`, `"comment"` or `""`; `quotes` is false
+    for a heredoc body, where a quote is ordinary. The other adapter over
+    `_quoting` (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
     states = [""] * len(command)
     for index, state, _escaped in _quoting(command, quotes=quotes):
@@ -890,32 +918,10 @@ class _Sums:
 
 
 def heredoc_spans(command, unclosed=None, openers=None):
-    """Every heredoc body in `command`, as `(start, end, expands)`.
-
-    `start` is just past the introducer and `end` just past the closing
-    delimiter line, so `command[start:end]` is everything the shell hands over
-    as data rather than reading as a command line.
-
-    `expands` matters: `<<'EOF'` and `<<"EOF"` hand the body over verbatim,
-    while a bare `<<EOF` performs substitution and parameter expansion on it
-    first. A guard that treats both as inert misses a live
-    `$(git push origin +HEAD:main)` in the second, and one that treats both as
-    executable refuses an honest commit quoting one in the first.
-
-    An opener is only an opener in executable position. A `<<EOF` inside a
-    comment or inside quotes is text, and treating it as an operator would let
-    `git status # <<EOF` delete the command on the following line.
-    """
-    # A body is data, and its quotes are not the command line's: an apostrophe
-    # in one would open a quote running to the end of the command, so every
-    # later opener would sit `in_quotes` and its body be tokenised as commands.
-    #
-    # `data` is handed to the scanner and appended to while it walks, which is
-    # what makes this one pass; feeding spans back between whole passes
-    # recovers one body per pass, which is quadratic, and a timeout here fails
-    # open. The scanner consumes `data` through a cursor and this loop only
-    # appends spans that start ahead of it, so the list is sorted by
-    # construction and the walk stays monotonic.
+    """Every heredoc body in `command`, as `(start, end, expands)`: `end` is just
+    past the closing line, and a bare `<<EOF` expands where a quoted one does
+    not. See `docs/harness-boundaries.md`, *Git argv guard hook*."""
+    # One pass: `data` is appended to while the scanner walks it, sorted by construction.
     data, spans, pending = [], [], 0
     sums = _Sums(command)
     for index, state, escaped in _quoting(command, data=data):
@@ -953,10 +959,8 @@ def heredoc_spans(command, unclosed=None, openers=None):
 
 def strip_heredocs(command):
     """`command` with every heredoc body removed, delimiters included.
-
-    A heredoc body is an argument, and parsing it as a command line refuses an
-    honest commit that quotes a push. The introducer is left in place so the
-    rest of the line still tokenises.
+    A body is data, and parsing it as a command line refuses an honest commit
+    that quotes a push. The introducer stays so the rest of the line tokenises.
     """
     out, cursor = [], 0
     for start, end, _expands in heredoc_spans(command):
@@ -968,12 +972,9 @@ def strip_heredocs(command):
 
 def strip_comments(command):
     """`command` with every shell comment removed, newlines kept.
-
-    Bash's rule, not `shlex`'s: `shlex.shlex` honours `#` at any character
-    position, so the push in `git log --grep=#x ; git push origin +HEAD:main`
-    would vanish with the rest of the line, while bash starts a comment only
-    where `#` begins a word. The lexer's comment handling is switched off in
-    `offence` and this runs instead.
+    Bash's rule, not `shlex`'s: bash starts a comment only where `#` begins a
+    word, so `git log --grep=#x ; git push …` keeps its push. `offence` switches
+    the lexer's own comment handling off.
     """
     return "".join(
         command[index]
@@ -1016,15 +1017,8 @@ def undecodable_heredoc(command):
 
 def expansion_end(command, start):
     """The end of the parameter expansion at `start`, or None if there is none.
-
-    The special parameters are expansions too: `$@`, `$*` and `$!` are empty
-    in the shell Claude Code runs commands in — no positional parameters, no
-    background job — so `git $@push origin +HEAD:main` closes up into a force
-    push, and `--out$@put=` and `ext$@::` reopen the other two checks the same
-    way.
-
-    `$#`, `$?`, `$$`, `$-` and `$0` are deliberately absent: each expands to
-    something non-empty, so none of them can join two words.
+    `$@`, `$*` and `$!` are empty here, so `git $@push …` closes up into a push;
+    `$#`, `$?`, `$$`, `$-` and `$0` are absent because each expands to something.
     """
     if not command.startswith("$", start):
         return None
@@ -1043,14 +1037,9 @@ def expansion_end(command, start):
 
 def glued(command, start, end):
     """Whether `command[start:end]` touches other characters of its own word.
-
-    A word boundary is whitespace, a metacharacter, or the end of the string —
-    so an expansion standing alone as `$BRANCH` is not glued, and the `${x}` of
-    `--out${x}put=` is. This is the whole of the line between an expansion
-    whose emptiness closes a word up and one that simply supplies a value.
-
-    A quote is not a boundary: `git $x'push' origin +HEAD:main` runs the push,
-    because quoting ends no word in bash — `'pu'$x'sh'` is one word too.
+    The boundary is whitespace, a metacharacter or the end of the string, never
+    a quote: `git $x'push' …` runs the push. See `docs/harness-boundaries.md`,
+    *Git argv guard hook*.
     """
     def boundary(position):
         if position < 0 or position >= len(command):
@@ -1062,24 +1051,10 @@ def glued(command, start, end):
 
 def without_substitutions(command):
     """`command` with every command substitution deleted rather than tokenised.
-
-    A substitution that prints nothing leaves the words around it joined, and
-    the dangerous string is literally in the source: `git $( )push origin
-    +HEAD:main` runs the push, while `shlex(punctuation_chars=True)` emits `(`
-    and `)` as their own tokens and `command_runs` ends the run there. The same
-    shape hides `--out$( )put=` and `ext$( )::`. This string is judged beside
-    the ordinary one: one reading is what bash does when the substitution
-    prints something, the other what it does when it prints nothing, and both
-    have to be safe.
-
-    A parameter expansion is deleted only where it is glued into a word:
-    `git ${x}push origin +HEAD:main` runs as its `$( )` spelling does, but
-    `git push origin $BRANCH` is traffic this repository writes, and deleting a
-    whole word would refuse it for naming no destination. A value assembled at
-    run time, `F=--output=x; git log $F`, is the residual the module docstring
-    states, and this is not that.
+    One that prints nothing joins the words around it, so both readings are
+    judged. A parameter expansion goes only where glued into a word. Why:
+    `docs/harness-boundaries.md`, *Git argv guard hook*.
     """
-    # One model of bash's quoting, shared (`quote_states`).
     states = quote_states(command)
     out, index = [], 0
     while index < len(command):
@@ -1129,12 +1104,9 @@ def without_substitutions(command):
 
 def outside_verbatim(command, reading):
     """`reading` applied to `command` except inside a non-expanding body.
-
-    A quoted heredoc body expands nothing, so rewriting one invents text the
-    shell never produces: a body line reading `${x:-EOF}` would become an early
-    terminator, and the rest of an innocent filing would be read as commands.
-
-    An expanding body is left to the reading, because bash does expand there.
+    A quoted body expands nothing, so rewriting it invents text the shell never
+    produces (`${x:-EOF}` as an early terminator); an expanding body is not
+    skipped.
     """
     spans = [(start, end) for start, end, expands in heredoc_spans(command)
              if not expands]
@@ -1151,12 +1123,10 @@ def outside_verbatim(command, reading):
 
 def rewriting_expansions(command, replace):
     """`command` with each parameter expansion put through `replace`.
-
-    `replace(text)` is given the expansion as written and returns what to put
-    in its place, or None to leave it alone. Single-quoted regions are left
-    untouched, because a `$` is literal there.
+    `replace(text)` gets the expansion as written and returns its replacement,
+    or None to leave it alone. Single-quoted regions are untouched: `$` is
+    literal there.
     """
-    # One model of bash's quoting, shared (`quote_states`).
     states = quote_states(command)
     out, index = [], 0
     while index < len(command):
@@ -1186,14 +1156,8 @@ def rewriting_expansions(command, replace):
 
 def splitting_expansions(command):
     """`command` with every parameter expansion read as whitespace.
-
-    An expansion can split one word into several: `${IFS}` holds a space by
-    default, so `git push${IFS}origin +HEAD:main` is the entire force push
-    written as one `shlex` token.
-
-    Read beside the other readings rather than instead of them: an expansion is
-    empty, or whitespace, or its own default text, and the command is only safe
-    if it is safe under all of them.
+    `${IFS}` holds a space, so `git push${IFS}origin +HEAD:main` is one `shlex`
+    token. Read beside the other readings: the command must be safe under all.
     """
     return rewriting_expansions(command, lambda _text: " ")
 
@@ -1205,11 +1169,8 @@ DEFAULTED = re.compile(r"^\$\{[^{}:=?+-]*(?::?[-=?+])(?P<word>.*)\}$", re.DOTALL
 
 def defaulted_expansions(command):
     """`command` with every `${name:-word}` read as its `word`.
-
-    This is not the run-time residual the module docstring states: the
-    dangerous text is literally in the source and an unset variable is the
-    default state of the shell, so `git ${x:-push} origin +HEAD:main` is a
-    force push written in plain sight.
+    An unset variable is the default state, so `git ${x:-push} origin +HEAD:main`
+    is a push in plain sight, not the run-time residual.
     """
     def written(text):
         match = DEFAULTED.match(text)
@@ -1240,17 +1201,9 @@ def brace_expanded(command):
 
 def dollar_quotes(command):
     """Every `$'…'` and `$"…"` in `command`, as `(start, end, ansi_c)`.
-
-    These are quoting forms and `shlex` has no rule for either, so the `$`
-    stays glued outside the quote and the token is `$git` rather than `git`:
-    `program_name` matches nothing and every check inside `git_segments`' loop
-    is skipped, while bash runs `$'git' push origin +HEAD:main`, `$'g'it …` and
-    `git p$'ush' …` as the push.
-
-    `end` is just past the closing quote, and `ansi_c` says which form it is,
-    because only `$'…'` decodes escapes.
+    `shlex` has no rule for either, so `$'git'` would tokenise as `$git` and skip
+    every check. `end` is past the closing quote; only `$'…'` decodes escapes.
     """
-    # One model of bash's quoting, shared (`quote_states`).
     states = quote_states(command)
     found, index = [], 0
     while index < len(command):
@@ -1263,15 +1216,9 @@ def dollar_quotes(command):
             continue
         if (char == "$"
                 and command[index + 1:index + 2] in ("'", '"')):
-            # Neither form is a quoting form inside double quotes, which the
-            # state test above settles: `"regex $'\\d' matches"` is an ordinary
-            # message, and decoding `"$'\\x22'"` into a single-quoted word
-            # inside the double quotes would unbalance the line and send it
-            # to the `ValueError` path, where the push allow-list does not run.
-            #
-            # The closer is escape-aware: a plain `find` closes `$"\"'"` on the
-            # escaped quote and reads the `'` after it as opening single
-            # quotes, hiding a later `$'push'`.
+            # Neither form quotes inside double quotes (decoding one would unbalance
+            # the line and skip the push allow-list). The closer is escape-aware: a
+            # plain `find` closes `$"\"'"` early and a later `$'push'` hides.
             quote = command[index + 1]
             close = index + 2
             while close < len(command):
@@ -1298,12 +1245,8 @@ ANSI_C_SIMPLE = {
 
 def decode_ansi_c(body):
     """The text `$'<body>'` names, or None where an escape is not decodable.
-
-    Decoding rather than refusing every escape admits ordinary traffic such as
-    `grep -n $'\\t' file.txt`, and a list is affordable here because it only
-    decides how much honest traffic is admitted, never whether a bypass gets
-    through: an escape this does not know returns None and the command is
-    refused, so a gap costs a false positive rather than a force push.
+    The list of escapes only sizes the honest traffic admitted: an unknown one
+    returns None and is refused, so a gap costs a false positive, not a bypass.
     """
     out, index = [], 0
     while index < len(body):
@@ -1372,11 +1315,8 @@ def single_quoted(text):
 
 def unreadable_dollar_quote(command):
     """Why `command`'s `$'…'` or `$"…"` cannot be read, or None.
-
-    Two different reasons: a plain `$"safe"` carries no escape at all, and is
-    refused because its translation is a lookup in a catalogue this hook is
-    not given, so reporting it as an undecodable escape would send a caller
-    looking for one.
+    A plain `$"safe"` carries no escape and is refused because its translation
+    is a catalogue lookup this hook is not given; the reason says so.
     """
     for _start, _end, ansi_c in dollar_quotes(command):
         if not ansi_c:
@@ -1397,20 +1337,9 @@ def unreadable_dollar_quote(command):
 
 def undecodable_dollar_quote(command):
     """Whether a `$'…'` or `$"…"` in `command` carries an escape to decode.
-
-    The decision `undecodable_heredoc` makes, one construct along, for the
-    same reason: decoding every escape bash supports is a list that trails
-    bash's. `$'…'` fails when it carries an escape outside the set
-    `decode_ansi_c` knows.
-
-    `$"…"` fails unconditionally, because bash resolves it through gettext
-    against `TEXTDOMAIN` and `TEXTDOMAINDIR`, both ordinary environment
-    variables, so a catalogue placed in the checkout decides what the word
-    says — `$"safe"` in command position can run `git`. That is the residual
-    `docs/harness-boundaries.md` names for a script on disk, text the shell is
-    told rather than given, and the answer is the same: what cannot be read is
-    not judged, and what is not judged is refused. Nothing in this repository
-    writes `$"…"`.
+    `$'…'` fails on an escape outside `decode_ansi_c`'s set; `$"…"` always fails,
+    as bash translates it through a catalogue the checkout can supply
+    (`docs/harness-boundaries.md`, *Output deny and shell-expansion residuals*).
     """
     for start, end, ansi_c in dollar_quotes(command):
         if not ansi_c:
@@ -1422,15 +1351,8 @@ def undecodable_dollar_quote(command):
 
 def strip_dollar_quotes(command):
     """`command` with every `$'…'` and `$"…"` replaced by what it names.
-
-    `shlex` has no rule for either form, so `$'git'` would tokenise as `$git`,
-    which `program_name` does not match (`dollar_quotes`).
-
-    The escapes are decoded rather than dropped, so `$'\\x67it'` becomes `git`
-    and is judged as one. A body this file cannot read is refused before this
-    runs — which is every locale-quoted one, and an ANSI-C one carrying an
-    escape outside the decoded set — so neither the `None` case nor the
-    translated form can arrive here.
+    `shlex` has no rule for either (`dollar_quotes`). Escapes are decoded, not
+    dropped; a body this file cannot read is refused before this runs.
     """
     out, cursor = [], 0
     for start, end, ansi_c in dollar_quotes(command):
@@ -1448,25 +1370,10 @@ def strip_dollar_quotes(command):
 
 def join_continuations(command, quotes=True):
     """`command` with every line continuation removed, as bash removes them.
-
-    A backslash-newline is deleted before the shell tokenises anything, so
-    `git 2\\<newline>>&1 push origin +HEAD:main` reaches git as
-    `git push origin +HEAD:main` with `2>&1` applied, and
-    `git \\<newline>push origin +HEAD:main` is the push too. A continuation is
-    neither a separator (`separate_lines` keeps the pair) nor an argument, so
-    it is removed here, before anything reads a word, which is the order bash
-    uses.
-
-    Inside single quotes a backslash is literal, so a continuation there is two
-    ordinary characters and stays. Inside double quotes bash removes it, and so
-    does this.
-
-    `quotes` is false for a heredoc body, where a quote is an ordinary
-    character and the continuation goes anyway: an expanding body removes
-    `\\<newline>` before it expands, so `$\\<newline>(git push …)` in one forms
-    a live `$(…)`.
+    It goes before anything tokenises, inside double quotes and not single, and
+    in an expanding heredoc body (`quotes` false), where `$` before it and `(`
+    after form a live `$(…)`. It is neither a separator nor an argument.
     """
-    # One model of bash's quoting, shared (`quote_states`).
     states = quote_states(command, quotes=quotes)
     out, index = [], 0
     while index < len(command):
@@ -1492,19 +1399,9 @@ def join_continuations(command, quotes=True):
 
 def separate_lines(command):
     """`command` with every unquoted newline turned into a `;`.
-
-    A newline separates commands, and `shlex` makes it disappear: with
-    `whitespace_split=True` a newline is whitespace, never emitted as a token,
-    so every line of a script would join the run before it, and
-
-        echo hi
-        git push origin +HEAD:main
-
-    would be one `echo`-led run, exempt under `DATA_ONLY_COMMANDS`.
-
-    A newline inside quotes is data and stays — `git commit -m "a<newline>b"`
-    is one argument. So is one after a backslash, which is a line continuation
-    bash removes rather than a separator.
+    `shlex` reads a newline as whitespace, so every line of a script would join
+    the run before it and a push after an `echo` line would be exempt as data.
+    A newline in quotes, or after a backslash, is not a separator.
     """
     out, escaped = [], None
     for index, in_quotes, in_comment in shell_positions(command):
@@ -1533,25 +1430,9 @@ REDIRECTION_OPERATORS = ("&>>", "&>", ">>", ">&", ">|", "<>", "<&", ">", "<")
 
 def word_end(command, position, ordinary):
     """The end of the shell word beginning at `position`.
-
-    One parse of a word, shared by the redirection strip and `stdin_scripts`,
-    because two parses disagree: ending a here-string at the first unquoted
-    metacharacter yields `$` as the script of
-    `bash <<<$(printf 'git push origin +HEAD:main')`.
-
-    A substitution is part of the word: the `(` of `$(…)` is not a
-    metacharacter to bash but opens a nested command list, and stopping there
-    would leave parentheses that `is_boundary` reads as run boundaries,
-    severing `git` from its subcommand in
-    `git >/tmp/$(echo x) push origin +HEAD:main`. An unbalanced opener stops
-    the word instead of swallowing the rest of the line, which would hide
-    whatever followed.
-
-    A word may not begin with `(`: `echo <(git push origin +HEAD:main)` is not
-    a redirect with `(…)` for a target but a process substitution that runs,
-    and consuming it as a word would delete that push from the judged string.
-    Left alone, the parentheses stay run boundaries and the inner command is
-    judged in its own right.
+    One parse shared by the redirection strip and `stdin_scripts`, as two
+    disagree; a word never begins at `(`. See `docs/harness-boundaries.md`,
+    *Git argv guard hook*.
     """
     def plain(offset):
         return offset < len(command) and ordinary[offset]
@@ -1604,16 +1485,9 @@ def word_end(command, position, ordinary):
 
 def redirection_spans(command):
     """Every redirection in `command`, as `(start, end)` character offsets.
-
-    `start` is the first character of the file descriptor where one is written
-    and of the operator otherwise, and `end` is just past the target word — so
-    `command[start:end]` is everything bash consumes as redirection syntax and
-    never hands to the program.
-
-    A heredoc introducer is one of these, and goes with its delimiter, which
-    strands no stray word; left standing, `<<` is whole punctuation and a run
-    boundary. A here-string is matched before either, since `<<<` has `<<` as
-    a prefix.
+    `start` is the descriptor where written and the operator otherwise, `end` is
+    past the target word; a heredoc introducer goes with its delimiter, and a
+    here-string is matched before it, since `<<<` has `<<` as a prefix.
     """
     ordinary = ordinary_positions(command)
 
@@ -1644,12 +1518,9 @@ def redirection_spans(command):
         begins_word = start == 0 or (
             ordinary[start - 1] and command[start - 1] in METACHARACTERS)
         if digits > start and not begins_word:
-            # A descriptor is a whole token glued to the operator, which is
-            # bash's own rule rather than an approximation of it: in
-            # `echo foo2>x` the word bash writes is `foo2` and only `>x` is
-            # syntax. Reading the digits here would be editing an argument,
-            # which is the thing `shell_positions` exists to stop this file
-            # doing.
+            # A descriptor is a whole token glued to the operator, bash's own rule:
+            # in `echo foo2>x` the word is `foo2`. Reading the digits would edit an
+            # argument, which `shell_positions` exists to stop.
             index = digits
             continue
         if command[digits:digits + 3] == "<<<":
@@ -1710,17 +1581,9 @@ def redirection_spans(command):
 
 def strip_redirections(command):
     """`command` with every redirection removed, target word included.
-
-    A redirection is shell syntax, and to `shlex` the file descriptor in front
-    of one is not: `punctuation_chars=True` emits `>&` whole, but the `2` of
-    `2>&1` survives as an ordinary word, which reaches every check that counts
-    non-flags. In `git push -u origin 2>&1 +HEAD:main` the `2` satisfies
-    `SAFE_REF` as the refspec while the real one falls into a run of its own;
-    in `git push -u origin feat 2>&1` an honest push names two refspecs.
-
-    Removing the whole redirection makes the remaining string the argv bash
-    passes to the program, which is the one thing this hook claims to judge,
-    in one strip every path reads.
+    To `shlex` the `2` of `2>&1` is an ordinary word and counts as a refspec;
+    removing the whole redirection leaves the argv bash passes, in one strip
+    every path reads.
     """
     out, cursor = [], 0
     for start, end in redirection_spans(command):
@@ -1732,15 +1595,9 @@ def strip_redirections(command):
 
 def expandable_regions(command):
     """Every part of `command` the shell would expand, as `(text, quotes)`.
-
-    A quoted heredoc body expands nothing, so a `$(git push …)` in one is
-    prose, while an unquoted body expands, and an apostrophe in it is a
-    character to bash rather than a quote: `don't $(git push origin +HEAD:main)`
-    in one runs the push. `quotes` carries that — inside a heredoc body there
-    are no quotes to honour, only expansions to perform.
-
-    The command line itself arrives with bodies and comments already gone, so a
-    `$(…)` the shell would never reach cannot be judged as though it would.
+    A quoted heredoc body expands nothing; an unquoted one expands and has no
+    quotes to honour (`quotes`). The command line arrives with bodies and
+    comments already gone.
     """
     line, regions, cursor = [], [], 0
     for start, end, expands in heredoc_spans(command):
@@ -1754,14 +1611,8 @@ def expandable_regions(command):
 
 def substitutions(command, quotes=True):
     """Every `$(...)` and backtick body in `command`, innermost included.
-
-    These are commands the shell executes, and `shlex` hands them back as one
-    quoted token — so `git log "$(git push origin +HEAD:main)"` contains no
-    standalone `git` for the segment scan to find. Extracted and judged in
-    their own right.
-
-    `quotes` is false for a heredoc body, where `'` is an ordinary character
-    rather than a quote (`expandable_regions`).
+    `shlex` returns each as one quoted token with no `git` to find, so they are
+    judged in their own right. `quotes` is false for a heredoc body.
     """
     found = []
     index = 0
@@ -1794,12 +1645,9 @@ def substitutions(command, quotes=True):
         if (quotes and states[index] != "double"
                 and (command.startswith("<(", index)
                      or command.startswith(">(", index))):
-            # A process substitution is a command the shell runs, including
-            # one the redirection strip consumes as a target, so it is
-            # extracted here. A heredoc body performs no process substitution
-            # — parameter, command and arithmetic expansion only — so with
-            # `quotes` false, meaning the region is not a command line, a
-            # body quoting `<(git push …)` as an example is prose.
+            # A process substitution runs, even one the redirection strip consumes as
+            # a target. A heredoc body performs none, so with `quotes` false a body
+            # quoting `<(git push …)` as an example is prose.
             end = _closing_paren(command, index + 2)
             if end is None:
                 break
@@ -1808,12 +1656,9 @@ def substitutions(command, quotes=True):
             continue
         if command.startswith("${", index) and command[index + 2:index + 3] in (
                 " ", "\t", "\n", "|"):
-            # Bash 5.3's function substitution runs a command, where every
-            # other `${…}` expands a parameter and runs nothing. `${ cmd; }`
-            # and `${| cmd; }` are the two spellings, and the character after
-            # the brace is what separates them from `${VAR}`. Closed whether
-            # or not the host's bash supports it, because an exemption resting
-            # on a version expires silently.
+            # Bash 5.3's `${ cmd; }` and `${| cmd; }` run a command where every other
+            # `${…}` runs nothing. Closed whether or not the host's bash supports it,
+            # because an exemption resting on a version expires silently.
             end = _closing_brace(command, index + 2)
             if end is None:
                 break
@@ -1847,16 +1692,9 @@ def substitutions(command, quotes=True):
 
 def _closing_brace(command, start):
     """Index of the `}` closing a function substitution, or None.
-
-    The same quoting `_closing_paren` reads, one bracket over, and from the
-    same place: `quote_states`. Written as its own function rather than
-    parameterised, because the two differ in what nests inside them and a
-    shared one would have to be told.
-
-    Over `command[start:]`, not over `command`: a substitution body is
-    re-parsed as a fresh command line, so the outer context's quoting does not
-    reach inside one — asking about absolute positions would mark the whole
-    body of `"$(printf x)"` as double-quoted and lose its own closer.
+    Its own function, as what nests inside differs. Read over `command[start:]`:
+    a body is re-parsed as a fresh line, so the outer quoting does not reach it
+    (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
     states = quote_states(command[start:])
     depth, index = 1, start
@@ -1882,16 +1720,9 @@ def _closing_brace(command, start):
 
 def _closing_paren(command, start):
     """Index of the `)` closing a substitution opened before `start`, or None.
-
-    Quotes are tracked while balancing, through `quote_states`, because a paren
-    counter that reads raw characters closes
-    `git log "$(printf ')'; git push origin +HEAD:main)"` at the quoted `)`,
-    leaving the push hidden in the outer token.
-
-    Over `command[start:]`, not over `command`: a substitution body is
-    re-parsed as a fresh command line, so the outer context's quoting does not
-    reach inside one — asking about absolute positions would mark the whole
-    body of `"$(printf x)"` as double-quoted and lose its own closer.
+    Quotes are tracked while balancing (`quote_states`), over `command[start:]`
+    alone, as a body is re-parsed fresh (`docs/harness-boundaries.md`, *Git argv
+    guard hook*).
     """
     states = quote_states(command[start:])
     depth, index = 1, start
@@ -1942,12 +1773,8 @@ EXECUTABLE_SUFFIXES = (".exe", ".cmd", ".bat", ".com")
 
 def program_name(token):
     """The program `token` names, normalised for comparison.
-
-    A literal `git` and a `/git` suffix are not the only spellings:
-    `git.exe push origin +HEAD:main` and `bash.exe -c` run on Windows.
-
-    Lower-cased because Windows paths are case-insensitive. On a system where
-    they are not, `GIT` names nothing and refusing it costs nothing.
+    `git.exe` and `bash.exe` run on Windows. Lower-cased because Windows paths
+    are case-insensitive; elsewhere `GIT` names nothing and refusing costs nothing.
     """
     name = re.split(r"[\\/]", token)[-1].lower()
     for suffix in EXECUTABLE_SUFFIXES:
@@ -2099,16 +1926,9 @@ def _neighbour(command, index, step, ordinary):
 
 def forwards_to_evaluator(command, position, ordinary):
     """Whether the run at `position` writes into a shell later in its pipeline.
-
-    A heredoc belongs to the run that opens it and its bytes belong to
-    whatever is downstream of the pipe: `cat <<'EOF' | bash` with a push in the
-    body runs it, and so does `cat <<<'git push origin +HEAD:main' | bash`,
-    while the opener is `cat`'s and `strip_heredocs` removes the only copy of
-    the script.
-
-    Only a `|` carries stdout onward, so `||` ends the walk rather than
-    continuing it, and a `)` between the run and the pipe is stepped over
-    because a subshell writes into the pipe exactly as a bare run does.
+    A heredoc or here-string belongs to the run that opens it and its bytes to
+    whatever is downstream: `cat <<'EOF' | bash` runs the body. Only `|` carries
+    stdout on, so `||` ends the walk, and a `)` is stepped over.
     """
     _, index = _run_bounds(command, position, ordinary)
     while index < len(command):
@@ -2148,12 +1968,8 @@ def _consumes_as_script(command, position, ordinary):
 
 def pipeline_groups(tokens):
     """`tokens` split into pipelines, each a list of the runs it joins.
-
-    A pipe is not an adjacency: in
-    `printf 'git p%ssh origin +HEAD:main' u | cat | bash` neither neighbouring
-    pair is a printer feeding a shell, while the shell still runs what the
-    printer wrote. `command_runs` drops the boundary between runs; this keeps
-    it just long enough to say whether runs share a pipeline.
+    A pipe is not an adjacency: a printer feeds a shell through any number of
+    stages. `command_runs` drops the boundary; this keeps it to tell runs apart.
     """
     groups, current, run = [], [], []
     for token in tokens:
@@ -2177,19 +1993,9 @@ def pipeline_groups(tokens):
 
 def unmodelled_printer(tokens):
     """Whether a printer whose output this file cannot reproduce feeds a shell.
-
-    Joining a printer's argv is not the bytes it writes, and where the two
-    differ the join is the safe-looking one. `printf 'git p%ssh origin
-    +HEAD:main' u | bash` runs the push; the join is `git p%ssh origin
-    +HEAD:main u`, which every check reads as harmless. `echo -e` does the same
-    through its escapes.
-
-    Reproducing `printf` is a specification this file will not carry — the same
-    reason it refuses to enumerate git's executing config keys — so the
-    unmodellable case refuses instead. The plain forms still go through
-    `evaluated_scripts`, which judges the literal text, so `echo 'git status'
-    | bash` is unaffected.
-    """
+    Its joined argv is not the bytes it writes, and the join is the safe-looking
+    one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
+    reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
     for group in pipeline_groups(tokens):
         shells = [position for position, run in enumerate(group)
                   if reads_stdin_as_script(run)]
@@ -2215,26 +2021,9 @@ def unmodelled_printer(tokens):
 
 def stdin_scripts(command):
     """Every script a shell in `command` is handed on its stdin.
-
-    `evaluated_scripts` reads the argv element after `-c`; a shell also runs
-    what arrives on stdin, and both spellings of that put the script text in
-    the command string where a hook can read it:
-
-        bash <<<'git push origin +HEAD:main'
-        bash <<EOF
-        git push origin +HEAD:main
-        EOF
-
-    This is not the residual of a script on disk (`bash script.sh`) or a
-    computed one (`sh -c "$(echo …)"`): the script is a literal word in the
-    argv, as it is in `bash -c '…'`, which this guard refuses.
-
-    Every other reader of these constructs is left alone, which is what keeps
-    `git commit -F - <<EOF` a filing rather than a command: the leading word of
-    the run has to be a shell.
-    """
-    # The bodies first, for `undecodable_heredoc`'s reason: an apostrophe in
-    # one would leave this scan in quote state for everything after it.
+    A here-string or heredoc puts the script in the command string, and only a
+    run led by a shell counts, so `git commit -F - <<EOF` stays a filing."""
+    # Bodies first: an apostrophe in one would leave this scan in quote state.
     openers = []
     spans = heredoc_spans(command, openers=openers)
     ordinary = [False] * len(command)
@@ -2280,14 +2069,9 @@ def stdin_scripts(command):
                                           for position, value
                                           in enumerate(ordinary)])
         if consumed:
-            # A here-string is quote-removed before the shell runs it, and
-            # `shlex` has no rule for either dollar quote, so
-            # `bash <<<$'git push origin +HEAD:main'` would reach the recursion
-            # as `$git push …`, a name `program_name` does not match.
-            #
-            # An undecodable one is yielded whole rather than normalised: the
-            # recursive judge applies the same fail-closed check to it and
-            # refuses with the reason that check states.
+            # A here-string is quote-removed before the shell runs it and `shlex` has no
+            # rule for a dollar quote, so it is normalised here; an undecodable one is
+            # yielded whole and the recursive judge refuses it.
             text = command[cursor:word]
             if undecodable_dollar_quote(text):
                 yield text
@@ -2304,21 +2088,9 @@ def stdin_scripts(command):
 
 def substitution_fed_shells(command):
     """Whether a process substitution supplies a shell in `command` its script.
-
-    `bash < <(printf '%s\\n' 'git push origin +HEAD:main')` runs the push,
-    while each pass judges a half: the inner `printf` is data, the redirection
-    strip removes `< <(…)` whole as the redirect target, and what is left is a
-    `bash` with no script. `bash <(echo …)` runs it too, the substitution being
-    a filename the shell is told to execute.
-
-    Refused rather than read, on `unmodelled_printer`'s argument: what the
-    shell executes is the substitution's output, and reading the inner command
-    instead would be right for `<(echo '…')` and fail open for every spelling
-    that computes.
-
-    A run led by a printer is left alone, exactly as the pipeline pass leaves
-    one: `echo <(git push origin +HEAD:main)` is text, and the inner command is
-    judged in its own right by `substitutions`.
+    `bash < <(printf …)` runs the push while each pass judges half: the inner
+    `printf` is data and the redirection strip removes `< <(…)`. Refused, not
+    read, on `unmodelled_printer`'s argument; a run led by a printer is left alone.
     """
     ordinary = [False] * len(command)
     escaped = None
@@ -2345,19 +2117,9 @@ def substitution_fed_shells(command):
 
 def evaluated_scripts(tokens):
     """Every token a shell evaluator in `tokens` will execute as a command.
-
-    `shlex` hands a quoted script back as one data token, as it does a command
-    substitution — so `git log "$(bash -c 'git push origin +HEAD:main')"`
-    would reach the inner pass as `bash`, `-c` and one opaque string, with no
-    `git` for the segment scan to find.
-
-    The data-only boundary applies here too: a run led by `echo` is text, so
-    `echo bash -c \'git push …\'` quotes a command rather than running one.
-
-    The bound is a script this hook can read. `bash script.sh` runs a file,
-    and a hook is handed an argv rather than a filesystem, the same shape as
-    the parameter-expansion residual. A here-string or heredoc script is in
-    the command string, and `stdin_scripts` reads it.
+    `shlex` returns a quoted script as one data token, so the inner pass would
+    find no `git`. A run led by `echo` is text. A script on disk is the residual;
+    `stdin_scripts` reads a here-string or heredoc one.
     """
     for run in command_runs(tokens):
         if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
@@ -2399,14 +2161,10 @@ def evaluated_scripts(tokens):
                 yield " ".join(written)
 
 
-# Commands whose arguments are text and never a command line.
-#
-# An allow-list, and the direction is load-bearing. A name missing from
-# here costs an over-refusal; the converse — listing the wrappers that do
-# execute their arguments — fails open on the first one nobody thought of, and
-# `timeout`, `env`, `nohup`, `xargs`, `sudo`, `command` and `time` all run
-# `git push origin +HEAD:main` perfectly well. A run led by anything not named
-# here keeps reaching the scan.
+# Commands whose arguments are text and never a command line. An allow-list, and
+# the direction is load-bearing: a name missing costs an over-refusal, while
+# listing the wrappers that execute their arguments fails open on the first one
+# nobody thought of (`docs/harness-boundaries.md`, *Git argv guard hook*).
 DATA_ONLY_COMMANDS = {"echo", "printf", ":", "true", "false"}
 
 # A run led by one of these reads or lists the words after it, and cannot run
@@ -2434,13 +2192,9 @@ RUN_SEPARATORS = set(";&|()\n")
 
 def is_boundary(token):
     """Whether `token` ends the command run it appears in.
-
-    A token made entirely of shell punctuation is a boundary whatever it is
-    glued into: `);` is one token, and in
-    `git log -1; (echo ok);git push origin +HEAD:main` the push must not stay in
-    a run led by `echo`. That also settles `<(`: a process substitution is
-    executed before the command it is an argument to, so the `git` inside
-    `echo <(git push origin +HEAD:main)` belongs to no printer's run.
+    A token wholly of shell punctuation is a boundary whatever it is glued into:
+    `);` in `git log -1; (echo ok);git push …`, and `<(` as well, since a
+    process substitution runs before the command it is an argument to.
     """
     return token in SEPARATORS or (
         token != "" and all(char in PUNCTUATION for char in token))
@@ -2462,14 +2216,9 @@ def command_runs(tokens):
 
 def git_segments(tokens):
     """Yield the argv slice of every `git` invocation in a compound command.
-
-    A `git` token is only an invocation where a command can stand:
-    `echo git push origin +HEAD:main` is text, and a guard that refuses honest
-    traffic gets turned off.
-
-    The test is the run's leading word, not where `git` sits inside it, because
-    a wrapper puts the real command in the middle — which is why the scan still
-    covers the whole run.
+    A `git` token is an invocation only where a command can stand, so
+    `echo git push …` is text. The test is the run's leading word, while the scan
+    covers the whole run, as a wrapper puts the real command in the middle.
     """
     for run in command_runs(tokens):
         if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
@@ -2490,11 +2239,8 @@ def after_global_options(segment):
 
 def global_options(segment):
     """`segment`'s leading global options — everything before the subcommand.
-
-    The position is the whole point: `-c` before the subcommand is git's
-    configuration option, and `-c` after `commit` is "reuse this commit's
-    message". Refusing the second would break an ordinary commit, so the two
-    are told apart the way git tells them apart — by where they stand.
+    Position is the point: `-c` before the subcommand is configuration, and after
+    `commit` it is "reuse this message", which refusing would break.
     """
     stripped = after_global_options(segment)
     if not stripped:
@@ -3188,7 +2934,7 @@ def home_target(path, cwd, command, whole=False, removing=False):
             if home_place(parts) is not None or (parts[0] == ".claude" and (
                     (len(parts) > 1 and parts[1] in STANDING_DIRECTORIES)
                     or (len(parts) == 2 and parts[1] in STANDING_FILES)
-                    or (whole and len(parts) == 1))) or (whole and (python_tree(parts, whole) or any(
+                    or (whole and len(parts) == 1))) or (whole and (startup_tree(parts, whole) or any(
                         tuple(parts) == nested[:len(parts)] for nested in HOME_NESTED_FILES))):
                 return "~/" + "/".join(parts)
     return moved_config(path, cwd, whole)
@@ -3225,6 +2971,12 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"the checkout `{above}` into its next build, and no deny reaches above a checkout's root. Hand it to "
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
+    if path is not None and version_selector((path, os.path.realpath(path)), True):
+        return (
+            f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
+            "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
+            "them, and no deny names it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+        )
     named = protected_target(path, whole) if path is not None else None
     if named is None:
         home = home_target(path, cwd, command, whole, removing) if path is not None else None
@@ -3232,8 +2984,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             return None
         return (
             f"{writer} would write `{path}`, which is `{home}`: a key, a shell "
-            "profile, git's or npm's own configuration, what Python starts with, or what `~/.claude` or "
-            "`~/.claude.json` applies to later sessions. No rule judges a shell write there. Use an editing "
+            "profile, git's or npm's own configuration, what Python starts with or picks, what Windows runs at "
+            "sign-in, or what `~/.claude` or `~/.claude.json` applies to later sessions. No rule judges a shell "
+            "write there. Use an editing "
             "tool, where one does, or hand it to the owner "
             "(docs/harness-boundaries.md, *The edit-target guard*)."
         )
@@ -3559,7 +3312,7 @@ def verb_offence(verb, operands, cwd, command, writer):
         names = [None] if sources is None or verb not in TREE_VERBS else (
             landings(word, sources, into, cwd, command))
         if names == [None] and sources and verb in TREE_VERBS:
-            refusal = unknown_landing_offence(word, sources, cwd, command, writer)
+            refusal = unknown_landing_offence(word, sources, cwd, command, writer, into)
             if refusal is not None:
                 return refusal
         for name in names:
@@ -3965,18 +3718,9 @@ TOO_MANY_STANDINGS = (
 
 def offence(command, depth=0, judged=None, reading=False, starts=None):
     """The reason to refuse `command`, or None to allow it.
-
-    `judged` is a verdict cache, and it is what keeps the cost finite. Each
-    reading and each extracted substitution recurses onto a string barely
-    shorter than the one it came from, so a command nesting them multiplies —
-    a short `$( echo ${a:-{z,X}} )` nest runs past the hook timeout, which
-    produces no verdict, which `PreToolUse` treats as non-blocking.
-
-    The cache holds the verdict rather than the visit: remembering only that a
-    string had been seen would return None the second time a refusing string
-    appeared, and lose the refusal. A string reached inside its own evaluation is recorded as None
-    first, so a cycle terminates without inventing a verdict — the outer call
-    is the one that answers.
+    `judged` caches verdicts, not visits, and is what keeps the cost finite; a
+    string reached inside its own evaluation is recorded as None first. Why:
+    `docs/harness-boundaries.md`, *Git argv guard hook*.
     """
     if GRAMMAR is None:
         raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
@@ -4031,13 +3775,10 @@ def _offence(command, depth, judged, reading, starts):
         return TOO_MANY_STANDINGS if len(nested_starts()) > MAX_STANDINGS else None
 
 
-    # An expansion has more than one reading, and the command is safe only if
-    # it is safe under all of them: an empty substitution joins the words
-    # around it, whitespace splits one into several, a default puts its own
-    # text on the line, and a single-element brace range is the text inside it.
-    # Each is what bash does in the shell these commands run in — no positional
-    # parameters, no variables set — so none is the run-time residual
-    # `docs/harness-boundaries.md` names; the dangerous string is in the source.
+    # An expansion has more than one reading and the command is safe only if safe
+    # under all: empty, whitespace, its own default, a one-element brace range.
+    # Each is what bash does in the shell these commands run in, so none is the
+    # run-time residual; the dangerous text is in the source.
     for description, rewrite in (
         ("a command substitution taken as empty", without_substitutions),
         ("an expansion taken as whitespace", splitting_expansions),
@@ -4085,13 +3826,9 @@ def _offence(command, depth, judged, reading, starts):
             if refusal is not None:
                 return f"inside a command substitution: {refusal}"
 
-    # Stripped once, and used by both paths below, because a heredoc body and
-    # a comment are data on every path, not only on the one that parses.
-    #
-    # `strip_redirections` is outermost because a redirection inside a heredoc
-    # body or a comment is not one bash performs. `join_continuations` sits
-    # after `strip_comments` because a backslash at the end of a comment
-    # continues nothing — bash ends a comment at the newline.
+    # Stripped once for both paths: a heredoc body and a comment are data on every
+    # path. Redirections go outermost and continuations after comments, for the
+    # reasons in `docs/harness-boundaries.md`, *Git argv guard hook*.
     performed = performed_text(command)
     resolved = strip_redirections(performed)
 
@@ -4218,12 +3955,9 @@ def _offence(command, depth, judged, reading, starts):
             if element in value_flags:
                 skip = True
                 continue
-            # Git accepts any unambiguous abbreviation of a long option —
-            # `git fetch --upl=<cmd>` runs the command — so the test runs both
-            # ways: the element starting with a forbidden flag, and a forbidden
-            # flag starting with the element. An abbreviation of something
-            # harmless that prefixes one of these is refused too, which is the
-            # direction to be wrong in.
+            # Git accepts any unambiguous abbreviation (`--upl=<cmd>` runs), so the test
+            # runs both ways and an abbreviation of something harmless is refused too;
+            # see `docs/harness-boundaries.md`, *Git argv guard hook*.
             name = element.split("=", 1)[0]
             abbreviation = (name.startswith("--") and len(name) > 2
                             and name not in WHOLE_OPTIONS)
@@ -4260,12 +3994,9 @@ def _offence(command, depth, judged, reading, starts):
     return write_offence(performed, starts)
 
 
-# Every scan here must finish inside the hook's timeout, because a hook that
-# times out is non-blocking. The scanners as a whole grow faster than
-# linearly in the command's length: measured here, 200,000 plain characters
-# took 6 seconds and 1,000,000 took 58, against a default timeout of 60. A
-# command past `LENGTH_BUDGET` is refused before any scan runs, which fails
-# closed where the timeout would fail open.
+# A hook that times out is non-blocking, so a command past `LENGTH_BUDGET` is
+# refused before any scan runs: the scanners grow faster than linearly
+# (`docs/harness-boundaries.md`, *Git argv guard hook*, on cost).
 LENGTH_BUDGET = 100_000
 
 
@@ -4396,14 +4127,10 @@ def main():
             powershell_git(command) if tool == "PowerShell"
             else scan_budget(command) or offence(command))
     except Exception:  # noqa: BLE001 - the direction is the point
-        # A crash is empty stdout, and `PreToolUse` reads empty stdout as
-        # non-blocking, so an uncaught defect here would be a fail-open.
-        #
-        # This differs from the malformed-event case above on purpose: an
-        # unreadable event says nothing about any command, so refusing there
-        # would stop the session for a defect in this file, while a crash
-        # judging this command says this command broke the parser, and
-        # refusing one command is proportionate.
+        # A crash is empty stdout, which `PreToolUse` reads as non-blocking, so it
+        # refuses this command; an unreadable event above says nothing about any
+        # command and is not refused (`docs/harness-boundaries.md`, *Output deny
+        # and shell-expansion residuals*).
         traceback.print_exc(file=sys.stderr)
         reason = (
             "this command crashed the guard that judges it, so nothing about "

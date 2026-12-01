@@ -1,10 +1,7 @@
 """The landing method is one choice, and several places have to agree on it.
 
-The helper that spells the merge and the invocation that reaches it are one
-fact, because a permission rule is a prefix match
-(`docs/harness-boundaries.md`); step 0's predicate and the fenced reads that
-perform it are another. Each test below reads the place rather than the
-outcome, which is what keeps a gate covering the surface it was written for.
+The merge helper and its invocation are one fact, step 0's predicate and its
+fenced reads another; each test reads the place, not the outcome.
 """
 
 import os
@@ -78,9 +75,8 @@ def setUpModule():
 def git(cwd, *args):
     """Run git and return stdout, refusing to continue on a failure.
 
-    `encoding` is named because the default decodes as cp1252 on this host and
-    drops what it cannot map without raising, which would let a comparison
-    below pass on truncated output.
+    `encoding` is named because the default decodes as cp1252 here and drops
+    what it cannot map, so a comparison could pass on truncated output.
     """
     done = subprocess.run(("git",) + args, cwd=str(cwd), check=True, capture_output=True,
                           encoding="utf-8", errors="replace")
@@ -97,9 +93,8 @@ def granted_bash(path):
 def fenced_lines(path):
     """Every line inside a fenced block, which is where a command is run.
 
-    Prose naming a command argues about it; only a fenced line instructs a run,
-    and the grant binds the second. A leading `>` is stripped because a fence
-    inside a blockquote is still a fence, and step 0's residual callout is one.
+    Prose naming a command argues about it; only a fenced line instructs a run.
+    A leading `>` is stripped: a fence inside a blockquote is still a fence.
     """
     inside, out = False, []
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -249,8 +244,7 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
 
     A refusal is asserted by its message and by the merge never being reached,
     because an exit code alone stays red when the guard is deleted and the
-    script fails for another reason.
-    """
+    script fails for another reason."""
 
     OID = "a" * 40
     OTHER = "b" * 40
@@ -423,11 +417,8 @@ class TheStepZeroReadsAreTheOnesTheProseArgues(unittest.TestCase):
 class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
     """A landed branch must read finished, and later work must not.
 
-    The repositories are built rather than described, because the claim is
-    about what git answers and not about what the flags are documented to mean.
-    The rows are what `pr-for-branch.sh` publishes, recorded at the push the
-    pull request merged, which is when GitHub records them. `finished` is a
-    model of the prose, and the class above pins the prose it models.
+    The repositories are built, since the claim is about what git answers;
+    the rows are those `pr-for-branch.sh` publishes at the merged push.
     """
 
     def setUp(self):
@@ -479,9 +470,8 @@ class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
     def land_by_rebase(self, branch):
         """What GitHub's rebase method does: replay onto a moved base, no merges.
 
-        `main` gains a commit first, and it has to: replaying a commit onto the
-        parent it already had reproduces it byte for byte, so git hands back
-        the SHA it started with and nothing was rebased.
+        `main` gains a commit first: replaying onto the parent a commit already
+        had reproduces its SHA, so nothing would be rebased.
         """
         git(self.work, "checkout", "main")
         self.commit(f"meanwhile-{branch.replace('/', '-')}.txt", "another branch landed first",

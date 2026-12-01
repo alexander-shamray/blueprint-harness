@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import ctypes
 import hashlib
@@ -1494,6 +1495,27 @@ class DayTests(unittest.TestCase):
         self.assertEqual("In progress", self.row(1681).section)
         self.assertGreater(len(calls), 2)
 
+    def test_a_start_that_loses_the_race_keeps_the_winners_saved_row(self):
+        # Two branches start one issue at once: the other session's start lands between this one's read and its
+        # compare, so this one starts again from the fresh list and is refused there.
+        real, calls = db._read, []
+
+        def read(path):
+            text = real(path)
+            if Path(path) == self.path:
+                calls.append(path)
+                if len(calls) == 1:
+                    self.assertEqual(0, self.start(1681, "fix/other")[0])
+            return text
+        with mock.patch.object(db, "_read", read):
+            code, out = self.start(1681)
+        self.assertEqual(2, code)
+        self.assertIn("already in progress", out)
+        self.assertIn("`fix/other`", self.row(1681).line)
+        self.assertTrue((self.saved / "1681.md").is_file())
+        self.assertEqual(0, self.cli("back", "1681")[0])
+        self.assertEqual(FIXTURE, self.read())
+
     def test_a_list_that_never_holds_still_is_not_written(self):
         real, count = db._read, [0]
 
@@ -1540,11 +1562,19 @@ class DayTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             db.main(["tasks", "start", "1681", "--branch", "b", "--worktree", "w", "--tasks", str(self.path)])
 
-    def test_a_saved_row_that_cannot_be_kept_is_a_refusal_and_writes_nothing(self):
+    def test_a_saved_rows_directory_that_cannot_be_made_is_a_refusal_and_writes_nothing(self):
         self.saved.write_text("not a directory", encoding="utf-8")
         code, out = self.start(1681)
         self.assertEqual((2, FIXTURE), (code, self.read()))
         self.assertIn("could not make", out)
+
+    def test_a_saved_row_that_cannot_be_written_after_the_start_landed_says_so(self):
+        # The row is saved after the list is replaced, so a write that fails then leaves the start in place.
+        (self.saved / "1681.md").mkdir(parents=True)
+        code, out = self.start(1681)
+        self.assertEqual(2, code)
+        self.assertIn("was not kept", out)
+        self.assertEqual("In progress", self.row(1681).section)
 
     def test_a_crlf_list_stays_crlf(self):
         self.write(FIXTURE.replace("\n", "\r\n"))
@@ -1567,6 +1597,14 @@ def every_fixture_issue(**changes):
     found[1677] = issue(1677, "Record k6 timings", "OPEN", "bug", "paused")
     found.update({int(k.lstrip("n")): v for k, v in changes.items()})
     return found
+
+
+def run_actions():
+    """The `tasks` actions the parser main() parses with takes `--run` on, read from the parser built."""
+    def commands(parser):
+        return next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
+    tasks = commands(db._parser())["tasks"]
+    return {name for name, action in commands(tasks).items() if "--run" in action._option_string_actions}
 
 
 class EventTests(unittest.TestCase):
@@ -1829,8 +1867,12 @@ class EventTests(unittest.TestCase):
         run = self.dir / "artifacts" / "dispatch" / RUN
         run.mkdir(parents=True)
         (run / "state.json").write_text("{}", encoding="utf-8")
+        # Every action the built parser gives --run, so one added later fails here until its case is written.
+        given = {"move": ("S1",), "back": ("S1",), "done": ("S1",), "place": ("1", "S3", "1700"),
+                 "rewrite": ("--from", "x")}
+        self.assertEqual(run_actions(), set(given))
         with mock.patch.dict(os.environ, {db.DISPATCHED: ""}):
-            for args in (("back", "S1"), ("done", "S1"), ("place", "1", "S3", "1700"), ("rewrite", "--from", "x")):
+            for args in ((action, *given[action]) for action in sorted(given)):
                 with self.subTest(args=args):
                     err = io.StringIO()
                     with contextlib.redirect_stderr(err):

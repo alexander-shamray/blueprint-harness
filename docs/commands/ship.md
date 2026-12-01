@@ -1077,8 +1077,11 @@ its stop: where two workflows are red, answering one does not license landing
 over the other. It is keyed on the argument rather than on a `Reverts:` trailer
 because a fix forward, such as an external drift no revert undoes, carries none.
 A resumed run that drops the argument stops, and is resumed with it. A
-dispatched run's leading tag is not that argument, so it stops too: which of a
-red `main`'s answers lands first is the owner's.
+dispatched run whose leading tag holds that number and no other is that
+argument too: `/dispatch` launches a group on a red `main` only when the one
+open issue is all it holds, so its tag is the issue's own number given by the
+code that chose it, and no row beside it lands under the exemption
+(`docs/commands/dispatch.md`, *A red main*). Any other dispatched run stops.
 
 **`MERGEABLE` is GitHub's answer about a merge commit, and the step below asks
 for a rebase**, which replays each commit and can conflict where merging the

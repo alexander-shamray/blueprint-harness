@@ -74,6 +74,13 @@ WRAPPERS = {
 SHELLS = {"bash", "sh", "bash.exe", "sh.exe"}
 # Stands for a heredoc body in the line `prepared` returns: a NUL, which no bash command line can carry.
 BODY = "\x00"
+# Stands for an unquoted `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`: the `$` keeps an
+# operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number. Numbered
+# across every line judged, so one carried into a shell's line names nothing there.
+SUBSTITUTION = re.compile("\\$\x00S(\\d+)\x00")
+LIFTED = itertools.count()
+# How deep substitutions nest before the rest is read as a subshell that ends the word, as before they were lifted.
+LIFT_DEPTH = 16
 # Bash's long options, which it reads before any cluster with one dash or two, and those that take the next word as
 # their value; a short option's value is the next word for each `o` and `O` in its cluster.
 SHELL_LONG = {"debug", "debugger", "dump-po-strings", "dump-strings", "help", "login", "noediting", "noprofile", "norc",
@@ -108,12 +115,44 @@ GIT_TIMEOUT = 5
 MAX_PLACES = 16
 
 
-def prepared(command):
+def substitution_end(command, index):
+    """Just past the `)` closing the `(` at `index`, quotes, escapes and comments skipped; `None` where the scan cannot
+    close it, or meets a `<<`, whose body is read by line and so left to `prepared`."""
+    depth, quote, close = 0, None, index
+    while close < len(command):
+        character = command[close]
+        if quote == "'":
+            quote = None if character == "'" else quote
+        elif character == "\\":
+            close += 1
+        elif quote == '"':
+            quote = None if character == '"' else quote
+        elif character in "'\"":
+            quote = character
+        elif command.startswith("<<", close):
+            return None
+        elif character == "#" and command[close - 1] in " \t\n;&|()":
+            # A comment, as bash reads one inside a substitution: a quote or a paren in it is text.
+            close = command.find("\n", close)
+            if close < 0:
+                return None
+            continue
+        elif character == "(":
+            depth += 1
+        elif character == ")":
+            depth -= 1
+            if depth == 0:
+                return close + 1
+        close += 1
+    return None
+
+
+def prepared(command, substitutions=None):
     """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies.
 
     Each body is lifted out of the line and its opener replaced by `<< <BODY><n>`, so the body is never read as
-    commands and a shell reading it can still be handed it.
-    """
+    commands and a shell reading it can still be handed it. Each unquoted `$(…)` outside arithmetic goes, by number,
+    into `substitutions` where one is given, leaving `SUBSTITUTION`'s placeholder whole in its word."""
     out = []
     bodies = []
     pending = []
@@ -145,6 +184,14 @@ def prepared(command):
         elif character == "#" and word_start:
             while index < len(command) and command[index] != "\n":
                 index += 1
+            continue
+        elif (substitutions is not None and not arithmetic and command.startswith("$(", index)
+              and not command.startswith("$((", index) and (end := substitution_end(command, index + 1)) is not None):
+            number = next(LIFTED)
+            substitutions[number] = command[index + 2:end - 1]
+            out.append(f"$\x00S{number}\x00")
+            index = end
+            word_start = False
             continue
         elif command.startswith("((", index) or (arithmetic and command.startswith("))", index)):
             # A `<<` inside `$(( ))` or `(( ))` is a shift, whatever word follows it.
@@ -211,11 +258,15 @@ class Segment:
         self.moved = False
         # What a heredoc or a here-string feeds it, which a shell reading its input runs as a command line.
         self.stdin = None
+        # The command lines of the substitutions lifted out of its words, which bash runs before it, each in a
+        # subshell of its own.
+        self.substitutions = []
 
 
-def segments(command):
+def segments(command, lifting=True):
     """The command's simple commands as `Segment`s, or `None` where `shlex` cannot read it."""
-    text, bodies = prepared(command)
+    lifted = {} if lifting else None
+    text, bodies = prepared(command, lifted)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=PUNCTUATION)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -233,6 +284,9 @@ def segments(command):
     defining, previous = False, None
     for token, previous in zip(tokens, [previous, *tokens]):
         current = found[-1]
+        # A number this line did not lift, as one a shell's line carries from the line that handed it over, is a word.
+        current.substitutions += [lifted[int(number)] for number in SUBSTITUTION.findall(token)
+                                  if lifted and int(number) in lifted]
         if redirection is not None:
             # The word after a redirection is its file, a heredoc's body or a here-string's text.
             if redirection == "<<" and token.startswith(BODY) and token[len(BODY):].isdigit():
@@ -276,7 +330,8 @@ def segments(command):
             if rest.strip("\n") in ("&&", "||"):
                 following.joined = rest.strip("\n")
             found.append(following)
-    return lists([segment for segment in found if segment.words])
+    # A redirection alone, as `> $(…)`, holds no word but still runs its substitution.
+    return lists([segment for segment in found if segment.words or segment.substitutions])
 
 
 # The reserved words that open and close a compound command, read as a segment's first word.
@@ -314,7 +369,7 @@ def lists(found):
             # body is a command of another kind, as `f() ( true )`, has had its body, and carries nothing.
             carried = defining and "\n" in (segment.ended or "")
         segment.guarded = guarded
-        if segment.words[0] in CLOSERS and frames:
+        if segment.words[:1] and segment.words[0] in CLOSERS and frames:
             start, guarded = frames.pop()
         # `&&`, `|&` and a `case` clause's `;&` or `;;&` background nothing, and a list goes on past a newline after
         # `&&`, `||` or a pipe.
@@ -348,7 +403,8 @@ def command_word(words):
     index = 0
     while index < len(words):
         word = words[index]
-        if ASSIGNMENT.match(word) or word in PREFIXES:
+        # A lifted substitution may expand to nothing, as in `env $(cat .env) sed …`.
+        if ASSIGNMENT.match(word) or word in PREFIXES or SUBSTITUTION.fullmatch(word):
             index += 1
         elif word in WRAPPERS:
             index += 1
@@ -758,9 +814,10 @@ def places(found):
     return tuple(dict.fromkeys(found))[:MAX_PLACES]
 
 
-def judge(command, cwd, git, checked, depth):
-    """The refusal for one command line run from `cwd`, or `None`; `checked` counts the files read across calls."""
-    found = segments(command)
+def judge(command, cwd, git, checked, depth, nested=0):
+    """The refusal for one command line run from `cwd`, or `None`; `checked` counts the files read across calls, and
+    `nested` the substitutions this line sits inside."""
+    found = segments(command, nested < LIFT_DEPTH)
     if found is None:
         return None
     # The directories each subshell may stand in, `None` among them for one that cannot be placed. One opened here
@@ -778,11 +835,18 @@ def judge(command, cwd, git, checked, depth):
             directories[scope] = directories[parent]
             stacks[scope] = None if stacks[parent] is None else list(stacks[parent])
         here = directories[scope]
+        # Each substitution runs from where its command stands, before it, and its `cd` moves nothing after it.
+        for line in segment.substitutions:
+            for place in here:
+                reason = judge(line, place, git, checked, depth, nested + 1)
+                if reason:
+                    return reason
         words = segment.words
         start = command_word(words)
         if start >= len(words):
             continue
-        name = words[start]
+        # A substitution glued before the name may print nothing, as `$(true)sed` runs sed.
+        name = re.sub(f"^(?:{SUBSTITUTION.pattern})+", "", words[start])
         arguments = words[start + 1:]
         if name in ("cd", "pushd", "popd"):
             # A pipeline stage's or a backgrounded `cd` moves nothing after it. Only a plain `cd <dir>` or

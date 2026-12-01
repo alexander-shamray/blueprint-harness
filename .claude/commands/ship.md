@@ -615,8 +615,9 @@ target*)
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3
      names each one and is the CI-not-green stop, unless this run was started
-     as `/ship #<n>` for the one issue it names: its revert or fix is what
-     turns `main` green. 2 is the read failing, and stops too. (why:
+     for the one issue it names, as `/ship #<n>` or under `--dispatched` with
+     `<n>` its leading tag's only number: its revert or fix is what turns
+     `main` green. 2 is the read failing, and stops too. (why:
      docs/commands/ship.md, *Step 6: the gates*)
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal

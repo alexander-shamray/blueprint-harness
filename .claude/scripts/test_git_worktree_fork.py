@@ -12,7 +12,9 @@ from pathlib import Path
 
 from review_helpers import (
     SCRIPTS,
+    bash_path,
     code_lines,
+    interpreter_stand_ins,
     setUpModule,
     temp_root,
     run_bash,
@@ -155,6 +157,34 @@ class ForkShape(unittest.TestCase):
         self.assertEqual(0, linked.returncode, "git checked the link out as a file")
         self.assertNotEqual(0, run_bash('[ -e "$R/outside.json" ]', R=root).returncode,
                             "the approval was written through the link")
+
+    def fork_with(self, root, **stand_ins):
+        shim = Path(root) / "shim"
+        shim.mkdir()
+        log = interpreter_stand_ins(shim, **stand_ins)
+        return log, run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$FORK" .claude/worktrees/probe feat/probe',
+                             WHERE=f"{root}/checkout", FORK=str(FORK), SHIM=bash_path(shim))
+
+    def test_the_approval_is_copied_under_the_python_the_shared_rule_chooses(self):
+        # A `py` with no 3.12 copied nothing under a blind `py -3.12`,
+        # nor did a 3.13 `python3` beside a `py` that runs none.
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
+            with self.subTest(chosen=chosen):
+                root = self.fixture()
+                self.local_settings(root, json.dumps({"enabledMcpjsonServers": ["codebase-index"]}))
+                log, result = self.fork_with(root, **stand_ins)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn("MCP approval", result.stderr)
+                self.assertTrue(log.read_text(encoding="utf-8").startswith(f"{chosen} -I - "))
+
+    def test_no_python_on_the_floor_still_forks_and_says_what_it_skipped(self):
+        root = self.fixture()
+        self.local_settings(root, json.dumps({"enabledMcpjsonServers": ["codebase-index"]}))
+        log, result = self.fork_with(root, py={"-3": (3, 11, 0)}, python3=(3, 11, 0), python=(3, 10, 0))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("no Python 3.12 or newer to copy the MCP approval", result.stderr)
+        self.assertNotEqual(0, self.probe_settings(root).returncode)
+        self.assertFalse(log.exists(), "an interpreter below the floor ran")
 
     def test_a_checkout_approving_nothing_gives_the_worktree_no_settings(self):
         root = self.fixture()
@@ -385,12 +415,18 @@ class NeitherCreatorShadowsAPackedBranch(unittest.TestCase):
         # A `grep -q` on a pipe under `pipefail` reads as "absent" once the list outgrows the pipe's buffer, as it
         # stops at its match and the writer dies of SIGPIPE, so the probe sorts first among heads that fill several.
         root = self.packed()
-        lines = "".join(f"create refs/heads/zz/filler-{n:04d}-{'x' * 80} HEAD\n" for n in range(3000))
-        Path(root, "heads.txt").write_text(lines, encoding="utf-8", newline="\n")
-        made = run_bash('cd "$C" && git update-ref --stdin < "$L" && git pack-refs --all',
-                        C=f"{root}/checkout", L=f"{root}/heads.txt")
-        self.assertEqual(0, made.returncode, made.stderr)
+        # Written into packed-refs, sorted as its header promises, rather than made loose and packed: that is 3000
+        # files written and removed, most of this case's time on Windows.
+        head = run_bash('git -C "$C" rev-parse HEAD', C=f"{root}/checkout").stdout.strip()
+        packed = Path(root, "checkout", ".git", "packed-refs")
+        header, *lines = packed.read_text(encoding="utf-8").splitlines(keepends=True)
+        self.assertTrue(header.startswith("# pack-refs with:") and " sorted" in header, header)
+        lines += [f"{head} refs/heads/zz/filler-{n:04d}-{'x' * 80}\n" for n in range(3000)]
+        packed.write_text(header + "".join(sorted(lines, key=lambda line: line.split(" ", 1)[1])), encoding="utf-8",
+                          newline="\n")
         before = self.refs(root)
+        self.assertEqual(3000, sum(line.startswith("refs/heads/zz/filler-") for line in before.splitlines()),
+                         "git does not read the heads written into packed-refs")
         result = run_bash('cd "$C" && bash "$H" Feat/Probe HEAD', C=f"{root}/checkout", H=str(self.CREATE))
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertIn("branch already exists", result.stderr)
