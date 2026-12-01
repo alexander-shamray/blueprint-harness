@@ -794,7 +794,7 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
         raise Refusal(f"{gid} is not launched: {NOT_OWNERS}: {', '.join(held_rows)}")
     # A resumed night launches a group an earlier `wake` named before `main` turned red, and its executor would spend
     # its session to stop at `/ship` step 6 on that issue; so the read is made here again, as `sync-launch` makes it.
-    # The group that holds the one open issue is the exception, as its executor's step 6 is.
+    # A group whose only issue is the one open is the exception, as its executor's step 6 is.
     red = red_source()
     if red and not answers_red(group, red):
         raise Refusal(f"{gid} is not launched: {'; '.join(red)}")
@@ -2049,8 +2049,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed)
     if chosen:
-        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for the
-        # group that holds it, which is then the one thing this wake may launch.
+        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a
+        # group whose only issue it is, which is then the one thing this wake may launch.
         red = red_source()
         if red:
             fixes = [g for g in candidates if answers_red(g, red)]
