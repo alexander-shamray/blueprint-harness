@@ -483,7 +483,7 @@ def version_selector(places, shell=False):
     return False
 
 
-def unknown_landing_offence(word, sources, cwd, command, writer):
+def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     """The reason to refuse `sources` landing under names not known in a directory above a checkout, or `None`.
 
     Each is asked as `build_named` asks a name; an expansion, `.`, `..` or a word not read can be any name.
@@ -491,10 +491,13 @@ def unknown_landing_offence(word, sources, cwd, command, writer):
     path = written_path(word, cwd, command)
     if path is None or elsewhere(path):
         return None
-    # A dot-led glob or brace can land a version file in any directory, which `version_selector` reads as bash does.
-    for source in sources:
-        last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
-        if last not in ("", ".", "..") and version_selector((last,), True):
+    # A dot-led glob or brace can land a version file in any directory, which `version_selector` reads as bash does;
+    # into a file, only the destination's own name lands, which `destination_offence` judges.
+    directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
+    for source in sources if directory else ():
+        spelled = (target_literal(source) or "").rstrip("/\\")
+        last = re.split(r"[\\/]", spelled)[-1]
+        if any(mark in spelled for mark in "*?[{") and version_selector((last,), True):
             return (
                 f"{writer} would put `{source}` in `{path}` under a name that may be a version file such as "
                 "`.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
@@ -3651,7 +3654,7 @@ def verb_offence(verb, operands, cwd, command, writer):
         names = [None] if sources is None or verb not in TREE_VERBS else (
             landings(word, sources, into, cwd, command))
         if names == [None] and sources and verb in TREE_VERBS:
-            refusal = unknown_landing_offence(word, sources, cwd, command, writer)
+            refusal = unknown_landing_offence(word, sources, cwd, command, writer, into)
             if refusal is not None:
                 return refusal
         for name in names:
