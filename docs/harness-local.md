@@ -34,7 +34,19 @@ runs no locality read.
 
 ## Residuals
 
-None beyond `docs/harness-boundaries.md`'s own.
+Beyond `docs/harness-boundaries.md`'s own, one:
+
+- **The action pins move by hand.** The workflows under
+  `.github/workflows/` and `payload/.github/workflows/gates.yml` name
+  `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
+  by commit SHA, the tag in a trailing comment (#715), and no Dependabot or
+  Renovate config moves them: a `/` entry would edit the rendered root
+  `gates.yml`, which the drift gate refuses, and a `/payload` entry did not
+  reach `payload/.github/workflows/`. They are moved at each security sweep
+  of this repository, and whenever an advisory names one of the three
+  actions, by one pull request that moves every copy of a pin but the
+  rendered root `gates.yml`, which the next sync renders from the payload's
+  (#724).
 
 ## Review examples
 
