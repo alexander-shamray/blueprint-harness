@@ -2975,8 +2975,9 @@ removes the worktree with `git-worktree-remove.sh`.
 
 **An issue is a work order only from the repository owner, or from one of its
 own workflows under an admitted title.** The repositories are public, so anyone
-can open an issue, and a row the night launches merges with nobody watching. `dispatch_board.py` takes `gh-issue-owned.sh`'s numbers in
-code, never from the session: `board`, `wake` and `report` hold back a row whose
+can open an issue, and a row the night launches merges with nobody watching.
+`dispatch_board.py` takes `gh-issue-owned.sh`'s numbers in code, never from the
+session: `board`, `wake` and `report` hold back a row whose
 issue is not among them, `launch` refuses one, `--berserk` lifts neither, and a
 failed read refuses rather than reading as empty. The test is authorship, as
 `gh-issue-suppresses.sh`'s is, and not a label: a label stays on an issue its
