@@ -1,11 +1,10 @@
 name: Rulesets
 
-# Reads back every repository's `main` ruleset and compares it with
-# `rulesets/main.json` (`README.md`, *Changes*). On a pull request it proves the
-# data the branch carries is what is live; on main and daily it catches a
-# ruleset changed by hand, and a red scheduled run files an issue.
-# No path filter: this is a required check, and a required check that skips
-# some pull requests leaves them waiting forever.
+# Compares every repository's live `main` ruleset with `rulesets/main.json`
+# (`README.md`, *Changes*): on a pull request, that the branch's data is live;
+# on main and daily, that nobody changed a ruleset by hand, a red scheduled run
+# filing an issue. No path filter: a required check that skips some pull
+# requests leaves them waiting forever.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
