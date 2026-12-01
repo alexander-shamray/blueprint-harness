@@ -540,9 +540,12 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     # Into a directory each source lands under its own name, a dot-led glob or brace under any, which `version_selector`
     # reads as bash does; into a file, only the destination's own name lands, which `destination_offence` judges.
     directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
+    # A source glob is listed too, so a `*` that matches a staged `mise.toml` lands it under that name.
     for source in sources if directory else ():
         last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
-        if last not in ("", ".", "..") and version_selector((os.path.join(path, last),), True):
+        if last not in ("", ".", "..") and (version_selector((os.path.join(path, last),), True) or any(
+                version_selector((os.path.join(path, os.path.basename(os.path.normpath(place))),))
+                for place in expanded_places(written_path(source, cwd, command)))):
             return (
                 f"{writer} would put `{source}` in `{path}` under a name that may be a version file or mise config "
                 "such as `.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
@@ -586,16 +589,45 @@ def brace_alternatives(text):
     return done
 
 
-def source_trees(source, cwd, command):
-    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would."""
-    path = written_path(source, cwd, command)
+# A bracket holding a POSIX class, `[[:alpha:]]`, which `fnmatch` cannot read: listed as `?`, which matches more.
+POSIX_BRACKET = re.compile(r"\[[^\]]*\[[:=.][^\]]*[:=.]\][^\]]*\]")
+# A glob is listed to this many names, past which the rest are admitted unread.
+EXPANDED_NAMES = 20000
+
+
+def expanded_places(path):
+    """The places absolute shell-spelled `path` names, as bash expands it: each comma brace's words, each glob's matches.
+
+    A glob is listed on disk, so a lead that begins no selector's name, a bare `*`, is asked of each name it matches
+    rather than of the pattern; one that matches nothing stays the literal word bash leaves, and a share is not listed.
+    """
     if path is None or elsewhere(path):
         return []
     found = []
     for word in brace_alternatives(path):
-        places = glob.glob(word.replace("[^", "[!")) if any(mark in word for mark in "*?[") else [word]
-        found.extend(place for place in places if not elsewhere(place) and os.path.isdir(place))
+        if not any(mark in word for mark in "*?["):
+            found.append(word)
+            continue
+        for place in glob.iglob(POSIX_BRACKET.sub("?", word).replace("[^", "[!")):
+            if len(found) >= EXPANDED_NAMES:
+                return found
+            if not elsewhere(place):
+                found.append(place)
     return found
+
+
+def expanded_selector(path):
+    """The first place shell-spelled `path` expands to on disk that `version_selector` refuses by its literal name.
+
+    Only a link is resolved, so a directory of `EXPANDED_NAMES` costs one listing rather than as many path walks.
+    """
+    return next((place for place in expanded_places(path) if version_selector((place,)) or (
+        os.path.islink(place) and version_selector((os.path.realpath(place),)))), None)
+
+
+def source_trees(source, cwd, command):
+    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would."""
+    return [place for place in expanded_places(written_path(source, cwd, command)) if os.path.isdir(place)]
 
 
 def tree_selector(top, landed, budget):
@@ -3119,7 +3151,8 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"the checkout `{above}` into its next build, and no deny reaches above a checkout's root. Hand it to "
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
-    if path is not None and version_selector((path, os.path.realpath(path)), True):
+    # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches.
+    if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(path)):
         return (
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "

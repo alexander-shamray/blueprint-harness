@@ -3877,11 +3877,29 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
-        # A bare `*` is not asked of a name with no leading dot, or every directory glob would be refused.
+        # A bare `*` is not asked as a pattern, or every directory glob would be refused; nothing here matches mise's.
         self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
                       "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
                       "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
                       "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
+
+    def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
+        # A bare `*` is listed on disk, so a staged `mise.toml` it matches lands under that name and is refused.
+        for relative in (("stage", "mise.toml"), ("stage", "notes.md"), ("clean", "notes.md"),
+                         ("tooled", "mise", "config.toml"), ("held", "mise.toml")):
+            os.makedirs(os.path.join(self.root, *relative[:-1]), exist_ok=True)
+            with open(os.path.join(self.root, *relative), "w", encoding="utf-8") as handle:
+                handle.write("[tools]\n")
+        hook = self.hook_denying()
+        for command in ("cp stage/* notes/", "cp stage/*.toml notes/", "mv stage/?ise.toml notes/",
+                        "cp stage/[[:alpha:]]ise.toml notes/", "cp stage/{x,m}ise.toml notes/",
+                        "cp -t notes/ stage/*", "echo x > held/*.toml", "echo x | tee held/*",
+                        "echo x > tooled/*/config.toml", "sed -i s/a/b/ held/*"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=hook))
+        # A glob matching no selector, or nothing at all, is admitted as before.
+        self.admitted("cp clean/* notes/", "cp stage/*.md notes/", "echo x > clean/*.md", "cp nowhere/* notes/",
+                      "echo x > nowhere/*.toml", "cp stage/* /tmp/one.toml", hook=hook)
 
     def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
