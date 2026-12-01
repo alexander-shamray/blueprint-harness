@@ -463,23 +463,54 @@ def build_ancestor(places, roots, shell=False):
 
 
 # pyenv, uv, asdf and mise read the nearest of these from the working directory up, and it picks the install a shim
-# starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it.
+# starts, the guards' own among them: refused by name wherever it is written. Folded; both guards read it. mise's
+# config is read the same way, its `[tools]` picking the Python and its `[env]` and hooks what that process runs with:
+# the names are mise's and its `MISE_ENV` forms', and `.mise/` and `.config/mise/` are refused whole.
 VERSION_SELECTOR_FILES = frozenset({".python-version", ".python-versions", ".tool-versions"})
+MISE_CONFIG_FILES = frozenset({"mise.toml", "mise.local.toml", ".mise.toml", ".mise.local.toml",
+                               ".rtx.toml", ".rtx.local.toml"})
+MISE_CONFIG_SHAPE = re.compile(r"\.?(?:mise|rtx)(?:\..+)?\.toml")
+MISE_TREE_CONFIG = re.compile(r"config(?:\..+)?\.toml")
+GLOB_MARK = re.compile(r"[*?\[{`]")
+
+
+def may_name(form, names, shell):
+    """Whether folded name component `form` is one of `names`, or, read as bash expands it, may be one.
+
+    A glob is asked only where the literal text before its first mark could begin one of `names`, so a bare `*`, which
+    would refuse every write a directory glob makes, is not; a brace or a class after that text is any name.
+    """
+    if form in names:
+        return True
+    mark = GLOB_MARK.search(form) if shell else None
+    if mark is None or not mark.start() or not any(name.startswith(form[:mark.start()]) for name in names):
+        return False
+    return any(sign in form for sign in ("{", "[:", "[=", "[.", "`")) or any(
+        fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in names)
 
 
 def version_selector(places, shell=False):
     """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
 
-    A `:` stream and trailing dots and spaces are dropped, as Windows opens the name; bash matches a leading `.` only
-    with a `.`, so a `*` in a directory is not asked, and a brace or a class after one is any name.
+    A `:` stream and trailing dots and spaces are dropped from each component, as Windows opens the name; bash
+    matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
     """
     for place in places:
-        last = os.path.basename(folded_place(place)) if place else ""
-        for form in (last, last.split(":")[0].rstrip(". ")):
-            if form in VERSION_SELECTOR_FILES or (shell and form.startswith(".") and (
-                    any(mark in form for mark in ("{", "[:", "[=", "[.", "`")) or any(
-                        fnmatch.fnmatchcase(name, form.replace("[^", "[!")) for name in VERSION_SELECTOR_FILES))):
+        parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else [""]
+        forms = [{part, part.split(":")[0].rstrip(". ")} for part in parts]
+        for form in forms[-1]:
+            if form in VERSION_SELECTOR_FILES or MISE_CONFIG_SHAPE.fullmatch(form) or may_name(
+                    form, VERSION_SELECTOR_FILES | MISE_CONFIG_FILES, shell):
                 return True
+            if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_name(
+                    form, {"config.toml", "config.local.toml"}, shell)) and any(
+                        may_name(parent, {"mise"}, shell) for parent in forms[-2]):
+                return True
+        for index, components in enumerate(forms):
+            for form in components:
+                if may_name(form, {".mise"}, shell) or index and may_name(form, {"mise"}, shell) and any(
+                        may_name(parent, {".config"}, shell) for parent in forms[index - 1]):
+                    return True
     return False
 
 
@@ -496,10 +527,10 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
     for source in sources if directory else ():
         last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
-        if last not in ("", ".", "..") and version_selector((last,), True):
+        if last not in ("", ".", "..") and version_selector((os.path.join(path, last),), True):
             return (
-                f"{writer} would put `{source}` in `{path}` under a name that may be a version file such as "
-                "`.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
+                f"{writer} would put `{source}` in `{path}` under a name that may be a version file or mise config "
+                "such as `.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
                 "the guards' own among them. Name each file, or hand it to the owner "
                 "(docs/harness-boundaries.md, *The edit-target guard*)."
             )
@@ -3314,9 +3345,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
         )
     if path is not None and version_selector((path, os.path.realpath(path)), True):
         return (
-            f"{writer} would write `{path}`, a version file such as `.python-version`, which picks the Python that "
-            "pyenv, uv, asdf or mise start from its directory down, the guards' own among them, and no deny names "
-            "it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+            f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
+            "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
+            "them, and no deny names it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     named = protected_target(path, whole) if path is not None else None
     if named is None:

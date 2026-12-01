@@ -1386,6 +1386,34 @@ class AVersionFilePicksNoPythonForTheGuards(GuardCase):
             with self.subTest(target=target):
                 self.assertAdmitted(target, tool="Write")
 
+    def test_mise_config_is_refused_wherever_it_is_written(self):
+        # mise reads its config from the working directory up: `[tools]` picks the Python, `[env]` what it runs with.
+        for target in (os.path.join(self.root, "mise.toml"),
+                       os.path.join(self.root, "docs", "mise.local.toml"),
+                       os.path.join(self.outside, ".mise.toml"),
+                       os.path.join(self.outside, ".MISE.LOCAL.TOML"),
+                       os.path.join(self.root, ".rtx.toml"),
+                       os.path.join(self.root, ".rtx.local.toml"),
+                       os.path.join(self.root, "mise.dev.toml"),
+                       os.path.join(self.root, "mise.toml::$DATA"),
+                       os.path.join(self.root, "mise.toml. "),
+                       os.path.join(self.root, ".config", "mise.toml"),
+                       os.path.join(self.root, ".config", "mise", "config.toml"),
+                       os.path.join(self.root, ".config", "mise", "conf.d", "python.toml"),
+                       os.path.join(self.root, ".config", "mise. ", "config.toml"),
+                       os.path.join(self.root, ".mise", "config.toml"),
+                       os.path.join(self.root, ".mise", "config.local.toml"),
+                       os.path.join(self.root, "mise", "config.toml")):
+            with self.subTest(target=target):
+                self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
+        for target in (os.path.join(self.root, "mise.md"),
+                       os.path.join(self.root, "mise-notes.toml"),
+                       os.path.join(self.root, "config.toml"),
+                       os.path.join(self.root, "docs", "mise", "readme.md"),
+                       os.path.join(self.root, ".config", "other.toml")):
+            with self.subTest(target=target):
+                self.assertAdmitted(target, tool="Write")
+
 
 class WhatThisGuardIsNotTheSubjectOf(GuardCase):
     """The residuals, written as passing cases so nobody assumes they closed."""
