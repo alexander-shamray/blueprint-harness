@@ -73,9 +73,10 @@ refuse() {
 }
 
 # The shape check stays though this script made the path: it is the contract
-# git-worktree-drop.sh depends on. The direct-child test and the basename match
-# are apart because a bash `case` does no pathname expansion, so `?` matches
-# `/` (`docs/harness-boundaries.md`, *Normalisation, residuals and the sweeps*).
+# git-worktree-drop.sh depends on (`docs/harness-boundaries.md`,
+# *Normalisation, residuals and the sweeps*). The direct-child test and the
+# basename match are apart because a bash `case` does no pathname expansion,
+# so `?` matches `/`.
 [ "$(dirname "$resolved")" = "$tmproot" ] ||
   refuse "not a direct child of the temp root: $resolved" 2
 case "$(basename "$resolved")" in
