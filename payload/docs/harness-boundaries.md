@@ -3243,7 +3243,8 @@ the fix is not filed again. The three ways to close it each fail here: a
 required workflow taken from `main`, a ruleset `workflows` rule, is offered
 to organisation repositories only; a CODEOWNERS review required on
 `.github/workflows/**` and the gate trees asks the owner, who opens every
-pull request, for a review GitHub never lets an author give; and verdicts
+pull request that edits them but Dependabot's action-pin bumps, for a
+review GitHub never lets an author give; and verdicts
 posted from a `pull_request_target` or `workflow_run` workflow are a
 redesign that runs judges beside a token and a pull request's refs. What
 bounds a branch that sets out to rewrite a gate is the owner's review of
