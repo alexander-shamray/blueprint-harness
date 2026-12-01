@@ -454,15 +454,17 @@ process holds.
 ## A red main
 
 An open `main is red` issue stops every dispatched executor at `/ship` step 6,
-whatever its own checks read, and a run's leading tag is not the argument that
-exempts the run answering it (`docs/commands/ship.md`, *Step 6: the gates*). A
+whatever its own checks read, but for the run answering it: one whose leading
+tag holds the issue's number (`docs/commands/ship.md`, *Step 6: the gates*). A
 group launched beside one spends its session and goes back. On
 blueprint-backend's run 20261109-093606 a group stopped there after 15 million
 tokens and about $10.53, every check on its pull request green, and `wake` then
 named the next group to the same stop, which the dispatcher held by hand.
 
-So `wake` reads `main-red-open.sh` once it has a group to launch, and prints
-each open issue and `launch: none` in place of the launch. It reads nothing
+So `wake` reads `main-red-open.sh` once it has a group to launch. Where one
+issue is open and a ready, free group holds it, that group is all it launches,
+printed as `launch: <g>` below the issue's line; otherwise it prints each open
+issue and `launch: none` in place of the launch. It reads nothing
 where no launch is at stake, so a drained night stays `end: drained` and a
 failed read cannot cost it that ending. A read that cannot say `main` is green
 is a refusal, which launches nothing, as a failed read of the open issues is.
@@ -478,11 +480,32 @@ With nothing left to wake the session the night is over (*When the night
 ends*), and the report names each issue under *Needs a human*, because a backlog
 left unstarted would otherwise read as nothing being ready.
 
-**The answers are the owner's.** `docs/harness/working-rules.md`, *CI*, says a
-rerun comes first and an issue closes on its green run. The dispatcher does none
-of it: it holds no grant for `gh run rerun`, raw `gh issue close` is denied, and
-nothing the night does widens a grant (*Grants*), while a revert is a landing
-and which of a red `main`'s answers lands first is the owner's. So the owner
+**The fix is the one launch.** The owner's decision of 2026-12-01 (#741): a
+red `main` held a night to its end and waited for an attended session, with
+finished work behind it; blueprint-admin#909 stopped the night of 2026-11-29 at
+01:10 and held `main` red until 2026-12-01. The issue is a workflow's, so it
+reaches a row only because `gh-issue-owned.sh` admits its title, and a session
+places it as any row; the night files and groups nothing. Its executor runs
+`/ship` as any does, and the issue's own text says what it owes: revert the pull
+request that turned `main` red first, with `git-revert-pr.sh`, and fix forward
+after. A red no pull request can turn green, an advisory no bump answers or a
+flake only a rerun settles, stops it at its own checks or hands it back, and it
+returns as any group does. The merge bar is the pull request's required checks,
+since none can show a green `main` behind it, and `verify` reads the merge from
+GitHub as it does for every group.
+
+One attempt a night: a returned group goes `tasks back`, marked `OWNER`, and no
+later `wake` launches it, so the night tries the fix once and then leaves `main`
+to the owner. Two open issues launch nothing, since landing the answer to one
+goes over the other, which step 6 refuses. Rejected: fixing forward first, which
+the issue's text and `docs/harness/working-rules.md`, *CI*, put second; and a
+second attempt, whose executor would meet the same red with the same tree.
+
+**The rest of the answers are the owner's.** `docs/harness/working-rules.md`,
+*CI*, says a rerun comes first and an issue closes on its green run. The
+dispatcher does none of it: it holds no grant for `gh run rerun`, raw `gh issue
+close` is denied, and nothing the night does widens a grant (*Grants*), while a
+revert is a landing only the fix's executor makes. So the owner
 reruns the failed jobs with `gh run rerun <run id> --failed`, comments on the
 flaky tests tracker and closes the issue on a green run, or reverts, and the
 next `wake` launches. Giving the dispatcher the rerun was the other answer, and
@@ -490,7 +513,8 @@ it would save a night a flake holds; it is rejected because it needs a new write
 grant on a session nobody is watching.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
-an earlier `wake` named before `main` turned red: it refuses, and the
+an earlier `wake` named before `main` turned red: unless the group holds the one
+open issue, as `wake` would have chosen it, it refuses, and the
 dispatcher puts the group `tasks back` as for any refused launch, so its rows
 return marked `OWNER`, no later `wake` launches it, and its worktree stays for
 the owner. That group is not held for a green `main`; the alternative, leaving
