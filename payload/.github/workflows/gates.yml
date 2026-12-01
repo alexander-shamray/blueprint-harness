@@ -24,6 +24,7 @@ permissions: {}
 # verdicts are fixed, so head test code cannot steer a judge or a verdict by
 # accident. Not against intent: a pull request can edit this file, and a
 # bootstrap judge (a base with no copy) is head code ahead of the verdicts.
+# That risk is accepted: docs/harness-boundaries.md, *Managed files*.
 
 # No job holds a write grant: a job's own check run needs none. The judging
 # job holds read grants alone, and the legs check nothing out and run no

@@ -32,7 +32,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
 | The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
-| Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, and the drift gate that holds them. |
+| Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
 ## Purpose and provenance of this file
 
@@ -970,7 +970,10 @@ from #297 to #461 is the record — and none of them is how an agent doing
 ordinary work goes wrong. What bounds a session that sets out to do harm is
 elsewhere: the permission deny list, auto mode's classifier, `main`'s branch
 protection (no direct push, no force push, required checks), and the owner's
-review of every merged pull request.
+review of every merged pull request. The required checks are bounded the
+same way: a same-repository pull request can edit `gates.yml`, which runs
+them, so they hold against accident and the owner's review bounds the rest
+(*Managed files*).
 
 **A finding against a guard is in scope, and filed, when one of these
 holds:**
@@ -3224,20 +3227,28 @@ inside a managed directory: a sync neither writes nor deletes it.
 gate refuses, how a config change re-renders the settings, and what to do
 when it is red.
 
-**The gate checks hold against accident, not against a pull request that
-names its own job after one.** `pull_request` runs the head's copy of
-`gates.yml`, and a job's check run needs no token, so a branch that edits it
-(or adds a workflow) with a job named `closure-gate`, `commit-gate` or
-`harness-drift` posts a passing check of that name. It held before the
-`report` legs too, when the verdicts were posted through the API. It is
-accepted, and the fix is not filed again: the two ways to close it are a
-required workflow taken from `main`, a ruleset `workflows` rule that
-GitHub offers organisation repositories only, and verdicts posted from a
-`pull_request_target` or `workflow_run` workflow, a redesign that runs
-judges beside a token and a pull request's refs. What bounds a branch that
-sets out to spoof a gate is the owner's review of every merged pull request,
-which sees the edit to `gates.yml`, as *The guards' threat model* bounds the
-guards.
+**The gate checks hold against accident, not against a same-repository
+pull request that edits `gates.yml`.** `pull_request` runs the head's copy
+of the workflow, and every protection in it is in that copy: the steps that
+take each judge from the base commit, the `report` legs' refusal of a fork,
+and the job names a ruleset requires. A branch that edits it can run its
+own judge, drop a gate's steps, or name a job (in it or in a workflow it
+adds) `closure-gate`, `commit-gate` or `harness-drift` and post a passing
+check of that name, since a job's check run needs no token; the run marks
+the edit with a `::notice::` and nothing more. It held before the `report`
+legs too, when the verdicts were posted through the API. It is accepted, and
+the fix is not filed again. The three ways to close it each fail here: a
+required workflow taken from `main`, a ruleset `workflows` rule, is offered
+to organisation repositories only; a CODEOWNERS review required on
+`.github/workflows/**` and the gate trees asks the owner, who opens every
+pull request, for a review GitHub never lets an author give; and verdicts
+posted from a `pull_request_target` or `workflow_run` workflow are a
+redesign that runs judges beside a token and a pull request's refs. What
+bounds a branch that sets out to rewrite a gate is the owner's review of
+every merged pull request, which sees the edit to `gates.yml`, as *The
+guards' threat model* bounds the guards. A target's own workflow that takes
+a check from the head, as blueprint-frontend's `ci.yml` did with its
+lockfile check, is that target's to move to a base-commit copy.
 
 **`docs/harness-local.md` is the one document every target writes for the
 payload**, and the payload cites it rather than any target document by path:
