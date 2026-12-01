@@ -98,8 +98,9 @@ class TheCopies(unittest.TestCase):
 # An interpreter named as a command, not a `$python` the rule chose: `py -3.12`, `py -3`, `python3` or `python`,
 # not inside a longer word or a name being assigned.
 NAMED = re.compile(r"(?<![${\w./-])(?:py\s+-3(?:\.\d+)?|python3?)(?![\w.=-])")
-# Lines that only tell a reader what to run, never run it.
-MESSAGE = re.compile(r"\b(?:echo|printf)\b|WriteLine")
+# A message's quoted text, which tells a reader what to run and never runs it; cut out before the line is read, so
+# what the rest of the line runs, a pipe out of a `printf` included, is still read.
+MESSAGE = re.compile(r"""\b(?:echo|printf)(?:\s+(?:"[^"]*"|'[^']*'))+|WriteLine\("[^"]*"\)""")
 
 
 def launchers():
@@ -124,22 +125,24 @@ class NoOtherCopy(unittest.TestCase):
             if path in (HELPER, RUN_GUARD, CBX_PS1):
                 continue
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if line.lstrip().startswith("#") or MESSAGE.search(line):
+                if line.lstrip().startswith("#"):
                     continue
-                if NAMED.search(line):
+                if NAMED.search(MESSAGE.sub("", line)):
                     found.append(f"{path.relative_to(CLAUDE).as_posix()}:{number}: {line.strip()}")
         self.assertEqual([], found)
 
     def test_the_scan_sees_each_way_a_copy_is_spelled(self):
         for spelled in ('python=(py -3.12)', 'command -v py >/dev/null 2>&1 && python="py -3.12"',
                         "exec python3 -P -m codebase_index", "  $gate_python -I x || python -c 'pass'",
-                        "if py -3 -c x; then"):
+                        "if py -3 -c x; then", """printf '%s' "$body" | python3 -c 'import sys'"""):
             with self.subTest(spelled):
-                self.assertRegex(spelled, NAMED)
+                self.assertRegex(MESSAGE.sub("", spelled), NAMED)
         for spared in ("$python -I -c x", "python=", "pick_python codebase_index", "PYTHONSAFEPATH=1",
-                       "dispatch_board.py tasks place", "${python%% *}"):
+                       "dispatch_board.py tasks place", "${python%% *}",
+                       """echo "filed, but run py -3.12 x.py to place it" >&2""",
+                       """[Console]::Error.WriteLine("cbx: no Python 3.12 or newer can import it")"""):
             with self.subTest(spared):
-                self.assertNotRegex(spared, NAMED)
+                self.assertNotRegex(MESSAGE.sub("", spared), NAMED)
 
     def test_every_launcher_running_a_chosen_python_sources_the_rule(self):
         for path in launchers():
