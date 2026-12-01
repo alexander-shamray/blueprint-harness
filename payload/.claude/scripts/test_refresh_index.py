@@ -1365,6 +1365,9 @@ class TheIndexIsCompactedAfterARefresh(unittest.TestCase):
         connection = sqlite3.connect(str(self.index), isolation_level=None)
         try:
             connection.execute("PRAGMA journal_mode=WAL")
+            # Each transaction still commits apart, so each is its own segment; only the flush to disk goes, about
+            # 600 a build, which made this class 15 times its Ubuntu time on a hosted Windows runner.
+            connection.execute("PRAGMA synchronous=OFF")
             connection.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, content TEXT)")
             connection.execute("CREATE VIRTUAL TABLE fts_chunks USING fts5("
                                "content, content='chunks', content_rowid='id')")
