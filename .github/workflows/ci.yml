@@ -102,9 +102,13 @@ jobs:
         if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
         shell: pwsh
         continue-on-error: true
+        # GitHub runs a pwsh step with errors stopping it, so the status line sits in `finally` to print on a refusal.
         run: |
-          Set-MpPreference -DisableRealtimeMonitoring $true
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true
+          } finally {
+            Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          }
 
       # The config is copied in rather than passed, so apply reads it from the
       # path every target keeps it at.
