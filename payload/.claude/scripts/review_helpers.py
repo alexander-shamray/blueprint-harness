@@ -93,10 +93,8 @@ def setUpModule():
 def run_bash(script, subject="", **env_extra):
     """Run a bash fragment with the subject on stdin and everything else in env.
 
-    Nothing is passed as an argument: under MSYS an argv element crossing into
-    `bash.exe` is re-parsed, so a pattern containing `"` arrives with its quotes
-    eaten and silently matches nothing. Environment variables and stdin are not
-    re-parsed, so they mean the same thing on both platforms.
+    Nothing is an argument: under MSYS an argv element is re-parsed, so a
+    pattern containing `"` silently matches nothing; env and stdin are not.
     """
     env = dict(os.environ)
     env.update(env_extra)

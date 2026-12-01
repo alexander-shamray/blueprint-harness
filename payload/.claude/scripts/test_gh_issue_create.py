@@ -23,18 +23,8 @@ from review_helpers import (
 class IssueHelperHasNoFreeParameter(unittest.TestCase):
     """The issue helper leaves a sweep no free parameter.
 
-    `-R` unpinned puts the issue in whichever repository a finding names, and
-    `--label` unpinned reaches any label in any spelling. A title beginning
-    with `/` needs `MSYS2_ARG_CONV_EXCL` or it files as a Windows path, and an
-    env-prefixed `gh` no longer matches a `gh issue create` prefix grant, so
-    the helper sets it.
-
-    A refusing `gh` sits first on PATH for every case. The negatives exit
-    before `gh repo view` is reached, so they need no network — and the stub is
-    what proves it, because a validation that regressed would otherwise reach a
-    real `gh` and file a real issue. The positive control answers the calls the
-    helper and its label sibling make, and records the argv and the
-    environment the `issue create` child actually received.
+    The helper pins `-R` and `--label` and sets `MSYS2_ARG_CONV_EXCL`
+    (`docs/commands/bug-sweep.md`, *The round: file*).
     """
 
     HELPER = SCRIPTS / "gh-issue-create.sh"
@@ -419,14 +409,11 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         )
 
     def test_a_repository_line_equal_to_a_naive_delimiter_is_the_hazard_and_the_token_is_the_rule(self):
-        # The real composition again, with the payload the sweeps' rule is
-        # written for: a quoted repository line that reads `EOF`, followed by
-        # a substitution that would run in the parent if the heredoc closed
-        # there. Under the token delimiter the rule prescribes, the whole
-        # payload reaches the stub and the marker is never created. The naive
-        # delimiter is not run here on purpose, because its failure mode is the
-        # parent's shell executing the tail; the helper's part of it is the
-        # trailer case.
+        # The real composition with the sweeps' payload: a quoted repository
+        # line that reads `EOF`, then a substitution. Under the token delimiter
+        # the whole payload reaches the stub and the marker is never created;
+        # the naive delimiter is not run, since its failure is the parent's
+        # shell executing the tail.
         d = Path(self.dir)
         marker = (d / "pwned").as_posix()
         body = f"the affected lines:\n\n    EOF\n    $(touch {marker})\n\n{self.TRAILER}\n"

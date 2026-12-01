@@ -84,9 +84,8 @@ def _keeping_git(case, path):
 def _path_without_launchers(*names):
     """PATH entries that do not contain a named launcher.
 
-    The 127 and Python-fallback cases have to hide `python`/`py`/
-    `codebase-index` without dropping `dotnet`, which the Windows `pwsh`
-    shim needs on PATH to start at all.
+    Hides `python`/`py`/`codebase-index` but keeps `dotnet`, which the
+    Windows `pwsh` shim needs on PATH.
     """
     suffixes = ("", ".exe", ".cmd", ".bat", ".com")
     kept = []

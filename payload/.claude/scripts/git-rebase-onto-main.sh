@@ -4,13 +4,10 @@
 # unseen and one push URL, a two-parent merge differs from git's only in
 # conflicts, a replay keeps its todo, skips no stop, a retry holds the lease.
 
-# Four modes, because a conflict is the case rebase is here for. `start`
-# leaves a conflicted rebase in progress rather than aborting it: backing out
-# would send the caller to the merge commit this repository stopped making, so
-# the resolution lands in the replayed commit and the history stays a line.
-# `continue` publishes once the caller has resolved and staged. `publish` is
-# the retry when the replay finished and only the push failed, and `abort` is
-# the way back out without a raw `git rebase` grant.
+# Four modes, because a conflict is the case rebase is here for: `start` leaves
+# a conflicted rebase in progress, `continue` publishes once it is resolved,
+# `publish` retries a finished replay whose push failed, `abort` backs out
+# (`docs/commands/ship.md`, *Step 6: the gates*).
 
 # There is no `skip` mode, and nothing here skips. The merge backend, which
 # `start` spells, drops a commit a resolution emptied by itself; any other
@@ -35,13 +32,9 @@ esac
 [[ "$branch" =~ ^[A-Za-z0-9][A-Za-z0-9._/()-]*$ ]] ||
   { echo "not a branch name this helper will take: $branch" >&2; exit 2; }
 
-# By name, before anything reads the checkout. The current-branch test below
-# would catch it too, but only while the session happens to be elsewhere, and a
-# refusal that depends on where you are standing is not a refusal.
-#
-# Folded and spelled out, because one string compare is one spelling. This
-# host's filesystem is case-insensitive, so `git branch Main` answers that it
-# already exists: `Main` and `main` are one ref, and `!= main` let it through.
+# By name, before anything reads the checkout, since a refusal that depends on
+# where the session stands is not one. Folded and spelled out: on a
+# case-insensitive host `Main` and `main` are one ref, which one compare misses.
 lowered=$(printf %s "$branch" | tr '[:upper:]' '[:lower:]')
 case "$lowered" in
   main|heads/main|refs/heads/main|origin/main|refs/remotes/origin/main)
@@ -148,12 +141,9 @@ require_remote_carries_nothing_new() {
       exit 7; }
 }
 
-# The lease names an expected value. `--force-with-lease` left bare trusts the
-# remote-tracking ref, which any fetch in the session may have moved, so the
-# `<ref>:<sha>` form names the commit this run read and a push landing in
-# between is refused rather than overwritten. Both sides of the refspec are
-# spelled, so no `remote.origin.push` mapping can send it to another ref the
-# lease does not name.
+# The lease names an expected value: a bare `--force-with-lease` trusts the
+# remote-tracking ref, which any fetch may have moved. Both sides of the
+# refspec are spelled, so no `remote.origin.push` mapping sends it elsewhere.
 publish() {
   local current head lease
   current=$(git branch --show-current)
@@ -175,12 +165,9 @@ publish() {
 }
 
 # Read from three modes. `read` returns non-zero on a record with no trailing
-# newline, having assigned what it did read, so the emptiness check decides
-# and the read's status never does. Every call site tests this function's
-# status, which suspends `set -e` inside it; the `|| true` keeps a future
-# untested call from ending on a bare exit 1 this script assigns to nothing.
-# `abort` passes `abort` to be told of an unreadable record rather than
-# refused by it, since clearing one is the only way past it.
+# newline, so the emptiness check decides, not its status; `|| true` keeps an
+# untested call from ending on a bare exit 1. `abort` passes `abort` to be told
+# of an unreadable record rather than refused by it.
 recorded_branch=""
 recorded_lease=""
 recorded_head=""
@@ -203,13 +190,10 @@ remember_lease() {
   printf '%s %s\n' "$branch" "$approved_lease" > "$pending"
 }
 
-# Rewritten by `start` and `continue` once the replay has finished and before
-# the push, so the record names the commit this helper produced; a retry
-# never rewrites it, whatever has since been committed on top. A record still
-# holding two fields is a replay that stopped or was abandoned, and without
-# the head `publish` would force whatever HEAD had since become. The fourth
-# field is the branch's tip before the replay, which is what `abort` puts back
-# when it gives up a replay `publish` could otherwise finish.
+# Rewritten by `start` and `continue` once the replay has finished, before the
+# push, so the record names the commit this helper produced; a retry never
+# rewrites it. Without the head `publish` would force whatever HEAD became.
+# The fourth field is the tip before the replay, which `abort` puts back.
 remember_replay() {
   printf '%s %s %s %s\n' "$branch" "$approved_lease" "$1" "$2" > "$pending"
 }
@@ -289,13 +273,10 @@ require_no_merge_invented_anything() {
       exit 10; }
 }
 
-# A replay stops in one of two states: something unmerged, which is the
-# conflict `continue` exists for, or a stop this helper cannot name, which is
-# reported and never skipped. The merge backend drops a commit a resolution
-# emptied without asking, and reschedules a pick it could not apply, so no
-# state here is one this helper may drop a commit from. The marker is what
-# `continue` and `abort` look for; git removes the state directory when the
-# rebase ends however it ends, and a rebase somebody ran by hand lacks it.
+# A replay stops with something unmerged, which `continue` exists for, or in a
+# stop this helper cannot name, which is reported and never skipped: the merge
+# backend drops an emptied commit itself. The marker is what `continue` and
+# `abort` look for; a rebase somebody ran by hand lacks it.
 stopped() {
   local now unmerged untracked
   now=$(current_state) ||
@@ -558,14 +539,11 @@ case "$mode" in
       [ "$current" = "$branch" ] ||
         { echo "on ${current:-a detached HEAD}, not $branch: this helper only ever touches the current branch" >&2
           exit 4; }
-      # A record `publish` could finish, asked the way `publish` asks it —
-      # HEAD descending from the replay and origin's own tip at the lease — is
+      # A record `publish` could finish, asked the way `publish` asks it, is
       # never simply cleared, which would strand the rewritten branch. Where
       # HEAD is the replay itself, the branch goes back to its tip before the
-      # replay, the state `start` began from, so a push origin keeps refusing
-      # cannot hold every later run hostage. Commits on top are this
-      # checkout's work, and are not reset away. Any record `publish` could
-      # not finish is cleared; a remote that cannot be asked stops the run.
+      # replay; commits on top are not reset away. Any other record is cleared,
+      # and a remote that cannot be asked stops the run.
       if [ -n "$recorded_head" ]; then
         remote_now=""
         if git merge-base --is-ancestor "$recorded_head" HEAD; then

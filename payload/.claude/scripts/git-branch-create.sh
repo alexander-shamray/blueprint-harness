@@ -1,19 +1,8 @@
 #!/usr/bin/env bash
-# Create the branch /branch makes when it is not forking a worktree, and
-# nothing else. Two bases, spelled as literals, one per kind of row in step 5's
-# table:
-#
-#   origin/main   the clean-`main` rows — already in a linked worktree, or the
-#                 parent is not writable. --no-track travels with it, since the
-#                 start point is a remote-tracking ref and /pr must be the one
-#                 to set the upstream.
-#   HEAD          the dirty and detached rows, whose whole point is carrying
-#                 what is already in this tree.
-#
-# A prefix grant on `git checkout -b` also buys a trailing flag:
-# `git checkout -b <name> -f origin/main` discards tracked modifications, on
-# the very path whose purpose is to carry them, and past the `git reset --hard`
-# and `git clean` denies. A prefix rule cannot exclude a flag.
+# Create /branch's branch when no worktree is forked, from `origin/main` (clean
+# rows, `--no-track` so /pr sets the upstream) or `HEAD` (dirty and detached
+# rows, which carry the tree). Why not a prefix grant:
+# `docs/harness-boundaries.md`, *Prefix grants and wildcard denies*.
 set -euo pipefail
 [ "$#" -eq 2 ] || { echo "usage: git-branch-create.sh <branch> <origin/main|HEAD>" >&2; exit 2; }
 branch="$1"

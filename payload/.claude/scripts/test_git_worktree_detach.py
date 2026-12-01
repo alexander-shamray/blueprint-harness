@@ -1,8 +1,6 @@
 """git-worktree-detach.sh and git-worktree-drop.sh: the sweep worktree they
-accept.
-
-The shared harness and the reason it shells out rather than
-re-implementing are `review_helpers.py`'s.
+accept. The shared harness is `review_helpers.py`'s, and so is why it shells
+out rather than re-implementing.
 """
 
 import os
@@ -30,9 +28,8 @@ OLD_TOUCH = 'touch -t 200001010000 "$P"'
 def bash_tmproot():
     """The temp root as BASH resolves it, which is not the one Python resolves.
 
-    Under MSYS `/tmp` can be one directory for the shell and another for Python,
-    so a fixture made with `pathlib` and handed to a shell script is a directory
-    the script cannot see. The fixtures below are made by bash too.
+    Under MSYS `/tmp` can be one directory for the shell and another for
+    Python, so the fixtures below are made by bash too.
     """
     return run_bash('cd "${TMPDIR:-/tmp}" && pwd -P').stdout.strip()
 
@@ -105,11 +102,9 @@ class SweepWorktreeShape(unittest.TestCase):
 
     def test_the_helper_returns_only_the_path_on_stdout(self):
         # `git worktree add` writes "HEAD is now at <sha> <subject>" to stdout,
-        # so an unredirected call makes the return value a commit message
-        # followed by a path. This runs the real round trip rather than grepping
-        # the source, because any command leaking a line does the same:
-        # detach at a real commit, capture stdout as `security-sweep.md` does,
-        # and assert it is one line and a directory.
+        # so an unredirected call returns a commit message before the path. This
+        # runs the real round trip, capturing stdout as `security-sweep.md`
+        # does, and asserts it is one line and a directory.
 
         # Its own repository and temp root, as StaleSweepWorktrees has: each
         # detach also drops the day-old sweep worktrees where it runs.

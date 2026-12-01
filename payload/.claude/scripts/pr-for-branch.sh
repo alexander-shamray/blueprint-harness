@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 # List the pull requests for one branch — number, state, url, headRefOid,
-# baseRefName — and nothing else. Read-only, fixed field set.
-#
-# `gh pr list --json reviews,comments` returns the review bodies and issue
-# comments of every pull request at once, so a `gh pr list` grant held to find
-# a branch's PR bypasses the author-filtering feed helpers. The field set is
-# fixed here instead. The head and the base are in it because /ship step 0
-# compares the tip with the head a row MERGED into `main` records, and neither
-# carries anything an author wrote beyond a ref name.
+# baseRefName — and nothing else. Read-only, fixed field set; why fixed:
+# `docs/harness-boundaries.md`, *Pull request reads and the locality verdict*.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 # The branch is optional and defaults to the checkout's current branch. When
