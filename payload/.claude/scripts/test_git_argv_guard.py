@@ -3899,6 +3899,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "git mv staging/held notes/held",
                         # A symbolic link's relative source is read from the link's own directory.
                         "ln -s ../staging/held notes/z", "ln -s ../staging/held notes/",
+                        # Under `-r` it is read from the working directory, and ln computes the link from there.
+                        "ln -sr staging/held notes/z", "ln -s --relative staging/held notes/z",
                         # A tree renamed, poured or `-T` copied lands as the destination, under its name.
                         "cp -r staging/bare notes/mise", "mv staging/bare notes/mise", "cp -rT staging/bare notes/mise",
                         "cp -r staging/bare/. notes/mise/"):
