@@ -78,10 +78,12 @@ any line of it is added. The pattern is the gate's `CITATION`.
 `WIDTH_LIMIT` characters, its line break and a file's byte-order mark not
 counted, is a finding at that line, whatever it holds: code, a comment or
 the inside of a literal. A file under a `Migrations/` directory or named
-`*.Designer.cs` is generated, so the gate's `GENERATED` exempts it. The
-suite also holds every tracked C# file to the width, so a line no diff added
-— one the gate's base copy judged before the width was in it — fails the
-suite rather than staying.
+`*.Designer.cs` is generated, so the gate's `GENERATED` exempts it. A line
+no diff added — one the gate's base copy judged before the width was in it
+— stays until something reads the whole tree: the payload's
+`TheShippedTree` only checks that every tracked file can be read, so a
+target with C# holds its tracked files to the width in a local suite of its
+own, as blueprint-backend's `test_comment_gate_backend.py` does.
 
 **The width of a Markdown prose line.** An added line of a `.md` file longer
 than `PROSE_LIMIT` characters, its line break not counted, is a finding at
