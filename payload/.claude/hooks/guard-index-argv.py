@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Refuse a codebase-index / cbx invocation that is more than one command.
-PreToolUse, `Bash`: exit 0 allows, the deny JSON refuses, malformed allows.
-`docs/harness-boundaries.md`, *Prefix grants and wildcard denies*.
-"""
+PreToolUse, `Bash`: printing nothing allows, the deny JSON refuses, and a
+malformed event is allowed. Why: `docs/harness-boundaries.md`, *Edit denies
+and agent self-protection*."""
 
 import importlib.util
 import json
