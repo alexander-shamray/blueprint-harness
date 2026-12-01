@@ -15,6 +15,7 @@ from pathlib import Path
 from review_helpers import (
     SCRIPTS,
     BASH,
+    interpreter_stand_ins,
     setUpModule,
 )
 
@@ -22,18 +23,8 @@ from review_helpers import (
 class IssueHelperHasNoFreeParameter(unittest.TestCase):
     """The issue helper leaves a sweep no free parameter.
 
-    `-R` unpinned puts the issue in whichever repository a finding names, and
-    `--label` unpinned reaches any label in any spelling. A title beginning
-    with `/` needs `MSYS2_ARG_CONV_EXCL` or it files as a Windows path, and an
-    env-prefixed `gh` no longer matches a `gh issue create` prefix grant, so
-    the helper sets it.
-
-    A refusing `gh` sits first on PATH for every case. The negatives exit
-    before `gh repo view` is reached, so they need no network — and the stub is
-    what proves it, because a validation that regressed would otherwise reach a
-    real `gh` and file a real issue. The positive control answers the calls the
-    helper and its label sibling make, and records the argv and the
-    environment the `issue create` child actually received.
+    The helper pins `-R` and `--label` and sets `MSYS2_ARG_CONV_EXCL`
+    (`docs/commands/bug-sweep.md`, *The round: file*).
     """
 
     HELPER = SCRIPTS / "gh-issue-create.sh"
@@ -175,15 +166,31 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertIn("--title fix: C# parsing of #12", create[0])
 
     def placer(self, code=0):
-        """Stand-ins for both interpreters the helper may pick, recording the task-list call it makes."""
+        """Stand-ins for every interpreter pick-python.sh may pick, each passing its probe and recording the task-list
+        call it makes: one left out would let the host's own interpreter place a row in the real task list."""
         d = Path(self.dir)
         (d / "url").write_text("https://github.com/acme/widgets/issues/77\n", encoding="utf-8")
-        for name in ("py", "python3"):
+        for name in ("py", "python3", "python"):
             with open(d / name, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> {(d / 'placed').as_posix()!r}\n"
+                handle.write("#!/usr/bin/env bash\ncase \"$*\" in *'sys.version_info < (3, 12)'*) exit 0 ;; esac\n"
+                             f"printf '%s\\n' \"$*\" >> {(d / 'placed').as_posix()!r}\n"
                              f"exit {code}\n")
             (d / name).chmod(0o755)
         return d / "placed"
+
+    def test_the_row_is_placed_under_the_python_the_shared_rule_chooses(self):
+        # A `py` with no 3.12 placed no row under a blind `py -3.12`,
+        # nor did a 3.13 `python3` beside a `py` that runs none.
+        (Path(self.dir) / "url").write_text("https://github.com/acme/widgets/issues/77\n", encoding="utf-8")
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3 "), ({"python3": (3, 13, 0)}, "python3 ")):
+            with self.subTest(chosen=chosen):
+                log = interpreter_stand_ins(self.dir, **stand_ins)
+                log.unlink(missing_ok=True)
+                result = self.run_helper("bug", "low", "code", "sweep", body=self.STDIN)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn("not written", result.stderr)
+                line = log.read_text(encoding="utf-8").strip()
+                self.assertTrue(line.startswith(chosen) and line.endswith("dispatch_board.py tasks place 77"), line)
 
     def test_a_filing_places_its_own_row_through_the_task_list_helper(self):
         placed = self.placer()
@@ -402,14 +409,11 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         )
 
     def test_a_repository_line_equal_to_a_naive_delimiter_is_the_hazard_and_the_token_is_the_rule(self):
-        # The real composition again, with the payload the sweeps' rule is
-        # written for: a quoted repository line that reads `EOF`, followed by
-        # a substitution that would run in the parent if the heredoc closed
-        # there. Under the token delimiter the rule prescribes, the whole
-        # payload reaches the stub and the marker is never created. The naive
-        # delimiter is not run here on purpose, because its failure mode is the
-        # parent's shell executing the tail; the helper's part of it is the
-        # trailer case.
+        # The real composition with the sweeps' payload: a quoted repository
+        # line that reads `EOF`, then a substitution. Under the token delimiter
+        # the whole payload reaches the stub and the marker is never created;
+        # the naive delimiter is not run, since its failure is the parent's
+        # shell executing the tail.
         d = Path(self.dir)
         marker = (d / "pwned").as_posix()
         body = f"the affected lines:\n\n    EOF\n    $(touch {marker})\n\n{self.TRAILER}\n"

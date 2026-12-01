@@ -9,7 +9,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, SCRIPTS, code_lines, setUpModule  # noqa: F401
 
 OWNED = SCRIPTS / "gh-issue-owned.sh"
 
@@ -38,6 +38,41 @@ class OwnedIssues(unittest.TestCase):
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual([1, 5], json.loads(done.stdout))
         self.assertNotIn("mallory", done.stdout)
+
+    def test_a_workflows_issue_comes_back_only_under_an_admitted_title(self):
+        bot = {"login": "app/github-actions", "is_bot": True}
+        admitted = ["main is red", "main is red: ci", "main is red: Broker permissions",
+                    "A sync run failed, so a target may be behind the payload",
+                    "drift pin is behind blueprint-backend's main"]
+        held = [("NuGet audit is red", bot),
+                ("A repository's main ruleset differs from rulesets/main.json, or its read-back failed", bot),
+                ("main is red:", bot), ("main is redder", bot), ("Main is red", bot),
+                ("drift pin is behind blueprint-backend's main ", bot), (None, bot),
+                # The login without the bot flag, another app, and an account: each could be someone else's.
+                ("main is red", {"login": "app/github-actions"}), ("main is red", {"login": "app/renovate",
+                                                                                   "is_bot": True}),
+                ("main is red", {"login": "github-actions"})]
+        issues = [{"number": n, "title": title, "author": bot} for n, title in enumerate(admitted, 1)]
+        issues += [{"number": n, "title": title, "author": author} for n, (title, author) in enumerate(held, 100)]
+        done = self.run_it(issues)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(list(range(1, len(admitted) + 1)), json.loads(done.stdout))
+
+    def test_the_admitted_titles_are_the_ones_the_red_main_read_matches_and_the_reviewed_list(self):
+        # A title added beside these without its workflow read would launch unread; one main-red-open.sh matches
+        # and this list did not would leave the red-main group unlaunchable.
+        lines = code_lines(OWNED.read_text(encoding="utf-8"))
+        start = lines.index("ADMITTED=(")
+        self.assertEqual(['"A sync run failed, so a target may be behind the payload"',
+                          '"drift pin is behind blueprint-backend\'s main"'],
+                         [entry.strip() for entry in lines[start + 1:lines.index(")", start)]])
+        owned = "\n".join(lines)
+        self.assertIn('$title == "main is red" or', owned)
+        self.assertIn('($title | startswith("main is red: "))', owned)
+        red = code_lines((SCRIPTS / "main-red-open.sh").read_text(encoding="utf-8"))
+        self.assertIn('TITLE="main is red"', red)
+        self.assertIn("  '.[] | select(.title == $title or (.title | startswith($title + \": \"))) | "
+                      "\"\\(.number) \\(.url)\"' |", red)
 
     def test_no_owners_issue_is_an_empty_list_not_a_failure(self):
         self.assertEqual("[]\n", self.run_it([{"number": 2, "author": {"login": "mallory"}}]).stdout)

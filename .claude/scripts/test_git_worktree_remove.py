@@ -16,6 +16,8 @@ from pathlib import Path
 
 from review_helpers import (
     SCRIPTS,
+    bash_path,
+    interpreter_stand_ins,
     code_lines,
     copy_template,
     fixture_template,
@@ -120,6 +122,8 @@ class RemoveShape(unittest.TestCase):
         self.assertIn("bound, grace = 30, 2\n", text)
         copy = native / "git-worktree-remove.sh"
         copy.write_bytes(text.replace("bound, grace = 30, 2\n", f"bound, grace = {bound}, {grace}\n").encode())
+        # The helper sources the interpreter rule from beside itself.
+        (native / "pick-python.sh").write_bytes((SCRIPTS / "pick-python.sh").read_bytes())
         return copy
 
     def present(self, root, name="probe"):
@@ -555,7 +559,7 @@ class RemoveShape(unittest.TestCase):
         self.hold(native, 1)
         shim = native / "shim"
         shim.mkdir()
-        for name in ("py", "python3"):
+        for name in ("py", "python3", "python"):
             (shim / name).write_bytes(("#!/usr/bin/env bash" + chr(10) + "exit 1" + chr(10)).encode("utf-8"))
             os.chmod(shim / name, 0o755)
         shim_dir = shim.resolve()
@@ -566,6 +570,24 @@ class RemoveShape(unittest.TestCase):
         self.assertEqual(5, result.returncode, result.stderr)
         self.assertIn("nothing removed", result.stderr)
         self.assertTrue(self.present(root))
+
+    def test_the_lock_is_named_under_the_python_the_shared_rule_chooses(self):
+        """With a refresh state present, a blind `py -3.12` could not name
+        the lock where `py` holds no 3.12, nor beside a 3.13 `python3` where
+        `py` runs none, and the helper exited 5 having removed nothing."""
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
+            with self.subTest(chosen=chosen):
+                root, native = self.fixture()
+                lock, _ = self.state(native)
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                shim = native / "shim"
+                shim.mkdir()
+                log = interpreter_stand_ins(shim, **stand_ins)
+                result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+                                  WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=bash_path(shim))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(self.present(root))
+                self.assertTrue(log.read_text(encoding="utf-8").startswith(f"{chosen} -I -c"))
 
     def test_a_state_file_that_will_not_go_does_not_change_the_exit(self):
         root, native = self.fixture()

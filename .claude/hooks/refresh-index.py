@@ -13,8 +13,25 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import urllib.parse
 from pathlib import Path
+
+
+def path_grammar():
+    """`path_grammar.py` beside this file, which names a path on another machine; compiled, so no bytecode is left."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "path_grammar.py")
+    module = types.ModuleType("path_grammar")
+    module.__file__ = path
+    with open(path, encoding="utf-8") as handle:
+        exec(compile(handle.read(), path, "exec"), module.__dict__)
+    return module
+
+
+try:
+    GRAMMAR = path_grammar()
+except Exception:  # noqa: BLE001 - a sibling broken mid-edit leaves `elsewhere` refusing every path, not a crash
+    GRAMMAR = None
 
 # Where the CLI keeps a checkout's index. A checkout without one is not
 # stale, it is unindexed, and a full build is minutes inside an agent's turn,
@@ -110,10 +127,31 @@ def home() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def elsewhere(place, *own) -> bool:
+    """Whether `place` is on a share none of `own`, this hook's checkout, the
+    working directory or the project stands on, so opening it would offer that
+    host the user's NTLM response (`docs/harness-boundaries.md`, *Paths on
+    another machine*). Every path, where the grammar did not load."""
+    if GRAMMAR is None:
+        return True
+    return GRAMMAR.foreign(place, *own, home(), os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR"))
+
+
+def pointed(base: Path, spelled: str) -> Path | None:
+    """`spelled`, a path git wrote in a file under `base`, joined to it, or
+    None where the spelling or the join names another machine's share: the
+    spelling too, because a join puts `base`'s drive before `\\??\\`."""
+    place = base / spelled
+    if elsewhere(spelled, base) or elsewhere(place, base):
+        return None
+    return place
+
+
 def common_dir(root: Path) -> Path | None:
     """The git directory `root`'s repository keeps, read from the files git
     writes: `.git` itself in a main checkout, and in a linked worktree the
-    `commondir` of the directory its `gitdir:` pointer names."""
+    `commondir` of the directory its `gitdir:` pointer names. None for a
+    pointer into another machine's share."""
     marker = root / ".git"
     try:
         if marker.is_dir():
@@ -121,12 +159,14 @@ def common_dir(root: Path) -> Path | None:
         pointer = marker.read_text(encoding="utf-8").strip()
         if not pointer.startswith("gitdir:"):
             return None
-        admin = root / pointer[len("gitdir:"):].strip()
+        admin = pointed(root, pointer[len("gitdir:"):].strip())
+        if admin is None:
+            return None
         try:
             named = (admin / "commondir").read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             return admin
-        return admin / named
+        return pointed(admin, named)
     except (OSError, UnicodeDecodeError, ValueError):
         return None
 
@@ -237,6 +277,8 @@ def edited(event: dict) -> Path | None:
         if not base:
             return None
         path = Path(str(base)) / path
+    if elsewhere(value) or elsewhere(path):
+        return None
     # Resolved before anything walks it. `../../../src/Thing.cs` from a
     # worktree under `.claude/worktrees/` lands in the main checkout,
     # and the worktree is among that path's lexical parents — so an
@@ -257,8 +299,13 @@ def main_checkout(root: Path) -> Path | None:
         pointer = (root / ".git").read_text(encoding="utf-8").strip()
         if not pointer.startswith("gitdir:"):
             return None
-        git_dir = root / pointer[len("gitdir:"):].strip()
-        common = (git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        git_dir = pointed(root, pointer[len("gitdir:"):].strip())
+        if git_dir is None:
+            return None
+        common = pointed(git_dir, (git_dir / "commondir").read_text(encoding="utf-8").strip())
+        if common is None:
+            return None
+        common = common.resolve()
         if common.name != ".git" or common.parent == root.resolve():
             return None
     except (OSError, UnicodeDecodeError, ValueError):
@@ -298,7 +345,10 @@ def registered(root: Path) -> bool:
         text = marker.read_text(encoding="utf-8").strip()
         if not text.startswith("gitdir:") or os.stat(marker).st_nlink > 1:
             return False
-        admin = Path(os.path.realpath(root / text[len("gitdir:"):].strip()))
+        spelled = pointed(root, text[len("gitdir:"):].strip())
+        if spelled is None:
+            return False
+        admin = Path(os.path.realpath(spelled))
         if not same(admin.parent, common / "worktrees"):
             return False
         # Read through `admin`, the path just judged; relative under
@@ -306,7 +356,8 @@ def registered(root: Path) -> bool:
         backlink = (admin / "gitdir").read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError, ValueError):
         return False
-    return bool(backlink) and same(admin / backlink, marker)
+    named = pointed(admin, backlink) if backlink else None
+    return named is not None and same(named, marker)
 
 
 def swept(root: Path) -> bool:
@@ -434,9 +485,10 @@ def refreshable(root: Path) -> bool:
 
 def admitted(root: Path) -> bool:
     """Whether the hook may refresh `root` at all: a registered checkout of
-    its own repository and no sweep's, with state to keep, an index it may
-    open, and something to refresh."""
-    return (state_dir() is not None and same_repository(root) and registered(root)
+    its own repository and no sweep's, on no other machine's share, with state
+    to keep, an index it may open, and something to refresh."""
+    return (not elsewhere(root) and state_dir() is not None
+            and same_repository(root) and registered(root)
             and not swept(root) and index_openable(root) and refreshable(root))
 
 
@@ -453,6 +505,8 @@ def target(event: dict) -> Path | None:
     else:
         named = (event.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR")
                  or os.getcwd())
+        if elsewhere(str(named)):
+            return None
     root = checkout_root(Path(str(named)))
     if root is None or not admitted(root):
         return None

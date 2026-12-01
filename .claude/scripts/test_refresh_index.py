@@ -1365,6 +1365,9 @@ class TheIndexIsCompactedAfterARefresh(unittest.TestCase):
         connection = sqlite3.connect(str(self.index), isolation_level=None)
         try:
             connection.execute("PRAGMA journal_mode=WAL")
+            # Each transaction still commits apart, so each is its own segment; only the flush to disk goes, about
+            # 600 a build, which made this class 15 times its Ubuntu time on a hosted Windows runner.
+            connection.execute("PRAGMA synchronous=OFF")
             connection.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, content TEXT)")
             connection.execute("CREATE VIRTUAL TABLE fts_chunks USING fts5("
                                "content, content='chunks', content_rowid='id')")
@@ -2521,6 +2524,45 @@ def remove_tree(path: Path) -> None:
             time.sleep(0.2)
 
 
+class AGrammarThatWillNotLoad(unittest.TestCase):
+    """A `path_grammar.py` broken mid-edit leaves the hook refusing every root,
+    not crashing at import and not opening paths unjudged."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, self.base)
+        hooks = self.base / "hooks"
+        hooks.mkdir()
+        shutil.copyfile(HOOK, hooks / HOOK.name)
+        (hooks / "path_grammar.py").write_text("def foreign(:\n", encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("refresh_index_broken", hooks / HOOK.name)
+        self.hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.hook)
+
+    def test_every_root_is_refused(self):
+        self.assertIsNone(self.hook.GRAMMAR)
+        admits = {name: mock.patch.object(self.hook, name, return_value=True)
+                  for name in ("state_dir", "same_repository", "registered", "index_openable", "refreshable")}
+        admits["swept"] = mock.patch.object(self.hook, "swept", return_value=False)
+        for patch in admits.values():
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.assertTrue(self.hook.elsewhere(self.base))
+        self.assertFalse(self.hook.admitted(self.base))
+        # The same predicates admit the root under the real grammar, so the refusal above is the grammar's.
+        self.hook.GRAMMAR = _load().GRAMMAR
+        self.assertTrue(self.hook.admitted(self.base))
+
+    def test_the_hook_still_exits_0(self):
+        event = json.dumps({"cwd": str(self.base), "hook_event_name": "PostToolUse"}).encode("utf-8")
+        stdin = io.TextIOWrapper(io.BytesIO(event), encoding="utf-8")
+        with mock.patch.object(self.hook.sys, "stdin", stdin), \
+                mock.patch.object(self.hook.sys, "argv", ["refresh-index.py"]), \
+                mock.patch.object(self.hook.subprocess, "Popen") as spawned:
+            self.assertEqual(0, self.hook.main())
+        spawned.assert_not_called()
+
+
 class TheDetachedWorkerReallyRuns(unittest.TestCase):
     """Every case above replaces `Popen`, so a worker that starts and does
     nothing leaves the index stale with the suite green. This one runs the
@@ -2543,7 +2585,9 @@ class TheDetachedWorkerReallyRuns(unittest.TestCase):
             cwd=self.owner)
         hooks = self.owner / ".claude" / "hooks"
         hooks.mkdir(parents=True)
-        shutil.copyfile(HOOK, hooks / HOOK.name)
+        # With the grammar beside it, as every target has it: without it the hook refuses every path.
+        for name in (HOOK.name, "path_grammar.py"):
+            shutil.copyfile(HOOK.parent / name, hooks / name)
         self.hook = _load()
         self.hook.home = lambda: self.owner
         self.worktree = self.owner / ".claude" / "worktrees" / "feature"

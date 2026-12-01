@@ -13,7 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, SETTINGS, setUpModule  # noqa: F401 - unittest calls setUpModule
+from review_helpers import (  # noqa: F401 - unittest calls setUpModule
+    BASH, SCRIPTS, SETTINGS, interpreter_stand_ins, setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "index-hook.sh"
 LAUNCHER = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"'
@@ -107,7 +108,9 @@ class TheLauncher(unittest.TestCase):
         # Exit 2 under PreToolUse refuses every index call; an interpreter too old for `-P` exits 2 on it.
         for (event, hook) in WIRED:
             with self.subTest(event=event, hook=hook):
-                path, _ = self.path_with(python3="echo half; exit 2\n")
+                # It passes pick-python.sh's probe, so the exit is the hook's.
+                path, _ = self.path_with(
+                    python3="case \"$*\" in *'sys.version_info < (3, 12)'*) exit 0 ;; esac\necho half; exit 2\n")
                 r = self.launch(path, event, hook)
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertNotIn("half", r.stdout)
@@ -115,6 +118,25 @@ class TheLauncher(unittest.TestCase):
                 self.assertEqual(event, out["hookEventName"])
                 self.assertNotIn("permissionDecision", out)
                 self.assertIn(f"{hook} did not run (exit 2 under python3)", out["additionalContext"])
+
+    def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
+        # A `py` with no 3.12 ran neither hook under a blind `py -3.12`,
+        # nor did a 3.13 `python3` beside a `py` that runs none.
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
+            for (event, hook) in WIRED:
+                with self.subTest(chosen=chosen, event=event, hook=hook):
+                    path, d = self.path_with()
+                    interpreter_stand_ins(d, **stand_ins)
+                    r = self.launch(path, event, hook)
+                    self.assertEqual((0, f"RAN {chosen}\n"), (r.returncode, r.stdout), r.stderr)
+
+    def test_no_python_on_the_floor_leaves_a_line_naming_the_want(self):
+        path, d = self.path_with()
+        interpreter_stand_ins(d, py={"-3": (3, 11, 0)}, python3=(3, 11, 0), python=(3, 10, 0))
+        r = self.launch(path, "PreToolUse", "index-mcp-root.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("did not run (exit 127 under no Python 3.12 or newer)",
+                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_the_real_hook_runs_through_it(self):
         # The positive control on the shipped files and this host's own interpreters: the root check, handed an

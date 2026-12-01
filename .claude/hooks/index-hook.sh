@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs one code-index hook that is not a hint, `index-hook.sh <event> <hook>.py`, under the first interpreter the
-# host has: a raw `py -3.12` exits 127 where there is no Windows launcher, so the root check and the index refresh
+# Runs one code-index hook that is not a hint, `index-hook.sh <event> <hook>.py`, under the interpreter
+# pick-python.sh chooses: a raw `py -3.12` exits 127 where there is no Windows launcher, so the root check and the index refresh
 # never ran on macOS or Linux. On any non-zero exit this prints the line below instead, and it exits 0 either way,
 # since exit 2 under PreToolUse refuses the call. Why: docs/harness-boundaries.md (*Index hint hooks and hook wiring*).
 set -u
@@ -15,20 +15,21 @@ esac
 # A file, not a substitution: any orphaned child of an interpreter or launcher could hold a pipe open past the hook.
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
-# hint-bound.sh's choice, which is run-guard.sh's probe order: `py` is the Windows launcher, which macOS and Linux
-# lack, and Windows' `python3` is the Store alias. An interpreter older than `-P` (3.11) fails into the line below.
-if command -v py >/dev/null 2>&1; then python=(py -3.12)
-elif command -v python3 >/dev/null 2>&1; then python=(python3)
-else python=(python)
-fi
+# pick-python.sh's choice, the one rule every launcher takes; none found is 127, into the line below.
+. "$(dirname "${BASH_SOURCE[0]}")/../scripts/pick-python.sh"
 rc=0
-"${python[@]}" -P -c \
-  "import os, runpy; runpy.run_path(os.environ['CLAUDE_PROJECT_DIR'] + '/.claude/hooks/' + os.environ['INDEX_HOOK'], run_name='__main__')" \
-  >"$out" || rc=$?
+if pick_python; then
+  $python -P -c \
+    "import os, runpy; runpy.run_path(os.environ['CLAUDE_PROJECT_DIR'] + '/.claude/hooks/' + os.environ['INDEX_HOOK'], run_name='__main__')" \
+    >"$out" || rc=$?
+else
+  rc=127
+  python='no Python 3.12 or newer'
+fi
 if [ "$rc" -eq 0 ]; then
   cat "$out"
 else
   printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"The code-index hook %s did not run (exit %s under %s), so %s."}}\n' \
-    "$event" "$INDEX_HOOK" "$rc" "${python[*]}" "$lost"
+    "$event" "$INDEX_HOOK" "$rc" "$python" "$lost"
 fi
 exit 0

@@ -147,12 +147,9 @@ def commit_texts(commit: dict) -> list[str]:
 def closing_references(text: str, repository: str) -> tuple[set[int], list[str]]:
     """Issue numbers a closing keyword in `text` names, and what could not be read.
 
-    Returns `(numbers, unreadable)`. A keyword followed by ordinary prose —
-    "closes the naive spelling and nothing more" — is neither: it is not a
-    reference and it is not a failure to read one, so it appears in neither
-    half. Only a token that *looks* like a reference and still does not resolve
-    to an issue in this repository is reported.
-    """
+    Returns `(numbers, unreadable)`. A keyword followed by prose, as in "closes
+    the naive spelling", lands in neither; only a token shaped like a reference
+    that resolves to no issue in this repository is reported unreadable."""
     numbers: set[int] = set()
     unreadable: list[str] = []
 
