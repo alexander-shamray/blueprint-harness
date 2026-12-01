@@ -1,7 +1,8 @@
 # Windows PowerShell wrapper around the installed `codebase-index` CLI.
-# Mirrors scripts/cbx: whitelist, index gate, then PATH CLI, then py -3.12, then
-# python -m. The gate is gate-index.py under the first Python 3.12 found; a
-# refusal is its exit and no such Python is exit 4, as cbx has it.
+# Mirrors scripts/cbx: whitelist, index gate, then PATH CLI, then `-m` under the
+# first Python 3.12 or newer that imports the package. The gate is
+# gate-index.py under the first Python 3.12 or newer found; a refusal is its
+# exit and no such Python is exit 4, as cbx has it.
 # Python fallbacks pass -P / PYTHONSAFEPATH so a checkout codebase_index.py
 # is not imported.
 param(
@@ -22,6 +23,27 @@ if ($allowed -notcontains $Subcommand) {
     exit 2
 }
 
+# pick-python.sh's rule, which PowerShell cannot source: the first of `py -3.12`,
+# `py -3`, `python3` and `python` that starts, is 3.12 or newer and, when a
+# module is named, imports it, as its program and leading arguments; $null when
+# none is. `-I` keeps the version probe off the checkout and the user site, and
+# a module probe takes `-P`, since a `--user` package lives in the user site.
+function Find-Python([string]$Module) {
+    foreach ($candidate in @("py -3.12", "py -3", "python3", "python")) {
+        $words = @($candidate -split " ")
+        $found = Get-Command $words[0] -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $found) { continue }
+        $lead = @($words | Select-Object -Skip 1)
+        if ($Module) {
+            & $found.Source @lead -P -c "import sys, $Module; sys.exit(sys.version_info < (3, 12))" 2>$null | Out-Null
+        } else {
+            & $found.Source @lead -I -c "import sys; sys.exit(sys.version_info < (3, 12))" 2>$null | Out-Null
+        }
+        if ($LASTEXITCODE -eq 0) { return [pscustomobject]@{ Source = $found.Source; Lead = $lead } }
+    }
+    return $null
+}
+
 # A script runs in its caller's process, so the variables are put back in the
 # `finally`, and the one exit after it is the only way out: an exit inside the
 # `try` would leave them set for every later `python` the caller starts.
@@ -37,25 +59,14 @@ try {
     $env:PYTHONSAFEPATH = "1"
     $env:NoDefaultCurrentDirectoryInExePath = "1"
     $ErrorActionPreference = "Continue"
-    $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    $gateProbe = "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)"
-    $gateRun = $null
-    $gateArgs = @()
-    if ($pyLauncher) {
-        & $pyLauncher.Source -3.12 -I -c $gateProbe 2>$null
-        if ($LASTEXITCODE -eq 0) { $gateRun = $pyLauncher.Source; $gateArgs = @("-3.12") }
-    }
-    if ($null -eq $gateRun -and $py) {
-        & $py.Source -I -c $gateProbe 2>$null
-        if ($LASTEXITCODE -eq 0) { $gateRun = $py.Source }
-    }
+    $gatePython = Find-Python
     $ErrorActionPreference = $saved
-    if ($null -eq $gateRun) {
-        [Console]::Error.WriteLine("gate-index: no Python 3.12, so the index cannot be judged; refusing to open it")
+    if ($null -eq $gatePython) {
+        [Console]::Error.WriteLine("gate-index: no Python 3.12 or newer, so the index cannot be judged; refusing to open it")
         $code = 4
     } else {
-        & $gateRun @gateArgs -I (Join-Path $PSScriptRoot "gate-index.py")
+        $lead = $gatePython.Lead
+        & $gatePython.Source @lead -I (Join-Path $PSScriptRoot "gate-index.py")
         if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
     }
     $bin = Get-Command codebase-index -ErrorAction SilentlyContinue
@@ -64,19 +75,12 @@ try {
         $code = $LASTEXITCODE
     }
     $ErrorActionPreference = "Continue"
-    if ($null -eq $code -and $pyLauncher) {
-        & $pyLauncher.Source -3.12 -P -c "import codebase_index" 2>$null
-        if ($LASTEXITCODE -eq 0) {
+    if ($null -eq $code) {
+        $cliPython = Find-Python "codebase_index"
+        if ($cliPython) {
             $ErrorActionPreference = $saved
-            & $pyLauncher.Source -3.12 -P -m codebase_index $Subcommand @Rest
-            $code = $LASTEXITCODE
-        }
-    }
-    if ($null -eq $code -and $py) {
-        & $py.Source -P -c "import sys, codebase_index; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)" 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            $ErrorActionPreference = $saved
-            & $py.Source -P -m codebase_index $Subcommand @Rest
+            $lead = $cliPython.Lead
+            & $cliPython.Source @lead -P -m codebase_index $Subcommand @Rest
             $code = $LASTEXITCODE
         }
     }
@@ -87,7 +91,7 @@ try {
     $ErrorActionPreference = $saved
 }
 if ($null -eq $code) {
-    [Console]::Error.WriteLine("cbx: codebase-index CLI not on PATH and no Python 3.12 environment can import codebase_index")
+    [Console]::Error.WriteLine("cbx: codebase-index CLI not on PATH and no Python 3.12 or newer can import codebase_index")
     $code = 127
 }
 exit $code

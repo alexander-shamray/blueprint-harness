@@ -15,6 +15,7 @@ from pathlib import Path
 from review_helpers import (
     SCRIPTS,
     BASH,
+    interpreter_stand_ins,
     setUpModule,
 )
 
@@ -175,15 +176,30 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertIn("--title fix: C# parsing of #12", create[0])
 
     def placer(self, code=0):
-        """Stand-ins for both interpreters the helper may pick, recording the task-list call it makes."""
+        """Stand-ins for every interpreter pick-python.sh may pick, each passing its probe and recording the task-list
+        call it makes: one left out would let the host's own interpreter place a row in the real task list."""
         d = Path(self.dir)
         (d / "url").write_text("https://github.com/acme/widgets/issues/77\n", encoding="utf-8")
-        for name in ("py", "python3"):
+        for name in ("py", "python3", "python"):
             with open(d / name, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> {(d / 'placed').as_posix()!r}\n"
+                handle.write("#!/usr/bin/env bash\ncase \"$*\" in *'sys.version_info < (3, 12)'*) exit 0 ;; esac\n"
+                             f"printf '%s\\n' \"$*\" >> {(d / 'placed').as_posix()!r}\n"
                              f"exit {code}\n")
             (d / name).chmod(0o755)
         return d / "placed"
+
+    def test_the_row_is_placed_under_the_python_the_shared_rule_chooses(self):
+        # A host with no 3.12 behind `py`, or only a 3.13 `python3`, placed no row under a blind `py -3.12`.
+        (Path(self.dir) / "url").write_text("https://github.com/acme/widgets/issues/77\n", encoding="utf-8")
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3 "), ({"python3": (3, 13, 0)}, "python3 ")):
+            with self.subTest(chosen=chosen):
+                log = interpreter_stand_ins(self.dir, **stand_ins)
+                log.unlink(missing_ok=True)
+                result = self.run_helper("bug", "low", "code", "sweep", body=self.STDIN)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn("not written", result.stderr)
+                line = log.read_text(encoding="utf-8").strip()
+                self.assertTrue(line.startswith(chosen) and line.endswith("dispatch_board.py tasks place 77"), line)
 
     def test_a_filing_places_its_own_row_through_the_task_list_helper(self):
         placed = self.placer()
