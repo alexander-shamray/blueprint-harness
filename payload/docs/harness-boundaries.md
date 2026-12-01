@@ -2625,14 +2625,20 @@ and hooks what that runs with: `mise.toml`, `mise.local.toml`, their dot-led,
 trees whole, with their `rtx` spellings. A glob is asked of
 these names only where the text before its first wildcard could begin one, so
 `m*` is refused and a bare `*` or `*.toml` is not, which would refuse every
-directory glob a session writes. A directory copied whole that holds one of
-those files, which the shell guard does not open to read, a wildcard with no
-lead that lands on `mise.toml`, an install the guards are not running on,
-which the launcher reaches only when theirs fails and which lies neither on
-`PATH` nor under a name here, such as one the `py` launcher finds through the
-registry, a Documents folder redirected anywhere but OneDrive, and what runs
-at sign-in from the registry or a scheduled task rather than a file, are this
-rule's residual. An
+directory glob a session writes. A directory that a copy, a move or a link
+lands is read for those names below it, to 20,000 entries, with a glob or a
+comma brace in its source expanded as bash expands it, since every name in
+it lands (#748). Windows' registry is read as well, with `winreg`, which
+starts no process (#748): the Documents and Startup folders that
+`User Shell Folders` and `Shell Folders` name, wherever a redirect moved
+them, the first holding PowerShell's two trees and the second whole, and
+each install PEP 514 registers, in the user's hive and both of the machine's
+views, whole as a `PATH` directory is, since the `py` launcher picks among
+them when the guards' own fails. A tree past 20,000 entries, a range or a
+nested brace in a copied source, a wildcard with no lead that lands on
+`mise.toml`, an install the launcher reaches by no `PATH` entry, no name here
+and no registered key, and what runs at sign-in from the registry or a
+scheduled task rather than a file, are this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`
