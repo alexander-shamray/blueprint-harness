@@ -971,9 +971,9 @@ ordinary work goes wrong. What bounds a session that sets out to do harm is
 elsewhere: the permission deny list, auto mode's classifier, `main`'s branch
 protection (no direct push, no force push, required checks), and the owner's
 review of every merged pull request. The required checks are bounded the
-same way: a same-repository pull request can edit `gates.yml`, which runs
-them, so they hold against accident and the owner's review bounds the rest
-(*Managed files*).
+same way: a same-repository pull request can edit the workflows that run
+them, `gates.yml` among them, so they hold against accident and the owner's
+review bounds the rest (*Managed files*).
 
 **A finding against a guard is in scope, and filed, when one of these
 holds:**
