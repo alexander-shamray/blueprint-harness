@@ -4513,7 +4513,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("ls > ~/AppData/Roaming/npm/etc/other", env={**env, "PATH": path_off_the_home()})
 
     def test_what_python_starts_with_is_refused(self):
-        # The user site runs in every interpreter the guard launcher does not start; a per-user install's, in the guards.
+        # The user site runs in every interpreter the guard launcher does not start; a per-user install, in the guards.
         _, env = self.real_home()
         for command in ("ls > ~/AppData/Roaming/Python/Python312/site-packages/x.pth",
                         "echo import os >> ~/.local/lib/python3.12/site-packages/usercustomize.py",
