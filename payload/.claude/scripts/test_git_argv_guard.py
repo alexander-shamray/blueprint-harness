@@ -4050,6 +4050,16 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
                       "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
 
+    def test_a_root_reads_as_an_empty_last_name(self):
+        # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with mock.patch.object(module, "folded_place", lambda place: os.sep):
+            for shell in (False, True):
+                with self.subTest(shell=shell):
+                    self.assertFalse(module.version_selector((os.sep,), shell))
+
     def assertAdmitted(self, command, **kwargs):
         self.assertIsNone(self.judge(command, **kwargs), f"refused: {command}")
 

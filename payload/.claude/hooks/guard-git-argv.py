@@ -497,7 +497,8 @@ def version_selector(places, shell=False):
     matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
     """
     for place in places:
-        parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else [""]
+        parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else []
+        parts = parts or [""]
         forms = [{part, part.split(":")[0].rstrip(". ")} for part in parts]
         for form in forms[-1]:
             if form in VERSION_SELECTOR_FILES or MISE_CONFIG_SHAPE.fullmatch(form) or may_name(
