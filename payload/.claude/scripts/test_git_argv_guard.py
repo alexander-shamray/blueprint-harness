@@ -4064,31 +4064,34 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # Each line around a nested script is asked, the one between it and the event's included.
                         "bash <<'EOF'\ngit clone r stage\nbash -c 'cp stage/* notes/'\nEOF",
                         "for r in a b; do git clone $r stage; cp stage/* notes/; done",
+                        # Substitutions run left to right, and a loop's next pass reads what its last one wrote.
+                        'echo "$(git clone r stage)$(cp stage/* notes/)"', "for i in 1 2; do sed -i s/a/b/ stage/*; done",
                         "git clone r stage && echo x > stage/*.toml", "py -3.12 fill.py && sed -i s/a/b/ stage/*",
                         # A tree is read when the hook runs too, so a source that is a file or nothing now is refused.
                         "git clone r stage && cp -r stage notes/", "git clone r stage && mv stage/sub notes/",
                         "git clone r stage && cp -a stage/. notes", "git clone r stage && cp stage notes/ --recursive",
-                        "git clone r stage && ln -s ../stage notes/s"):
+                        "git clone r stage && ln -s ../stage notes/s",
+                        # A copy or a redirect is no selector where it lands, and is one once a glob or tree moves it.
+                        "cp notes.txt stage/config.toml && cp stage/* mise/", "echo x > stage/config.toml && cp stage/* mise/",
+                        "mv a.txt stage/config.toml && mv stage mise"):
             with self.subTest(command=command):
                 self.assertIn("before any of this line does", self.assertRefused(command, hook=hook))
         # A run that writes nothing unread, a removal, a file named, or a glob alone on its line is read as before.
         self.admitted("cp stage/* notes/", "mkdir -p notes/x && cp stage/* notes/x/", "cd notes && cp ../stage/* .",
-                      "ls stage && cp stage/* notes/", "echo x > notes/b.md && cp stage/* notes/",
+                      "ls stage && cp stage/* notes/", "echo x > /dev/null && cp stage/* notes/",
+                      "echo x 2>&1 && cp stage/* notes/", "cp a.txt b.txt && cp c.txt d.txt",
                       "git clone r stage && cp stage/a.md notes/", "git clone r stage && rm -rf stage/*",
                       "git clone r stage && rmdir stage/*/", "git clone r stage && shred -u stage/*",
-                      "git clone r stage && find stage/* -delete",
-                      "bash -c 'cp stage/* notes/'", "for f in a b; do cp stage/* notes/; done",
+                      "git clone r stage && find stage/* -delete", "bash -c 'cp stage/* notes/'",
                       "if test -d stage; then cp -r stage notes/; fi",
-                      # A writing verb lands only what the guard reads by name, so two of them leave each read current.
-                      "mv a.txt b.txt && mv c.txt d.txt", "ln -s a b; ln -s c d", "cp -r stage notes/ && cp stage/* notes/",
                       # A run's own writes follow its globbing, so a script or `git` alone on its line is read as before.
                       "sed -i s/a/b/ stage/*", "git mv stage/sub notes/", "py -3.12 gen.py > stage/*.md",
                       hook=hook)
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.assertEqual(0, module.staging_runs("for f in a; do cp stage/* notes/; done"))
-        self.assertEqual(1, module.staging_runs("git clone r stage && cp stage/* notes/"))
+        self.assertEqual(1, module.staging_runs("for f in a; do cp stage/* notes/; done"))
+        self.assertEqual(3, module.staging_runs('git clone r stage && cp stage/* "$(pwd)" > out.txt'))
         self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
         self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
 
