@@ -1344,10 +1344,14 @@ so importing the body took the compile of its 4300 lines out of every Bash
 call: about 30 ms of 135, measured locally. A body that will not import
 refuses the call, as a crash inside it does. The kept bytecode is no wider an
 opening than the source: it lies under the same `Edit(.claude/hooks/**)` deny
-and the same Bash write refusal, Python recompiles it when the source's
-recorded size or time differs, and a hand that could plant a matching `.pyc`
-could rewrite the hook. `path_grammar.py` stays compiled in place, since its
-36 lines cost nothing to compile.
+and the same Bash write refusal, every writing verb and a link in the
+directory's place included, and an interpreter's own write reaches it as it
+reaches the source. Python recompiles it when the source's recorded size or
+time differs, and a hand that could plant a matching `.pyc` could rewrite the
+hook. Hash-checked bytecode would not narrow that: the hash is of the source,
+which the planter can read, and the loader trusts the flags the `.pyc` itself
+carries. `path_grammar.py` stays compiled in place, since its 36 lines cost
+nothing to compile.
 
 The deny stays beside it as defence in depth. **A substring deny over a shell
 command string can never be more than a speed bump**, which is still the
