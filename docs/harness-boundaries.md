@@ -26,6 +26,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Output deny and shell-expansion residuals | The --output entry closed by the hook, expansion readings, locale quotes, process substitution, crashes and pipes. |
 | Agent-type and push entries | Agent-type deny enumeration and the inverted push check. |
 | The edit-target guard | The symbolic-link premise and guard-edit-target.py refusing spelling mismatches. |
+| Dependency manifests | The content rule that admits a dependency change to package.json or Directory.Packages.props and refuses the rest, the target's list, the shell refusal and the residuals. |
 | Edit guard path resolution | Link anchors, case folding, checkout-root anchors, UNC and device prefixes, and short-name aliases. |
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
@@ -1337,6 +1338,24 @@ the harness waves through as promptless built-ins, where no allow or deny rule
 is consulted at all. Measured, not read — the docs do not say so, and a
 `git log --out''put=` probe was refused by the hook with no file written.
 
+**The hook is a launcher, and the judging is in `git_argv_guard.py` beside it**
+(#769). A script Python runs is compiled on every run and a module it imports is
+compiled once, its bytecode kept in a `__pycache__` directory beside it, so
+importing the body took the compile of its 4300 lines out of every Bash call:
+about 30 ms of 135, measured locally. The launcher clears the host's
+`PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` for that import, since the
+first would keep the bytecode outside every deny below and the second would
+compile the body on every call again. A body that will not import refuses the
+call, as a crash inside it does. The kept bytecode is no wider an opening than
+the source: it lies under the same `Edit(.claude/hooks/**)` deny and the same
+Bash write refusal, every writing verb and a link in the directory's place
+included, and an interpreter's own write reaches it as it reaches the source.
+Python recompiles it when the source's recorded size or time differs, and a hand
+that could plant a matching `.pyc` could rewrite the hook. Hash-checked bytecode
+would not narrow that: the hash is of the source, which the planter can read,
+and the loader trusts the flags the `.pyc` itself carries. `path_grammar.py`
+stays compiled in place, since its 36 lines cost nothing to compile.
+
 The deny stays beside it as defence in depth. **A substring deny over a shell
 command string can never be more than a speed bump**, which is still the
 generalisation worth carrying past this one flag — what changed is that the
@@ -1688,7 +1707,7 @@ in the first place.
 `Bash(git fetch origin:*)` **pins the remote**: a literal remote name occupies
 the repository position, so a URL never reaches it. That is the control the
 sentence describes, and it is real. It says nothing about the refspec after
-the remote, whose destination writes a ref: `guard-git-argv.py`'s
+the remote, whose destination writes a ref: `git_argv_guard.py`'s
 `refspec_offence` admits only `refs/heads/main:main`, a `refs/heads/<name>` of
 origin onto its own tracking ref and a tag onto itself, for a fetch and for a
 pull alike, and refuses `--refmap` on both and a fetch's `--stdin`. Each source
@@ -2545,10 +2564,11 @@ and its gate stays green.
 **That guard holds no copy of any deny list, and refusing to write one is
 the whole of why it is safe to run on every write this repository makes.**
 A path deny is *correct* when the spelling is true of the file, so inside a
-checkout the session stands in, the home's own names and a build's names above
-another checkout aside, the hook judges only the disagreement and leaves every
-list — `.claude/settings.json`'s and both commands' frontmatter — to say what
-may be edited; where no rule reaches it reads that list rather than copying it,
+checkout the session stands in, the home's own names, a build's names above
+another checkout and a target's dependency manifests (*Dependency manifests*)
+aside, the hook judges only the disagreement and leaves every list —
+`.claude/settings.json`'s and both commands' frontmatter — to say what may be
+edited; where no rule reaches it reads that list rather than copying it,
 as the next paragraph says. Nothing here goes stale as those change, and the PR
 that lifts a deny to edit a helper is not refused by the guard on its way past.
 A test pins that control: a denied tree spelled as itself is **admitted** here.
@@ -2562,7 +2582,7 @@ or entered with the project left at main, is reached by none
 of those, and by a rule of one component only where it sits under that root.
 So its `.claude/scripts/x` and its `.git`
 are judged by this target's own `Edit(...)` denies, read from
-`.claude/settings.json` through `guard-git-argv.py`'s `denied_path`, anchored at
+`.claude/settings.json` through `git_argv_guard.py`'s `denied_path`, anchored at
 that worktree's root and folded for case, and a link inside it is judged as in
 any checkout. `.github` there is refused only where a target denies it, and
 the worktree the session stands in is the project, not this rule. A worktree is
@@ -2623,16 +2643,63 @@ and hooks what that runs with: `mise.toml`, `mise.local.toml`, their dot-led,
 `.rtx` and `MISE_ENV` forms, `miserc.toml` and `mise.lock`, `config.toml` and
 `config.local.toml` in a `mise` directory, and the `.mise` and `.config/mise`
 trees whole, with their `rtx` spellings. A glob is asked of
-these names only where the text before its first wildcard could begin one, so
-`m*` is refused and a bare `*` or `*.toml` is not, which would refuse every
-directory glob a session writes. A directory copied whole that holds one of
-those files, which the shell guard does not open to read, a wildcard with no
-lead that lands on `mise.toml`, an install the guards are not running on,
-which the launcher reaches only when theirs fails and which lies neither on
-`PATH` nor under a name here, such as one the `py` launcher finds through the
-registry, a Documents folder redirected anywhere but OneDrive, and what runs
-at sign-in from the registry or a scheduled task rather than a file, are this
-rule's residual. An
+these names where the text before its first wildcard could begin one, so `m*`
+is refused wherever it is written; one whose lead begins none, a bare `*` or
+`*.toml`, would refuse every directory glob a session writes if asked as a
+pattern, so it is listed on disk as bash expands it, a source's in its own
+directory, a POSIX class read as any character, and each name it matches is
+asked: `cp /tmp/stage/* notes/` is refused only where a `mise.toml` is staged
+there, and a glob matching past 20,000 names is refused unread (#755). It is
+asked of the `MISE_ENV` forms' shape too, so `mise.d*` and `mise.dev.t?ml` are
+refused, as is `?ise.dev.toml`, since for that shape only a leading `*` goes
+unasked; a comma brace is expanded once over the whole path, before it is
+split, a copied source's included, so a brace spanning a `/` is asked word by
+word, a range and a brace nested in one as bash expands them (#761); a
+comma brace left whole, past 64 words, is refused as possibly any name, and
+a sequence brace such as `{n..p}` left whole is read as any run, in a `mise`
+directory's name as in a file's (#756). A directory that a copy, a move or a
+link lands is read for those names below it, as they land under the destination:
+inside a directory under its own name, and as the destination itself for a
+rename, a `.` or a `-T`, with a symbolic link's relative source read from the
+link's directory unless `-r` reads it from the working one. A glob, a comma
+brace or a range of integers or letters in the source, one nested in another
+included, is expanded as bash expands it, to 64 distinct words, each word's
+literal name read as well since bash passes an unmatched glob as it stands,
+and a source quoted whole, holding no other quote, backslash, `$` or
+backtick, read as the one name it is; any other source with a brace beside a
+quote or backslash is refused, since bash may not expand it, and one
+command's trees are read to 20,000 entries between them (#748), past which
+the copy, move or link is refused unread: every session's transcripts held
+19 tree copies or moves on 2026-12-02, none near the count (#761). A source the
+guard cannot expand as bash does — a range of mixed or non-ASCII ends or more
+than 64 words — names no directory it can read, so the copy, move or link is
+refused, a file's included, and the source is named outright (#761); a
+POSIX class in it is read as any character, as a written name's is. Both are
+read when the hook runs, before any of the line does, so a glob or a tree is
+not read at all where another run on the same line, a substitution or the
+line around a nested script included, may fill its directory first: one led
+by anything but a reader, a printer, a directory change, `mkdir` or a test, or
+redirected into a file. A copy counts, since a `config.toml` that is no
+version file where it lands is one once a glob copies it under `mise/`. `git
+clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
+`mv a b && mv c d` are refused, and are admitted as two commands; a removal
+lands nothing and is still listed, and a run's own writes follow its
+globbing, so `sed -i` alone is read as before, but for a loop's next pass
+(#768).
+Windows' registry is read as well, with `winreg`, which starts no process
+(#748): the Documents and Startup
+folders that `User Shell Folders` and `Shell Folders` name, wherever a
+redirect moved them, below the home or outside it, the first holding
+PowerShell's two trees and the second whole, and each install PEP 514
+registers, wherever it lies, in the user's hive and both of the machine's
+views, whole as a `PATH` directory is, since the `py` launcher picks among
+them when the guards' own fails (#761). A `..` path component inside a comma
+brace, which the path's normalising folds before the brace is expanded, a file
+that a background job from an earlier command fills while this one is judged,
+an install outside the home that no key registers, the guards' own and a
+`PATH` directory's included, one the launcher reaches by no `PATH` entry, no
+name here and no registered key, and what runs at sign-in from the registry or a
+scheduled task rather than a file, are this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`
@@ -2641,7 +2708,7 @@ a grant, and a
 change to `~/.claude/settings.json` is the owner's to run from a script.
 
 **The git guard refuses the same names for a shell write**, and reads them from
-one list, `HOME_TREES` and its neighbours in `guard-git-argv.py`, which the edit
+one list, `HOME_TREES` and its neighbours in `git_argv_guard.py`, which the edit
 guard loads; if it cannot load them it refuses a target under the home
 directory. A redirect and a writing verb's operand are judged by spelling and by
 resolution, with `HOME` and the process's own home both read as the root, and
@@ -2678,7 +2745,7 @@ know, so it is refused where it can match one of these, `mv * ..`, `cp -r x/.
 glob, and a `$` inside single quotes such as `'NuGet.Config::$DATA'`, are not
 read as bash reads them, so they are spellings built to hide a name, outside
 *The guards' threat model*; the edit guard has no shell to misread and refuses
-the stream. `BUILD_ANCESTOR_FILES` in `guard-git-argv.py` is the one list; if
+the stream. `BUILD_ANCESTOR_FILES` in `git_argv_guard.py` is the one list; if
 the edit guard cannot load it, it refuses a name of that shape anywhere.
 
 **A replay narrowed it.** 79,469 commands of these repositories' sessions since
@@ -2689,6 +2756,76 @@ to `MEMORY.md`; the refusal names the editing tool, which does the same. 3 were
 so `rm` and `unlink` of a file named below a project's `memory/` are admitted. A
 `mv` stays refused, as the 1 typed was, since the same verb plants a file, and
 so does a glob there, or a removal of the directory or anything wider.
+
+## Dependency manifests
+
+**A target's dependency manifests are guarded by what a change does, not by
+their path** (#764). An outright `Edit` deny on `package.json` or
+`Directory.Packages.props` sent every version bump, `overrides` entry and
+Dependabot repair to the owner, while the inputs left writable carried the same
+power: a spec file Vitest runs in Node, `eslint.config.js`, a lock whose
+`resolved` names any tarball, and in admin any `.csproj`, which may hold a
+`<Target>` of its own. Install scripts are off by the tracked `.npmrc`, which
+stays denied. What the deny held alone was the `scripts` block, the names a
+check script runs, and the build logic around the package versions; those are
+what the guard still refuses.
+
+**The list is the target's.** `.harness/config.json` names the manifests under
+`manifests`, by file name, folded, at any depth below the checkout that holds
+the config; a target with no such key has none. Every checkout above a file is
+asked, not the nearest, so a `.git` made beside a nested manifest hides
+nothing. Each name must be one a rule below parses, `package.json` or
+`Directory.Packages.props`: blueprint-harness's `harness_sync/config.py` and
+the drift gate refuse any other, and blueprint-harness's
+`harness_sync/tests/test_target_configs.py` holds the guards' lists to theirs.
+The config sits under `.harness/`, which is Edit-denied, so a session cannot
+shorten its own list. Admin names its `package.json` as well, which no deny
+held, though its check script runs that file's `scripts`.
+
+**The edit guard reads the file as the call leaves it.** For an `Edit`,
+`MultiEdit` or `Write` of a named manifest, `guard-edit-target.py` reads the
+file, applies the call's edits in order, line endings folded, and parses both
+sides:
+
+- `package.json`: the two objects must be equal once `dependencies`,
+  `devDependencies`, `optionalDependencies`, `peerDependencies`,
+  `peerDependenciesMeta` and `overrides` are removed. Values are compared as
+  JSON text, so `true` and `1` differ. A refusal names each key that changed.
+- `Directory.Packages.props`: the two documents must be equal, canonically and
+  without comments or whitespace, once every `PackageVersion` and
+  `GlobalPackageReference` element is removed, with an `ItemGroup` that held
+  only those and carries no attribute. A DTD on either side is refused before
+  parsing, so no entity expands. A refusal names each element whose count
+  changed.
+
+**Whatever cannot be worked out refuses**: a side that does not parse, an
+`old_string` that is not in the file or is empty, a manifest that does not
+exist yet, a `NotebookEdit`, and a config that cannot be read, which refuses
+only a target named like a manifest, in both guards.
+
+**A shell write to a named manifest is refused** by `git_argv_guard.py`, which
+owns the list's reading (`manifest_names`, `manifest_name`) as it owns the
+denies: a redirect, `sed -i`, `perl -i`, `cp`, `mv`, `tee`, `touch`, `rm`, a
+glob that lists one, and a tree a copy or a move lands with one below it, read
+as it is for a version file, since a shell write cannot be read as the edit
+guard reads a call. The Edit deny used to give the direct refusal through
+`denied_path`, and dropping the deny would have taken it away.
+
+**Residuals.** `npm pkg set`, `npm install <pkg>` and the .NET CLI's
+`add package` write a manifest and are ungranted, so they are the auto
+classifier's to judge. A new dependency is admitted, and so is its specifier,
+a `file:`, `git` or URL one included: `npm ci` installs from
+`package-lock.json`, which is writable and whose `resolved` names any tarball,
+so refusing a specifier in
+the manifest would hold nothing the lock does not hand back. A
+`GlobalPackageReference` brings a package's build assets into every project,
+as a `PackageReference` in a writable project file brings them into one.
+Whether either should be added is the reviewer's question, and the lock's
+checks in CI (`audit`, `lockfile-check`). A version attribute in the props
+file may name a property, and a build property function in one is read at
+evaluation; it can do no more than a project file. A removal of a directory
+holding a manifest is not read for one, as the deny's `**/` rule never read
+it: it plants nothing.
 
 ## Edit guard path resolution
 
@@ -3187,7 +3324,7 @@ could relaunch a group every wake (#604). With `HARNESS_DISPATCHED` set, set
 at all being the test, both guards refuse a write under a main checkout's
 `artifacts/dispatch/`, one whose `.git` is a directory, as spelled and as
 resolved and folded for case: `guard-edit-target.py` an editing tool's, and
-`guard-git-argv.py`, which owns the predicate `dispatcher_state`, a
+`git_argv_guard.py`, which owns the predicate `dispatcher_state`, a
 redirection's or a writing verb's, a parent `rm -r` names included. The
 executor's result goes under its own worktree's `artifacts/dispatch/`, which
 a `.git` file marks, and stays writable. The granted `tasks` prefixes reach

@@ -142,7 +142,7 @@ class TheGitArgvGuard(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
         os.makedirs(os.path.join(self.root, ".git"))
-        self.guard = load("guard-git-argv.py")
+        self.guard = load("git_argv_guard.py")
         self.guard.EVENT_CWD = self.root
 
     def test_a_write_to_a_share_is_refused_without_opening_it(self):

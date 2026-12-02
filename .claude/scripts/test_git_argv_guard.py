@@ -4,8 +4,10 @@ The shared harness and the reason it shells out rather than
 re-implementing are `review_helpers.py`'s.
 """
 
+import faulthandler
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import posixpath
@@ -13,8 +15,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -31,8 +36,55 @@ from review_helpers import (
 
 
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
+# What the hook imports and runs, so it is compiled once rather than on every call.
+BODY = HOOK.with_name("git_argv_guard.py")
 # Well under the harness's 60 seconds, and far over what any case here takes.
 HOOK_TIMEOUT = 20
+# A verdict judged in this process that has not arrived by the harness's own 60 seconds never will: the process ends
+# with every thread's stack on stderr, which the shard runner reports as a unit that did not finish.
+HANG_BOUND = 60
+
+# The hook's code, compiled once for each file and text: a process started for every verdict compiled its 4300 lines
+# each time, and those processes were most of this suite's three minutes on every leg.
+_COMPILED = {}
+
+
+def judged_in_process(hook, event, cwd=None, env=None):
+    """`(status, stdout, stderr)` of `python <hook>` given `event` on stdin, run in this process.
+    A namespace of its own for each call, so no cache or global of one verdict reaches the next, with `cwd`, `env` and
+    `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to the hook's
+    process. What runs is the body beside `hook`, which the hook only imports and calls.
+    """
+    hook = os.path.join(os.path.dirname(os.path.abspath(hook)), BODY.name)
+    with open(hook, encoding="utf-8") as handle:
+        source = handle.read()
+    code = _COMPILED.get((hook, source))
+    if code is None:
+        code = _COMPILED[(hook, source)] = compile(source, hook, "exec")
+    namespace = {"__name__": "guard_git_argv_judged", "__file__": hook, "__builtins__": __builtins__}
+    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(event).encode("utf-8")), encoding="utf-8")
+    out, err = io.StringIO(), io.StringIO()
+    here = os.getcwd()
+    faulthandler.dump_traceback_later(HANG_BOUND, exit=True, file=sys.__stderr__)
+    with mock.patch.dict(os.environ, dict(os.environ) if env is None else env, clear=True), \
+            mock.patch.object(sys, "stdin", stdin), mock.patch.object(tempfile, "tempdir", None), \
+            redirect_stdout(out), redirect_stderr(err):
+        if cwd is not None:
+            os.chdir(cwd)
+        try:
+            exec(code, namespace)
+            status = namespace["main"]()
+        finally:
+            os.chdir(here)
+            faulthandler.cancel_dump_traceback_later()
+    return status or 0, out.getvalue(), err.getvalue()
+
+
+def judged_by_a_process(hook, event, cwd=None, env=None):
+    """The same as `judged_in_process`, from `python <hook>` started for it."""
+    result = subprocess.run([sys.executable, str(hook)], input=json.dumps(event), capture_output=True, text=True,
+                            encoding="utf-8", timeout=HOOK_TIMEOUT, cwd=cwd, env=env)
+    return result.returncode, result.stdout, result.stderr
 
 
 class _TallyingList(list):
@@ -90,18 +142,14 @@ class TheGitArgvGuard(unittest.TestCase):
         # A verdict that arrives after the harness's 60 seconds is no verdict,
         # and a hook with none is non-blocking, so a slow answer is the failure
         # and not a pass that took long.
-        try:
-            result = subprocess.run(
-                [sys.executable, str(HOOK)],
-                input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
-                timeout=HOOK_TIMEOUT, cwd=cwd,
-            )
-        except subprocess.TimeoutExpired:
+        started = time.monotonic()
+        status, stdout, stderr = judged_in_process(HOOK, event, cwd=cwd)
+        if time.monotonic() - started > HOOK_TIMEOUT:
             self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
-        self.assertEqual(0, result.returncode, result.stderr)
-        if not result.stdout.strip():
+        self.assertEqual(0, status, stderr)
+        if not stdout.strip():
             return None
-        payload = json.loads(result.stdout)
+        payload = json.loads(stdout)
         decision = payload["hookSpecificOutput"]
         self.assertEqual("deny", decision["permissionDecision"])
         return decision["permissionDecisionReason"]
@@ -1013,7 +1061,7 @@ class TheGitArgvGuard(unittest.TestCase):
         Whether the scanner returns the command unedited is invisible
         through `judge`: two defects cancelling give the right verdict.
         """
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -2973,7 +3021,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # The same fail-open by exhaustion, reached by length alone. The
         # subject is the budget `main` reads, so the inputs are built from it
         # rather than from a number this test would have to keep in step.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         budget = module.LENGTH_BUDGET
@@ -3747,6 +3795,76 @@ class TheGitArgvGuard(unittest.TestCase):
 
 
 
+class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
+    """The classes below judge in this process, so it gives what a process started for each event gives.
+
+    One case per route through `main` an event can take; bytes that are not an event stay with the process cases.
+    The `TEMP` case is the state `tempfile` keeps per process, which the first in-process judge carried onward.
+    """
+
+    def setUp(self):
+        self.root = temp_root(self)
+        for tree in (".git", ".claude", "docs"):
+            os.makedirs(os.path.join(self.root, tree))
+        self.worktree = os.path.join(self.root, ".claude", "worktrees", "linked")
+        os.makedirs(self.worktree)
+        with open(os.path.join(self.worktree, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: elsewhere\n")
+
+    def test_each_event_has_the_same_verdict_both_ways(self):
+        hook = AWriteIntoWhatTheTargetDenies.hook_denying(self, ".claude/**")
+        temp = temp_root(self)
+        main = Path(self.root).as_posix()
+        main = f"/{main[0].lower()}{main[2:]}" if os.name == "nt" else main
+        bare = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"}
+        broken = AWriteIntoWhatTheTargetDenies.hook_denying(self)
+        with open(os.path.join(os.path.dirname(broken), "path_grammar.py"), "w", encoding="utf-8") as handle:
+            handle.write("def (\n")
+        cases = [
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -5"}}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --output=/tmp/x"}}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git push --force origin x"}}, self.root, None),
+            (HOOK, {"tool_name": "PowerShell", "tool_input": {"command": "git push -f origin x"}}, None, None),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > .claude/settings.json"},
+                    "cwd": self.root}, None, bare),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > docs/out.md"}, "cwd": self.root}, None, bare),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": f"git -C {main} rm .claude/hooks/x"},
+                    "cwd": self.worktree}, None, {**bare, "TMPDIR": temp, "TEMP": temp, "TMP": temp}),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
+                    "cwd": self.worktree}, None, {**bare, "HARNESS_DISPATCHED": "1"}),
+            (HOOK, {"tool_name": "Bash", "tool_input": "ls"}, None, None),
+            (HOOK, [1, 2], None, None),
+            (HOOK, {"tool_name": "Read", "tool_input": {"file_path": "x"}}, None, None),
+            # A lost worktree: under `.claude/worktrees/` with no `.git` of its own.
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git status"},
+                    "cwd": os.path.join(self.root, ".claude", "worktrees", "gone")}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "echo " + "x" * 100_001}}, None, None),
+            (broken, {"tool_name": "Bash", "tool_input": {"command": "git status"}}, None, None),
+        ]
+        verdicts = []
+        for hook_path, event, cwd, env in cases:
+            with self.subTest(event=event):
+                process = judged_by_a_process(hook_path, event, cwd=cwd, env=env)
+                self.assertEqual(process, judged_in_process(hook_path, event, cwd=cwd, env=env))
+                verdicts.append(bool(process[1].strip()))
+        # The control: the sample holds both verdicts, so agreement is not two judges that refuse, or admit, alike.
+        self.assertEqual({True, False}, set(verdicts))
+
+    def test_a_cache_of_one_verdict_does_not_reach_the_next(self):
+        # `TEMP` read once and kept would admit the second event as it did the first.
+        hook = AWriteIntoWhatTheTargetDenies.hook_denying(self, ".claude/**")
+        main = Path(self.root).as_posix()
+        main = f"/{main[0].lower()}{main[2:]}" if os.name == "nt" else main
+        event = {"tool_name": "Bash", "tool_input": {"command": f"git -C {main} rm .claude/hooks/x"},
+                 "cwd": self.worktree}
+        bare = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"}
+        under = judged_in_process(hook, event, env={**bare, "TMPDIR": self.root, "TEMP": self.root, "TMP": self.root})
+        self.assertEqual("", under[1].strip(), "the control: a main checkout under TEMP reads as scratch")
+        temp = temp_root(self)
+        off = judged_in_process(hook, event, env={**bare, "TMPDIR": temp, "TEMP": temp, "TMP": temp})
+        self.assertIn("deny", off[1])
+
+
 class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     """A redirection or a writing verb onto a path this target's denies name.
 
@@ -3762,17 +3880,17 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def judge(self, command, cwd=None, env=None, hook=HOOK):
         event = {"tool_name": "Bash", "tool_input": {"command": command},
                  "cwd": self.root if cwd is None else cwd}
-        result = subprocess.run(
-            [sys.executable, str(hook)], input=json.dumps(event),
-            capture_output=True, text=True, encoding="utf-8",
-            # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
-            timeout=HOOK_TIMEOUT, env={**{name: value for name, value in os.environ.items()
-                                          if name != "HARNESS_DISPATCHED"}, **(env or {})},
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        if not result.stdout.strip():
+        # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
+        environment = {**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
+                       **(env or {})}
+        started = time.monotonic()
+        status, stdout, stderr = judged_in_process(hook, event, env=environment)
+        if time.monotonic() - started > HOOK_TIMEOUT:
+            self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
+        self.assertEqual(0, status, stderr)
+        if not stdout.strip():
             return None
-        decision = json.loads(result.stdout)["hookSpecificOutput"]
+        decision = json.loads(stdout)["hookSpecificOutput"]
         self.assertEqual("deny", decision["permissionDecision"])
         return decision["permissionDecisionReason"]
 
@@ -3809,6 +3927,75 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       f"ls > {self.spelled('artifacts', 'review', 'x.diff')}",
                       f"ls > {self.spelled('artifacts', 'dispatched')}/x", cwd=worktree, env=dispatched)
         self.admitted(*writes[:4], cwd=worktree)
+
+    def test_a_dependency_manifest_takes_no_shell_write(self):
+        # The edit guard admits a dependency change only once it has read the file the change leaves; a shell write
+        # it never sees, so a manifest the checkout's `.harness/config.json` names takes none, wherever it sits.
+        os.makedirs(os.path.join(self.root, ".harness"))
+        config = os.path.join(self.root, ".harness", "config.json")
+        with open(config, "w", encoding="utf-8") as handle:
+            json.dump({"repo": "o/r", "task_list": "t", "manifests": ["package.json", "Directory.Packages.props"]},
+                      handle)
+        for name in ("package.json", os.path.join("notes", "package.json"), "Directory.Packages.props"):
+            with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
+                handle.write("{}\n")
+        writes = ("echo x > package.json", "echo x >> notes/package.json", "sed -i s/a/b/ package.json",
+                  "cp /tmp/a package.json", "mv /tmp/a notes/package.json", "echo x | tee Directory.Packages.props",
+                  "echo x > DIRECTORY.PACKAGES.PROPS", "echo x > pack*.json", "echo x > 'package.json.'",
+                  "rm package.json", "perl -pi -e s/a/b/ package.json")
+        for command in writes:
+            with self.subTest(command=command):
+                self.assertIn("a dependency manifest", self.assertRefused(command))
+        self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md")
+        # A tree a copy or a move lands is read for a manifest below it, as for a version file.
+        stage = os.path.join(self.root, "staging", "tree")
+        os.makedirs(os.path.join(stage, "web"))
+        with open(os.path.join(stage, "web", "package.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        for command in ("cp -r staging/tree/. .", "cp -r staging/tree/web notes", "mv staging/tree/web notes"):
+            with self.subTest(command=command):
+                self.assertIn("a dependency manifest", self.assertRefused(command))
+        # A link elsewhere under the temp root that leads into the checkout lands the tree in it all the same.
+        outside = temp_root(self)
+        self.link(self.root, os.path.join(outside, "into"))
+        spelled = Path(outside, "into").as_posix()
+        spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
+        self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/. {spelled}/"))
+        # A file link already standing where a tree lands is judged where it leads; a host granting no file link
+        # has no subject for this half, and the directory link above stays its case.
+        landing = temp_root(self)
+        try:
+            os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "package.json"))
+            os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "notes.json"))
+            os.symlink(os.path.join(self.root, ".python-version"), os.path.join(landing, "tool.txt"))
+        except (OSError, NotImplementedError):
+            landing = None
+        if landing is not None:
+            spelled = Path(landing).as_posix()
+            spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
+            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/web/. {spelled}/"))
+            # Whatever the link is named: the tree lands its own `notes.json` through it into the manifest.
+            os.makedirs(os.path.join(self.root, "staging", "named"))
+            with open(os.path.join(self.root, "staging", "named", "notes.json"), "w", encoding="utf-8") as handle:
+                handle.write("{}\n")
+            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/named/. {spelled}/"))
+            # And a version file the same way: the check by name reads where the link standing there leads.
+            os.makedirs(os.path.join(self.root, "staging", "tool"))
+            with open(os.path.join(self.root, "staging", "tool", "tool.txt"), "w", encoding="utf-8") as handle:
+                handle.write("3.12\n")
+            self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/"))
+        # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
+        os.makedirs(os.path.join(self.root, "notes", ".git"))
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json"))
+        # A list that cannot be read refuses a manifest's name, and no other write.
+        with open(config, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > package.json"))
+        self.admitted("echo x > notes/chapter.md")
+        # The control: the same writes, in a checkout whose config names no manifest.
+        with open(config, "w", encoding="utf-8") as handle:
+            json.dump({"repo": "o/r", "task_list": "t"}, handle)
+        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props", "cp -r staging/tree/. .")
 
     def test_a_build_loads_nothing_written_above_the_checkout(self):
         # The .NET SDK and NuGet read these names from every directory above a project.
@@ -3874,18 +4061,262 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # A glob whose lead could begin mise's name is asked, as bash would expand it.
                         "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
                         "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
-                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
+                        "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes",
+                        # The issue's own spellings, which `MISE_CONFIG_SHAPE` matches as they are written.
+                        "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes",
+                        # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes.
+                        "echo x > mise.d*", "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k",
+                        "echo x > mise.dev.{toml,md}", "echo x > {m,x}ise.dev.toml", "echo x > mise/config.d*",
+                        "echo x > rtxrc.d*", "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml",
+                        "echo x > {m,x}ise/config.toml",
+                        # A brace is expanded before the path splits, a copied source's too, and a `?` or bracket
+                        # lead is asked.
+                        "echo x | tee {notes/a,mise.dev.toml}", "cp /tmp/{notes/a,mise.dev.toml} notes/",
+                        "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
+                        # A sequence brace is any run.
+                        "echo x | tee mise.dev.t{n..p}ml", "echo x > {l..n}ise.toml",
+                        "echo x | tee {l..n}ise/config.toml", "echo x > .config/{l..n}ise/py.toml",
+                        # A brace left whole, past `BRACE_ALTERNATIVES` or around a brace of its own, may be any name.
+                        "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70)),
+                        "echo x | tee {%s,./}mise.dev.toml" % ",".join(f"a{n}" for n in range(70)),
+                        "echo x | tee {mise.dev.toml,notes/{x}}", "cp /tmp/{mise.dev.toml,notes/{x}} notes/",
+                        # Braces are expanded once, to `BRACE_ALTERNATIVES` words, so 2^30 of them end at the cap.
+                        "echo x > notes" + "{a,b}" * 30 + ".md"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
-        # A bare `*` is not asked of a name with no leading dot, or every directory glob would be refused.
+        # A bare `*` is not asked as a pattern, or every directory glob would be refused; `staging` holds no selector.
+        for name in ("notes.toml", "a.md"):
+            with open(os.path.join(self.root, "staging", name), "w", encoding="utf-8"):
+                pass
         self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
                       "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
-                      "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
-                      "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
+                      "rm -rf notes/*", "cp staging/* notes", "cp staging/*.toml notes", "echo x > a*",
+                      "cp mise.toml /tmp/m.txt",
+                      # A glob that cannot expand to one of mise's shapes is admitted.
+                      "echo x > mise-notes.t?t", "echo x > mise.d*.md", "echo x > notes.t?ml",
+                      "echo x > {a,b}.d*.toml", "echo x > docs/config.d*", "echo x > {a,b}ise/config.toml",
+                      "echo x > ?mise.toml", "echo x > {}", "echo x > {x}.toml", "echo x > notes{1..3}.md",
+                      "cp /tmp/{notes/a,b.md} notes/", "echo x > notes" + "{a,b}" * 6 + ".md",
+                      hook=self.hook_denying())
+
+    def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
+        # A bare `*` is listed on disk, so a staged `mise.toml` it matches lands under that name and is refused.
+        for relative in (("stage", "mise.toml"), ("stage", "notes.md"), ("clean", "notes.md"),
+                         ("tooled", "mise", "config.toml"), ("held", "mise.toml")):
+            os.makedirs(os.path.join(self.root, *relative[:-1]), exist_ok=True)
+            with open(os.path.join(self.root, *relative), "w", encoding="utf-8") as handle:
+                handle.write("[tools]\n")
+        hook = self.hook_denying()
+        for command in ("cp stage/* notes/", "cp stage/*.toml notes/", "mv stage/?ise.toml notes/",
+                        "cp stage/[[:alpha:]]ise.toml notes/", "cp stage/{x,m}ise.toml notes/",
+                        "cp stage/[[:alpha:][:digit:]]ise.toml notes/", "cp stage/[![:digit:]]ise.toml notes/",
+                        "cp stage/[]x[:alpha:]]ise.toml notes/", "cp stage/[m[]ise.tom[[:alpha:]] notes/",
+                        "cp -t notes/ stage/*", "echo x > held/*.toml", "echo x | tee held/*",
+                        "echo x > tooled/*/config.toml", "sed -i s/a/b/ held/*"):
+            with self.subTest(command=command):
+                self.assertIn("picks the Python", self.assertRefused(command, hook=hook))
+        # A glob matching no selector, or nothing at all, is admitted as before.
+        self.admitted("cp clean/* notes/", "cp stage/*.md notes/", "echo x > clean/*.md", "cp nowhere/* notes/",
+                      "echo x > nowhere/*.toml", "cp stage/* /tmp/one.toml", hook=hook)
+
+    def test_a_glob_or_tree_another_run_on_the_line_may_fill_is_not_read(self):
+        # The disk is read before the line runs, so a clone or an archive beside the copy stages what no listing saw.
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        with open(os.path.join(self.root, "stage", "a.md"), "w", encoding="utf-8"):
+            pass
+        hook = self.hook_denying()
+        for command in ("git clone https://example.invalid/r.git stage && cp stage/* notes/",
+                        "tar xf a.tar -C stage; cp stage/*.toml notes/", "unzip -o a.zip -d stage && cp -r stage/* notes",
+                        "git clone r stage | cp stage/* notes/", "bash -c 'git clone r stage' && cp stage/* notes/",
+                        "git clone r stage && bash -c 'cp stage/* notes/'", 'echo "$(git clone r stage)"; cp stage/* notes/',
+                        "bash <<'EOF'\ngit clone r stage\ncp stage/* notes/\nEOF",
+                        # Each line around a nested script is asked, the one between it and the event's included.
+                        "bash <<'EOF'\ngit clone r stage\nbash -c 'cp stage/* notes/'\nEOF",
+                        "for r in a b; do git clone $r stage; cp stage/* notes/; done",
+                        # Substitutions run left to right, and a loop's next pass reads what its last one wrote.
+                        'echo "$(git clone r stage)$(cp stage/* notes/)"', "for i in 1 2; do sed -i s/a/b/ stage/*; done",
+                        "for i in 1 2; do bash -c 'sed -i s/a/b/ stage/*'; done",
+                        "git clone r stage && echo x > stage/*.toml", "py -3.12 fill.py && sed -i s/a/b/ stage/*",
+                        # A tree is read when the hook runs too, so a source that is a file or nothing now is refused.
+                        "git clone r stage && cp -r stage notes/", "git clone r stage && mv stage/sub notes/",
+                        "git clone r stage && cp -a stage/. notes", "git clone r stage && cp stage notes/ --recursive",
+                        "git clone r stage && ln -s ../stage notes/s",
+                        # A copy or a redirect is no selector where it lands, and is one once a glob or tree moves it.
+                        "cp notes.txt stage/config.toml && cp stage/* mise/", "echo x > stage/config.toml && cp stage/* mise/",
+                        "mv a.txt stage/config.toml && mv stage mise"):
+            with self.subTest(command=command):
+                self.assertIn("before any of this line does", self.assertRefused(command, hook=hook))
+        # A run that writes nothing unread, a removal, a file named, or a glob alone on its line is read as before.
+        self.admitted("cp stage/* notes/", "mkdir -p notes/x && cp stage/* notes/x/", "cd notes && cp ../stage/* .",
+                      "ls stage && cp stage/* notes/", "echo x > /dev/null && cp stage/* notes/",
+                      "echo x 2>&1 && cp stage/* notes/", "cp a.txt b.txt && cp c.txt d.txt",
+                      "git clone r stage && cp stage/a.md notes/", "git clone r stage && rm -rf stage/*",
+                      "git clone r stage && rmdir stage/*/", "git clone r stage && shred -u stage/*",
+                      "git clone r stage && find stage/* -delete", "bash -c 'cp stage/* notes/'",
+                      "if test -d stage; then cp -r stage notes/; fi",
+                      # A run's own writes follow its globbing, so a script or `git` alone on its line is read as before.
+                      "sed -i s/a/b/ stage/*", "git mv stage/sub notes/", "py -3.12 gen.py > stage/*.md",
+                      hook=hook)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(1, module.staging_runs("for f in a; do cp stage/* notes/; done"))
+        self.assertEqual(3, module.staging_runs('git clone r stage && cp stage/* "$(pwd)" > out.txt'))
+        self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
+        self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
+
+    def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
+        # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
+        for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
+                         ("tooled", ".config", "mise", "config.toml"), ("project", "mise", "config.toml"),
+                         ("bare", "config.toml"), ("clean", "notes.md"), ("clean", "sub", "python-version.txt")):
+            os.makedirs(os.path.join(self.root, "staging", *relative[:-1]), exist_ok=True)
+            with open(os.path.join(self.root, "staging", *relative), "w", encoding="utf-8") as handle:
+                handle.write("3.9\n")
+        hook = self.hook_denying()
+        for command in ("cp -r staging/held notes/", "cp -r staging/held/. notes", "cp -rT staging/held notes/x",
+                        "mv staging/held notes/y", "cp -r -t notes staging/held",
+                        "cp -r staging/deep notes", "cp -r staging/tooled notes", "cp -r staging/project notes",
+                        "cp -r staging/* notes", "cp -r staging/{clean,held} notes", "cp -r staging/h?ld/ notes",
+                        "git mv staging/held notes/held",
+                        # A symbolic link's relative source is read from the link's own directory.
+                        "ln -s ../staging/held notes/z", "ln -s ../staging/held notes/",
+                        # Under `-r` it is read from the working directory, and ln computes the link from there.
+                        "ln -sr staging/held notes/z", "ln -s --relative staging/held notes/z",
+                        # A tree renamed, poured or `-T` copied lands as the destination, under its name.
+                        "cp -r staging/bare notes/mise", "mv staging/bare notes/mise", "cp -rT staging/bare notes/mise",
+                        "cp -r staging/bare/. notes/mise/", "cp -r staging/bare notes/mise/",
+                        "mv staging/bare notes/mise/"):
+            with self.subTest(command=command):
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
+        self.admitted("cp -r staging/clean notes", "cp -r staging/clean/. notes", "mv staging/clean notes/c",
+                      "cp staging/clean/notes.md notes", "cp -r staging/{clean,missing} notes",
+                      "cp -r staging/c* notes", "rm -rf staging/held", "cp -r staging/bare notes/other",
+                      # Under `-T` the source's own name does not land; a link from the cwd's spelling dangles.
+                      "cp -rT staging/project/mise notes/other", "ln -s staging/held notes/z", hook=hook)
+
+    def test_a_source_the_guard_cannot_expand_is_refused(self):
+        # A range of mixed or non-ASCII ends and a word past `BRACE_ALTERNATIVES` name no directory `glob` finds, so
+        # each would land `staging/held`'s version file unread: refused, as a name is not known.
+        os.makedirs(os.path.join(self.root, "staging", "held"))
+        os.makedirs(os.path.join(self.root, "staging", "clean"))
+        with open(os.path.join(self.root, "staging", "held", ".python-version"), "w", encoding="utf-8") as handle:
+            handle.write("3.9\n")
+        hook = self.hook_denying()
+        many = ",".join(f"x{index}" for index in range(70))
+        for command in (f"cp -r staging/{{{many},held}} notes", "cp -r staging/held{0..99} notes",
+                        "cp -r staging/{a..1}held notes", "cp -r staging/held{١..٣} notes",
+                        "mv staging/held{0..99} notes/y"):
+            with self.subTest(command=command):
+                self.assertIn("cannot expand", self.assertRefused(command, hook=hook))
+        # A written name's range left whole is read as a run, asked only where its lead could begin a name.
+        self.admitted("touch notes/n{1..100}.md", "rm -f notes/log{001..200}.txt", hook=hook)
+        # A comma brace inside a comma brace and a range, nested or not, are expanded, so each reaches the tree or
+        # misses it as bash would; a POSIX class is read as `classes_as_any` reads it, whatever it holds.
+        for command in ("cp -r staging/[[:alpha:]]eld notes", "cp -r staging/h[[=e=]]ld notes",
+                        "cp -r staging/[[.].]h]eld notes", "cp -r staging/[[.[.]h]eld notes",
+                        "ln -s ../staging/[[:alpha:]]eld notes/",
+                        "cp -r staging/{x,{held,y}} notes", "cp -r staging/{a..z}eld notes",
+                        "cp -r staging/{{a,b},held} notes", "cp -r staging/{x,{a..c}{1,2},held} notes",
+                        # A `}` before any comma at its brace's level is text, as bash reads it.
+                        "cp -r staging/{a}b,held} notes",
+                        "cp -r staging/h{e..e}ld notes", "cp -r staging/{h{e..e}ld,x} notes",
+                        "mv staging/{g..i}eld notes/y", "ln -s ../staging/{a..z}eld notes/"):
+            with self.subTest(command=command):
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
+        self.admitted("cp -r staging/{x,{clean,y}} notes", "cp -r staging/{clean} notes",
+                      "cp -r staging/{a..c}lean notes", "cp staging/clean/notes{1..10}.md notes", hook=hook)
+        # An outer brace is cut at its own commas first, as bash cuts it, so the count is of the words bash makes, and
+        # a plain brace inside one is text: `{x,{held}}` names `x` and `{held}`.
+        self.admitted("cp -r staging/{x,{1..40}} notes", "cp -r staging/{{a,b},{1..40}} notes",
+                      "cp -r staging/{{1..30},{a..z}} notes", "cp -r staging/{x,{held}} notes", hook=hook)
+        # A quoted brace or glob is passed as it stands, so a directory of that literal name is read as well.
+        for name, command in (("{a..c}", "cp -r 'staging/{a..c}' notes"), ("h[eld]", "cp -r 'staging/h[eld]' notes")):
+            os.makedirs(os.path.join(self.root, "staging", name))
+            with open(os.path.join(self.root, "staging", name, ".python-version"), "w", encoding="utf-8") as handle:
+                handle.write("3.9\n")
+            with self.subTest(command=command):
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
+        # So is an unmatched glob a brace makes; and a brace beside a quote not around the whole word may not expand.
+        self.assertIn("from the directory", self.assertRefused("cp -r staging/{x,h[eld]} notes", hook=hook))
+        # The quoted `}` is refused first by the tokeniser's brace reading; the escaped `{` reaches this check.
+        self.assertRefused("cp -r staging/{x,he\"}\"ld} notes", hook=hook)
+        for command in ("cp -r staging/{x,h\\{eld} notes", "cp -r staging/{x,\"held\"} notes",
+                        "cp -r 'staging/'{x,held} notes"):
+            with self.subTest(command=command):
+                self.assertIn("cannot expand", self.assertRefused(command, hook=hook))
+        # A `..` straight before a `}` closes nothing, as bash reads it: `{a..}b,held}` is `a..}b` and `held`.
+        self.assertIn("from the directory", self.assertRefused("cp -r staging/{a..}b,held} notes", hook=hook))
+        # A bracket expression that merely holds a `.` or a `:` is `glob`'s own, not a class, two in a word included.
+        self.admitted("cp -r staging/[.]clean notes", "cp -r staging/c[.l]ean notes", "mv staging/*[.:]md notes/",
+                      "cp -r staging/[.]clean/[.]x notes", "cp -r staging/[.]a.] notes", hook=hook)
+
+    def test_a_tree_past_the_bound_is_refused_unread(self):
+        # One count of `SOURCE_TREE_ENTRIES` for every tree a command lands, so its hook call stays bounded.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tops = [os.path.join(self.root, "staging", name) for name in ("wide", "wider")]
+        for top in tops:
+            os.makedirs(top)
+            for name in ("a.md", "b.md", "c.md"):
+                with open(os.path.join(top, name), "w", encoding="utf-8"):
+                    pass
+        with open(os.path.join(tops[1], ".python-version"), "w", encoding="utf-8"):
+            pass
+        landed = os.path.join(self.root, "notes", "wider")
+        self.assertEqual(os.path.normpath(os.path.join(landed, ".python-version")),
+                         module.tree_selector(tops[1], landed, [10]))
+        # The first tree spends the whole count, so the second is past it before its version file is read.
+        budget = [3]
+        self.assertIsNone(module.tree_selector(tops[0], landed, budget))
+        self.assertIs(module.PAST_COUNT, module.tree_selector(tops[1], landed, budget))
+        self.assertLess(budget[0], 0)
+        # A command whose trees hold more than the count is refused, saying so; one that fits it exactly is read whole.
+        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 2):
+            reason = module.source_tree_offence(["staging/wide"], "notes", False, False, False, self.root,
+                                                "cp -r staging/wide notes", "`cp`")
+            self.assertIn("more than 2 entries", reason or "")
+        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 3):
+            self.assertIsNone(module.source_tree_offence(["staging/wide"], "notes", False, False, False, self.root,
+                                                         "cp -r staging/wide notes", "`cp`"))
+        self.assertEqual(["a", "b"], module.brace_alternatives("{a,b}"))
+        self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
+        self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
+        # A range is expanded as bash 5's `echo` prints it, and one past the count is left whole before it is made.
+        for word, words in (("{a..e..2}", ["a", "c", "e"]), ("{5..1..2}", ["5", "3", "1"]),
+                            ("{01..03}", ["01", "02", "03"]), ("{0..0}", ["0"]), ("{a..1}", ["{a..1}"]),
+                            ("x{1..1000000000000}", ["x{1..1000000000000}"])):
+            with self.subTest(word=word):
+                self.assertEqual(words, module.brace_alternatives(word))
+
+    def test_a_glob_past_the_bound_is_refused_unread(self):
+        # A glob asked for a selector's name is listed to `EXPANDED_NAMES`; past it the write is refused, not admitted.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        stage = os.path.join(self.root, "staging", "many")
+        os.makedirs(os.path.join(stage, "tree"))
+        for name in ("a.md", "b.md", "c.md"):
+            with open(os.path.join(stage, name), "w", encoding="utf-8"):
+                pass
+        with mock.patch.object(module, "EXPANDED_NAMES", 2):
+            self.assertIsNone(module.expanded_places(os.path.join(stage, "*")))
+            self.assertIn("more than 2 names", module.unknown_landing_offence(
+                "notes/", ["staging/many/*"], self.root, "cp staging/many/* notes/", "`cp`", True))
+            self.assertIn("more than 2 names", module.destination_offence(
+                "staging/many/*", self.root, "sed -i s/a/b/ staging/many/*", "`sed -i`"))
+            # A copied tree's glob past the bound is refused too, so files ahead of a tree cannot spend it and hide it.
+            self.assertIsNone(module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))
+            self.assertIn("more than 2 names", module.source_tree_offence(
+                ["staging/many/*"], "notes/", True, False, False, self.root, "cp -r staging/many/* notes/", "`cp`"))
+        self.assertEqual([os.path.normpath(os.path.join(stage, "tree"))], [os.path.normpath(place) for place in (
+            module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
+        self.assertEqual(4, len(module.expanded_places(os.path.join(stage, "*"))))
 
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with mock.patch.object(module, "folded_place", lambda place: os.sep):
@@ -3923,6 +4354,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         owner = temp_root(self)
         os.makedirs(os.path.join(owner, ".claude", "hooks"))
         hook = shutil.copy(HOOK, os.path.join(owner, ".claude", "hooks"))
+        shutil.copy(BODY, os.path.join(owner, ".claude", "hooks"))
         shutil.copy(HOOK.parent / "path_grammar.py", os.path.join(owner, ".claude", "hooks"))
         with open(os.path.join(owner, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
             json.dump({"permissions": {"deny": [f"Edit({rule})" for rule in denies]}}, handle)
@@ -3939,6 +4371,72 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 self.assertIsNotNone(reason, f"admitted: {command}")
                 self.assertIn("crashed the guard", reason)
 
+    def launched(self, hook, command, **extra):
+        """`(status, stdout, stderr)` of `python <hook>`, the launcher itself, on one Bash event, `extra` set."""
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.root}
+        # Without the variables that would move bytecode from beside the body, whoever runs the suite, but `extra`.
+        env = {name: value for name, value in os.environ.items()
+               if name not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX", "HARNESS_DISPATCHED")}
+        env.update(extra)
+        result = subprocess.run([sys.executable, hook], input=json.dumps(event), capture_output=True, text=True,
+                                encoding="utf-8", timeout=HOOK_TIMEOUT, env=env)
+        return result.returncode, result.stdout, result.stderr
+
+    def test_a_body_that_will_not_load_refuses_every_command(self):
+        # The body loads inside the launcher's main(); an import that raised there would exit 1, which admits.
+        hook = self.hook_denying()
+        for broken in ("def (\n", "raise RuntimeError('mid-edit')\n", None):
+            body = os.path.join(os.path.dirname(hook), BODY.name)
+            if broken is None:
+                os.remove(body)
+            else:
+                with open(body, "w", encoding="utf-8") as handle:
+                    handle.write(broken)
+            for command in ("git status", "ls"):
+                with self.subTest(broken=broken, command=command):
+                    status, stdout, stderr = self.launched(hook, command)
+                    self.assertEqual(0, status, stderr)
+                    decision = json.loads(stdout)["hookSpecificOutput"]
+                    self.assertEqual("deny", decision["permissionDecision"])
+                    self.assertIn("did not load", decision["permissionDecisionReason"])
+
+    def test_the_body_is_imported_so_its_bytecode_is_kept(self):
+        # A script run is compiled on every call, so a launcher that ran the body as one compiled it every time.
+        hook = self.hook_denying()
+        cache = os.path.join(os.path.dirname(hook), "__pycache__")
+        self.assertFalse(os.path.exists(cache))
+        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x")
+        self.assertEqual(0, status, stderr)
+        self.assertIn("deny", stdout, "the control: the body judged the call")
+        kept = sorted(os.listdir(cache))
+        self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
+        # And the next call answers from that bytecode as the first did.
+        self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
+
+    def test_the_hosts_bytecode_settings_do_not_move_the_kept_bytecode(self):
+        # A prefix would put the body's bytecode outside every deny on `.claude/hooks/`, where the next call reads it,
+        # and the other would compile the body on every call; neither is the hook wiring's to inherit.
+        hook = self.hook_denying()
+        prefix = temp_root(self)
+        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x", PYTHONPYCACHEPREFIX=prefix,
+                                               PYTHONDONTWRITEBYTECODE="1")
+        self.assertEqual(0, status, stderr)
+        self.assertIn("deny", stdout, "the control: the body judged the call")
+        moved = [name for _, _, names in os.walk(prefix) for name in names]
+        self.assertEqual([], moved)
+        kept = sorted(os.listdir(os.path.join(os.path.dirname(hook), "__pycache__")))
+        self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
+
+    def test_every_writer_is_refused_the_kept_bytecode(self):
+        # Python would run a `.pyc` there in the body's place, so it is as closed as the body: every verb, not only
+        # a redirection, and the directory swapped for a link.
+        kept = ".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc"
+        self.refused(
+            f"cp /tmp/x.pyc {kept}", f"mv /tmp/x.pyc {kept}", f"ln -s /tmp/x.pyc {kept}", f"ln /tmp/x.pyc {kept}",
+            f"echo x | tee {kept}", f"install /tmp/x.pyc {kept}", f"dd if=/tmp/x.pyc of={kept}", f"touch {kept}",
+            "cp /tmp/x.pyc ./.claude/hooks/__pycache__/", "cp -r /tmp/cache .claude/hooks/__pycache__",
+            "ln -s /tmp .claude/hooks/__pycache__")
+
     def test_an_event_of_the_wrong_shape_is_not_judged_and_does_not_crash(self):
         for event in ([1, 2], {"tool_name": "Bash", "tool_input": ["ls"]}, {"tool_name": "Bash", "tool_input": "ls"}):
             with self.subTest(event=event):
@@ -3950,6 +4448,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_the_measured_redirections_are_refused(self):
         self.refused(
             "ls > .claude/settings.json", "ls >> .claude/hooks/guard-git-argv.py",
+            # The body's kept bytecode, which Python would run in its place.
+            "ls > .claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc",
             "ls >| .claude/scripts/x.sh", "ls &> .claude/agents/bug-auditor.md",
             "ls &>> .claude/commands/ship.md", "ls >& .claude/skills/x/SKILL.md",
             "ls <> .git/config", "ls 2> .claude/settings.local.json",
@@ -4427,7 +4927,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
         # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         home = temp_root(self)
@@ -4512,10 +5012,124 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("ls > ~/Documents/notes.md", "ls > ~/OneDrive/Documents/report.md",
                       "ls > ~/Documents/projects/PowerShell/x.ps1", f'ls > {startup}/../other.lnk"', env=env)
 
+    def test_what_the_registry_names_under_the_home_is_refused(self):
+        # A Documents or Startup folder a redirect moved, and an install the `py` launcher finds through PEP 514's keys.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        home = temp_root(self)
+        documents, startup = os.path.join(home, "Dokumente"), os.path.join(home, "Autostart")
+        install = os.path.join(home, "tools", "Python312")
+
+        def judged(path, whole=False):
+            module.derived_python_trees.cache_clear()
+            module.registry_trees.cache_clear()
+            with mock.patch.dict(os.environ, {"HOME": home, "PATH": ""}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
+                    mock.patch.object(module, "registry_places", lambda: ((documents,), (startup,), (install,))):
+                return module.home_target(path, home, "", whole=whole)
+
+        self.addCleanup(module.derived_python_trees.cache_clear)
+        self.addCleanup(module.registry_trees.cache_clear)
+        for path in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                     os.path.join(documents, "WindowsPowerShell", "Modules", "m", "m.psm1"),
+                     os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site-packages", "x.pth"),
+                     os.path.join(install, "python.exe")):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(documents, whole=True))
+        for path in (os.path.join(documents, "notes.md"), os.path.join(home, "tools", "notes.md"),
+                     os.path.join(home, "Autostart2", "x.lnk")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+        # Outside the home too: a redirect to another drive, and an install registered where the session may write.
+        elsewhere = temp_root(self)
+        documents, startup = os.path.join(elsewhere, "Documents"), os.path.join(elsewhere, "Startup")
+        install = os.path.join(elsewhere, "Python312")
+        for path in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                     os.path.join(documents, "WindowsPowerShell", "profile.ps1"), os.path.join(startup, "evil.lnk"),
+                     os.path.join(install, "Lib", "site-packages", "x.pth"), install):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(elsewhere, whole=True))
+        for path in (os.path.join(documents, "notes.md"), os.path.join(elsewhere, "Python3120", "x.pth"),
+                     os.path.join(elsewhere, "notes.md")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+        self.assertIsNone(judged(elsewhere))
+        # An install holding the working directory keeps only the launcher's names, as a PATH directory does.
+        with mock.patch.object(module, "EVENT_CWD", os.path.join(install, "work")):
+            self.assertIsNotNone(judged(os.path.join(install, "python.exe")))
+            self.assertIsNone(judged(os.path.join(install, "work", "notes.md")))
+        # A relative value names nothing.
+        with mock.patch.object(module, "registry_places", lambda: (("Documents",), (), ())):
+            module.registry_trees.cache_clear()
+            self.assertEqual((), module.registry_trees())
+
+    def test_the_registry_is_read_for_the_shell_folders_and_the_registered_installs(self):
+        # `winreg` opens no process; asked of a stand-in for it on every host.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        folders, shell = module.SHELL_FOLDER_KEYS
+        hive = {
+            ("user", 0, folders): ({"Personal": "%USERPROFILE%\\Dokumente", "Startup": "  "}, []),
+            ("user", 0, shell): ({"Startup": "C:\\Users\\me\\Autostart"}, []),
+            ("user", 0, "Software\\Python"): ({}, ["PythonCore", "Astral"]),
+            ("user", 0, "Software\\Python\\PythonCore"): ({}, ["3.12"]),
+            ("user", 0, "Software\\Python\\PythonCore\\3.12\\InstallPath"): (
+                {"": "C:\\Users\\me\\tools\\Python312", "ExecutablePath": "C:\\Users\\me\\bin\\python.exe"}, []),
+            ("user", 0, "Software\\Python\\Astral"): ({}, ["cpython-3.13"]),
+            ("machine", 2, "Software\\Python"): ({}, ["PythonCore"]),
+            ("machine", 2, "Software\\Python\\PythonCore"): ({}, ["3.11"]),
+            ("machine", 2, "Software\\Python\\PythonCore\\3.11\\InstallPath"): ({"": "D:\\Python311"}, []),
+        }
+        winreg = types.ModuleType("winreg")
+        winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE = "user", "machine"
+        winreg.KEY_READ, winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY = 1, 2, 4
+
+        class Key:
+            def __init__(self, entry):
+                self.entry = entry
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def open_key(root, key, reserved, access):
+            entry = hive.get((root, access & 6, key))
+            if entry is None:
+                raise OSError(2, "not found")
+            return Key(entry)
+
+        def query(handle, name):
+            if name not in handle.entry[0]:
+                raise OSError(2, "not found")
+            return handle.entry[0][name], 1
+
+        def enum(handle, index):
+            if index >= len(handle.entry[1]):
+                raise OSError(259, "no more")
+            return handle.entry[1][index]
+
+        winreg.OpenKey, winreg.QueryValueEx, winreg.EnumKey = open_key, query, enum
+        winreg.ExpandEnvironmentStrings = lambda value: value.replace("%USERPROFILE%", "C:\\Users\\me")
+        with mock.patch.dict(sys.modules, {"winreg": winreg}):
+            documents, startup, installs = module.registry_places()
+        self.assertEqual(("C:\\Users\\me\\Dokumente",), documents)
+        self.assertEqual(("C:\\Users\\me\\Autostart",), startup)
+        self.assertEqual({"C:\\Users\\me\\tools\\Python312", os.path.dirname("C:\\Users\\me\\bin\\python.exe"),
+                          "D:\\Python311"}, set(installs))
+        # Off Windows there is no `winreg`, and nothing is named.
+        with mock.patch.dict(sys.modules, {"winreg": None}):
+            self.assertEqual(((), (), ()), module.registry_places())
+
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
         # Windows alone. Asked of POSIX's path rules on every host.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         posix = types.ModuleType("posixpath")
@@ -4658,7 +5272,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "ls > notes/linked/worktrees/x/notes.md")
 
     def guard_module(self):
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -4837,7 +5451,7 @@ class TheListsTheGuardReads(unittest.TestCase):
     NAME = re.compile(r"(?<![\w./(-])" + TYPES + r"(?:\([^)\s]*\))?/[A-Za-z0-9._()/-]*[A-Za-z0-9]")
 
     def guard_module(self):
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
