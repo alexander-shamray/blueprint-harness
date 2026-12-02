@@ -788,13 +788,17 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
     def test_what_the_registry_names_outside_the_home_is_refused(self):
         # A Documents or Startup folder redirected to another drive, and a PEP 514 install registered where the session
         # may write: asked of the git guard's names through a stand-in for the registry on every host.
+        # A home of its own beside the places, as `%TEMP%` may lie below the real one.
         guard = self.guard_module()
         body = guard.git_guard()
+        home = os.path.join(self.outside, "home")
         documents, startup = os.path.join(self.outside, "Documents"), os.path.join(self.outside, "Startup")
         install = os.path.join(self.outside, "Python312")
         body.registry_trees.cache_clear()
         self.addCleanup(body.registry_trees.cache_clear)
-        with mock.patch.object(body, "registry_places", lambda: ((documents,), (startup,), (install,))):
+        with mock.patch.object(body, "registry_places", lambda: ((documents,), (startup,), (install,))), \
+                mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(
+                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path):
             for target in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
                            os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site.py")):
                 with self.subTest(target=target):
