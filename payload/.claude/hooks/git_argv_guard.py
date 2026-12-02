@@ -971,9 +971,8 @@ def source_trees(source, cwd, command):
 def tree_selector(top, landed, budget):
     """The first path below directory `top` that `version_selector` refuses once `top` lands as `landed`, or `None`.
 
-    A dependency manifest a checkout names counts too. `budget` holds the entries left to read, one count for every
-    tree a command lands, and `PAST_COUNT` is the answer once it is spent with an entry still unread. Links are
-    listed, not followed.
+    A manifest a checkout names counts too. `budget` holds the entries left to read for every tree a command lands,
+    and `PAST_COUNT` answers once it is spent with an entry unread. Links are listed, not followed.
     """
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
