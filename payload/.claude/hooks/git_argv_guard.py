@@ -3106,9 +3106,8 @@ JUDGED_STAGES = None
 def line_staged(command):
     """Whether another run on the line `command` belongs to may fill a directory before the judged one reads it.
 
-    The judged run's own writes follow its globbing, so it is not counted. Every script `ENCLOSING` holds around it
-    is asked too, since a nested one is judged as `command` alone; the run holding it is one of that line's own, so
-    each line around it needs a second.
+    The judged run's own writes follow its globbing. Each script `ENCLOSING` holds around a nested one is asked too:
+    the run holding it is one of that line's own, so the line needs a second.
     """
     own = 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
     return staging_runs(command) > own or any(staging_runs(text) > 1 for text in ENCLOSING[:-1])
