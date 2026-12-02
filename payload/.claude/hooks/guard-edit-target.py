@@ -362,6 +362,23 @@ def home_offence(spelled, lexical, resolved, cwd=None):
             "login, under every session, which no checkout's rules own "
             "(docs/harness-boundaries.md)."
         )
+    try:
+        named = next((label for path in (lexical, resolved)
+                      if (label := git_guard().registry_target(path))), None)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return (
+            f"guard-edit-target: {spelled} may be a place Windows' registry "
+            "names outside the home, and the names that guard it cannot be "
+            f"read from {GIT_GUARD} (docs/harness-boundaries.md)."
+        )
+    if named:
+        return (
+            f"guard-edit-target: {spelled} resolves to {resolved}, in `{named}`, "
+            "a PowerShell profile tree, a Startup folder or a Python install "
+            "the registry names outside the home: what Python starts with or "
+            "picks, or what Windows runs at sign-in, which no checkout's rules "
+            "own (docs/harness-boundaries.md)."
+        )
     return None
 
 

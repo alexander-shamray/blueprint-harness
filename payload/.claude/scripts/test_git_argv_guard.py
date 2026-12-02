@@ -4954,12 +4954,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
         def judged(path, whole=False):
             module.derived_python_trees.cache_clear()
+            module.registry_trees.cache_clear()
             with mock.patch.dict(os.environ, {"HOME": home, "PATH": ""}), mock.patch.object(
                     os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path), \
                     mock.patch.object(module, "registry_places", lambda: ((documents,), (startup,), (install,))):
                 return module.home_target(path, home, "", whole=whole)
 
         self.addCleanup(module.derived_python_trees.cache_clear)
+        self.addCleanup(module.registry_trees.cache_clear)
         for path in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
                      os.path.join(documents, "WindowsPowerShell", "Modules", "m", "m.psm1"),
                      os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site-packages", "x.pth"),
@@ -4971,6 +4973,29 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                      os.path.join(home, "Autostart2", "x.lnk")):
             with self.subTest(path=path):
                 self.assertIsNone(judged(path))
+        # Outside the home too: a redirect to another drive, and an install registered where the session may write.
+        elsewhere = temp_root(self)
+        documents, startup = os.path.join(elsewhere, "Documents"), os.path.join(elsewhere, "Startup")
+        install = os.path.join(elsewhere, "Python312")
+        for path in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                     os.path.join(documents, "WindowsPowerShell", "profile.ps1"), os.path.join(startup, "evil.lnk"),
+                     os.path.join(install, "Lib", "site-packages", "x.pth"), install):
+            with self.subTest(path=path):
+                self.assertIsNotNone(judged(path))
+        self.assertIsNotNone(judged(elsewhere, whole=True))
+        for path in (os.path.join(documents, "notes.md"), os.path.join(elsewhere, "Python3120", "x.pth"),
+                     os.path.join(elsewhere, "notes.md")):
+            with self.subTest(path=path):
+                self.assertIsNone(judged(path))
+        self.assertIsNone(judged(elsewhere))
+        # An install holding the working directory keeps only the launcher's names, as a PATH directory does.
+        with mock.patch.object(module, "EVENT_CWD", os.path.join(install, "work")):
+            self.assertIsNotNone(judged(os.path.join(install, "python.exe")))
+            self.assertIsNone(judged(os.path.join(install, "work", "notes.md")))
+        # A relative value names nothing.
+        with mock.patch.object(module, "registry_places", lambda: (("Documents",), (), ())):
+            module.registry_trees.cache_clear()
+            self.assertEqual((), module.registry_trees())
 
     def test_the_registry_is_read_for_the_shell_folders_and_the_registered_installs(self):
         # `winreg` opens no process; asked of a stand-in for it on every host.
