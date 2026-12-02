@@ -3947,10 +3947,26 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("a dependency manifest", self.assertRefused(command))
         self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md")
+        # A tree a copy or a move lands is read for a manifest below it, as for a version file.
+        stage = os.path.join(self.root, "staging", "tree")
+        os.makedirs(os.path.join(stage, "web"))
+        with open(os.path.join(stage, "web", "package.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        for command in ("cp -r staging/tree/. .", "cp -r staging/tree/web notes", "mv staging/tree/web notes"):
+            with self.subTest(command=command):
+                self.assertIn("a dependency manifest", self.assertRefused(command))
+        # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
+        os.makedirs(os.path.join(self.root, "notes", ".git"))
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json"))
+        # A list that cannot be read refuses a manifest's name, and no other write.
+        with open(config, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > package.json"))
+        self.admitted("echo x > notes/chapter.md")
         # The control: the same writes, in a checkout whose config names no manifest.
         with open(config, "w", encoding="utf-8") as handle:
             json.dump({"repo": "o/r", "task_list": "t"}, handle)
-        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props")
+        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props", "cp -r staging/tree/. .")
 
     def test_a_build_loads_nothing_written_above_the_checkout(self):
         # The .NET SDK and NuGet read these names from every directory above a project.
