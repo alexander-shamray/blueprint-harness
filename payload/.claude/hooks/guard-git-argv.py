@@ -543,9 +543,13 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     # A source glob is listed too, so a `*` that matches a staged `mise.toml` lands it under that name.
     for source in sources if directory else ():
         last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
-        if last not in ("", ".", "..") and (version_selector((os.path.join(path, last),), True) or any(
-                version_selector((os.path.join(path, os.path.basename(os.path.normpath(place))),))
-                for place in expanded_places(written_path(source, cwd, command)))):
+        if last in ("", ".", ".."):
+            continue
+        places = expanded_places(written_path(source, cwd, command))
+        if places is None:
+            return unlisted_offence(source, writer)
+        if version_selector((os.path.join(path, last),), True) or expanded_selector(
+                [os.path.join(path, os.path.basename(os.path.normpath(place))) for place in places]):
             return (
                 f"{writer} would put `{source}` in `{path}` under a name that may be a version file or mise config "
                 "such as `.python-version`, which picks the Python that pyenv, uv, asdf or mise start from there down, "
@@ -589,7 +593,7 @@ def brace_alternatives(text):
     return done
 
 
-# A glob is listed to this many names, past which the rest are admitted unread.
+# A glob asked for a version file or mise config is listed to this many names, past which it is refused unread.
 EXPANDED_NAMES = 20000
 
 
@@ -617,11 +621,11 @@ def classes_as_any(word):
     return "".join(out)
 
 
-def expanded_places(path):
+def expanded_places(path, bounded=True):
     """The places absolute shell-spelled `path` names, as bash expands it: each comma brace's words, each glob's matches.
 
-    A glob is listed on disk, so a lead that begins no selector's name, a bare `*`, is asked of each name it matches
-    rather than of the pattern; one that matches nothing stays the literal word bash leaves, and a share is not listed.
+    A glob is listed on disk, so a bare `*` is asked of each name it matches; an unmatched one adds no place, its
+    literal word the caller's to ask, and a share is not listed. `bounded`, past `EXPANDED_NAMES` names it is `None`.
     """
     if path is None or elsewhere(path):
         return []
@@ -631,25 +635,38 @@ def expanded_places(path):
             found.append(word)
             continue
         for place in glob.iglob(classes_as_any(word).replace("[^", "[!")):
-            if len(found) >= EXPANDED_NAMES:
-                return found
+            if bounded and len(found) >= EXPANDED_NAMES:
+                return None
             if not elsewhere(place):
                 found.append(place)
     return found
 
 
-def expanded_selector(path):
-    """The first place shell-spelled `path` expands to on disk that `version_selector` refuses by its literal name.
+def expanded_selector(places):
+    """The first of `places` that `version_selector` refuses by its literal name, or `None`.
 
     Only a link is resolved, so a directory of `EXPANDED_NAMES` costs one listing rather than as many path walks.
     """
-    return next((place for place in expanded_places(path) if version_selector((place,)) or (
+    return next((place for place in places if version_selector((place,)) or (
         os.path.islink(place) and version_selector((os.path.realpath(place),)))), None)
 
 
+def unlisted_offence(word, writer):
+    """The reason to refuse a glob `word` that matched past `EXPANDED_NAMES` names, none of which can then be asked."""
+    return (
+        f"{writer} would write through `{word}`, a glob matching more than {EXPANDED_NAMES:,} names, past which the "
+        "guard does not list them for a version file or mise config such as `mise.toml`, which picks the Python that "
+        "pyenv, uv, asdf or mise start, the guards' own among them. Name the files, or hand it to the owner "
+        "(docs/harness-boundaries.md, *The edit-target guard*)."
+    )
+
+
 def source_trees(source, cwd, command):
-    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would."""
-    return [place for place in expanded_places(written_path(source, cwd, command)) if os.path.isdir(place)]
+    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would.
+
+    Listed whole: `tree_selector`'s budget bounds what is read below them.
+    """
+    return [place for place in expanded_places(written_path(source, cwd, command), False) if os.path.isdir(place)]
 
 
 def tree_selector(top, landed, budget):
@@ -3174,7 +3191,10 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches.
-    if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(path)):
+    places = expanded_places(path) if path is not None else []
+    if places is None:
+        return unlisted_offence(path, writer)
+    if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
         return (
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
