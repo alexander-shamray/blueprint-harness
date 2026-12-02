@@ -3977,9 +3977,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 "notes/", ["staging/many/*"], self.root, "cp staging/many/* notes/", "`cp`", True))
             self.assertIn("more than 2 names", module.destination_offence(
                 "staging/many/*", self.root, "sed -i s/a/b/ staging/many/*", "`sed -i`"))
-            # A copied tree is listed whole, so files ahead of it cannot spend the bound and hide it.
-            self.assertEqual([os.path.normpath(os.path.join(stage, "tree"))], [os.path.normpath(place) for place in (
-                module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
+            # A copied tree's glob past the bound is refused too, so files ahead of a tree cannot spend it and hide it.
+            self.assertIsNone(module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))
+            self.assertIn("more than 2 names", module.source_tree_offence(
+                ["staging/many/*"], "notes/", True, False, False, self.root, "cp -r staging/many/* notes/", "`cp`"))
+        self.assertEqual([os.path.normpath(os.path.join(stage, "tree"))], [os.path.normpath(place) for place in (
+            module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
         self.assertEqual(4, len(module.expanded_places(os.path.join(stage, "*"))))
 
     def test_a_root_reads_as_an_empty_last_name(self):
