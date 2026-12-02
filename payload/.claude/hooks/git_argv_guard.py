@@ -661,9 +661,12 @@ SOURCE_TREE_ENTRIES = 20000
 # optional integer step. ASCII alone, as bash reads an end: a Unicode digit makes no range to it.
 RANGE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?", re.ASCII)
 BRACE_ALTERNATIVES = 64
-# Any comma or `..` between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace
-# past its cap, or a range of mixed or non-ASCII ends; a literal `{x},{y}` that bash leaves as it is, refused too.
-UNEXPANDED_BRACE = re.compile(r"\{.*(?:,|\.\.).*\}", re.DOTALL)
+# Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace past
+# its cap, and a literal `{x},{y}` that bash leaves as it is, refused too. A range left whole is not one: a written
+# name's is read as a run, asked only where its lead could begin a name.
+UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}", re.DOTALL)
+# A copied source's, where a range left whole, past the cap or of mixed or non-ASCII ends, names no directory either.
+UNEXPANDED_SOURCE = re.compile(r"\{.*(?:,|\.\.).*\}", re.DOTALL)
 
 
 def first_brace(word):
@@ -834,13 +837,13 @@ def unexpandable_source(source, path):
     """Whether shell word `source`, read as absolute `path`, holds a brace this guard cannot expand as bash does.
 
     One beside a quote or backslash in a word not quoted whole is, since `written_path` has dropped the quotes that
-    decide whether bash expands it; so is one `brace_alternatives` leaves whole (`UNEXPANDED_BRACE`).
+    decide whether bash expands it; so is one `brace_alternatives` leaves whole (`UNEXPANDED_SOURCE`).
     """
     raw = source.strip()
     if path is None or elsewhere(path) or quoted_whole(raw):
         return False
     return "{" in raw and any(mark in raw for mark in "'\"\\") or any(
-        UNEXPANDED_BRACE.search(word) for word in brace_alternatives(path))
+        UNEXPANDED_SOURCE.search(word) for word in brace_alternatives(path))
 
 
 def source_trees(source, cwd, command):
