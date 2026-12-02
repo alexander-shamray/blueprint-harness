@@ -4004,6 +4004,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
                         # A sequence brace is any run.
                         "echo x | tee mise.dev.t{n..p}ml", "echo x > {l..n}ise.toml",
+                        "echo x | tee {l..n}ise/config.toml", "echo x > .config/{l..n}ise/py.toml",
                         # A brace left whole, past `BRACE_ALTERNATIVES` or around a brace of its own, may be any name.
                         "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70)),
                         "echo x | tee {%s,./}mise.dev.toml" % ",".join(f"a{n}" for n in range(70)),

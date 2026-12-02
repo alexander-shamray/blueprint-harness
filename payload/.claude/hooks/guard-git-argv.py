@@ -601,11 +601,14 @@ def version_selector(places, shell=False):
                 return True
             if len(forms) > 1 and (MISE_TREE_CONFIG.fullmatch(form) or may_fit(form, MISE_TREE_GLOBS, fit)
                                    or may_name(form, {"config.toml", "config.local.toml"}, shell)) and any(
-                        may_name(parent, {"mise", "rtx"}, shell) for parent in forms[-2]):
+                        may_name(parent, {"mise", "rtx"}, shell) or may_fit(parent, ("mise", "rtx"), fit)
+                        for parent in forms[-2]):
                 return True
         for index, components in enumerate(forms):
             for form in components:
-                if may_name(form, {".mise", ".rtx"}, shell) or index and may_name(form, {"mise", "rtx"}, shell) and any(
+                # A parent's glob or sequence brace, `{l..n}ise`, is asked of mise's names as the last component's is.
+                if may_name(form, {".mise", ".rtx"}, shell) or index and (
+                        may_name(form, {"mise", "rtx"}, shell) or may_fit(form, ("mise", "rtx"), fit)) and any(
                         may_name(parent, {".config"}, shell) for parent in forms[index - 1]):
                     return True
     return False
