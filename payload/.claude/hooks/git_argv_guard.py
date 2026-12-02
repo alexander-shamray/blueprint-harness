@@ -657,26 +657,88 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
 # A directory copied, moved or linked lands every name below it, so a version file or mise config inside one lands as
 # surely as one named: the tree is read for them, to this many entries, past which it is admitted unread.
 SOURCE_TREE_ENTRIES = 20000
-# A comma brace with no brace inside it, which bash expands to each of its words.
-COMMA_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+# What bash reads inside a brace with no comma at its own level as a range: two integers or two letters, then an
+# optional integer step. ASCII alone, as bash reads an end: a Unicode digit makes no range to it.
+RANGE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?", re.ASCII)
 BRACE_ALTERNATIVES = 64
-# Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace
-# past its cap, or one around a brace with no comma, `{a/{x},b}`, which bash expands and `COMMA_BRACE` does not, and
-# a literal `{x},{y}` that bash leaves as it is, refused too.
-UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}")
+# Any comma or `..` between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace
+# past its cap, or a range of mixed or non-ASCII ends; a literal `{x},{y}` that bash leaves as it is, refused too.
+UNEXPANDED_BRACE = re.compile(r"\{.*(?:,|\.\.).*\}", re.DOTALL)
+
+
+def first_brace(word):
+    """The first brace bash expands in `word`, as its start, its end and its comma parts or `RANGE` match, or `None`.
+
+    A brace is a comma brace where a comma sits at its own level, a range where its whole text is one, and otherwise
+    text, as an unmatched one is, past which bash looks on for the next. Its own `}` closes it only once a comma or a
+    `..` not straight before a `}` has come at its level, as bash's `brace_gobbler` reads it: `{a}b,c}` is `a}b` and
+    `c`, and `{a..}b,c}` is `a..}b` and `c`.
+    """
+    start = 0
+    while (opening := word.find("{", start)) >= 0:
+        depth, cuts, dots, closing = 0, [opening], False, None
+        for position in range(opening, len(word)):
+            if word[position] == "{":
+                depth += 1
+            elif word[position] == "}" and (depth > 1 or len(cuts) > 1 or dots):
+                depth -= 1
+                if not depth:
+                    closing = position
+                    break
+            elif word[position] == "," and depth == 1:
+                cuts.append(position)
+            elif word.startswith("..", position) and depth == 1 and not word.startswith("}", position + 2):
+                dots = True
+        start = opening + 1
+        if closing is None:
+            continue
+        if len(cuts) > 1:
+            cuts.append(closing)
+            return opening, closing + 1, [word[left + 1:right] for left, right in zip(cuts, cuts[1:])]
+        match = RANGE.fullmatch(word, opening + 1, closing)
+        if match is not None:
+            return opening, closing + 1, match
+    return None
+
+
+def range_values(match, room):
+    """The words bash's range `match` makes, or `None` for one of mixed ends or of more than `room` words.
+
+    bash takes the step's size and walks towards the last end, a step of 0 is 1, and a leading zero on either
+    integer end pads every word to the wider end's length.
+    """
+    first, last, step = match.groups()
+    if first.isalpha() != last.isalpha():
+        return None
+    step = abs(int(step or 1)) or 1
+    start, end = (ord(first), ord(last)) if first.isalpha() else (int(first), int(last))
+    if abs(end - start) // step + 1 > room:
+        return None
+    width = max(len(first), len(last)) if any(re.match(r"-?0\d", bound) for bound in (first, last)) else 0
+    values = range(start, end + (1 if end >= start else -1), step if end >= start else -step)
+    return [chr(value) for value in values] if first.isalpha() else [f"{value:0{width}d}" for value in values]
 
 
 def brace_alternatives(text):
-    """`text` with each comma brace expanded as bash expands it, a word that would pass `BRACE_ALTERNATIVES` left whole."""
+    """`text` with each comma brace and range expanded as bash expands it, a word that would pass
+    `BRACE_ALTERNATIVES` left whole.
+
+    An outer brace is cut at its own commas first, as bash cuts it, so no inner brace copies it; a word already made is
+    not made again, so the count is of the distinct words bash makes.
+    """
     words, done = [text], []
     while words:
         word = words.pop(0)
-        match = COMMA_BRACE.search(word)
-        parts = match.group(1).split(",") if match else []
-        if not parts or len(done) + len(words) + len(parts) > BRACE_ALTERNATIVES:
+        room = BRACE_ALTERNATIVES - len(done) - len(words)
+        found = first_brace(word)
+        parts = None if found is None else (
+            found[2] if isinstance(found[2], list) else range_values(found[2], room))
+        made = [new for new in dict.fromkeys(word[:found[0]] + part + word[found[1]:] for part in parts)
+                if new not in words and new not in done] if parts else []
+        if not parts or len(made) > room:
             done.append(word)
             continue
-        words.extend(word[:match.start()] + part + word[match.end():] for part in parts)
+        words.extend(made)
     return done
 
 
@@ -761,14 +823,42 @@ def unlisted_offence(word, writer, staged=False):
     )
 
 
-def source_trees(source, cwd, command):
-    """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would.
+def quoted_whole(word):
+    """Whether shell `word` is one quoted string holding no other quote, backslash, `$` or backtick: bash passes it as
+    the one name it spells, with no brace or glob expanded."""
+    raw = word.strip()
+    return len(raw) > 1 and raw[0] in "'\"" and raw[-1] == raw[0] and not any(mark in raw[1:-1] for mark in "'\"\\$`")
 
-    `None` past `EXPANDED_NAMES` names, so files listed ahead of a tree cannot spend the bound and hide it, and
-    `expanded_places`' `STAGED` as it is.
+
+def unexpandable_source(source, path):
+    """Whether shell word `source`, read as absolute `path`, holds a brace this guard cannot expand as bash does.
+
+    One beside a quote or backslash in a word not quoted whole is, since `written_path` has dropped the quotes that
+    decide whether bash expands it; so is one `brace_alternatives` leaves whole (`UNEXPANDED_BRACE`).
     """
-    places = expanded_places(written_path(source, cwd, command), command)
-    return places if not isinstance(places, list) else [place for place in places if os.path.isdir(place)]
+    raw = source.strip()
+    if path is None or elsewhere(path) or quoted_whole(raw):
+        return False
+    return "{" in raw and any(mark in raw for mark in "'\"\\") or any(
+        UNEXPANDED_BRACE.search(word) for word in brace_alternatives(path))
+
+
+def source_trees(source, cwd, command):
+    """The directories shell word `source` names from `cwd`, with a brace and a glob expanded as bash would.
+
+    `None` past `EXPANDED_NAMES` names, and `STAGED` as `expanded_places` gives it. Quoted whole, it is the one name it
+    spells; else each word's literal name, and the whole source's, is read beside its glob, as bash passes them as is.
+    """
+    path = written_path(source, cwd, command)
+    if path is None or elsewhere(path):
+        return []
+    if quoted_whole(source):
+        return [path] if os.path.isdir(path) else []
+    places = expanded_places(path, command)
+    if not isinstance(places, list):
+        return places
+    named = dict.fromkeys([*places, *brace_alternatives(path), path])
+    return [place for place in named if not elsewhere(place) and os.path.isdir(place)]
 
 
 def tree_selector(top, landed, budget):
@@ -803,6 +893,14 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
         poured = filled or re.split(r"[\\/]", spelled)[-1] == "."
+        if unexpandable_source(source, written_path(source, base, command)):
+            return (
+                f"{writer} would land whatever the source `{source}` expands to, which this guard cannot expand as "
+                "bash does (such as a range of mixed or non-ASCII ends, too many alternatives, or a brace beside a "
+                "quote or backslash), so a directory it names cannot be read for a version file or mise config such "
+                "as `.python-version`. Name the source outright, or hand it to the owner "
+                "(docs/harness-boundaries.md, *The edit-target guard*)."
+            )
         tops = source_trees(source, base, command)
         if not isinstance(tops, list):
             return unlisted_offence(source, writer, tops is STAGED)
