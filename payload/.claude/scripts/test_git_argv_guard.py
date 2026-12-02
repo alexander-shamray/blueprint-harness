@@ -4073,6 +4073,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("cp stage/* notes/", "mkdir -p notes/x && cp stage/* notes/x/", "cd notes && cp ../stage/* .",
                       "ls stage && cp stage/* notes/", "echo x > notes/b.md && cp stage/* notes/",
                       "git clone r stage && cp stage/a.md notes/", "git clone r stage && rm -rf stage/*",
+                      "git clone r stage && rmdir stage/*/", "git clone r stage && shred -u stage/*",
+                      "git clone r stage && find stage/* -delete",
                       "bash -c 'cp stage/* notes/'", "for f in a b; do cp stage/* notes/; done",
                       "if test -d stage; then cp -r stage notes/; fi",
                       # A writing verb lands only what the guard reads by name, so two of them leave each read current.
