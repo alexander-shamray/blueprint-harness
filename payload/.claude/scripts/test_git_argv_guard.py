@@ -4066,6 +4066,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "for r in a b; do git clone $r stage; cp stage/* notes/; done",
                         # Substitutions run left to right, and a loop's next pass reads what its last one wrote.
                         'echo "$(git clone r stage)$(cp stage/* notes/)"', "for i in 1 2; do sed -i s/a/b/ stage/*; done",
+                        "for i in 1 2; do bash -c 'sed -i s/a/b/ stage/*'; done",
                         "git clone r stage && echo x > stage/*.toml", "py -3.12 fill.py && sed -i s/a/b/ stage/*",
                         # A tree is read when the hook runs too, so a source that is a file or nothing now is refused.
                         "git clone r stage && cp -r stage notes/", "git clone r stage && mv stage/sub notes/",
