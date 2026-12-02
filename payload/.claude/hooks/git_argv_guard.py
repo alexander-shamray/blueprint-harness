@@ -370,6 +370,49 @@ def derived_python_trees():
     return tuple(sorted(trees))
 
 
+@functools.lru_cache(maxsize=None)
+def registry_trees():
+    """The places `registry_places` names outside every home, folded and absolute; those below one are a home's.
+
+    A Documents folder is its PowerShell trees and a Startup folder or an install is whole, as below a home; an
+    install holding the working directory keeps only the launcher's names. A relative value names nothing."""
+    homes = [os.path.normcase(root).lower() for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
+             for root in (os.path.abspath(home), os.path.realpath(home))]
+    cwd = EVENT_CWD or os.getcwd()
+    held = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd))}
+    documents, startup, installs = registry_places()
+    places = [(folder, AUTORUN_DOCUMENTS_NAMES) for folder in documents] + [(folder, ()) for folder in startup] + [
+        (install, ()) for install in installs]
+    trees = set()
+    for place, names in places:
+        if not os.path.isabs(place):
+            continue
+        for spelled in {os.path.normcase(form).lower() for form in (os.path.abspath(place), os.path.realpath(place))}:
+            if any(beneath(spelled, home) for home in homes):
+                continue
+            kept = names or (LAUNCHER_NAMES if place in installs and any(
+                beneath(form, spelled) for form in held) else ())
+            trees.update(os.path.join(spelled, name) for name in kept)
+            if not kept:
+                trees.add(spelled)
+    return tuple(sorted(trees))
+
+
+def registry_target(path, whole=False):
+    """The place outside the home the registry names that `path` reaches, or `None`.
+
+    `whole` counts the directories holding one, short of the first that also holds the home and of the root, as
+    `moved_file` counts them."""
+    homes = [os.path.abspath(home) for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home]
+    for spelled in (os.path.abspath(path), os.path.realpath(path)):
+        folded = os.path.normcase(os.path.normpath(spelled)).lower()
+        for tree in registry_trees():
+            if beneath(folded, tree) or (whole and beneath(tree, folded) and os.path.dirname(folded) != folded
+                                         and not any(beneath(home, spelled) for home in homes)):
+                return tree
+    return None
+
+
 def moved_file(value, tail, path, cwd=None, whole=False):
     """Whether `path` names `value` joined with `tail`, a file an environment variable moved.
 
@@ -3446,7 +3489,7 @@ def home_target(path, cwd, command, whole=False, removing=False):
                     or (whole and len(parts) == 1))) or (whole and (startup_tree(parts, whole) or any(
                         tuple(parts) == nested[:len(parts)] for nested in HOME_NESTED_FILES))):
                 return "~/" + "/".join(parts)
-    return moved_config(path, cwd, whole)
+    return moved_config(path, cwd, whole) or registry_target(path, whole)
 
 
 def destination_offence(word, cwd, command, writer, whole=False, inside=None, removing=False, landing=True):

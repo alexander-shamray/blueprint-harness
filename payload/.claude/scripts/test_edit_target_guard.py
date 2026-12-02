@@ -785,6 +785,24 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
 
+    def test_what_the_registry_names_outside_the_home_is_refused(self):
+        # A Documents or Startup folder redirected to another drive, and a PEP 514 install registered where the session
+        # may write: asked of the git guard's names through a stand-in for the registry on every host.
+        guard = self.guard_module()
+        body = guard.git_guard()
+        documents, startup = os.path.join(self.outside, "Documents"), os.path.join(self.outside, "Startup")
+        install = os.path.join(self.outside, "Python312")
+        body.registry_trees.cache_clear()
+        self.addCleanup(body.registry_trees.cache_clear)
+        with mock.patch.object(body, "registry_places", lambda: ((documents,), (startup,), (install,))):
+            for target in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                           os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site.py")):
+                with self.subTest(target=target):
+                    self.assertIn("the registry names outside the home", guard.home_offence(target, target, target))
+            for target in (os.path.join(documents, "notes.md"), os.path.join(self.outside, "notes.md")):
+                with self.subTest(target=target):
+                    self.assertIsNone(guard.home_offence(target, target, target))
+
     def test_a_launcher_name_in_a_path_directory_under_the_home_is_refused(self):
         # A shim or an `sh` put first on PATH is what the hook line and the guard launcher run; the PATH, not a
         # list, names the directory, and refuses it whole.

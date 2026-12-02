@@ -2686,18 +2686,18 @@ globbing, so `sed -i` alone is read as before, but for a loop's next pass
 (#768).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
-folders that `User Shell Folders` and `Shell Folders` name, wherever below the
-home a redirect moved them, the first holding PowerShell's two trees and the
-second whole, and each install PEP 514 registers below the home, in the user's
-hive and both of the machine's views, whole as a `PATH` directory is, since
-the `py` launcher picks among them when the guards' own fails. Trees past
-20,000 entries, a `..` path component inside a comma brace, which the path's
-normalising folds before the brace is expanded, a file that a background job
-from an earlier command fills while this one is judged, a Documents or Startup
-folder redirected outside the home, an install outside it or one the launcher
-reaches by no `PATH` entry, no name here and no registered key, and what runs
-at sign-in from the registry or a scheduled task rather than a file, are this
-rule's residual. An
+folders that `User Shell Folders` and `Shell Folders` name, wherever a
+redirect moved them, below the home or outside it, the first holding
+PowerShell's two trees and the second whole, and each install PEP 514
+registers, wherever it lies, in the user's hive and both of the machine's
+views, whole as a `PATH` directory is, since the `py` launcher picks among
+them when the guards' own fails (#761). A `..` path component inside a comma
+brace, which the path's normalising folds before the brace is expanded, a file
+that a background job from an earlier command fills while this one is judged,
+an install outside the home that no key registers and the guards' interpreter
+does not start from, one the launcher reaches by no `PATH` entry, no name here
+and no registered key, and what runs at sign-in from the registry or a
+scheduled task rather than a file, are this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`
