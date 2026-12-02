@@ -4136,11 +4136,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         hook = self.hook_denying()
         many = ",".join(f"x{index}" for index in range(70))
         for command in (f"cp -r staging/{{{many},held}} notes", "cp -r staging/held{0..99} notes",
-                        "cp -r staging/{a..1}held notes", "cp -r staging/held{١..٣} notes"):
+                        "cp -r staging/{a..1}held notes", "cp -r staging/held{١..٣} notes",
+                        "mv staging/held{0..99} notes/y"):
             with self.subTest(command=command):
                 self.assertIn("cannot expand", self.assertRefused(command, hook=hook))
-        # A move also removes its source, whose range left whole may be any name, so the write check refuses it first.
-        self.assertIn("a version file or mise config", self.assertRefused("mv staging/held{0..99} notes/y", hook=hook))
+        # A written name's range left whole is read as a run, asked only where its lead could begin a name.
+        self.admitted("touch notes/n{1..100}.md", "rm -f notes/log{001..200}.txt", hook=hook)
         # A comma brace inside a comma brace and a range, nested or not, are expanded, so each reaches the tree or
         # misses it as bash would; a POSIX class is read as `classes_as_any` reads it, whatever it holds.
         for command in ("cp -r staging/[[:alpha:]]eld notes", "cp -r staging/h[[=e=]]ld notes",
