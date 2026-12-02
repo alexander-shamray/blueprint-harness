@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Judge git on the argv the shell will execute: the hook the wiring runs, with its body in `git_argv_guard.py`.
-
-A script run is compiled on every call and an imported module is compiled once, so the body's 4300 lines are imported
-from beside this file rather than run here (#769). A body that will not import refuses the call, as a crash inside it
-does. The reasons: `docs/harness-boundaries.md`, *Git argv guard hook*.
+A script run is compiled on every call and an imported module once, so the body is imported from beside this file; a
+body that will not import refuses the call. The reasons: `docs/harness-boundaries.md`, *Git argv guard hook*.
 """
 
 import importlib.util
