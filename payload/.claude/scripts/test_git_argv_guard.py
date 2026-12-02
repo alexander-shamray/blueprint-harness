@@ -3958,6 +3958,27 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
         self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
 
+    def test_a_glob_past_the_bound_is_refused_unread(self):
+        # A glob asked for a selector's name is listed to `EXPANDED_NAMES`; past it the write is refused, not admitted.
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        stage = os.path.join(self.root, "staging", "many")
+        os.makedirs(os.path.join(stage, "tree"))
+        for name in ("a.md", "b.md", "c.md"):
+            with open(os.path.join(stage, name), "w", encoding="utf-8"):
+                pass
+        with mock.patch.object(module, "EXPANDED_NAMES", 2):
+            self.assertIsNone(module.expanded_places(os.path.join(stage, "*")))
+            self.assertIn("more than 2 names", module.unknown_landing_offence(
+                "notes/", ["staging/many/*"], self.root, "cp staging/many/* notes/", "`cp`", True))
+            self.assertIn("more than 2 names", module.destination_offence(
+                "staging/many/*", self.root, "sed -i s/a/b/ staging/many/*", "`sed -i`"))
+            # A copied tree is listed whole, so files ahead of it cannot spend the bound and hide it.
+            self.assertEqual([os.path.normpath(os.path.join(stage, "tree"))], [os.path.normpath(place) for place in (
+                module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
+        self.assertEqual(4, len(module.expanded_places(os.path.join(stage, "*"))))
+
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
