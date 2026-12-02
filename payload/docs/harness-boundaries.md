@@ -2767,8 +2767,8 @@ power: a spec file Vitest runs in Node, `eslint.config.js`, a lock whose
 `resolved` names any tarball, and in admin any `.csproj`, which may hold a
 `<Target>` of its own. Install scripts are off by the tracked `.npmrc`, which
 stays denied. What the deny held alone was the `scripts` block, the names a
-check script runs, and the MSBuild around the package versions; those are what
-the guard still refuses.
+check script runs, and the build logic around the package versions; those are
+what the guard still refuses.
 
 **The list is the target's.** `.harness/config.json` names the manifests under
 `manifests`, by file name, folded, at any depth below the checkout that holds
@@ -2811,17 +2811,18 @@ as it is for a version file, since a shell write cannot be read as the edit
 guard reads a call. The Edit deny used to give the direct refusal through
 `denied_path`, and dropping the deny would have taken it away.
 
-**Residuals.** `npm pkg set`, `npm install <pkg>` and `dotnet add package`
-write a manifest and are ungranted, so they are the auto classifier's to
-judge. A new dependency is admitted, and so is its specifier, a `file:`,
-`git` or URL one included: `npm ci` installs from `package-lock.json`, which
-is writable and whose `resolved` names any tarball, so refusing a specifier in
+**Residuals.** `npm pkg set`, `npm install <pkg>` and the .NET CLI's
+`add package` write a manifest and are ungranted, so they are the auto
+classifier's to judge. A new dependency is admitted, and so is its specifier,
+a `file:`, `git` or URL one included: `npm ci` installs from
+`package-lock.json`, which is writable and whose `resolved` names any tarball,
+so refusing a specifier in
 the manifest would hold nothing the lock does not hand back. A
 `GlobalPackageReference` brings a package's build assets into every project,
 as a `PackageReference` in a writable project file brings them into one.
 Whether either should be added is the reviewer's question, and the lock's
 checks in CI (`audit`, `lockfile-check`). A version attribute in the props
-file may name a property, and an MSBuild property function in one is read at
+file may name a property, and a build property function in one is read at
 evaluation; it can do no more than a project file. A removal of a directory
 holding a manifest is not read for one, as the deny's `**/` rule never read
 it: it plants nothing.

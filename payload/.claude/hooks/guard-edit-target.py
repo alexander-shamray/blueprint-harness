@@ -641,7 +641,7 @@ PACKAGE_DEPENDENCY_KEYS = frozenset({
     "dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
     "overrides"})
 
-# What a `Directory.Packages.props` holds that is dependency data, by local name; the rest is MSBuild.
+# What a `Directory.Packages.props` holds that is dependency data, by local name; the rest is build logic.
 PROPS_DEPENDENCY_ELEMENTS = frozenset({"PackageVersion", "GlobalPackageReference"})
 
 
@@ -723,7 +723,7 @@ def package_change(before, after):
 def props_change(before, after):
     """What a `Directory.Packages.props` change reaches beyond its package versions, or `None`."""
     if any(re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE) for text in (before, after)):
-        return "a side declares a DTD, whose entities this parser and MSBuild need not expand alike"
+        return "a side declares a DTD, whose entities this parser and the .NET build need not expand alike"
     try:
         old, new = (ElementTree.fromstring(text.removeprefix("﻿").encode("utf-8")) for text in (before, after))
     except ElementTree.ParseError as exc:
