@@ -4050,6 +4050,39 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("cp clean/* notes/", "cp stage/*.md notes/", "echo x > clean/*.md", "cp nowhere/* notes/",
                       "echo x > nowhere/*.toml", "cp stage/* /tmp/one.toml", hook=hook)
 
+    def test_a_glob_or_tree_another_run_on_the_line_may_fill_is_not_read(self):
+        # The disk is read before the line runs, so a clone or an archive beside the copy stages what no listing saw.
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        with open(os.path.join(self.root, "stage", "a.md"), "w", encoding="utf-8"):
+            pass
+        hook = self.hook_denying()
+        for command in ("git clone https://example.invalid/r.git stage && cp stage/* notes/",
+                        "tar xf a.tar -C stage; cp stage/*.toml notes/", "unzip -o a.zip -d stage && cp -r stage/* notes",
+                        "git clone r stage | cp stage/* notes/", "bash -c 'git clone r stage' && cp stage/* notes/",
+                        "git clone r stage && bash -c 'cp stage/* notes/'", 'echo "$(git clone r stage)"; cp stage/* notes/',
+                        "bash <<'EOF'\ngit clone r stage\ncp stage/* notes/\nEOF",
+                        "for r in a b; do git clone $r stage; cp stage/* notes/; done",
+                        "git clone r stage && echo x > stage/*.toml", "py -3.12 fill.py && sed -i s/a/b/ stage/*",
+                        # A tree is read when the hook runs too, so a source that is a file or nothing now is refused.
+                        "git clone r stage && cp -r stage notes/", "git clone r stage && mv stage/sub notes/",
+                        "git clone r stage && cp -a stage/. notes", "git clone r stage && cp stage notes/ --recursive",
+                        "git clone r stage && ln -s ../stage notes/s"):
+            with self.subTest(command=command):
+                self.assertIn("before any of this line does", self.assertRefused(command, hook=hook))
+        # A run that writes nothing unread, a removal, a file named, or a glob alone on its line is read as before.
+        self.admitted("cp stage/* notes/", "mkdir -p notes/x && cp stage/* notes/x/", "cd notes && cp ../stage/* .",
+                      "ls stage && cp stage/* notes/", "echo x > notes/b.md && cp stage/* notes/",
+                      "git clone r stage && cp stage/a.md notes/", "git clone r stage && rm -rf stage/*",
+                      "bash -c 'cp stage/* notes/'", "for f in a b; do cp stage/* notes/; done",
+                      "if test -d stage; then cp -r stage notes/; fi", hook=hook)
+        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(1, module.staging_runs("for f in a; do cp stage/* notes/; done"))
+        self.assertEqual(2, module.staging_runs("git clone r stage && cp stage/* notes/"))
+        self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
+        self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
+
     def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
         for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),

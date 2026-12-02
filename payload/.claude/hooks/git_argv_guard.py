@@ -625,9 +625,9 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
         last = re.split(r"[\\/]", written)[-1]
         if last in ("", ".", ".."):
             continue
-        places = expanded_places(written_path(source, cwd, command))
-        if places is None:
-            return unlisted_offence(source, writer)
+        places = expanded_places(written_path(source, cwd, command), command)
+        if not isinstance(places, list):
+            return unlisted_offence(source, writer, places is STAGED)
         # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
         # whole, past its cap or around a brace of its own, may land any name.
         if any(UNEXPANDED_BRACE.search(word) for word in brace_alternatives(written)) or version_selector(
@@ -708,11 +708,12 @@ def classes_as_any(word):
     return "".join(out)
 
 
-def expanded_places(path):
+def expanded_places(path, command=None):
     """The places absolute shell-spelled `path` names, as bash expands it: each comma brace's words, each glob's matches.
 
     A glob is listed on disk, so a bare `*` is asked of each name it matches; an unmatched one adds no place, its
-    literal word the caller's to ask, and a share is not listed. Past `EXPANDED_NAMES` names it is `None`.
+    literal word the caller's to ask, and a share is not listed. Past `EXPANDED_NAMES` names it is `None`, and it is
+    `STAGED` where another run on `command`'s line may fill its directory before bash expands it.
     """
     if path is None or elsewhere(path):
         return []
@@ -721,6 +722,8 @@ def expanded_places(path):
         if not any(mark in word for mark in "*?["):
             found.append(word)
             continue
+        if command is not None and line_staged(command):
+            return STAGED
         for place in glob.iglob(classes_as_any(word).replace("[^", "[!")):
             if len(found) >= EXPANDED_NAMES:
                 return None
@@ -738,8 +741,19 @@ def expanded_selector(places):
         os.path.islink(place) and version_selector((os.path.realpath(place),)))), None)
 
 
-def unlisted_offence(word, writer):
-    """The reason to refuse a glob `word` that matched past `EXPANDED_NAMES` names, none of which can then be asked."""
+def unlisted_offence(word, writer, staged=False):
+    """The reason to refuse a glob `word` that matched past `EXPANDED_NAMES` names, none of which can then be asked.
+
+    `staged`: a glob or a tree read from disk on a line where another run may fill it first (`line_staged`).
+    """
+    if staged:
+        return (
+            f"{writer} would write through `{word}`, a glob or a directory the guard reads when the hook runs, before "
+            "any of this line does, and another command on the line may fill it first: a clone, an archive or a script "
+            "can stage a version file or mise config such as `mise.toml` there, which picks the Python that pyenv, uv, "
+            "asdf or mise start, the guards' own among them. Run it as a command of its own, after the one that fills "
+            "it, or hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+        )
     return (
         f"{writer} would write through `{word}`, a glob matching more than {EXPANDED_NAMES:,} names, past which the "
         "guard does not list them for a version file or mise config such as `mise.toml`, which picks the Python that "
@@ -751,10 +765,11 @@ def unlisted_offence(word, writer):
 def source_trees(source, cwd, command):
     """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would.
 
-    `None` past `EXPANDED_NAMES` names, so files listed ahead of a tree cannot spend the bound and hide it.
+    `None` past `EXPANDED_NAMES` names, so files listed ahead of a tree cannot spend the bound and hide it, and
+    `expanded_places`' `STAGED` as it is.
     """
-    places = expanded_places(written_path(source, cwd, command))
-    return None if places is None else [place for place in places if os.path.isdir(place)]
+    places = expanded_places(written_path(source, cwd, command), command)
+    return places if not isinstance(places, list) else [place for place in places if os.path.isdir(place)]
 
 
 def tree_selector(top, landed, budget):
@@ -790,8 +805,8 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
         spelled = (target_literal(source) or "").rstrip("/\\")
         poured = filled or re.split(r"[\\/]", spelled)[-1] == "."
         tops = source_trees(source, base, command)
-        if tops is None:
-            return unlisted_offence(source, writer)
+        if not isinstance(tops, list):
+            return unlisted_offence(source, writer, tops is STAGED)
         for top in tops:
             if budget[0] < 0:
                 return None
@@ -2993,6 +3008,8 @@ def trap_offence(segment):
 
 # The directory the command runs in, from the hook event; `main` sets it.
 EVENT_CWD = None
+# The event's whole command, so a script nested in one of its runs is judged knowing the runs beside it.
+EVENT_COMMAND = None
 
 WRITING_REDIRECTION = re.compile(
     r"^(?:\d+|\{\w+\})?(?P<operator>&>>|&>|>>|>&|>\||<>|>)[ \t]*(?P<target>.*)$",
@@ -3053,6 +3070,59 @@ FIND_OUTPUT_FILES = frozenset({"-fls", "-fprint", "-fprint0", "-fprintf"})
 FIND_VALUE_OPTIONS = frozenset({"-D"})
 DIRECTORY_CHANGES = frozenset({"cd", "pushd", "popd"})
 DIRECTORY_WRAPPERS = frozenset({"builtin", "command"})
+
+# A glob is listed, and a copied tree read, when the hook runs, before any of the line does, so a run that writes
+# files no check reads by name can fill that directory first: a `git clone`, a `tar x`, an `unzip` or a script. A run
+# led by one of these writes none (a redirection's target is read by name), and neither does a loop's head or end.
+QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | {
+    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
+QUIET_HEADS = frozenset({"for", "select", "case"})
+# What `expanded_places` returns for a glob whose directory such a run may fill.
+STAGED = "staged"
+STAGING_COUNTS = {}
+
+
+def staging_runs(command):
+    """How many runs of `command` may write files no check reads by name, or write through a glob: each not
+    `QUIET_COMMANDS`-led or redirected into a glob, and a substitution, which runs before the words around it are
+    globbed, as one more."""
+    if command not in STAGING_COUNTS:
+        count = int(any(mark in command for mark in ("$(", "`", "<(", ">(")))
+        for item in raw_runs(performed_text(command)):
+            if isinstance(item, str):
+                continue
+            literals = [target_literal(word) or "" for word in item[0]]
+            lead = program_name(leading_command(literals)) if literals else ""
+            count += bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS or any(
+                mark in text for text in item[1] for mark in "*?[")
+        STAGING_COUNTS[command] = count
+    return STAGING_COUNTS[command]
+
+
+def line_staged(command):
+    """Whether another run on the line `command` belongs to may fill a directory before one of its runs reads it.
+
+    The event's whole command is asked too, since a script nested in one run is judged as `command` alone.
+    """
+    return any(staging_runs(text) > 1 for text in (command, EVENT_COMMAND) if text)
+
+
+def lands_trees(verb, words):
+    """Whether `verb` with `words` may land a directory's contents: a move, a link, or `cp` with any option that
+    could be `-r`, `-R`, `-a`, `--recursive` or `--archive`, wherever in the words it stands."""
+    if verb in ("mv", "ln"):
+        return True
+    if verb != "cp":
+        return False
+    for literal in (target_literal(word) for word in words):
+        if literal == "--":
+            return False
+        name = (literal or "-r").split("=")[0]
+        if name.startswith("--") and len(name) > 2 and ("--recursive".startswith(name) or "--archive".startswith(name)):
+            return True
+        if name.startswith("-") and not name.startswith("--") and set(name[1:]) & set("rRa"):
+            return True
+    return False
 
 
 def target_literal(word):
@@ -3283,10 +3353,11 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"the checkout `{above}` into its next build, and no deny reaches above a checkout's root. Hand it to "
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
-    # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches.
-    places = expanded_places(path) if path is not None else []
-    if places is None:
-        return unlisted_offence(path, writer)
+    # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
+    # what an earlier run staged under its glob is not asked of it.
+    places = expanded_places(path, None if removing else command) if path is not None else []
+    if not isinstance(places, list):
+        return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
         return (
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
@@ -3628,6 +3699,9 @@ def verb_offence(verb, operands, cwd, command, writer):
     for word, sources, into, (carried, from_link) in verb_destinations(verb, operands):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
+        # A source that is a file now may be a tree an earlier run on the line fills, and its read would see neither.
+        if refusal is None and carried and lands_trees(verb, operands) and line_staged(command):
+            refusal = unlisted_offence(carried[0], writer, True)
         if refusal is None and carried:
             refusal = source_tree_offence(carried, word, into, sources is FILLED, from_link, cwd, command, writer)
         if refusal is not None:
@@ -4434,7 +4508,7 @@ def main():
     if tool not in ("Bash", "PowerShell"):
         return 0
 
-    global EVENT_CWD
+    global EVENT_CWD, EVENT_COMMAND
     cwd = event.get("cwd")
     EVENT_CWD = cwd if isinstance(cwd, str) and cwd else None
 
@@ -4442,6 +4516,7 @@ def main():
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return 0
+    EVENT_COMMAND = command
 
     try:
         if GRAMMAR is None:
