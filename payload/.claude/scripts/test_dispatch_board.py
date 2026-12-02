@@ -906,6 +906,11 @@ class WriteTests(unittest.TestCase):
         self.assertEqual(["#1682", "#1683"], entry["keys"])
         self.assertEqual([r.line for r in self.s1().rows], entry["rows"])
         self.assertFalse((self.run_dir / "groups").exists())
+        # The run's own record holds the rows' cells; a day session's placing cells have nothing to place here.
+        moved = self.read()
+        code, err = self.cli("back", "S1", "--wave", "3")
+        self.assertEqual((2, moved), (code, self.read()))
+        self.assertIn("tasks back --run returns the rows its run saved, not --wave", err)
         self.assertEqual((0, ""), self.cli("back", "S1"))
         self.assertEqual("returned", dr.load_state(self.run_dir)["groups"]["S1"]["status"])
         self.write(FIXTURE)
@@ -1418,20 +1423,53 @@ class DayTests(unittest.TestCase):
         self.assertEqual((2, started), (code, self.read()))
         self.assertIn("S3 is held by an In progress row", out)
 
-    def test_back_with_no_saved_line_keeps_the_row_in_progress(self):
-        # An open issue goes back to its wave; a --what start or a row written by hand leaves none to go back to.
+    def test_back_with_no_saved_line_places_the_row_as_a_filing_would(self):
+        # A --what start merged with its issue open once had no route out of In progress. It goes where the live
+        # issue's labels put it, keeping its text, unplaced unless the caller names the wave and group.
+        self.issues = {1700: issue(1700, "Its title")}
+        self.start(1700, "feat/x", "--what", "Do it")
+        code, out = self.cli("back", "1700")
+        self.assertEqual(0, code, out)
+        row = self.row(1700)
+        self.assertEqual(("Remaining", "U1", "Do it", db.UNPLACED, "bug, medium, code"),
+                         (row.section, row.group, row.cells[3], row.cells[5], row.cells[4]))
+        self.assertNotIn("#1700", section(self.read(), "In progress"))
+        db.groups(db.parse_tasks(self.read()))
+        self.start(1700, "feat/x", "--what", "Do it")
+        self.assertEqual(0, self.cli("done", "1700")[0])
+        self.start(1700, "feat/x", "--what", "Do it")
+        self.assertEqual(0, self.cli("back", "1700", "--wave", "2", "--group", "M1")[0])
+        row = self.row(1700)
+        self.assertEqual(("Remaining", 2, "M1", "none", "Sonnet"),
+                         (row.section, row.wave, row.group, row.cells[5], row.cells[6]))
+        # A row written by hand has no saved line either, and goes the same way.
+        by_hand = FIXTURE.replace("| started |\n", "| started |\n| S3 | #1681 | Bind | `fix/b` | started |\n", 1)
+        self.write(by_hand.replace("| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
+                                   "security, code | none | Opus | none |\n", ""))
+        self.issues[1681] = issue(1681, "Bind", "OPEN", "tracking")
+        self.assertEqual(0, self.cli("back", "1681")[0])
+        self.assertEqual("| 5 | — | 1681 | Bind | tracking | none | — | none |",
+                         next(r for r in db.parse_tasks(self.read()).tracking if r.number == 1681).line)
+
+    def test_back_with_no_saved_line_refuses_a_closed_or_unknown_issue_and_keeps_the_row(self):
         self.start(1700, "feat/x", "--what", "Do it")
         started = self.read()
         code, out = self.cli("back", "1700")
         self.assertEqual((2, started), (code, self.read()))
-        self.assertIn("its wave is unknown", out)
-        by_hand = FIXTURE.replace("| started |\n", "| started |\n| S3 | #1681 | Bind | `fix/b` | started |\n", 1)
-        self.write(by_hand.replace("| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
-                                   "security, code | none | Opus | none |\n", ""))
-        written = self.read()
-        code, out = self.cli("back", "1681")
-        self.assertEqual((2, written), (code, self.read()))
-        self.assertIn("its wave is unknown", out)
+        self.assertIn("not an issue in this repository", out)
+        self.issues = {1700: issue(1700, "Its title", "CLOSED")}
+        code, out = self.cli("back", "1700")
+        self.assertEqual((2, started), (code, self.read()))
+        self.assertIn("tasks done 1700 ends its row", out)
+
+    def test_back_refuses_cells_for_a_row_whose_line_was_saved(self):
+        # The saved line is the row as it was placed; a cell given beside it would be silently dropped.
+        self.start(1683)
+        started = self.read()
+        code, out = self.cli("back", "1683", "--wave", "3")
+        self.assertEqual((2, started), (code, self.read()))
+        self.assertIn("goes back as tasks start saved it", out)
+        self.assertTrue((self.saved / "1683.md").is_file())
 
     def test_state_changes_only_the_state_cell(self):
         self.start(1681)
