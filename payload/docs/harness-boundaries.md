@@ -2655,8 +2655,8 @@ split, a copied source's included, so a brace spanning a `/` is asked word by
 word, a range and a brace nested in one as bash expands them (#761); a
 comma brace left whole, past 64 words, is refused as possibly any name, and
 a sequence brace such as `{n..p}` left whole is read as any run, in a `mise`
-directory's name as in a file's (#756). A directory that a copy, a move or a link
-lands is read for those names below it, as they land under the destination:
+directory's name as in a file's (#756). A directory that a copy, a move or a
+link lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
 link's directory unless `-r` reads it from the working one. A glob, a comma
