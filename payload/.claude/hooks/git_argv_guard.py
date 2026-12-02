@@ -3007,8 +3007,6 @@ def trap_offence(segment):
 
 # The directory the command runs in, from the hook event; `main` sets it.
 EVENT_CWD = None
-# The event's whole command, so a script nested in one of its runs is judged knowing the runs beside it.
-EVENT_COMMAND = None
 
 WRITING_REDIRECTION = re.compile(
     r"^(?:\d+|\{\w+\})?(?P<operator>&>>|&>|>>|>&|>\||<>|>)[ \t]*(?P<target>.*)$",
@@ -3080,6 +3078,8 @@ QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
 STAGING_COUNTS = {}
+# The scripts `offence` is judging, the event's command first and the one being judged last.
+ENCLOSING = []
 
 
 def staging_runs(command):
@@ -3087,23 +3087,31 @@ def staging_runs(command):
     substitution, which runs before the words around it are globbed, as one more."""
     if command not in STAGING_COUNTS:
         count = int(any(mark in command for mark in ("$(", "`", "<(", ">(")))
-        for item in raw_runs(performed_text(command)):
-            if isinstance(item, str):
-                continue
-            literals = [target_literal(word) or "" for word in item[0]]
-            lead = program_name(leading_command(literals)) if literals else ""
-            count += bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS
+        count += sum(run_stages(item[0]) for item in raw_runs(performed_text(command)) if not isinstance(item, str))
         STAGING_COUNTS[command] = count
     return STAGING_COUNTS[command]
 
 
-def line_staged(command):
-    """Whether a run on the line `command` belongs to may fill a directory before one of its runs reads it.
+def run_stages(words):
+    """Whether the run `words` may write files no check reads by name."""
+    literals = [target_literal(word) or "" for word in words]
+    lead = program_name(leading_command(literals)) if literals else ""
+    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS
 
-    The event's whole command is asked too, since a script nested in one run is judged as `command` alone; that run
-    is one of its own, so the line around it needs a second.
+
+# Whether the run `write_offence` is judging is one `run_stages` counts; `None` outside it, read as one that is.
+JUDGED_STAGES = None
+
+
+def line_staged(command):
+    """Whether another run on the line `command` belongs to may fill a directory before the judged one reads it.
+
+    The judged run's own writes follow its globbing, so it is not counted. Every script `ENCLOSING` holds around it
+    is asked too, since a nested one is judged as `command` alone; the run holding it is one of that line's own, so
+    each line around it needs a second.
     """
-    return staging_runs(command) > 0 or bool(EVENT_COMMAND) and staging_runs(EVENT_COMMAND) > 1
+    own = 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
+    return staging_runs(command) > own or any(staging_runs(text) > 1 for text in ENCLOSING[:-1])
 
 
 def lands_trees(verb, words):
@@ -4038,6 +4046,16 @@ def write_offence(command, starts):
     A relative target is judged from every directory `stances` says the
     shell may stand in, and from one nothing can read only an absolute target.
     """
+    global JUDGED_STAGES
+    try:
+        return _write_offence(command, starts)
+    finally:
+        JUDGED_STAGES = None
+
+
+def _write_offence(command, starts):
+    """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES`."""
+    global JUDGED_STAGES
     extra = 0
     for run, directories in stances(command, starts):
         if run is None:
@@ -4048,6 +4066,7 @@ def write_offence(command, starts):
         extra += len(directories) - 1
         if len(directories) > MAX_STANDINGS or extra > MAX_EXTRA_JUDGEMENTS:
             return TOO_MANY_STANDINGS
+        JUDGED_STAGES = run_stages(words)
         for cwd in directories:
             for text in written:
                 match = WRITING_REDIRECTION.match(text)
@@ -4124,7 +4143,8 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
         judged = {}
     if starts is None:
         starts = (EVENT_CWD or os.getcwd(),)
-    key = (command, starts)
+    # A nested script is judged alone, so whether a line around it may stage a directory is part of its verdict.
+    key = (command, starts, any(staging_runs(text) > 1 for text in ENCLOSING))
     if key in judged:
         return judged[key]
     routes = judged.setdefault(ROUTES, {})
@@ -4137,7 +4157,11 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
         return judged[key]
     judged[key] = None
 
-    verdict = _offence(command, depth, judged, reading, starts)
+    ENCLOSING.append(command)
+    try:
+        verdict = _offence(command, depth, judged, reading, starts)
+    finally:
+        ENCLOSING.pop()
     judged[key] = verdict
     return verdict
 
@@ -4507,7 +4531,7 @@ def main():
     if tool not in ("Bash", "PowerShell"):
         return 0
 
-    global EVENT_CWD, EVENT_COMMAND
+    global EVENT_CWD
     cwd = event.get("cwd")
     EVENT_CWD = cwd if isinstance(cwd, str) and cwd else None
 
@@ -4515,7 +4539,6 @@ def main():
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return 0
-    EVENT_COMMAND = command
 
     try:
         if GRAMMAR is None:

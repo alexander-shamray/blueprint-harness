@@ -4061,6 +4061,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "git clone r stage | cp stage/* notes/", "bash -c 'git clone r stage' && cp stage/* notes/",
                         "git clone r stage && bash -c 'cp stage/* notes/'", 'echo "$(git clone r stage)"; cp stage/* notes/',
                         "bash <<'EOF'\ngit clone r stage\ncp stage/* notes/\nEOF",
+                        # Each line around a nested script is asked, the one between it and the event's included.
+                        "bash <<'EOF'\ngit clone r stage\nbash -c 'cp stage/* notes/'\nEOF",
                         "for r in a b; do git clone $r stage; cp stage/* notes/; done",
                         "git clone r stage && echo x > stage/*.toml", "py -3.12 fill.py && sed -i s/a/b/ stage/*",
                         # A tree is read when the hook runs too, so a source that is a file or nothing now is refused.
@@ -4079,6 +4081,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "if test -d stage; then cp -r stage notes/; fi",
                       # A writing verb lands only what the guard reads by name, so two of them leave each read current.
                       "mv a.txt b.txt && mv c.txt d.txt", "ln -s a b; ln -s c d", "cp -r stage notes/ && cp stage/* notes/",
+                      # A run's own writes follow its globbing, so a script or `git` alone on its line is read as before.
+                      "sed -i s/a/b/ stage/*", "git mv stage/sub notes/", "py -3.12 gen.py > stage/*.md",
                       hook=hook)
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)

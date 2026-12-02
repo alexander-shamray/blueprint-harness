@@ -2669,8 +2669,9 @@ a reader, a printer, a directory change, `mkdir`, a test, or a writing verb
 whose landings the guard reads by name, so `mv a b && mv c d` is read as
 before. `git clone <repo> /tmp/stage && cp /tmp/stage/* .`, or a `tar x`
 before `cp -r`, is refused, and is admitted as two commands, the copy after
-the clone; a removal lands nothing and is still listed (#768). Windows' registry is read as
-well, with `winreg`, which starts no process (#748): the Documents and Startup
+the clone; a removal lands nothing and is still listed, and a run's own
+writes follow its globbing, so `sed -i` alone is read as before (#768).
+Windows' registry is read as well, with `winreg`, which starts no process (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever below the
 home a redirect moved them, the first holding PowerShell's two trees and the
 second whole, and each install PEP 514 registers below the home, in the user's
