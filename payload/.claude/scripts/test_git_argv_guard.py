@@ -3875,9 +3875,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
                         "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
                         "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes",
-                        # #756's own spellings, which `MISE_CONFIG_SHAPE` matches as they are written.
+                        # The issue's own spellings, which `MISE_CONFIG_SHAPE` matches as they are written.
                         "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes",
-                        # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes (#756).
+                        # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes.
                         "echo x > mise.d*", "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k",
                         "echo x > mise.dev.{toml,md}", "echo x > {m,x}ise.dev.toml", "echo x > mise/config.d*",
                         "echo x > rtxrc.d*", "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml",
@@ -3905,7 +3905,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
                       "rm -rf notes/*", "cp staging/* notes", "cp staging/*.toml notes", "echo x > a*",
                       "cp mise.toml /tmp/m.txt",
-                      # A glob that cannot expand to one of mise's shapes is admitted (#756).
+                      # A glob that cannot expand to one of mise's shapes is admitted.
                       "echo x > mise-notes.t?t", "echo x > mise.d*.md", "echo x > notes.t?ml",
                       "echo x > {a,b}.d*.toml", "echo x > docs/config.d*", "echo x > {a,b}ise/config.toml",
                       "echo x > ?mise.toml", "echo x > {}", "echo x > {x}.toml", "echo x > notes{1..3}.md",
