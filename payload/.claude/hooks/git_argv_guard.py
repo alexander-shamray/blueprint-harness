@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""Judge git on the argv the shell will execute, not on the string a caller types.
-PreToolUse on `Bash`: print nothing to allow, the deny JSON to refuse. The reasons
-and the residuals: `docs/harness-boundaries.md`, *Git argv guard hook*.
-
-The body of `guard-git-argv.py`, which the hook wiring runs and which imports this
-file so Python keeps its bytecode rather than compiling it on every call.
+"""Judge git on the argv the shell will execute, not on the string a caller types: the body `guard-git-argv.py`
+imports, so its bytecode is kept. PreToolUse on `Bash`: print nothing to allow, the deny JSON to refuse. The
+reasons and the residuals: `docs/harness-boundaries.md`, *Git argv guard hook*.
 """
 
 import fnmatch

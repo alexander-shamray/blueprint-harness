@@ -36,7 +36,7 @@ from review_helpers import (
 
 
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
-# What the hook imports and runs, so it is compiled once rather than on every call (#769).
+# What the hook imports and runs, so it is compiled once rather than on every call.
 BODY = HOOK.with_name("git_argv_guard.py")
 # Well under the harness's 60 seconds, and far over what any case here takes.
 HOOK_TIMEOUT = 20
@@ -51,11 +51,9 @@ _COMPILED = {}
 
 def judged_in_process(hook, event, cwd=None, env=None):
     """`(status, stdout, stderr)` of `python <hook>` given `event` on stdin, run in this process.
-
     A namespace of its own for each call, so no cache or global of one verdict reaches the next, with `cwd`, `env` and
-    `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to a process.
-    What runs is the body beside `hook`, which the hook only imports and calls, so that class's process verdict is
-    the hook's and its in-process one the body's.
+    `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to the hook's
+    process. What runs is the body beside `hook`, which the hook only imports and calls.
     """
     hook = os.path.join(os.path.dirname(os.path.abspath(hook)), BODY.name)
     with open(hook, encoding="utf-8") as handle:
@@ -4265,7 +4263,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_the_measured_redirections_are_refused(self):
         self.refused(
             "ls > .claude/settings.json", "ls >> .claude/hooks/guard-git-argv.py",
-            # The body's kept bytecode, which Python would run in its place (#769).
+            # The body's kept bytecode, which Python would run in its place.
             "ls > .claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc",
             "ls >| .claude/scripts/x.sh", "ls &> .claude/agents/bug-auditor.md",
             "ls &>> .claude/commands/ship.md", "ls >& .claude/skills/x/SKILL.md",

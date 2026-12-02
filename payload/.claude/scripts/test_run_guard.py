@@ -931,7 +931,7 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         ("guard-helper-argv.py", bash_event('gh pr create --title "$(id)"')),
         ("guard-helper-argv.py", "not json"),
     )
-    # `guard-git-argv.py` among them: it imports its body, so that body's bytecode is kept (#769).
+    # `guard-git-argv.py` among them: it imports its body, so that body's bytecode is kept.
     SIBLING_LOADERS = ("guard-git-argv.py", "guard-edit-target.py", "guard-index-argv.py", "guard-helper-argv.py")
     LOADED_BY_A_SIBLING = ("git_argv_guard.", "guard-index-argv.")
 
