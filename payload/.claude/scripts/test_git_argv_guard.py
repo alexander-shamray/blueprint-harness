@@ -3931,6 +3931,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_a_dependency_manifest_takes_no_shell_write(self):
         # The edit guard admits a dependency change only once it has read the file the change leaves; a shell write
         # it never sees, so a manifest the checkout's `.harness/config.json` names takes none, wherever it sits.
+        # A guard whose settings deny nothing: a target that also denies a manifest's `Edit` is refused by that
+        # rule first, so the checkout's own denies would decide which reason this case reads.
+        hook = self.hook_denying()
         os.makedirs(os.path.join(self.root, ".harness"))
         config = os.path.join(self.root, ".harness", "config.json")
         with open(config, "w", encoding="utf-8") as handle:
@@ -3945,8 +3948,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                   "rm package.json", "perl -pi -e s/a/b/ package.json")
         for command in writes:
             with self.subTest(command=command):
-                self.assertIn("a dependency manifest", self.assertRefused(command))
-        self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md")
+                self.assertIn("a dependency manifest", self.assertRefused(command, hook=hook))
+        self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md", hook=hook)
         # A tree a copy or a move lands is read for a manifest below it, as for a version file.
         stage = os.path.join(self.root, "staging", "tree")
         os.makedirs(os.path.join(stage, "web"))
@@ -3954,13 +3957,13 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             handle.write("{}\n")
         for command in ("cp -r staging/tree/. .", "cp -r staging/tree/web notes", "mv staging/tree/web notes"):
             with self.subTest(command=command):
-                self.assertIn("a dependency manifest", self.assertRefused(command))
+                self.assertIn("a dependency manifest", self.assertRefused(command, hook=hook))
         # A link elsewhere under the temp root that leads into the checkout lands the tree in it all the same.
         outside = temp_root(self)
         self.link(self.root, os.path.join(outside, "into"))
         spelled = Path(outside, "into").as_posix()
         spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
-        self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/. {spelled}/"))
+        self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/. {spelled}/", hook=hook))
         # A file link already standing where a tree lands is judged where it leads; a host granting no file link
         # has no subject for this half, and the directory link above stays its case.
         landing = temp_root(self)
@@ -3973,29 +3976,31 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         if landing is not None:
             spelled = Path(landing).as_posix()
             spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
-            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/web/. {spelled}/"))
+            self.assertIn("a dependency manifest",
+                          self.assertRefused(f"cp -r staging/tree/web/. {spelled}/", hook=hook))
             # Whatever the link is named: the tree lands its own `notes.json` through it into the manifest.
             os.makedirs(os.path.join(self.root, "staging", "named"))
             with open(os.path.join(self.root, "staging", "named", "notes.json"), "w", encoding="utf-8") as handle:
                 handle.write("{}\n")
-            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/named/. {spelled}/"))
+            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/named/. {spelled}/", hook=hook))
             # And a version file the same way: the check by name reads where the link standing there leads.
             os.makedirs(os.path.join(self.root, "staging", "tool"))
             with open(os.path.join(self.root, "staging", "tool", "tool.txt"), "w", encoding="utf-8") as handle:
                 handle.write("3.12\n")
-            self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/"))
+            self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/", hook=hook))
         # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
         os.makedirs(os.path.join(self.root, "notes", ".git"))
-        self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json"))
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json", hook=hook))
         # A list that cannot be read refuses a manifest's name, and no other write.
         with open(config, "w", encoding="utf-8") as handle:
             handle.write("{not json")
-        self.assertIn("a dependency manifest", self.assertRefused("echo x > package.json"))
-        self.admitted("echo x > notes/chapter.md")
+        self.assertIn("a dependency manifest", self.assertRefused("echo x > package.json", hook=hook))
+        self.admitted("echo x > notes/chapter.md", hook=hook)
         # The control: the same writes, in a checkout whose config names no manifest.
         with open(config, "w", encoding="utf-8") as handle:
             json.dump({"repo": "o/r", "task_list": "t"}, handle)
-        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props", "cp -r staging/tree/. .")
+        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props", "cp -r staging/tree/. .",
+                      hook=hook)
 
     def test_a_build_loads_nothing_written_above_the_checkout(self):
         # The .NET SDK and NuGet read these names from every directory above a project.
