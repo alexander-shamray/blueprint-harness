@@ -4088,7 +4088,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       # A run's own writes follow its globbing, so a script or `git` alone on its line is read as before.
                       "sed -i s/a/b/ stage/*", "git mv stage/sub notes/", "py -3.12 gen.py > stage/*.md",
                       hook=hook)
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertEqual(1, module.staging_runs("for f in a; do cp stage/* notes/; done"))
