@@ -655,8 +655,10 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
 
 
 # A directory copied, moved or linked lands every name below it, so a version file or mise config inside one lands as
-# surely as one named: the tree is read for them, to this many entries, past which it is admitted unread.
+# surely as one named: the tree is read for them, to this many entries, past which it is refused unread.
 SOURCE_TREE_ENTRIES = 20000
+# What `tree_selector` gives once the count is spent with an entry still unread.
+PAST_COUNT = object()
 # What bash reads inside a brace with no comma at its own level as a range: two integers or two letters, then an
 # optional integer step. ASCII alone, as bash reads an end: a Unicode digit makes no range to it.
 RANGE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?", re.ASCII)
@@ -864,14 +866,15 @@ def source_trees(source, cwd, command):
 def tree_selector(top, landed, budget):
     """The first path below directory `top` that `version_selector` refuses once `top` lands as `landed`, or `None`.
 
-    `budget` holds the entries left to read, one count for every tree a command lands. Links are listed, not followed.
+    `budget` holds the entries left to read, one count for every tree a command lands, and `PAST_COUNT` is the answer
+    once it is spent with an entry still unread. Links are listed, not followed.
     """
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
         for name in directories + files:
             budget[0] -= 1
             if budget[0] < 0:
-                return None
+                return PAST_COUNT
             if version_selector((os.path.join(below, name),)):
                 return os.path.join(below, name)
     return None
@@ -905,12 +908,17 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
         if not isinstance(tops, list):
             return unlisted_offence(source, writer, tops is STAGED)
         for top in tops:
-            if budget[0] < 0:
-                return None
             name = os.path.basename(os.path.normpath(top))
             landed = (os.path.join(os.sep, "" if poured else name) if path is None
                       else os.path.join(path, name) if inside and not poured else path)
             found = tree_selector(top, landed, budget)
+            if found is PAST_COUNT:
+                return (
+                    f"{writer} would land the directory `{source}`, and the trees it lands hold more than "
+                    f"{SOURCE_TREE_ENTRIES} entries, past which this guard reads none for a version file or mise "
+                    "config such as `.python-version`. Copy a narrower tree, or hand it to the owner "
+                    "(docs/harness-boundaries.md, *The edit-target guard*)."
+                )
             if found is not None:
                 return (
                     f"{writer} would land `{found}` from the directory `{source}`, a version file or mise config "

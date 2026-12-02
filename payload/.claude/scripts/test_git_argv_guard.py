@@ -4182,7 +4182,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("cp -r staging/[.]clean notes", "cp -r staging/c[.l]ean notes", "mv staging/*[.:]md notes/",
                       "cp -r staging/[.]clean/[.]x notes", "cp -r staging/[.]a.] notes", hook=hook)
 
-    def test_a_tree_past_the_bound_is_admitted_unread(self):
+    def test_a_tree_past_the_bound_is_refused_unread(self):
         # One count of `SOURCE_TREE_ENTRIES` for every tree a command lands, so its hook call stays bounded.
         spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
@@ -4198,11 +4198,19 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         landed = os.path.join(self.root, "notes", "wider")
         self.assertEqual(os.path.normpath(os.path.join(landed, ".python-version")),
                          module.tree_selector(tops[1], landed, [10]))
-        # The first tree spends the whole count, so the second is admitted before its version file is read.
+        # The first tree spends the whole count, so the second is past it before its version file is read.
         budget = [3]
         self.assertIsNone(module.tree_selector(tops[0], landed, budget))
-        self.assertIsNone(module.tree_selector(tops[1], landed, budget))
+        self.assertIs(module.PAST_COUNT, module.tree_selector(tops[1], landed, budget))
         self.assertLess(budget[0], 0)
+        # A command whose trees hold more than the count is refused, saying so; one that fits it exactly is read whole.
+        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 2):
+            reason = module.source_tree_offence(["staging/wide"], "notes", False, False, False, self.root,
+                                                "cp -r staging/wide notes", "`cp`")
+            self.assertIn("more than 2 entries", reason or "")
+        with mock.patch.object(module, "SOURCE_TREE_ENTRIES", 3):
+            self.assertIsNone(module.source_tree_offence(["staging/wide"], "notes", False, False, False, self.root,
+                                                         "cp -r staging/wide notes", "`cp`"))
         self.assertEqual(["a", "b"], module.brace_alternatives("{a,b}"))
         self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
         self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
