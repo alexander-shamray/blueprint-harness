@@ -1341,7 +1341,10 @@ is consulted at all. Measured, not read — the docs do not say so, and a
 it** (#769). A script Python runs is compiled on every run and a module it
 imports is compiled once, its bytecode kept under `.claude/hooks/__pycache__/`,
 so importing the body took the compile of its 4300 lines out of every Bash
-call: about 30 ms of 135, measured locally. A body that will not import
+call: about 30 ms of 135, measured locally. The launcher clears the host's
+`PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` for that import, since the
+first would keep the bytecode outside every deny below and the second would
+compile the body on every call again. A body that will not import
 refuses the call, as a crash inside it does. The kept bytecode is no wider an
 opening than the source: it lies under the same `Edit(.claude/hooks/**)` deny
 and the same Bash write refusal, every writing verb and a link in the
