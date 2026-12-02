@@ -608,8 +608,8 @@ def classes_as_any(word):
             while end < len(word) and word[end] != "]":
                 close = word.find(word[end + 1] + "]", end + 2) if word[end:end + 2] in ("[:", "[=", "[.") else -1
                 classed, end = (True, close + 2) if close != -1 else (classed, end + 1)
-        if classed and end < len(word):
-            out.append("?")
+        if word[start] == "[" and end < len(word):
+            out.append("?" if classed else word[start:end + 1])
             start = end + 1
         else:
             out.append(word[start])
