@@ -636,9 +636,6 @@ def target_offence(event, spelled):
     return home_offence(spelled, lexical, resolved, cwd) or manifest_offence(event, spelled, lexical, resolved)
 
 
-# The names `git_argv_guard.py`'s `MANIFEST_KINDS` holds, read only when it cannot be, so the guard fails closed.
-MANIFEST_SHAPE = frozenset({"package.json", "directory.packages.props"})
-
 # What a `package.json` holds that is dependency data; any other key, `scripts` first, runs or configures something.
 PACKAGE_DEPENDENCY_KEYS = frozenset({
     "dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
@@ -672,8 +669,8 @@ def manifest_offence(event, spelled, lexical, resolved):
         return None
     try:
         before, after = call_texts(resolved, event.get("tool_name"), event.get("tool_input"))
-        change = (package_change if name == "package.json" else props_change)(before, after)
-    except (OSError, UnicodeDecodeError, Unread) as exc:
+        change = MANIFEST_RULES[name](before, after)
+    except (OSError, UnicodeDecodeError, KeyError, Unread) as exc:
         change = f"what it leaves cannot be worked out: {exc}"
     if change is None:
         return None
@@ -744,6 +741,12 @@ def props_change(before, after):
     changed = sorted(tag for tag in counts[0].keys() | counts[1].keys() if counts[0].get(tag) != counts[1].get(tag))
     return ("it changes " + ", ".join(f"`<{tag}>`" for tag in changed) + " elements" if changed
             else "it changes an attribute, a property or text outside `PackageVersion` and `GlobalPackageReference`")
+
+
+# Each kind `git_argv_guard.py`'s `MANIFEST_KINDS` names, by the rule that parses it; its keys are the names read
+# when that list cannot be, so the guard fails closed.
+MANIFEST_RULES = {"package.json": package_change, "directory.packages.props": props_change}
+MANIFEST_SHAPE = frozenset(MANIFEST_RULES)
 
 
 def local_name(tag):
