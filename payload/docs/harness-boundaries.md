@@ -2649,7 +2649,7 @@ home a redirect moved them, the first holding PowerShell's two trees and the
 second whole, and each install PEP 514 registers below the home, in the user's
 hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
-20,000 entries, a range or a nested brace in a copied source, a wildcard with
+20,000 entries, a range in a copied source, a wildcard with
 no lead whose `mise.toml` the same command line stages, since the guard
 lists the disk before the line runs, a Documents or Startup folder redirected
 outside the home, an install outside it or one the launcher reaches by no
