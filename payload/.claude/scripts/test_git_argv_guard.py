@@ -4,6 +4,7 @@ The shared harness and the reason it shells out rather than
 re-implementing are `review_helpers.py`'s.
 """
 
+import faulthandler
 import fnmatch
 import importlib.util
 import io
@@ -37,6 +38,9 @@ from review_helpers import (
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
 # Well under the harness's 60 seconds, and far over what any case here takes.
 HOOK_TIMEOUT = 20
+# A verdict judged in this process that has not arrived by the harness's own 60 seconds never will: the process ends
+# with every thread's stack on stderr, which the shard runner reports as a unit that did not finish.
+HANG_BOUND = 60
 
 # The hook's code, compiled once for each file and text: a process started for every verdict compiled its 4300 lines
 # each time, and those processes were most of this suite's three minutes on every leg.
@@ -59,6 +63,7 @@ def judged_in_process(hook, event, cwd=None, env=None):
     stdin = io.TextIOWrapper(io.BytesIO(json.dumps(event).encode("utf-8")), encoding="utf-8")
     out, err = io.StringIO(), io.StringIO()
     here = os.getcwd()
+    faulthandler.dump_traceback_later(HANG_BOUND, exit=True, file=sys.__stderr__)
     with mock.patch.dict(os.environ, dict(os.environ) if env is None else env, clear=True), \
             mock.patch.object(sys, "stdin", stdin), mock.patch.object(tempfile, "tempdir", None), \
             redirect_stdout(out), redirect_stderr(err):
@@ -69,6 +74,7 @@ def judged_in_process(hook, event, cwd=None, env=None):
             status = namespace["main"]()
         finally:
             os.chdir(here)
+            faulthandler.cancel_dump_traceback_later()
     return status or 0, out.getvalue(), err.getvalue()
 
 
