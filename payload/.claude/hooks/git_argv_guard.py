@@ -3119,7 +3119,13 @@ def line_staged(command):
     a nested one is asked too: the run holding it is one of that line's own, so the line needs a second.
     """
     own = 0 if loops(command) else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
-    return staging_runs(command) > own or any(staging_runs(text) > 1 for text in ENCLOSING[:-1])
+    return staging_runs(command) > own or any(map(around_staged, ENCLOSING[:-1]))
+
+
+def around_staged(text):
+    """Whether the line `text`, around a nested script, may fill a directory before that script reads it: one run
+    beyond the one holding the script, or that one alone on a line that loops back to it."""
+    return staging_runs(text) > (0 if loops(text) else 1)
 
 
 def lands_trees(verb, words):
@@ -4152,7 +4158,7 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
     if starts is None:
         starts = (EVENT_CWD or os.getcwd(),)
     # A nested script is judged alone, so whether a line around it may stage a directory is part of its verdict.
-    key = (command, starts, any(staging_runs(text) > 1 for text in ENCLOSING))
+    key = (command, starts, any(map(around_staged, ENCLOSING)))
     if key in judged:
         return judged[key]
     routes = judged.setdefault(ROUTES, {})
