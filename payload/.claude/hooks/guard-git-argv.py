@@ -621,11 +621,11 @@ def classes_as_any(word):
     return "".join(out)
 
 
-def expanded_places(path, bounded=True):
+def expanded_places(path):
     """The places absolute shell-spelled `path` names, as bash expands it: each comma brace's words, each glob's matches.
 
     A glob is listed on disk, so a bare `*` is asked of each name it matches; an unmatched one adds no place, its
-    literal word the caller's to ask, and a share is not listed. `bounded`, past `EXPANDED_NAMES` names it is `None`.
+    literal word the caller's to ask, and a share is not listed. Past `EXPANDED_NAMES` names it is `None`.
     """
     if path is None or elsewhere(path):
         return []
@@ -635,7 +635,7 @@ def expanded_places(path, bounded=True):
             found.append(word)
             continue
         for place in glob.iglob(classes_as_any(word).replace("[^", "[!")):
-            if bounded and len(found) >= EXPANDED_NAMES:
+            if len(found) >= EXPANDED_NAMES:
                 return None
             if not elsewhere(place):
                 found.append(place)
@@ -664,9 +664,10 @@ def unlisted_offence(word, writer):
 def source_trees(source, cwd, command):
     """The directories shell word `source` names from `cwd`, with a comma brace and a glob expanded as bash would.
 
-    Listed whole: `tree_selector`'s budget bounds what is read below them.
+    `None` past `EXPANDED_NAMES` names, so files listed ahead of a tree cannot spend the bound and hide it.
     """
-    return [place for place in expanded_places(written_path(source, cwd, command), False) if os.path.isdir(place)]
+    places = expanded_places(written_path(source, cwd, command))
+    return None if places is None else [place for place in places if os.path.isdir(place)]
 
 
 def tree_selector(top, landed, budget):
@@ -701,7 +702,12 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
         poured = filled or re.split(r"[\\/]", spelled)[-1] == "."
-        for top in source_trees(source, base, command):
+        tops = source_trees(source, base, command)
+        if tops is None:
+            return unlisted_offence(source, writer)
+        for top in tops:
+            if budget[0] < 0:
+                return None
             name = os.path.basename(os.path.normpath(top))
             landed = (os.path.join(os.sep, "" if poured else name) if path is None
                       else os.path.join(path, name) if inside and not poured else path)
