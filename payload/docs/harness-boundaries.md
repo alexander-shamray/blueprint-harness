@@ -2661,7 +2661,14 @@ inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
 link's directory unless `-r` reads it from the working one. A glob or a comma
 brace in the source is expanded as bash expands it, and one command's trees
-are read to 20,000 entries between them (#748). Windows' registry is read as
+are read to 20,000 entries between them (#748). Both are read when the hook
+runs, before any of the line does, so a glob or a tree is not read at all
+where another run on the same line, a substitution or the line around a
+nested script included, may fill its directory first: one led by anything but
+a reader, a printer, a directory change, `mkdir` or a test, or redirected into
+a glob. `git clone <repo> /tmp/stage && cp /tmp/stage/* .`, or a `tar x`
+before `cp -r`, is refused, and is admitted as two commands, the copy after
+the clone; a removal lands nothing and is still listed (#768). Windows' registry is read as
 well, with `winreg`, which starts no process (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever below the
 home a redirect moved them, the first holding PowerShell's two trees and the
@@ -2670,8 +2677,8 @@ hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
 20,000 entries, a range in a copied source, a `..` path component inside a
 comma brace, which the path's normalising folds before the brace is expanded,
-a wildcard with no lead whose `mise.toml` the same command line stages, since
-the guard lists the disk before the line runs, a Documents or Startup folder
+a file that a background job from an earlier command fills while this one is
+judged, a Documents or Startup folder
 redirected outside the home, an install outside it or one the launcher reaches
 by no `PATH` entry, no name here and no registered key, and what runs at
 sign-in from the registry or a scheduled task rather than a file, are this
