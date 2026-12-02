@@ -3083,8 +3083,8 @@ ENCLOSING = []
 
 
 def staging_runs(command):
-    """How many runs of `command` may write files no check reads by name: each not `QUIET_COMMANDS`-led, and a
-    substitution, which runs before the words around it are globbed, as one more."""
+    """How many runs of `command` may write a file, as `run_stages` reads each, and each substitution, which runs
+    before the words around it are globbed, as one more."""
     if command not in STAGING_COUNTS:
         # Each substitution, since an earlier one on the line runs before a later one globs.
         count = sum(command.count(mark) for mark in ("$(", "<(", ">(")) + (command.count("`") + 1) // 2
