@@ -6,6 +6,7 @@ re-implementing are `review_helpers.py`'s.
 
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import posixpath
@@ -13,8 +14,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -33,6 +37,46 @@ from review_helpers import (
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
 # Well under the harness's 60 seconds, and far over what any case here takes.
 HOOK_TIMEOUT = 20
+
+# The hook's code, compiled once for each file and text: a process started for every verdict compiled its 4300 lines
+# each time, and those processes were most of this suite's three minutes on every leg.
+_COMPILED = {}
+
+
+def judged_in_process(hook, event, cwd=None, env=None):
+    """`(status, stdout, stderr)` of `python <hook>` given `event` on stdin, run in this process.
+
+    A namespace of its own for each call, so no cache or global of one verdict reaches the next, with `cwd`, `env` and
+    `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to a process.
+    """
+    hook = str(hook)
+    with open(hook, encoding="utf-8") as handle:
+        source = handle.read()
+    code = _COMPILED.get((hook, source))
+    if code is None:
+        code = _COMPILED[(hook, source)] = compile(source, hook, "exec")
+    namespace = {"__name__": "guard_git_argv_judged", "__file__": hook, "__builtins__": __builtins__}
+    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(event).encode("utf-8")), encoding="utf-8")
+    out, err = io.StringIO(), io.StringIO()
+    here = os.getcwd()
+    with mock.patch.dict(os.environ, dict(os.environ) if env is None else env, clear=True), \
+            mock.patch.object(sys, "stdin", stdin), mock.patch.object(tempfile, "tempdir", None), \
+            redirect_stdout(out), redirect_stderr(err):
+        if cwd is not None:
+            os.chdir(cwd)
+        try:
+            exec(code, namespace)
+            status = namespace["main"]()
+        finally:
+            os.chdir(here)
+    return status or 0, out.getvalue(), err.getvalue()
+
+
+def judged_by_a_process(hook, event, cwd=None, env=None):
+    """The same as `judged_in_process`, from `python <hook>` started for it."""
+    result = subprocess.run([sys.executable, str(hook)], input=json.dumps(event), capture_output=True, text=True,
+                            encoding="utf-8", timeout=HOOK_TIMEOUT, cwd=cwd, env=env)
+    return result.returncode, result.stdout, result.stderr
 
 
 class _TallyingList(list):
@@ -90,18 +134,14 @@ class TheGitArgvGuard(unittest.TestCase):
         # A verdict that arrives after the harness's 60 seconds is no verdict,
         # and a hook with none is non-blocking, so a slow answer is the failure
         # and not a pass that took long.
-        try:
-            result = subprocess.run(
-                [sys.executable, str(HOOK)],
-                input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
-                timeout=HOOK_TIMEOUT, cwd=cwd,
-            )
-        except subprocess.TimeoutExpired:
+        started = time.monotonic()
+        status, stdout, stderr = judged_in_process(HOOK, event, cwd=cwd)
+        if time.monotonic() - started > HOOK_TIMEOUT:
             self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
-        self.assertEqual(0, result.returncode, result.stderr)
-        if not result.stdout.strip():
+        self.assertEqual(0, status, stderr)
+        if not stdout.strip():
             return None
-        payload = json.loads(result.stdout)
+        payload = json.loads(stdout)
         decision = payload["hookSpecificOutput"]
         self.assertEqual("deny", decision["permissionDecision"])
         return decision["permissionDecisionReason"]
@@ -3747,6 +3787,66 @@ class TheGitArgvGuard(unittest.TestCase):
 
 
 
+class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
+    """The classes below judge in this process, so it gives what a process started for each event gives.
+
+    One case per way an event reaches a verdict; the `TEMP` case is the state `tempfile` keeps per process, which
+    the first in-process judge carried from one verdict to the next.
+    """
+
+    def setUp(self):
+        self.root = temp_root(self)
+        for tree in (".git", ".claude", "docs"):
+            os.makedirs(os.path.join(self.root, tree))
+        self.worktree = os.path.join(self.root, ".claude", "worktrees", "linked")
+        os.makedirs(self.worktree)
+        with open(os.path.join(self.worktree, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: elsewhere\n")
+
+    def test_each_event_has_the_same_verdict_both_ways(self):
+        hook = AWriteIntoWhatTheTargetDenies.hook_denying(self, ".claude/**")
+        temp = temp_root(self)
+        main = Path(self.root).as_posix()
+        main = f"/{main[0].lower()}{main[2:]}" if os.name == "nt" else main
+        bare = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"}
+        cases = [
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -5"}}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --output=/tmp/x"}}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git push --force origin x"}}, self.root, None),
+            (HOOK, {"tool_name": "PowerShell", "tool_input": {"command": "git push -f origin x"}}, None, None),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > .claude/settings.json"},
+                    "cwd": self.root}, None, bare),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > docs/out.md"}, "cwd": self.root}, None, bare),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": f"git -C {main} rm .claude/hooks/x"},
+                    "cwd": self.worktree}, None, {**bare, "TMPDIR": temp, "TEMP": temp, "TMP": temp}),
+            (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
+                    "cwd": self.worktree}, None, {**bare, "HARNESS_DISPATCHED": "1"}),
+            (HOOK, {"tool_name": "Bash", "tool_input": "ls"}, None, None),
+        ]
+        verdicts = []
+        for hook_path, event, cwd, env in cases:
+            with self.subTest(event=event):
+                process = judged_by_a_process(hook_path, event, cwd=cwd, env=env)
+                self.assertEqual(process, judged_in_process(hook_path, event, cwd=cwd, env=env))
+                verdicts.append(bool(process[1].strip()))
+        # The control: the sample holds both verdicts, so agreement is not two judges that refuse, or admit, alike.
+        self.assertEqual({True, False}, set(verdicts))
+
+    def test_a_cache_of_one_verdict_does_not_reach_the_next(self):
+        # `TEMP` read once and kept would admit the second event as it did the first.
+        hook = AWriteIntoWhatTheTargetDenies.hook_denying(self, ".claude/**")
+        main = Path(self.root).as_posix()
+        main = f"/{main[0].lower()}{main[2:]}" if os.name == "nt" else main
+        event = {"tool_name": "Bash", "tool_input": {"command": f"git -C {main} rm .claude/hooks/x"},
+                 "cwd": self.worktree}
+        bare = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"}
+        under = judged_in_process(hook, event, env={**bare, "TMPDIR": self.root, "TEMP": self.root, "TMP": self.root})
+        self.assertEqual("", under[1].strip(), "the control: a main checkout under TEMP reads as scratch")
+        temp = temp_root(self)
+        off = judged_in_process(hook, event, env={**bare, "TMPDIR": temp, "TEMP": temp, "TMP": temp})
+        self.assertIn("deny", off[1])
+
+
 class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     """A redirection or a writing verb onto a path this target's denies name.
 
@@ -3762,17 +3862,17 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def judge(self, command, cwd=None, env=None, hook=HOOK):
         event = {"tool_name": "Bash", "tool_input": {"command": command},
                  "cwd": self.root if cwd is None else cwd}
-        result = subprocess.run(
-            [sys.executable, str(hook)], input=json.dumps(event),
-            capture_output=True, text=True, encoding="utf-8",
-            # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
-            timeout=HOOK_TIMEOUT, env={**{name: value for name, value in os.environ.items()
-                                          if name != "HARNESS_DISPATCHED"}, **(env or {})},
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        if not result.stdout.strip():
+        # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
+        environment = {**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
+                       **(env or {})}
+        started = time.monotonic()
+        status, stdout, stderr = judged_in_process(hook, event, env=environment)
+        if time.monotonic() - started > HOOK_TIMEOUT:
+            self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
+        self.assertEqual(0, status, stderr)
+        if not stdout.strip():
             return None
-        decision = json.loads(result.stdout)["hookSpecificOutput"]
+        decision = json.loads(stdout)["hookSpecificOutput"]
         self.assertEqual("deny", decision["permissionDecision"])
         return decision["permissionDecisionReason"]
 
