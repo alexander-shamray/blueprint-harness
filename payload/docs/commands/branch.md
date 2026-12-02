@@ -365,10 +365,11 @@ edit take none. It keeps the *Remaining* line it took beside the list, under
 labels, depends, model and conflicts, which the five *In progress* cells do
 not hold. With no saved line, a row started with `--what` or written by hand,
 `back` places the row as `tasks place` files one, from the live issue and
-keeping its text: unplaced, under a fresh `U` group that `board` holds until a
-session regroups it, or in the wave and group its `--wave` and `--group` name,
-since no cell says which wave it left; a closed issue's it refuses, for
-`tasks done` to end (#774). A row a `/dispatch` run
+keeping its text: in the section its labels choose, and in *Remaining*
+unplaced, under a fresh `U` group that `board` holds until a session regroups
+it, or in the wave and group its `--wave` and `--group` name, since no cell
+says which wave it left; a closed issue's it refuses, for `tasks done` to end
+(#774). A row a `/dispatch` run
 moved is that run's to end, so the day actions refuse it. `/pr` changes only
 the *State* cell with `tasks state`, and `/ship` step 6 ends the rows with
 `tasks done` or `tasks back` (`docs/commands/ship.md`, *Step 6: the

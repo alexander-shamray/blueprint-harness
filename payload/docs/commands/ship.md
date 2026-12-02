@@ -1367,10 +1367,11 @@ the branch still stands and the row stays *In progress* naming one about to go:
 row *In progress*, which that section allows while a branch remains. A row
 `tasks start` saved nothing for, one started with `--what` or by a hand edit
 from before the helper owned the list, has its wave in no cell, so `back`
-places it unplaced, where `board` holds it until a session regroups it, rather
-than the session guessing a wave; before #774 it refused, and the row stayed
-*In progress* naming a branch that was gone (`docs/commands/branch.md`,
-*Step 5*).
+puts it where its labels do, and in *Remaining* unplaced, where `board` holds
+it until a session regroups it, rather than the session guessing a wave; it
+prints where the row went, so the report can name an unplaced one. Before #774
+it refused, and the row stayed *In progress* naming a branch that was gone
+(`docs/commands/branch.md`, *Step 5*).
 
 Line 5 runs on both paths, the pull on `main` or the fetch elsewhere,
 because skipping it leaves local `main` a merge behind — precisely the state
