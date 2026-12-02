@@ -4188,12 +4188,13 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 self.assertIsNotNone(reason, f"admitted: {command}")
                 self.assertIn("crashed the guard", reason)
 
-    def launched(self, hook, command):
-        """`(status, stdout, stderr)` of `python <hook>`, the launcher itself, on one Bash event."""
+    def launched(self, hook, command, **extra):
+        """`(status, stdout, stderr)` of `python <hook>`, the launcher itself, on one Bash event, `extra` set."""
         event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.root}
-        # Without the variables that would keep bytecode from beside the body, whoever runs the suite.
+        # Without the variables that would move bytecode from beside the body, whoever runs the suite, but `extra`.
         env = {name: value for name, value in os.environ.items()
                if name not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX", "HARNESS_DISPATCHED")}
+        env.update(extra)
         result = subprocess.run([sys.executable, hook], input=json.dumps(event), capture_output=True, text=True,
                                 encoding="utf-8", timeout=HOOK_TIMEOUT, env=env)
         return result.returncode, result.stdout, result.stderr
@@ -4228,6 +4229,20 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
         # And the next call answers from that bytecode as the first did.
         self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
+
+    def test_the_hosts_bytecode_settings_do_not_move_the_kept_bytecode(self):
+        # A prefix would put the body's bytecode outside every deny on `.claude/hooks/`, where the next call reads it,
+        # and the other would compile the body on every call; neither is the hook wiring's to inherit.
+        hook = self.hook_denying()
+        prefix = temp_root(self)
+        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x", PYTHONPYCACHEPREFIX=prefix,
+                                               PYTHONDONTWRITEBYTECODE="1")
+        self.assertEqual(0, status, stderr)
+        self.assertIn("deny", stdout, "the control: the body judged the call")
+        moved = [name for _, _, names in os.walk(prefix) for name in names]
+        self.assertEqual([], moved)
+        kept = sorted(os.listdir(os.path.join(os.path.dirname(hook), "__pycache__")))
+        self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
 
     def test_every_writer_is_refused_the_kept_bytecode(self):
         # Python would run a `.pyc` there in the body's place, so it is as closed as the body: every verb, not only

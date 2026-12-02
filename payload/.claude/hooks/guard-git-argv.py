@@ -17,6 +17,10 @@ BODY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.
 
 def body():
     """`git_argv_guard.py` beside this file, by its path rather than `sys.path`; its bytecode is kept beside it."""
+    # Whatever the host's environment says: `PYTHONPYCACHEPREFIX` would read and write that bytecode outside every
+    # deny on `.claude/hooks/`, and `PYTHONDONTWRITEBYTECODE` would compile the body on every call again.
+    sys.pycache_prefix = None
+    sys.dont_write_bytecode = False
     spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
