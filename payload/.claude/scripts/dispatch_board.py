@@ -1236,7 +1236,7 @@ def _day_command(args, issues_source, merged_source, owned_source):
         row = next((r for r in _rows(parse_tasks(_read_or_refuse(path))) if r.key == f"#{number}"), None)
         if row is not None:
             waits = ("; it waits unplaced until a session regroups it"
-                     if row.section == "Remaining" and row.cells[DEPENDS] == UNPLACED else "")
+                     if row.section == "Remaining" and UNPLACED in row.cells[DEPENDS] else "")
             print(f"back #{number}: no saved line, placed in {row.section} as {row.group or '—'}{waits}")
             return
     print(f"{args.action} #{number}" if wrote else f"#{number} has no In progress row; nothing written")
