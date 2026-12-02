@@ -3955,6 +3955,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         for command in ("cp -r staging/tree/. .", "cp -r staging/tree/web notes", "mv staging/tree/web notes"):
             with self.subTest(command=command):
                 self.assertIn("a dependency manifest", self.assertRefused(command))
+        # A link elsewhere under the temp root that leads into the checkout lands the tree in it all the same.
+        outside = temp_root(self)
+        self.link(self.root, os.path.join(outside, "into"))
+        spelled = Path(outside, "into").as_posix()
+        spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
+        self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/. {spelled}/"))
         # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
         os.makedirs(os.path.join(self.root, "notes", ".git"))
         self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json"))
