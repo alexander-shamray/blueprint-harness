@@ -36,6 +36,8 @@ from review_helpers import (
 
 
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
+# What the hook imports and runs, so it is compiled once rather than on every call (#769).
+BODY = HOOK.with_name("git_argv_guard.py")
 # Well under the harness's 60 seconds, and far over what any case here takes.
 HOOK_TIMEOUT = 20
 # A verdict judged in this process that has not arrived by the harness's own 60 seconds never will: the process ends
@@ -52,8 +54,10 @@ def judged_in_process(hook, event, cwd=None, env=None):
 
     A namespace of its own for each call, so no cache or global of one verdict reaches the next, with `cwd`, `env` and
     `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to a process.
+    What runs is the body beside `hook`, which the hook only imports and calls, so that class's process verdict is
+    the hook's and its in-process one the body's.
     """
-    hook = os.path.abspath(hook)
+    hook = os.path.join(os.path.dirname(os.path.abspath(hook)), BODY.name)
     with open(hook, encoding="utf-8") as handle:
         source = handle.read()
     code = _COMPILED.get((hook, source))
@@ -1059,7 +1063,7 @@ class TheGitArgvGuard(unittest.TestCase):
         Whether the scanner returns the command unedited is invisible
         through `judge`: two defects cancelling give the right verdict.
         """
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -3019,7 +3023,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # The same fail-open by exhaustion, reached by length alone. The
         # subject is the budget `main` reads, so the inputs are built from it
         # rather than from a number this test would have to keep in step.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         budget = module.LENGTH_BUDGET
@@ -4080,7 +4084,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_tree_past_the_bound_is_admitted_unread(self):
         # One count of `SOURCE_TREE_ENTRIES` for every tree a command lands, so its hook call stays bounded.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         tops = [os.path.join(self.root, "staging", name) for name in ("wide", "wider")]
@@ -4105,7 +4109,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_glob_past_the_bound_is_refused_unread(self):
         # A glob asked for a selector's name is listed to `EXPANDED_NAMES`; past it the write is refused, not admitted.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         stage = os.path.join(self.root, "staging", "many")
@@ -4129,7 +4133,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with mock.patch.object(module, "folded_place", lambda place: os.sep):
@@ -4167,6 +4171,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         owner = temp_root(self)
         os.makedirs(os.path.join(owner, ".claude", "hooks"))
         hook = shutil.copy(HOOK, os.path.join(owner, ".claude", "hooks"))
+        shutil.copy(BODY, os.path.join(owner, ".claude", "hooks"))
         shutil.copy(HOOK.parent / "path_grammar.py", os.path.join(owner, ".claude", "hooks"))
         with open(os.path.join(owner, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
             json.dump({"permissions": {"deny": [f"Edit({rule})" for rule in denies]}}, handle)
@@ -4183,6 +4188,47 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 self.assertIsNotNone(reason, f"admitted: {command}")
                 self.assertIn("crashed the guard", reason)
 
+    def launched(self, hook, command):
+        """`(status, stdout, stderr)` of `python <hook>`, the launcher itself, on one Bash event."""
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.root}
+        # Without the variables that would keep bytecode from beside the body, whoever runs the suite.
+        env = {name: value for name, value in os.environ.items()
+               if name not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX", "HARNESS_DISPATCHED")}
+        result = subprocess.run([sys.executable, hook], input=json.dumps(event), capture_output=True, text=True,
+                                encoding="utf-8", timeout=HOOK_TIMEOUT, env=env)
+        return result.returncode, result.stdout, result.stderr
+
+    def test_a_body_that_will_not_load_refuses_every_command(self):
+        # The body loads inside the launcher's main(); an import that raised there would exit 1, which admits.
+        hook = self.hook_denying()
+        for broken in ("def (\n", "raise RuntimeError('mid-edit')\n", None):
+            body = os.path.join(os.path.dirname(hook), BODY.name)
+            if broken is None:
+                os.remove(body)
+            else:
+                with open(body, "w", encoding="utf-8") as handle:
+                    handle.write(broken)
+            for command in ("git status", "ls"):
+                with self.subTest(broken=broken, command=command):
+                    status, stdout, stderr = self.launched(hook, command)
+                    self.assertEqual(0, status, stderr)
+                    decision = json.loads(stdout)["hookSpecificOutput"]
+                    self.assertEqual("deny", decision["permissionDecision"])
+                    self.assertIn("did not load", decision["permissionDecisionReason"])
+
+    def test_the_body_is_imported_so_its_bytecode_is_kept(self):
+        # A script run is compiled on every call, so a launcher that ran the body as one compiled it every time.
+        hook = self.hook_denying()
+        cache = os.path.join(os.path.dirname(hook), "__pycache__")
+        self.assertFalse(os.path.exists(cache))
+        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x")
+        self.assertEqual(0, status, stderr)
+        self.assertIn("deny", stdout, "the control: the body judged the call")
+        kept = sorted(os.listdir(cache))
+        self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
+        # And the next call answers from that bytecode as the first did.
+        self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
+
     def test_an_event_of_the_wrong_shape_is_not_judged_and_does_not_crash(self):
         for event in ([1, 2], {"tool_name": "Bash", "tool_input": ["ls"]}, {"tool_name": "Bash", "tool_input": "ls"}):
             with self.subTest(event=event):
@@ -4194,6 +4240,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_the_measured_redirections_are_refused(self):
         self.refused(
             "ls > .claude/settings.json", "ls >> .claude/hooks/guard-git-argv.py",
+            # The body's kept bytecode, which Python would run in its place (#769).
+            "ls > .claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc",
             "ls >| .claude/scripts/x.sh", "ls &> .claude/agents/bug-auditor.md",
             "ls &>> .claude/commands/ship.md", "ls >& .claude/skills/x/SKILL.md",
             "ls <> .git/config", "ls 2> .claude/settings.local.json",
@@ -4671,7 +4719,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_the_install_this_interpreter_starts_from_under_the_home_is_refused(self):
         # Asked of `sys`, a venv's prefix and its base's, so no list of install layouts need be complete.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         home = temp_root(self)
@@ -4758,7 +4806,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_what_the_registry_names_under_the_home_is_refused(self):
         # A Documents or Startup folder a redirect moved, and an install the `py` launcher finds through PEP 514's keys.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         home = temp_root(self)
@@ -4787,7 +4835,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_the_registry_is_read_for_the_shell_folders_and_the_registered_installs(self):
         # `winreg` opens no process; asked of a stand-in for it on every host.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         folders, shell = module.SHELL_FOLDER_KEYS
@@ -4848,7 +4896,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_a_home_prefix_typed_in_another_case_still_names_the_place_below(self):
         # On a folding POSIX mount `/users/me/.ssh` is `/Users/me/.ssh`, which `normcase` and `relpath` fold on
         # Windows alone. Asked of POSIX's path rules on every host.
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         posix = types.ModuleType("posixpath")
@@ -4991,7 +5039,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "ls > notes/linked/worktrees/x/notes.md")
 
     def guard_module(self):
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -5170,7 +5218,7 @@ class TheListsTheGuardReads(unittest.TestCase):
     NAME = re.compile(r"(?<![\w./(-])" + TYPES + r"(?:\([^)\s]*\))?/[A-Za-z0-9._()/-]*[A-Za-z0-9]")
 
     def guard_module(self):
-        spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module

@@ -1337,6 +1337,18 @@ the harness waves through as promptless built-ins, where no allow or deny rule
 is consulted at all. Measured, not read — the docs do not say so, and a
 `git log --out''put=` probe was refused by the hook with no file written.
 
+**The hook is a launcher, and the judging is in `git_argv_guard.py` beside
+it** (#769). A script Python runs is compiled on every run and a module it
+imports is compiled once, its bytecode kept under `.claude/hooks/__pycache__/`,
+so importing the body took the compile of its 4300 lines out of every Bash
+call: about 30 ms of 135, measured locally. A body that will not import
+refuses the call, as a crash inside it does. The kept bytecode is no wider an
+opening than the source: it lies under the same `Edit(.claude/hooks/**)` deny
+and the same Bash write refusal, Python recompiles it when the source's
+recorded size or time differs, and a hand that could plant a matching `.pyc`
+could rewrite the hook. `path_grammar.py` stays compiled in place, since its
+36 lines cost nothing to compile.
+
 The deny stays beside it as defence in depth. **A substring deny over a shell
 command string can never be more than a speed bump**, which is still the
 generalisation worth carrying past this one flag — what changed is that the
@@ -1688,7 +1700,7 @@ in the first place.
 `Bash(git fetch origin:*)` **pins the remote**: a literal remote name occupies
 the repository position, so a URL never reaches it. That is the control the
 sentence describes, and it is real. It says nothing about the refspec after
-the remote, whose destination writes a ref: `guard-git-argv.py`'s
+the remote, whose destination writes a ref: `git_argv_guard.py`'s
 `refspec_offence` admits only `refs/heads/main:main`, a `refs/heads/<name>` of
 origin onto its own tracking ref and a tag onto itself, for a fetch and for a
 pull alike, and refuses `--refmap` on both and a fetch's `--stdin`. Each source
@@ -2562,7 +2574,7 @@ or entered with the project left at main, is reached by none
 of those, and by a rule of one component only where it sits under that root.
 So its `.claude/scripts/x` and its `.git`
 are judged by this target's own `Edit(...)` denies, read from
-`.claude/settings.json` through `guard-git-argv.py`'s `denied_path`, anchored at
+`.claude/settings.json` through `git_argv_guard.py`'s `denied_path`, anchored at
 that worktree's root and folded for case, and a link inside it is judged as in
 any checkout. `.github` there is refused only where a target denies it, and
 the worktree the session stands in is the project, not this rule. A worktree is
@@ -2666,7 +2678,7 @@ a grant, and a
 change to `~/.claude/settings.json` is the owner's to run from a script.
 
 **The git guard refuses the same names for a shell write**, and reads them from
-one list, `HOME_TREES` and its neighbours in `guard-git-argv.py`, which the edit
+one list, `HOME_TREES` and its neighbours in `git_argv_guard.py`, which the edit
 guard loads; if it cannot load them it refuses a target under the home
 directory. A redirect and a writing verb's operand are judged by spelling and by
 resolution, with `HOME` and the process's own home both read as the root, and
@@ -2703,7 +2715,7 @@ know, so it is refused where it can match one of these, `mv * ..`, `cp -r x/.
 glob, and a `$` inside single quotes such as `'NuGet.Config::$DATA'`, are not
 read as bash reads them, so they are spellings built to hide a name, outside
 *The guards' threat model*; the edit guard has no shell to misread and refuses
-the stream. `BUILD_ANCESTOR_FILES` in `guard-git-argv.py` is the one list; if
+the stream. `BUILD_ANCESTOR_FILES` in `git_argv_guard.py` is the one list; if
 the edit guard cannot load it, it refuses a name of that shape anywhere.
 
 **A replay narrowed it.** 79,469 commands of these repositories' sessions since
@@ -3212,7 +3224,7 @@ could relaunch a group every wake (#604). With `HARNESS_DISPATCHED` set, set
 at all being the test, both guards refuse a write under a main checkout's
 `artifacts/dispatch/`, one whose `.git` is a directory, as spelled and as
 resolved and folded for case: `guard-edit-target.py` an editing tool's, and
-`guard-git-argv.py`, which owns the predicate `dispatcher_state`, a
+`git_argv_guard.py`, which owns the predicate `dispatcher_state`, a
 redirection's or a writing verb's, a parent `rm -r` names included. The
 executor's result goes under its own worktree's `artifacts/dispatch/`, which
 a `.git` file marks, and stays writable. The granted `tasks` prefixes reach

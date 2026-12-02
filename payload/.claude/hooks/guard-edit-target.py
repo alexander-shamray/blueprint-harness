@@ -49,7 +49,7 @@ GRAMMAR, GRAMMAR_FAILURE = _loaded_grammar()
 
 
 GIT_GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "guard-git-argv.py")
+                         "git_argv_guard.py")
 
 # The shape of the names a build loads from above a checkout, which `GIT_GUARD`
 # lists; read only when that list cannot be, so the guard fails closed.
@@ -274,8 +274,8 @@ def left_main_checkout(cwd, path):
 
 @functools.lru_cache(maxsize=1)
 def git_guard():
-    """`guard-git-argv.py` as a module; it owns the denies and the home's names."""
-    spec = importlib.util.spec_from_file_location("guard_git_argv", GIT_GUARD)
+    """`git_argv_guard.py`, the git guard's body; it owns the denies and the home's names."""
+    spec = importlib.util.spec_from_file_location("git_argv_guard", GIT_GUARD)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -284,7 +284,7 @@ def git_guard():
 def protected_in_worktree(path, root):
     """Which `Edit(...)` deny of this target holds `path` beneath `root`, or `None`.
 
-    Asked of `guard-git-argv.py`, which owns reading them. A deny list that
+    Asked of `git_argv_guard.py`, which owns reading them. A deny list that
     cannot be read names itself, so the write is refused rather than admitted.
     """
     try:
@@ -459,7 +459,7 @@ def target_offence(event, spelled):
     resolved = os.path.realpath(joined)
 
     # A dispatched executor's `Write` reaches the main checkout's `artifacts/dispatch/`, the dispatcher's state, and no
-    # rule refuses it. `guard-git-argv.py` owns the predicate; unreadable, a write naming that tree is refused.
+    # rule refuses it. `git_argv_guard.py` owns the predicate; unreadable, a write naming that tree is refused.
     try:
         state = any(git_guard().dispatcher_state(place) for place in (lexical, resolved))
     except (OSError, ValueError, TypeError, AttributeError):
@@ -476,7 +476,7 @@ def target_offence(event, spelled):
         )
 
     # A build loads these names from every directory above a checkout, where none of its denies reach.
-    # `guard-git-argv.py` owns the names; unreadable, a target named in their shape is refused anywhere.
+    # `git_argv_guard.py` owns the names; unreadable, a target named in their shape is refused anywhere.
     try:
         above = git_guard().build_ancestor(
             (lexical, resolved), [form for root, real, _ in checkouts for form in (root, real)])

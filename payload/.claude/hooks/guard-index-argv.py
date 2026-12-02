@@ -11,7 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
-GIT_GUARD = Path(__file__).with_name("guard-git-argv.py")
+GIT_GUARD = Path(__file__).with_name("git_argv_guard.py")
 ALLOWED = (
     "search", "explain", "architecture", "symbol", "refs", "impact",
     "diff-impact", "path", "describe", "verify", "stats", "doctor",
@@ -24,7 +24,7 @@ _PYTHON_VALUE_FLAGS = ("-W", "-X", "-Q", "--check-hash-based-pycs")
 
 
 def _git_guard():
-    spec = importlib.util.spec_from_file_location("guard_git_argv", GIT_GUARD)
+    spec = importlib.util.spec_from_file_location("git_argv_guard", GIT_GUARD)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
