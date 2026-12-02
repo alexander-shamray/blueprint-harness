@@ -2666,7 +2666,9 @@ literal name read as well since bash passes an unmatched glob as it stands,
 and a source quoted whole, holding no other quote, backslash, `$` or
 backtick, read as the one name it is; any other source with a brace beside a
 quote or backslash is refused, since bash may not expand it, and one
-command's trees are read to 20,000 entries between them (#748). A source the
+command's trees are read to 20,000 entries between them (#748), past which
+the copy, move or link is refused unread: every session's transcripts held
+19 tree copies or moves on 2026-12-02, none near the count (#761). A source the
 guard cannot expand as bash does — a range of mixed or non-ASCII ends or more
 than 64 words — names no directory it can read, so the copy, move or link is
 refused, a file's included, and the source is named outright (#761); a
