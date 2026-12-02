@@ -1429,7 +1429,8 @@ class DayTests(unittest.TestCase):
         self.issues = {1700: issue(1700, "Its title")}
         self.start(1700, "feat/x", "--what", "Do it")
         code, out = self.cli("back", "1700")
-        self.assertEqual(0, code, out)
+        self.assertEqual((0, "back #1700: no saved line, placed in Remaining as U1; it waits unplaced until a "
+                             "session regroups it\n"), (code, out))
         row = self.row(1700)
         self.assertEqual(("Remaining", "U1", "Do it", db.UNPLACED, "bug, medium, code"),
                          (row.section, row.group, row.cells[3], row.cells[5], row.cells[4]))
@@ -1438,7 +1439,8 @@ class DayTests(unittest.TestCase):
         self.start(1700, "feat/x", "--what", "Do it")
         self.assertEqual(0, self.cli("done", "1700")[0])
         self.start(1700, "feat/x", "--what", "Do it")
-        self.assertEqual(0, self.cli("back", "1700", "--wave", "2", "--group", "M1")[0])
+        self.assertEqual((0, "back #1700: no saved line, placed in Remaining as M1\n"),
+                         self.cli("back", "1700", "--wave", "2", "--group", "M1"))
         row = self.row(1700)
         self.assertEqual(("Remaining", 2, "M1", "none", "Sonnet"),
                          (row.section, row.wave, row.group, row.cells[5], row.cells[6]))
@@ -1447,7 +1449,7 @@ class DayTests(unittest.TestCase):
         self.write(by_hand.replace("| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
                                    "security, code | none | Opus | none |\n", ""))
         self.issues[1681] = issue(1681, "Bind", "OPEN", "tracking")
-        self.assertEqual(0, self.cli("back", "1681")[0])
+        self.assertEqual((0, "back #1681: no saved line, placed in Tracking as —\n"), self.cli("back", "1681"))
         self.assertEqual("| 5 | — | 1681 | Bind | tracking | none | — | none |",
                          next(r for r in db.parse_tasks(self.read()).tracking if r.number == 1681).line)
 
