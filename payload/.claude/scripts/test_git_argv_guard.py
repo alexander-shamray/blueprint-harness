@@ -4128,7 +4128,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_source_the_guard_cannot_expand_is_refused(self):
         # A range of mixed or non-ASCII ends and a word past `BRACE_ALTERNATIVES` name no directory `glob` finds, so
-        # each would land `staging/held`'s version file unread (#761): refused, as a name is not known.
+        # each would land `staging/held`'s version file unread: refused, as a name is not known.
         os.makedirs(os.path.join(self.root, "staging", "held"))
         os.makedirs(os.path.join(self.root, "staging", "clean"))
         with open(os.path.join(self.root, "staging", "held", ".python-version"), "w", encoding="utf-8") as handle:

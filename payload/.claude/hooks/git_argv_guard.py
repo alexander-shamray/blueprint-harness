@@ -662,8 +662,8 @@ SOURCE_TREE_ENTRIES = 20000
 RANGE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?", re.ASCII)
 BRACE_ALTERNATIVES = 64
 # Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace past
-# its cap, and a literal `{x},{y}` that bash leaves as it is, refused too. A range left whole is not one: a written
-# name's is read as a run, asked only where its lead could begin a name.
+# its cap, and a literal `{x},{y}` that bash leaves as it is, refused too. A written name's range left whole is not
+# one: it is read as a run and asked as `may_name` and `may_fit` ask a glob.
 UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}", re.DOTALL)
 # A copied source's, where a range left whole, past the cap or of mixed or non-ASCII ends, names no directory either.
 UNEXPANDED_SOURCE = re.compile(r"\{.*(?:,|\.\.).*\}", re.DOTALL)
@@ -672,10 +672,8 @@ UNEXPANDED_SOURCE = re.compile(r"\{.*(?:,|\.\.).*\}", re.DOTALL)
 def first_brace(word):
     """The first brace bash expands in `word`, as its start, its end and its comma parts or `RANGE` match, or `None`.
 
-    A brace is a comma brace where a comma sits at its own level, a range where its whole text is one, and otherwise
-    text, as an unmatched one is, past which bash looks on for the next. Its own `}` closes it only once a comma or a
-    `..` not straight before a `}` has come at its level, as bash's `brace_gobbler` reads it: `{a}b,c}` is `a}b` and
-    `c`, and `{a..}b,c}` is `a..}b` and `c`.
+    A comma at its own level makes a comma brace, a whole text that is one a range, and anything else text. As bash's
+    `brace_gobbler` reads it, its `}` closes it only after a comma, or a `..` not just before a `}`, at its level.
     """
     start = 0
     while (opening := word.find("{", start)) >= 0:
@@ -723,8 +721,7 @@ def range_values(match, room):
 
 
 def brace_alternatives(text):
-    """`text` with each comma brace and range expanded as bash expands it, a word that would pass
-    `BRACE_ALTERNATIVES` left whole.
+    """`text` with each comma brace and range expanded as bash expands it, past `BRACE_ALTERNATIVES` words left whole.
 
     An outer brace is cut at its own commas first, as bash cuts it, so no inner brace copies it; a word already made is
     not made again, so the count is of the distinct words bash makes.
