@@ -2771,13 +2771,16 @@ check script runs, and the MSBuild around the package versions; those are what
 the guard still refuses.
 
 **The list is the target's.** `.harness/config.json` names the manifests under
-`manifests`, by file name, folded, at any depth of the checkout that holds the
-config; a target with no such key has none. Each name must be one a rule below
-parses, `package.json` or `Directory.Packages.props`: `harness_sync.config` and
-the drift gate refuse any other, and `test_target_configs.py` holds the guards'
-lists to theirs. The config sits under `.harness/`, which is Edit-denied, so a
-session cannot shorten its own list. Admin names its `package.json` as well,
-which no deny held, though its check script runs that file's `scripts`.
+`manifests`, by file name, folded, at any depth below the checkout that holds
+the config; a target with no such key has none. Every checkout above a file is
+asked, not the nearest, so a `.git` made beside a nested manifest hides
+nothing. Each name must be one a rule below parses, `package.json` or
+`Directory.Packages.props`: blueprint-harness's `harness_sync/config.py` and
+the drift gate refuse any other, and blueprint-harness's
+`harness_sync/tests/test_target_configs.py` holds the guards' lists to theirs.
+The config sits under `.harness/`, which is Edit-denied, so a session cannot
+shorten its own list. Admin names its `package.json` as well, which no deny
+held, though its check script runs that file's `scripts`.
 
 **The edit guard reads the file as the call leaves it.** For an `Edit`,
 `MultiEdit` or `Write` of a named manifest, `guard-edit-target.py` reads the
@@ -2798,22 +2801,30 @@ sides:
 **Whatever cannot be worked out refuses**: a side that does not parse, an
 `old_string` that is not in the file or is empty, a manifest that does not
 exist yet, a `NotebookEdit`, and a config that cannot be read, which refuses
-only a target named like a manifest.
+only a target named like a manifest, in both guards.
 
 **A shell write to a named manifest is refused** by `git_argv_guard.py`, which
 owns the list's reading (`manifest_names`, `manifest_name`) as it owns the
-denies: a redirect, `sed -i`, `perl -i`, `cp`, `mv`, `tee`, `touch`, `rm`, and
-a glob that lists one, since a shell write cannot be read as the edit guard
-reads a call. The Edit deny used to give that refusal through `denied_path`,
-and dropping the deny would have taken it away.
+denies: a redirect, `sed -i`, `perl -i`, `cp`, `mv`, `tee`, `touch`, `rm`, a
+glob that lists one, and a tree a copy or a move lands with one below it, read
+as it is for a version file, since a shell write cannot be read as the edit
+guard reads a call. The Edit deny used to give the direct refusal through
+`denied_path`, and dropping the deny would have taken it away.
 
 **Residuals.** `npm pkg set`, `npm install <pkg>` and `dotnet add package`
 write a manifest and are ungranted, so they are the auto classifier's to
-judge. A new dependency is admitted: whether it should be added is the
-reviewer's question, and the lock's checks in CI (`audit`, `lockfile-check`).
-A version attribute in the props file may name a property, and an MSBuild
-property function in one is read at evaluation; it can do no more than a
-project file, which is writable.
+judge. A new dependency is admitted, and so is its specifier, a `file:`,
+`git` or URL one included: `npm ci` installs from `package-lock.json`, which
+is writable and whose `resolved` names any tarball, so refusing a specifier in
+the manifest would hold nothing the lock does not hand back. A
+`GlobalPackageReference` brings a package's build assets into every project,
+as a `PackageReference` in a writable project file brings them into one.
+Whether either should be added is the reviewer's question, and the lock's
+checks in CI (`audit`, `lockfile-check`). A version attribute in the props
+file may name a property, and an MSBuild property function in one is read at
+evaluation; it can do no more than a project file. A removal of a directory
+holding a manifest is not read for one, as the deny's `**/` rule never read
+it: it plants nothing.
 
 ## Edit guard path resolution
 
