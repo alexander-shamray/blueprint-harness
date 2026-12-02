@@ -53,7 +53,7 @@ def judged_in_process(hook, event, cwd=None, env=None):
     A namespace of its own for each call, so no cache or global of one verdict reaches the next, with `cwd`, `env` and
     `tempfile`'s per-process directory set for the call; `TheInProcessVerdictIsTheProcesss` holds it to a process.
     """
-    hook = str(hook)
+    hook = os.path.abspath(hook)
     with open(hook, encoding="utf-8") as handle:
         source = handle.read()
     code = _COMPILED.get((hook, source))
@@ -3796,8 +3796,8 @@ class TheGitArgvGuard(unittest.TestCase):
 class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
     """The classes below judge in this process, so it gives what a process started for each event gives.
 
-    One case per way an event reaches a verdict; the `TEMP` case is the state `tempfile` keeps per process, which
-    the first in-process judge carried from one verdict to the next.
+    One case per route through `main` an event can take; bytes that are not an event stay with the process cases.
+    The `TEMP` case is the state `tempfile` keeps per process, which the first in-process judge carried onward.
     """
 
     def setUp(self):
@@ -3815,6 +3815,9 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
         main = Path(self.root).as_posix()
         main = f"/{main[0].lower()}{main[2:]}" if os.name == "nt" else main
         bare = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"}
+        broken = AWriteIntoWhatTheTargetDenies.hook_denying(self)
+        with open(os.path.join(os.path.dirname(broken), "path_grammar.py"), "w", encoding="utf-8") as handle:
+            handle.write("def (\n")
         cases = [
             (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -5"}}, None, None),
             (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --output=/tmp/x"}}, None, None),
@@ -3828,6 +3831,13 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
             (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
                     "cwd": self.worktree}, None, {**bare, "HARNESS_DISPATCHED": "1"}),
             (HOOK, {"tool_name": "Bash", "tool_input": "ls"}, None, None),
+            (HOOK, [1, 2], None, None),
+            (HOOK, {"tool_name": "Read", "tool_input": {"file_path": "x"}}, None, None),
+            # A lost worktree: under `.claude/worktrees/` with no `.git` of its own.
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git status"},
+                    "cwd": os.path.join(self.root, ".claude", "worktrees", "gone")}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "echo " + "x" * 100_001}}, None, None),
+            (broken, {"tool_name": "Bash", "tool_input": {"command": "git status"}}, None, None),
         ]
         verdicts = []
         for hook_path, event, cwd, env in cases:
