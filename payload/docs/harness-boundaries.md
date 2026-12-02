@@ -2694,9 +2694,9 @@ views, whole as a `PATH` directory is, since the `py` launcher picks among
 them when the guards' own fails (#761). A `..` path component inside a comma
 brace, which the path's normalising folds before the brace is expanded, a file
 that a background job from an earlier command fills while this one is judged,
-an install outside the home that no key registers and the guards' interpreter
-does not start from, one the launcher reaches by no `PATH` entry, no name here
-and no registered key, and what runs at sign-in from the registry or a
+an install outside the home that no key registers, the guards' own and a
+`PATH` directory's included, one the launcher reaches by no `PATH` entry, no
+name here and no registered key, and what runs at sign-in from the registry or a
 scheduled task rather than a file, are this rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
