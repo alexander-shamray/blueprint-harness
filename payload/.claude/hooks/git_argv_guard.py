@@ -186,6 +186,42 @@ def denied_path(relative, whole=False):
     return None
 
 
+# ---- the dependency manifests a checkout names -----------------------------
+
+# The names the edit guard has a content rule for, folded; a checkout's `.harness/config.json` lists which it holds.
+MANIFEST_KINDS = frozenset({"package.json", "directory.packages.props"})
+
+
+@functools.lru_cache(maxsize=None)
+def manifest_names(root):
+    """The dependency manifests checkout `root`'s `.harness/config.json` names, folded; none without that file.
+
+    A config that does not parse, or names a manifest no rule reads, raises, so a caller refuses what it cannot judge.
+    """
+    try:
+        with open(os.path.join(root, ".harness", "config.json"), encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return frozenset()
+    names = json.loads(text).get("manifests", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) and name.lower() in MANIFEST_KINDS
+                                              for name in names):
+        raise ValueError(f"{root}'s .harness/config.json lists `manifests` no rule reads")
+    return frozenset(name.lower() for name in names)
+
+
+def manifest_name(path):
+    """The dependency manifest `path` is, as its checkout's config names one, folded, or `None`.
+
+    The name is taken as Windows opens it, a `:` stream and trailing dots and spaces dropped.
+    """
+    root = checkout_of(os.path.abspath(path))
+    if root is None:
+        return None
+    name = re.split(r"[\\/]", path)[-1].split(":")[0].rstrip(". ").lower()
+    return name if name in manifest_names(root) else None
+
+
 # ---- what the home directory holds -----------------------------------------
 
 # Named rather than bounded by an allow-list, which would refuse sibling
@@ -3533,6 +3569,17 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
             "them, and no deny names it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+        )
+    # The edit guard admits a dependency change to a manifest after reading the file it leaves; a shell write it never
+    # sees, so each place a glob lists is asked too.
+    manifest = None if path is None or scratch_checkout(os.path.realpath(path)) else next(
+        (place for place in dict.fromkeys((path, os.path.realpath(path), *places)) if manifest_name(place)), None)
+    if manifest is not None:
+        return (
+            f"{writer} would write `{manifest}`, a dependency manifest its checkout's `.harness/config.json` names, "
+            "which only an editing tool may change, since the edit guard admits the change only once it has read the "
+            "file as the change leaves it and found nothing beyond dependency data. Use Edit, or hand it to the owner "
+            "(docs/harness-boundaries.md, *Dependency manifests*)."
         )
     named = protected_target(path, whole) if path is not None else None
     if named is None:

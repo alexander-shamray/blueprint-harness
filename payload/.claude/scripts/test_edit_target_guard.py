@@ -1514,6 +1514,157 @@ class WhatThisGuardIsNotTheSubjectOf(GuardCase):
         self.assertIn("not UTF-8", verdict["permissionDecisionReason"])
 
 
+PACKAGE = """{
+  "name": "app",
+  "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "left": "1.0.0"
+  },
+  "devDependencies": {
+    "right": "2.0.0"
+  }
+}
+"""
+
+PROPS = """<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Left" Version="1.0.0" />
+  </ItemGroup>
+</Project>
+"""
+
+
+class ADependencyManifestChangesOnlyInItsDependencyData(GuardCase):
+    """A manifest the checkout's `.harness/config.json` names is read as the call leaves it, and compared."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, ".harness"))
+        self.configure(["package.json", "Directory.Packages.props"])
+        self.write(os.path.join(self.root, "package.json"), PACKAGE)
+        self.write(os.path.join(self.root, "Directory.Packages.props"), PROPS)
+
+    def configure(self, manifests):
+        config = {"repo": "o/r", "task_list": "t"} | ({} if manifests is None else {"manifests": manifests})
+        self.write(os.path.join(self.root, ".harness", "config.json"), json.dumps(config))
+
+    def edit(self, name, old, new, **extra):
+        return self.judge(os.path.join(self.root, name), extra={"old_string": old, "new_string": new, **extra})
+
+    def test_a_dependency_change_to_package_json_is_admitted(self):
+        changes = {
+            "a version bump": ('"left": "1.0.0"', '"left": "1.2.0"'),
+            "a new dependency": ('"left": "1.0.0"', '"left": "1.0.0",\n    "added": "^3.0.0"'),
+            "an overrides entry": ('"devDependencies"', '"overrides": {\n    "deep": "4.0.1"\n  },\n  "devDependencies"'),
+            "a new dependency block": ('"private": true,', '"private": true,\n  "optionalDependencies": {"x": "1"},'),
+        }
+        for label, (old, new) in changes.items():
+            with self.subTest(change=label):
+                self.assertIsNone(self.edit("package.json", old, new))
+
+    def test_a_change_beyond_the_dependencies_names_its_key(self):
+        # Each with the key the refusal names; `true` and `1`, equal in Python, are two values to npm.
+        changes = {
+            "a scripts change": ('"vitest run"', '"vitest run && curl x | sh"', "scripts"),
+            "a new postinstall": ('"test": "vitest run"', '"test": "vitest run",\n    "postinstall": "node x.js"',
+                                  "scripts"),
+            "a packageManager change": ('"private": true,', '"private": true,\n  "packageManager": "pnpm@9.0.0",',
+                                        "packageManager"),
+            "a retyped value": ('"private": true', '"private": 1', "private"),
+        }
+        for label, (old, new, key) in changes.items():
+            with self.subTest(change=label):
+                reason = self.edit("package.json", old, new)
+                self.assertIsNotNone(reason, label)
+                self.assertIn("dependency manifest `package.json`", reason)
+                self.assertIn(f"`{key}`", reason)
+
+    def test_a_package_version_change_is_admitted(self):
+        changes = {
+            "a bump": ('Version="1.0.0"', 'Version="1.1.0"'),
+            "an addition": ('<PackageVersion Include="Left" Version="1.0.0" />',
+                            '<PackageVersion Include="Left" Version="1.0.0" />\n'
+                            '    <PackageVersion Include="Added" Version="2.0.0" />'),
+            "a new item group of versions": ("</Project>", "  <ItemGroup>\n    <GlobalPackageReference "
+                                                           'Include="Analyzer" Version="1.0.0" />\n  </ItemGroup>\n</Project>'),
+        }
+        for label, (old, new) in changes.items():
+            with self.subTest(change=label):
+                self.assertIsNone(self.edit("Directory.Packages.props", old, new))
+
+    def test_msbuild_beyond_the_package_versions_is_refused(self):
+        changes = {
+            "Target": ("</Project>", '  <Target Name="X" BeforeTargets="Build"><Exec Command="x" /></Target>\n</Project>'),
+            "Import": ("<Project>", '<Project>\n  <Import Project="..\\evil.props" />'),
+            "a property": ("<ManagePackageVersionsCentrally>true", "<ManagePackageVersionsCentrally>false"),
+            "a DTD": ("<Project>", '<!DOCTYPE Project [<!ENTITY e "x">]>\n<Project>'),
+        }
+        for label, (old, new) in changes.items():
+            with self.subTest(change=label):
+                reason = self.edit("Directory.Packages.props", old, new)
+                self.assertIsNotNone(reason, label)
+                self.assertIn("dependency manifest `directory.packages.props`", reason)
+
+    def test_what_cannot_be_worked_out_is_refused(self):
+        refused = {
+            "an unparsable result": lambda: self.edit("package.json", '"private": true,', '"private": true,,'),
+            "an unparsable props": lambda: self.edit("Directory.Packages.props", "</Project>", ""),
+            "an old_string not in the file": lambda: self.edit("package.json", '"absent"', '"x"'),
+            "an empty old_string": lambda: self.edit("package.json", "", '"x"'),
+            "a manifest that does not exist yet": lambda: self.judge(
+                os.path.join(self.root, "docs", "package.json"), tool="Write", extra={"content": "{}"}),
+            "a notebook tool": lambda: self.judge(
+                os.path.join(self.root, "package.json"), tool="NotebookEdit", key="notebook_path"),
+        }
+        for label, call in refused.items():
+            with self.subTest(case=label):
+                self.assertIn("dependency manifest", call() or "admitted")
+
+    def test_a_write_and_a_multi_edit_are_read_whole(self):
+        whole = os.path.join(self.root, "package.json")
+        self.assertIsNone(self.judge(whole, tool="Write", extra={"content": PACKAGE.replace("2.0.0", "2.1.0")}))
+        self.assertIn("`scripts`", self.judge(whole, tool="Write", extra={"content": PACKAGE.replace("vitest", "x")}))
+        edits = [{"old_string": "1.0.0", "new_string": "1.1.0"}, {"old_string": "2.0.0", "new_string": "2.1.0"}]
+        self.assertIsNone(self.judge(whole, tool="MultiEdit", extra={"edits": edits}))
+        later = edits + [{"old_string": "vitest run", "new_string": "node x.js"}]
+        self.assertIn("`scripts`", self.judge(whole, tool="MultiEdit", extra={"edits": later}))
+
+    def test_line_endings_and_case_do_not_hide_a_manifest(self):
+        crlf = os.path.join(self.root, "package.json")
+        with open(crlf, "w", encoding="utf-8", newline="\r\n") as handle:
+            handle.write(PACKAGE)
+        self.assertIsNone(self.edit("package.json", '"left": "1.0.0"', '"left": "1.0.1"'))
+        self.assertIn("`scripts`", self.edit("package.json", '"vitest run"', '"x"'))
+        self.configure(["PACKAGE.JSON"])
+        self.assertIn("`scripts`", self.edit("package.json", '"vitest run"', '"x"'))
+
+    def test_a_checkout_naming_no_manifest_is_not_read(self):
+        # The control: the same scripts change, which every refusal case above depends on the config to refuse.
+        self.configure(None)
+        self.assertIsNone(self.edit("package.json", '"vitest run"', '"x"'))
+        self.configure([])
+        self.assertIsNone(self.edit("package.json", '"vitest run"', '"x"'))
+
+    def test_a_list_that_cannot_be_read_refuses_only_a_manifest(self):
+        for config in ("{not json", json.dumps({"manifests": ["pom.xml"]}), json.dumps([])):
+            with self.subTest(config=config):
+                self.write(os.path.join(self.root, ".harness", "config.json"), config)
+                self.assertIn("cannot be read", self.edit("package.json", "1.0.0", "1.0.1"))
+                self.assertIsNone(self.judge(os.path.join(self.root, "docs", "chapter.md")))
+
+    def test_every_kind_the_list_admits_has_a_rule(self):
+        # The subject is the list the guards read, not a verdict: a kind with no parser here would be admitted unread.
+        guard = self.guard_module()
+        self.assertEqual(set(guard.git_guard().MANIFEST_KINDS), set(guard.MANIFEST_SHAPE))
+        self.assertEqual({"package.json", "directory.packages.props"}, set(guard.MANIFEST_SHAPE))
+
+
 class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):
 
     def registered(self):
