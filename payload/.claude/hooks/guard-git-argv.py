@@ -515,8 +515,9 @@ GLOB_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:=.][^\]]*[:=.]\]|[^\]])*\]")
 def glob_tokens(word):
     """Shell glob `word` as a tuple of literal characters, `?` for any one and `*` for any run.
 
-    A bracket is any one character, and a command substitution, or a comma brace `brace_alternatives` left whole, any
-    run to its last `}`, which matches more; a brace with no comma is the literal text bash leaves it.
+    A bracket is any one character, and a command substitution, a sequence brace such as `{n..p}`, or a comma brace
+    `brace_alternatives` left whole, any run to its last `}`, which matches more; a brace with neither a comma nor a
+    `..` is the literal text bash leaves it.
     """
     tokens, index = [], 0
     while index < len(word):
@@ -525,7 +526,7 @@ def glob_tokens(word):
         if bracket:
             tokens.append("?")
             index = bracket.end()
-        elif end > index and (word[index] == "`" or "," in word[index:end]):
+        elif end > index and (word[index] == "`" or "," in word[index:end] or ".." in word[index:end]):
             tokens.append("*")
             index = end + 1
         elif word[index] == "`":
@@ -579,13 +580,17 @@ def version_selector(places, shell=False):
     matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
     Bash expands a comma brace before anything splits the word, so each of its words is asked as a whole place, a
     brace spanning a `/` included, beside the place as written, whose dot-led brace `may_name` reads as any name;
-    `may_fit` asks only the words, as it would read the brace as written as any name at all (#756).
+    `may_fit` asks only the words, as it would read the brace as written as any name at all. A brace past
+    `BRACE_ALTERNATIVES` words is left whole and may span a `/`, so it is refused as possibly any name (#756).
     """
-    def expanded(place):
+    pairs = []
+    for place in places:
         words = brace_alternatives(place) if shell and place and "{" in place else [place]
-        return [(place, True)] if len(words) < 2 else [(place, False)] + [(word, True) for word in words]
+        if shell and any(COMMA_BRACE.search(word) for word in words):
+            return True
+        pairs += [(place, True)] if len(words) < 2 else [(place, False)] + [(word, True) for word in words]
 
-    for place, fits in (pair for place in places for pair in expanded(place)):
+    for place, fits in pairs:
         fit = shell and fits
         parts = [part for part in re.split(r"[\\/]", folded_place(place)) if part] if place else []
         parts = parts or [""]
@@ -619,13 +624,17 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
     directory = into or (target_literal(word) or "").endswith(("/", "\\")) or os.path.isdir(path)
     # A source glob is listed too, so a `*` that matches a staged `mise.toml` lands it under that name.
     for source in sources if directory else ():
-        last = re.split(r"[\\/]", (target_literal(source) or "").rstrip("/\\"))[-1]
+        written = (target_literal(source) or "").rstrip("/\\")
+        last = re.split(r"[\\/]", written)[-1]
         if last in ("", ".", ".."):
             continue
         places = expanded_places(written_path(source, cwd, command))
         if places is None:
             return unlisted_offence(source, writer)
-        if version_selector((os.path.join(path, last),), True) or expanded_selector(
+        # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
+        # whole, past its cap, may land any name (#756).
+        if any(COMMA_BRACE.search(word) for word in brace_alternatives(written)) or version_selector(
+                (os.path.join(path, last),), True) or expanded_selector(
                 [os.path.join(path, os.path.basename(os.path.normpath(place))) for place in places]):
             return (
                 f"{writer} would put `{source}` in `{path}` under a name that may be a version file or mise config "
