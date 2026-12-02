@@ -3991,18 +3991,23 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "echo x > mise.t?ml", "echo x > mise{,.local}.toml", "echo x > m*",
                         "echo x > .config/mis?/config.toml", "echo x > .mi*/config.toml",
                         "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes",
+                        # #756's own spellings, which `MISE_CONFIG_SHAPE` matches as they are written.
+                        "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes",
                         # A `MISE_ENV` form spelled only through a glob or a brace is asked of mise's shapes (#756).
-                        "echo x > mise.d?v.toml", "cp /tmp/a/mise.*.local.toml notes", "echo x > mise.d*",
-                        "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k", "echo x > mise.dev.{toml,md}",
-                        "echo x > {m,x}ise.dev.toml", "echo x > mise/config.d*", "echo x > rtxrc.d*",
-                        "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml", "echo x > {m,x}ise/config.toml",
-                        # A brace is expanded before the path splits, and a `?` or bracket lead is asked too.
-                        "echo x | tee {notes/a,mise.dev.toml}", "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
-                        # A brace past `BRACE_ALTERNATIVES` that leads the name may be any name.
+                        "echo x > mise.d*", "echo x > mise.dev.t*", "echo x > .mise.[d]ev.lo?k",
+                        "echo x > mise.dev.{toml,md}", "echo x > {m,x}ise.dev.toml", "echo x > mise/config.d*",
+                        "echo x > rtxrc.d*", "echo x > mise/config.dev.t?ml", "echo x > {m,x}ise.toml",
+                        "echo x > {m,x}ise/config.toml",
+                        # A brace is expanded before the path splits, a copied source's too, and a `?` or bracket
+                        # lead is asked.
+                        "echo x | tee {notes/a,mise.dev.toml}", "cp /tmp/{notes/a,mise.dev.toml} notes/",
+                        "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
+                        # A sequence brace is any run.
+                        "echo x | tee mise.dev.t{n..p}ml", "echo x > {l..n}ise.toml",
+                        # A brace left whole, past `BRACE_ALTERNATIVES` or around a brace of its own, may be any name.
                         "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70)),
                         "echo x | tee {%s,./}mise.dev.toml" % ",".join(f"a{n}" for n in range(70)),
-                        "cp /tmp/{notes/a,mise.dev.toml} notes/", "echo x | tee mise.dev.t{n..p}ml",
-                        "echo x > {l..n}ise.toml",
+                        "echo x | tee {mise.dev.toml,notes/{x}}", "cp /tmp/{mise.dev.toml,notes/{x}} notes/",
                         # Braces are expanded once, to `BRACE_ALTERNATIVES` words, so 2^30 of them end at the cap.
                         "echo x > notes" + "{a,b}" * 30 + ".md"):
             with self.subTest(command=command):
