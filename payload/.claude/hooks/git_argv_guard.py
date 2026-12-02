@@ -977,16 +977,17 @@ def tree_selector(top, landed, budget):
     """
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
-        # Where its links land, as `destination_offence` judges a single write: a link may lead into a checkout.
-        resolved = os.path.realpath(below)
-        scratch = scratch_checkout(resolved)
         for name in directories + files:
             budget[0] -= 1
             if budget[0] < 0:
                 return PAST_COUNT
-            if version_selector((os.path.join(below, name),)) or (not scratch and manifest_target(
-                    dict.fromkeys((os.path.join(below, name), os.path.join(resolved, name))))):
-                return os.path.join(below, name)
+            # A manifest's name is judged where its links land, the file's own included, as `destination_offence`
+            # judges a single write: a link already standing there may lead into a checkout.
+            spelled = os.path.join(below, name)
+            resolved = os.path.realpath(spelled) if manifest_shape(name) in MANIFEST_KINDS else spelled
+            if version_selector((spelled,)) or (
+                    not scratch_checkout(resolved) and manifest_target(dict.fromkeys((spelled, resolved)))):
+                return spelled
     return None
 
 
