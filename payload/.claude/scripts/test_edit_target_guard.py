@@ -1658,11 +1658,22 @@ class ADependencyManifestChangesOnlyInItsDependencyData(GuardCase):
                 self.assertIn("cannot be read", self.edit("package.json", "1.0.0", "1.0.1"))
                 self.assertIsNone(self.judge(os.path.join(self.root, "docs", "chapter.md")))
 
-    def test_every_kind_the_list_admits_has_a_rule(self):
-        # The subject is the list the guards read, not a verdict: a kind with no parser here would be admitted unread.
+    def test_every_kind_the_list_admits_has_its_own_rule(self):
+        # The subject is the map the guard dispatches on: a kind the list admits with no rule of its own would be
+        # parsed by another kind's rule, or not at all.
         guard = self.guard_module()
-        self.assertEqual(set(guard.git_guard().MANIFEST_KINDS), set(guard.MANIFEST_SHAPE))
-        self.assertEqual({"package.json", "directory.packages.props"}, set(guard.MANIFEST_SHAPE))
+        self.assertEqual(set(guard.git_guard().MANIFEST_KINDS), set(guard.MANIFEST_RULES))
+        self.assertEqual({"package.json": guard.package_change, "directory.packages.props": guard.props_change},
+                         guard.MANIFEST_RULES)
+
+    def test_a_git_planted_below_the_root_hides_no_manifest(self):
+        # Every checkout above the file is asked, not the nearest, so a `.git` made beside a nested manifest does not
+        # stand its missing config in for the root's.
+        nested = os.path.join(self.root, "src", "web")
+        os.makedirs(os.path.join(nested, ".git"))
+        self.write(os.path.join(nested, "package.json"), PACKAGE)
+        self.assertIn("`scripts`", self.edit(os.path.join("src", "web", "package.json"), '"vitest run"', '"x"'))
+        self.assertIsNone(self.edit(os.path.join("src", "web", "package.json"), '"1.0.0"', '"1.0.1"'))
 
 
 class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):
