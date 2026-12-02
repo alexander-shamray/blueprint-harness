@@ -4229,6 +4229,16 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         # And the next call answers from that bytecode as the first did.
         self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
 
+    def test_every_writer_is_refused_the_kept_bytecode(self):
+        # Python would run a `.pyc` there in the body's place, so it is as closed as the body: every verb, not only
+        # a redirection, and the directory swapped for a link.
+        kept = ".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc"
+        self.refused(
+            f"cp /tmp/x.pyc {kept}", f"mv /tmp/x.pyc {kept}", f"ln -s /tmp/x.pyc {kept}", f"ln /tmp/x.pyc {kept}",
+            f"echo x | tee {kept}", f"install /tmp/x.pyc {kept}", f"dd if=/tmp/x.pyc of={kept}", f"touch {kept}",
+            "cp /tmp/x.pyc ./.claude/hooks/__pycache__/", "cp -r /tmp/cache .claude/hooks/__pycache__",
+            "ln -s /tmp .claude/hooks/__pycache__")
+
     def test_an_event_of_the_wrong_shape_is_not_judged_and_does_not_crash(self):
         for event in ([1, 2], {"tool_name": "Bash", "tool_input": ["ls"]}, {"tool_name": "Bash", "tool_input": "ls"}):
             with self.subTest(event=event):
