@@ -2636,7 +2636,8 @@ unasked; a comma brace is expanded once over the whole path, before it is
 split, a copied source's included, so a brace spanning a `/` is asked word by
 word; one left whole, past 64 words or around a brace of its own as
 `{a/{x},b}` is, is refused as possibly any name, and a sequence brace such as
-`{n..p}` is read as any run (#756). A directory that a copy, a move or a link
+`{n..p}` is read as any run, in a `mise` directory's name as in a file's
+(#756). A directory that a copy, a move or a link
 lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
@@ -2649,7 +2650,8 @@ home a redirect moved them, the first holding PowerShell's two trees and the
 second whole, and each install PEP 514 registers below the home, in the user's
 hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
-20,000 entries, a range in a copied source, a wildcard with
+20,000 entries, a range in a copied source, a `..` inside a brace, which the
+path's normalising folds before the brace is expanded, a wildcard with
 no lead whose `mise.toml` the same command line stages, since the guard
 lists the disk before the line runs, a Documents or Startup folder redirected
 outside the home, an install outside it or one the launcher reaches by no
