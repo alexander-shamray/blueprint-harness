@@ -663,8 +663,9 @@ SOURCE_TREE_ENTRIES = 20000
 # A comma brace with no brace inside it, which bash expands to each of its words.
 COMMA_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 BRACE_ALTERNATIVES = 64
-# A comma between a `{` and a later `}` that `brace_alternatives` left: one past its cap, or one around a brace with
-# no comma, `{a/{x},b}`, which bash expands and `COMMA_BRACE` does not, so the place may be any name (#756).
+# Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name (#756): a brace
+# past its cap, or one around a brace with no comma, `{a/{x},b}`, which bash expands and `COMMA_BRACE` does not, and
+# a literal `{x},{y}` that bash leaves as it is, refused too.
 UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}")
 
 
