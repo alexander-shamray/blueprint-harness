@@ -3999,7 +3999,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # A brace is expanded before the path splits, and a `?` or bracket lead is asked too.
                         "echo x | tee {notes/a,mise.dev.toml}", "echo x > ?ise.dev.toml", "echo x > [m]ise.d*",
                         # A brace past `BRACE_ALTERNATIVES` that leads the name may be any name.
-                        "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70))):
+                        "echo x > {%s}.toml" % ",".join(f"a{n}" for n in range(70)),
+                        "echo x | tee {%s,./}mise.dev.toml" % ",".join(f"a{n}" for n in range(70)),
+                        "cp /tmp/{notes/a,mise.dev.toml} notes/", "echo x | tee mise.dev.t{n..p}ml",
+                        "echo x > {l..n}ise.toml",
+                        # Braces are expanded once, to `BRACE_ALTERNATIVES` words, so 2^30 of them end at the cap.
+                        "echo x > notes" + "{a,b}" * 30 + ".md"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
         # A bare `*` is not asked as a pattern, or every directory glob would be refused; `staging` holds no selector.
@@ -4013,9 +4018,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       # A glob that cannot expand to one of mise's shapes is admitted (#756).
                       "echo x > mise-notes.t?t", "echo x > mise.d*.md", "echo x > notes.t?ml",
                       "echo x > {a,b}.d*.toml", "echo x > docs/config.d*", "echo x > {a,b}ise/config.toml",
-                      "echo x > ?mise.toml", "echo x > {}", "echo x > {x}.toml",
-                      # Braces are expanded once, to `BRACE_ALTERNATIVES` words, however many a word holds.
-                      "echo x > notes" + "{a,b}" * 30 + ".md", hook=self.hook_denying())
+                      "echo x > ?mise.toml", "echo x > {}", "echo x > {x}.toml", "echo x > notes{1..3}.md",
+                      "cp /tmp/{notes/a,b.md} notes/", "echo x > notes" + "{a,b}" * 6 + ".md",
+                      hook=self.hook_denying())
 
     def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
         # A bare `*` is listed on disk, so a staged `mise.toml` it matches lands under that name and is refused.
