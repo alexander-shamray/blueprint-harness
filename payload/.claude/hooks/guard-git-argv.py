@@ -504,7 +504,7 @@ def may_name(form, names, shell):
 
 
 # The names `MISE_CONFIG_SHAPE` and `MISE_TREE_CONFIG` match, `MISE_ENV`'s forms among them, spelled as globs, so that
-# a glob can be asked whether it may expand to one: `mise.d*` and `mise.dev.t?ml` may be `mise.dev.toml` (#756).
+# a glob can be asked whether it may expand to one: `mise.d*` and `mise.dev.t?ml` may be `mise.dev.toml`.
 MISE_CONFIG_GLOBS = tuple(f"{dot}{name}{rc}.{middle}{end}" for dot in ("", ".") for name in ("mise", "rtx")
                           for rc in ("", "rc") for middle in ("", "?*.") for end in ("toml", "lock"))
 MISE_TREE_GLOBS = ("config.toml", "config.?*.toml")
@@ -515,9 +515,8 @@ GLOB_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:=.][^\]]*[:=.]\]|[^\]])*\]")
 def glob_tokens(word):
     """Shell glob `word` as a tuple of literal characters, `?` for any one and `*` for any run.
 
-    A bracket is any one character, and a command substitution, a sequence brace such as `{n..p}`, or a comma brace
-    `brace_alternatives` left whole, any run to its last `}`, which matches more; a brace with neither a comma nor a
-    `..` is the literal text bash leaves it.
+    A bracket is one character; a command substitution, a sequence brace or a comma brace left whole is any run to
+    its last `}`; a brace with neither a comma nor a `..` is literal, as bash leaves it.
     """
     tokens, index = [], 0
     while index < len(word):
@@ -563,9 +562,8 @@ def globs_meet(left, right):
 def may_fit(form, shapes, shell):
     """Whether folded name component `form`, read as bash expands it, may be a name one of glob `shapes` matches.
 
-    `version_selector` has expanded each comma brace already. A glob that a `*` leads is not asked, as that would
-    refuse every write a directory glob makes; one that a `?` or a bracket leads is, but not of a dot-led name, as bash
-    matches a leading `.` only with a `.`; and a command substitution or a brace left whole may lead any name.
+    A glob led by `*` is not asked, or every directory glob would be refused; one led by `?` or a bracket is, but not
+    of a dot-led name, which bash matches only with a `.`. `version_selector` has expanded each comma brace already.
     """
     if not shell or not GLOB_MARK.search(form) or form.startswith("*"):
         return False
@@ -576,12 +574,8 @@ def may_fit(form, shapes, shell):
 def version_selector(places, shell=False):
     """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
 
-    A `:` stream and trailing dots and spaces are dropped from each component, as Windows opens the name; bash
-    matches a leading `.` only with a `.`, and `may_name` asks a glob only where its lead could begin a name.
-    Bash expands a comma brace before anything splits the word, so each of its words is asked as a whole place, a
-    brace spanning a `/` included, beside the place as written, whose dot-led brace `may_name` reads as any name;
-    `may_fit` asks only the words, as it would read the brace as written as any name at all. A brace past
-    `BRACE_ALTERNATIVES` words is left whole and may span a `/`, so it is refused as possibly any name (#756).
+    A `:` stream and trailing dots and spaces are dropped, as Windows opens the name. A comma brace is expanded over
+    the whole place first, each word asked, the place as written by `may_name` only; one left whole is refused.
     """
     pairs = []
     for place in places:
@@ -635,7 +629,7 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
         if places is None:
             return unlisted_offence(source, writer)
         # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
-        # whole, past its cap or around a brace of its own, may land any name (#756).
+        # whole, past its cap or around a brace of its own, may land any name.
         if any(UNEXPANDED_BRACE.search(word) for word in brace_alternatives(written)) or version_selector(
                 (os.path.join(path, last),), True) or expanded_selector(
                 [os.path.join(path, os.path.basename(os.path.normpath(place))) for place in places]):
@@ -666,7 +660,7 @@ SOURCE_TREE_ENTRIES = 20000
 # A comma brace with no brace inside it, which bash expands to each of its words.
 COMMA_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 BRACE_ALTERNATIVES = 64
-# Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name (#756): a brace
+# Any comma between a `{` and a later `}` that `brace_alternatives` left, so the place may be any name: a brace
 # past its cap, or one around a brace with no comma, `{a/{x},b}`, which bash expands and `COMMA_BRACE` does not, and
 # a literal `{x},{y}` that bash leaves as it is, refused too.
 UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}")
