@@ -1212,8 +1212,8 @@ def _day_command(args, issues_source, merged_source, owned_source):
             try:
                 _write(saved, took[0])
             except Refusal as error:
-                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will refuse "
-                              f"it: {error}") from None
+                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will place it "
+                              f"from the live issue and its cells are lost: {error}") from None
         print(f"started #{number}" if wrote else f"#{number} is already in progress on {args.branch}; nothing written")
         return
     if args.action == "state":
