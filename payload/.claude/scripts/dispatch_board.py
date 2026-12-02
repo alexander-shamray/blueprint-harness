@@ -1231,6 +1231,14 @@ def _day_command(args, issues_source, merged_source, owned_source):
     if wrote or args.action == "done":
         with contextlib.suppress(FileNotFoundError):
             saved.unlink()
+    if wrote and args.action == "back" and line is None:
+        # No saved line: say where the row landed, so a row left unplaced is named for regrouping.
+        row = next((r for r in _rows(parse_tasks(_read_or_refuse(path))) if r.key == f"#{number}"), None)
+        if row is not None:
+            waits = ("; it waits unplaced until a session regroups it"
+                     if row.section == "Remaining" and row.cells[DEPENDS] == UNPLACED else "")
+            print(f"back #{number}: no saved line, placed in {row.section} as {row.group or '—'}{waits}")
+            return
     print(f"{args.action} #{number}" if wrote else f"#{number} has no In progress row; nothing written")
 
 
