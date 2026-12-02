@@ -977,7 +977,8 @@ def tree_selector(top, landed, budget):
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
         # Each entry is judged where its links land, as `destination_offence` judges a single write: the directory's
-        # once, and an entry's own where one already stands there, whatever it is named, may lead into a manifest.
+        # once, and an entry's own where one already stands there, whatever it is named, may lead to a manifest or a
+        # version file, so both checks read the resolution.
         directory = os.path.realpath(below)
         for name in directories + files:
             budget[0] -= 1
@@ -986,7 +987,7 @@ def tree_selector(top, landed, budget):
             spelled = os.path.join(below, name)
             resolved = os.path.join(directory, name)
             resolved = os.path.realpath(resolved) if os.path.islink(resolved) else resolved
-            if version_selector((spelled,)) or (
+            if version_selector(dict.fromkeys((spelled, resolved))) or (
                     not scratch_checkout(resolved) and manifest_target(dict.fromkeys((spelled, resolved)))):
                 return spelled
     return None
@@ -1031,7 +1032,7 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
                     "config such as `.python-version`. Copy a narrower tree, or hand it to the owner "
                     "(docs/harness-boundaries.md, *The edit-target guard*)."
                 )
-            if found is not None and not version_selector((found,)):
+            if found is not None and not version_selector((found, os.path.realpath(found))):
                 return (
                     f"{writer} would land `{found}` from the directory `{source}`, a dependency manifest a "
                     "checkout's `.harness/config.json` names, which only an editing tool may change, since the edit "
