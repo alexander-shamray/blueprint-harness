@@ -586,7 +586,7 @@ def version_selector(places, shell=False):
     pairs = []
     for place in places:
         words = brace_alternatives(place) if shell and place and "{" in place else [place]
-        if shell and any(COMMA_BRACE.search(word) for word in words):
+        if shell and any(UNEXPANDED_BRACE.search(word) for word in words):
             return True
         pairs += [(place, True)] if len(words) < 2 else [(place, False)] + [(word, True) for word in words]
 
@@ -632,8 +632,8 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
         if places is None:
             return unlisted_offence(source, writer)
         # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
-        # whole, past its cap, may land any name (#756).
-        if any(COMMA_BRACE.search(word) for word in brace_alternatives(written)) or version_selector(
+        # whole, past its cap or around a brace of its own, may land any name (#756).
+        if any(UNEXPANDED_BRACE.search(word) for word in brace_alternatives(written)) or version_selector(
                 (os.path.join(path, last),), True) or expanded_selector(
                 [os.path.join(path, os.path.basename(os.path.normpath(place))) for place in places]):
             return (
@@ -663,6 +663,9 @@ SOURCE_TREE_ENTRIES = 20000
 # A comma brace with no brace inside it, which bash expands to each of its words.
 COMMA_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 BRACE_ALTERNATIVES = 64
+# A comma between a `{` and a later `}` that `brace_alternatives` left: one past its cap, or one around a brace with
+# no comma, `{a/{x},b}`, which bash expands and `COMMA_BRACE` does not, so the place may be any name (#756).
+UNEXPANDED_BRACE = re.compile(r"\{.*,.*\}")
 
 
 def brace_alternatives(text):
