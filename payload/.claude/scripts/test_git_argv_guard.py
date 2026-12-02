@@ -3967,6 +3967,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         try:
             os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "package.json"))
             os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "notes.json"))
+            os.symlink(os.path.join(self.root, ".python-version"), os.path.join(landing, "tool.txt"))
         except (OSError, NotImplementedError):
             landing = None
         if landing is not None:
@@ -3978,6 +3979,11 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with open(os.path.join(self.root, "staging", "named", "notes.json"), "w", encoding="utf-8") as handle:
                 handle.write("{}\n")
             self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/named/. {spelled}/"))
+            # And a version file the same way: the check by name reads where the link standing there leads.
+            os.makedirs(os.path.join(self.root, "staging", "tool"))
+            with open(os.path.join(self.root, "staging", "tool", "tool.txt"), "w", encoding="utf-8") as handle:
+                handle.write("3.12\n")
+            self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/"))
         # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
         os.makedirs(os.path.join(self.root, "notes", ".git"))
         self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json"))
