@@ -3877,10 +3877,13 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "cp /tmp/mise.toml notes", "cp /tmp/stage/mise* notes/", "cp /tmp/stage/m* notes"):
             with self.subTest(command=command):
                 self.assertIn("picks the Python", self.assertRefused(command, hook=self.hook_denying()))
-        # A bare `*` is not asked as a pattern, or every directory glob would be refused; nothing here matches mise's.
+        # A bare `*` is not asked as a pattern, or every directory glob would be refused; `staging` holds no selector.
+        for name in ("notes.toml", "a.md"):
+            with open(os.path.join(self.root, "staging", name), "w", encoding="utf-8"):
+                pass
         self.admitted("echo x > mise.md", "echo x > mise-notes.toml", "echo x > notes/config.toml",
                       "echo x > docs/mise/readme.md", "echo x > .config/other.toml", "cat mise.toml",
-                      "rm -rf notes/*", "cp /tmp/x/* notes", "cp /tmp/x/*.toml notes", "echo x > a*",
+                      "rm -rf notes/*", "cp staging/* notes", "cp staging/*.toml notes", "echo x > a*",
                       "cp mise.toml /tmp/m.txt", hook=self.hook_denying())
 
     def test_a_glob_with_no_lead_is_asked_of_the_names_it_matches(self):
