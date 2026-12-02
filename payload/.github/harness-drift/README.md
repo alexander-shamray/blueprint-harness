@@ -38,9 +38,10 @@ caught where it is made and not at the next sync.
   it names every file the payload ships here;
 - a `.harness/config.json` that apply would refuse: an unknown key, a
   `repo` or `task_list` that is missing or not a string, a `local` or
-  `exclude` that is not a list of strings, or a glob with a backslash or a
-  leading slash. Its `settings` are refused by the renderer, as apply's
-  are;
+  `exclude` that is not a list of strings, a glob with a backslash or a
+  leading slash, or a `manifests` entry that is not `package.json` or
+  `Directory.Packages.props`, the names the edit guard has a rule for. Its
+  `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX
   path, and any fixed path or managed directory that is a link. Each is a

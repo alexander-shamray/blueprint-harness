@@ -6,7 +6,9 @@ from pathlib import Path
 
 from harness_sync.render import RenderError, validate_settings
 
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests")
+# The dependency manifests the edit guard reads by content, each by the name a rule there parses; folded, as it folds.
+MANIFEST_KINDS = ("package.json", "directory.packages.props")
 
 
 class ConfigError(Exception):
@@ -20,6 +22,7 @@ class Config:
     settings: dict
     local: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
+    manifests: tuple[str, ...] = ()
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -35,6 +38,15 @@ def _globs(key: str, value: object) -> list[str]:
         if "\\" in glob or glob.startswith("/"):
             raise ConfigError(f"{key!r} glob {glob!r} must be relative POSIX: no backslash, no leading slash")
     return globs
+
+
+def _manifests(value: object) -> list[str]:
+    # A name no rule parses would leave its file guarded by nothing once its deny is dropped.
+    names = _strings("manifests", value)
+    for name in names:
+        if name.lower() not in MANIFEST_KINDS:
+            raise ConfigError(f"'manifests' name {name!r} is none of {', '.join(MANIFEST_KINDS)}")
+    return names
 
 
 def _settings(raw: object) -> dict:
@@ -71,4 +83,5 @@ def load_config(path: Path) -> Config:
         settings=_settings(raw.get("settings", {})),
         local=tuple(_globs("local", raw.get("local", []))),
         exclude=tuple(_globs("exclude", raw.get("exclude", []))),
+        manifests=tuple(_manifests(raw.get("manifests", []))),
     )

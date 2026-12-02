@@ -197,7 +197,10 @@ class DriftGateParity(unittest.TestCase):
         cases = [good, {**good, "local": ["a/**"], "exclude": ["b.md"], "settings": {}}, [], "x", None, {},
                  {"task_list": "t"}, {"repo": "o/r"}, {**good, "repo": 1}, {**good, "task_list": None},
                  {**good, "extra": 1}, {**good, "local": "a"}, {**good, "exclude": [1]}, {**good, "local": ["a\\b"]},
-                 {**good, "exclude": ["/a"]}, {**good, "local": ["ok", "/a"]}]
+                 {**good, "exclude": ["/a"]}, {**good, "local": ["ok", "/a"]},
+                 {**good, "manifests": ["package.json", "Directory.Packages.props"]}, {**good, "manifests": []},
+                 {**good, "manifests": ["pom.xml"]}, {**good, "manifests": "package.json"},
+                 {**good, "manifests": [1]}, {**good, "manifests": ["src/package.json"]}]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             for raw in cases:
