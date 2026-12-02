@@ -1444,6 +1444,12 @@ class DayTests(unittest.TestCase):
         row = self.row(1700)
         self.assertEqual(("Remaining", 2, "M1", "none", "Sonnet"),
                          (row.section, row.wave, row.group, row.cells[5], row.cells[6]))
+        # A question waits on OWNER as well, and is still named as unplaced.
+        self.issues[1701] = issue(1701, "Ask", "OPEN", "question")
+        self.start(1701, "feat/q", "--what", "Ask it")
+        self.assertEqual((0, "back #1701: no saved line, placed in Remaining as U1; it waits unplaced until a "
+                             "session regroups it\n"), self.cli("back", "1701"))
+        self.assertEqual(f"OWNER; {db.UNPLACED}", self.row(1701).cells[5])
         # A row written by hand has no saved line either, and goes the same way.
         by_hand = FIXTURE.replace("| started |\n", "| started |\n| S3 | #1681 | Bind | `fix/b` | started |\n", 1)
         self.write(by_hand.replace("| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
