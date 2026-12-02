@@ -2665,12 +2665,13 @@ are read to 20,000 entries between them (#748). Both are read when the hook
 runs, before any of the line does, so a glob or a tree is not read at all
 where another run on the same line, a substitution or the line around a
 nested script included, may fill its directory first: one led by anything but
-a reader, a printer, a directory change, `mkdir`, a test, or a writing verb
-whose landings the guard reads by name, so `mv a b && mv c d` is read as
-before. `git clone <repo> /tmp/stage && cp /tmp/stage/* .`, or a `tar x`
-before `cp -r`, is refused, and is admitted as two commands, the copy after
-the clone; a removal lands nothing and is still listed, and a run's own
-writes follow its globbing, so `sed -i` alone is read as before (#768).
+a reader, a printer, a directory change, `mkdir` or a test, or redirected into
+a file. A copy counts, since a `config.toml` that is no version file where it
+lands is one once a glob copies it under `mise/`. `git clone <repo>
+/tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and `mv a b && mv
+c d` are refused, and are admitted as two commands; a removal lands nothing
+and is still listed, and a run's own writes follow its globbing, so `sed -i`
+alone is read as before, but for a loop's next pass (#768).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever below the
