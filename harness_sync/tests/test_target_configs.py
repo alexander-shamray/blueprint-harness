@@ -1,11 +1,12 @@
 """The draft target configs under `targets/` render against the real base (plan 5 Task 5, plan 6 Task 4)."""
 
+import importlib.util
 import json
 import unittest
 from pathlib import Path
 
 from harness_sync.apply import glob_match
-from harness_sync.config import load_config
+from harness_sync.config import MANIFEST_KINDS, load_config
 from harness_sync.render import render_settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,15 +14,13 @@ BASE = ROOT / "payload" / ".harness" / "settings.base.json"
 FRONTEND = ROOT / "targets" / "blueprint-frontend.config.json"
 OTHERS = (ROOT / "targets" / "blueprint-backend.config.json", ROOT / ".harness" / "config.json")
 
-# Frontend's settings.json at 41a3f45 denies these and the base does not; plan 5 *Decisions* keeps them as additions.
+# Frontend's settings.json at 41a3f45 denies these and the base does not; plan 5 *Decisions* keeps them as additions,
+# but for `package.json`, whose deny gave way to the edit guard's content rule.
 FRONTEND_DENIES = (
     "Edit(AGENTS.md)",
     "Edit(./AGENTS.md)",
     "Edit(.github/**)",
     "Edit(./.github/**)",
-    "Edit(package.json)",
-    "Edit(./package.json)",
-    "Edit(**/package.json)",
     "Edit(.npmrc)",
     "Edit(./.npmrc)",
     "Edit(**/.npmrc)",
@@ -50,7 +49,8 @@ FRONTEND_DENIES = (
 RAW_FORMS = ("Bash(gh pr merge:*)", "Bash(git worktree remove:*)")
 
 ADMIN = ROOT / "targets" / "blueprint-admin.config.json"
-# Admin's settings.json at c5ec185c denies these and the base does not; plan 6 *Decisions* keeps them as additions.
+# Admin's settings.json at c5ec185c denies these and the base does not; plan 6 *Decisions* keeps them as additions,
+# but for `Directory.Packages.*`, whose deny gave way to the edit guard's content rule.
 ADMIN_DENIES = (
     "Edit(.claude/rules/**)",
     "Edit(./.claude/rules/**)",
@@ -58,8 +58,6 @@ ADMIN_DENIES = (
     "Edit(./.claude/output-styles/**)",
     "Edit(CLAUDE.local.md)",
     "Edit(./CLAUDE.local.md)",
-    "Edit(Directory.Packages.props)",
-    "Edit(./Directory.Packages.props)",
     "Edit(global.json)",
     "Edit(./global.json)",
     "Edit(BlueprintAdmin.slnx)",
@@ -90,7 +88,6 @@ ADMIN_DENIES = (
     "Edit(**/nuget.config)",
     "Edit(**/NuGet.config)",
     "Edit(**/*.slnx.targets)",
-    "Edit(**/Directory.Packages.*)",
     "Edit(**/*.csproj.user)",
     "Edit(**/obj/**)",
     "Edit(MSBuild.rsp)",
@@ -149,8 +146,9 @@ class FrontendConfigTests(unittest.TestCase):
         base = real_base()
         cfg = load_config(FRONTEND)
         self.assertEqual(cfg.repo, "alexander-shamray/blueprint-frontend")
-        self.assertEqual(len(FRONTEND_DENIES), 29)
+        self.assertEqual(len(FRONTEND_DENIES), 26)
         self.assertEqual(tuple(cfg.settings["deny"]), FRONTEND_DENIES + RAW_FORMS)
+        self.assertEqual(cfg.manifests, ("package.json",))
 
         rendered = render_settings(base, cfg)
         deny = rendered["permissions"]["deny"]
@@ -179,7 +177,10 @@ class AdminConfigTests(unittest.TestCase):
         cfg = load_config(ADMIN)
         self.assertEqual(cfg.repo, "alexander-shamray/blueprint-admin")
         self.assertEqual(cfg.task_list, ".todo/blueprint-admin.md")
-        self.assertEqual(len(ADMIN_DENIES), 51)
+        self.assertEqual(len(ADMIN_DENIES), 48)
+        # `src/Admin.Web/package.json` was never denied, though `npm-checks.sh` runs its scripts: guarded now, as
+        # frontend's is.
+        self.assertEqual(cfg.manifests, ("Directory.Packages.props", "package.json"))
         self.assertEqual(tuple(cfg.settings["deny"]), ADMIN_DENIES + ADMIN_NPMRC)
         self.assertEqual(tuple(cfg.settings["allow"]), ADMIN_ALLOWS)
         self.assertEqual(cfg.settings["env"], {})
@@ -207,6 +208,34 @@ class AdminConfigTests(unittest.TestCase):
             with self.subTest(config=path.name):
                 self.assertFalse(admin_denies & set(rendered["permissions"]["deny"]))
                 self.assertFalse(admin_allows & set(rendered["permissions"]["allow"]))
+
+
+def payload_module(relative: str):
+    """A payload file loaded as a module, for the constant it holds."""
+    path = ROOT / "payload" / relative
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ManifestTests(unittest.TestCase):
+    def test_only_the_targets_whose_deny_was_narrowed_name_manifests(self) -> None:
+        for path in OTHERS:
+            with self.subTest(config=path.name):
+                self.assertEqual(load_config(path).manifests, ())
+
+    def test_every_reader_of_the_list_knows_the_same_kinds(self) -> None:
+        """A kind the config admits that a guard holds no rule for leaves its file, its deny dropped, unguarded."""
+        readers = {
+            "drift_gate.py": set(payload_module(".github/harness-drift/drift_gate.py").MANIFEST_KINDS),
+            "git_argv_guard.py": set(payload_module(".claude/hooks/git_argv_guard.py").MANIFEST_KINDS),
+            "guard-edit-target.py": set(payload_module(".claude/hooks/guard-edit-target.py").MANIFEST_SHAPE),
+        }
+        self.assertEqual(len(MANIFEST_KINDS), 2)
+        for name, kinds in readers.items():
+            with self.subTest(reader=name):
+                self.assertEqual(kinds, set(MANIFEST_KINDS))
 
 
 if __name__ == "__main__":

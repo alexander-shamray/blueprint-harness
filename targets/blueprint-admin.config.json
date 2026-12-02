@@ -16,8 +16,6 @@
       "Edit(./.claude/output-styles/**)",
       "Edit(CLAUDE.local.md)",
       "Edit(./CLAUDE.local.md)",
-      "Edit(Directory.Packages.props)",
-      "Edit(./Directory.Packages.props)",
       "Edit(global.json)",
       "Edit(./global.json)",
       "Edit(BlueprintAdmin.slnx)",
@@ -48,7 +46,6 @@
       "Edit(**/nuget.config)",
       "Edit(**/NuGet.config)",
       "Edit(**/*.slnx.targets)",
-      "Edit(**/Directory.Packages.*)",
       "Edit(**/*.csproj.user)",
       "Edit(**/obj/**)",
       "Edit(MSBuild.rsp)",
@@ -80,5 +77,9 @@
     "docs/commands/review-branch.md",
     ".github/issue-form-gate/test_issue_form_gate_admin.py"
   ],
-  "exclude": []
+  "exclude": [],
+  "manifests": [
+    "Directory.Packages.props",
+    "package.json"
+  ]
 }
