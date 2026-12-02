@@ -1016,7 +1016,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             os.path.join(keys, "authorized_keys"), project=keys, env=env))
 
     def test_names_that_cannot_be_read_refuse_the_home_the_xdg_config_and_build_names_only(self):
-        # They live in `guard-git-argv.py`, so a guard copied without it fails closed under the home
+        # They live in `git_argv_guard.py`, so a guard copied without it fails closed under the home
         # directory, at a `git/config` while `XDG_CONFIG_HOME` is set and at a build's name, and leaves the rest.
         alone = os.path.join(self.outside, "lone", ".claude", "hooks")
         home = os.path.join(self.outside, "home")
@@ -1102,7 +1102,7 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         root = os.path.join(self.outside, "owner")
         hooks = os.path.join(root, ".claude", "hooks")
         os.makedirs(hooks, exist_ok=True)
-        for name in ("guard-edit-target.py", "guard-git-argv.py", "path_grammar.py"):
+        for name in ("guard-edit-target.py", "guard-git-argv.py", "git_argv_guard.py", "path_grammar.py"):
             shutil.copy(HOOK.parent / name, hooks)
         self.write(os.path.join(root, ".claude", "settings.json"), json.dumps(
             {"permissions": {"deny": [f"Edit({rule})" for rule in denies]}}))
@@ -1111,7 +1111,7 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
     def test_a_crash_in_judging_refuses_the_write(self):
         # A sibling guard broken mid-edit raises outside every handler offence() holds; the hook must still deny.
         hook = self.hook_denying()
-        self.write(os.path.join(os.path.dirname(hook), "guard-git-argv.py"), "def (\n")
+        self.write(os.path.join(os.path.dirname(hook), "git_argv_guard.py"), "def (\n")
         worktree = self.linked()
         reason = self.assertRefused(os.path.join(worktree, "docs", "note.md"), crashed=True, hook=hook)
         self.assertIn("crashed the edit target guard", reason)
