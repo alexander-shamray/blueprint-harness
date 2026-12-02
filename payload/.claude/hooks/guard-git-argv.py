@@ -515,8 +515,8 @@ GLOB_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:=.][^\]]*[:=.]\]|[^\]])*\]")
 def glob_tokens(word):
     """Shell glob `word` as a tuple of literal characters, `?` for any one and `*` for any run.
 
-    A bracket is one character; a command substitution, a sequence brace or a comma brace left whole is any run to
-    its last `}`; a brace with neither a comma nor a `..` is literal, as bash leaves it.
+    A bracket is one character, a command substitution any run to its closing backtick, and a sequence brace or a
+    comma brace left whole any run to its last `}`; a brace with neither a comma nor a `..` is literal.
     """
     tokens, index = [], 0
     while index < len(word):
@@ -574,8 +574,8 @@ def may_fit(form, shapes, shell):
 def version_selector(places, shell=False):
     """Whether one of `places` names a file that picks the Python a shim starts; `shell` reads a glob as bash does.
 
-    A `:` stream and trailing dots and spaces are dropped, as Windows opens the name. A comma brace is expanded over
-    the whole place first, each word asked, the place as written by `may_name` only; one left whole is refused.
+    A `:` stream and trailing dots and spaces are dropped, as Windows opens the name. A whole place's comma brace is
+    expanded first, each word asked, and the place as written but not by `may_fit`; one left whole is refused.
     """
     pairs = []
     for place in places:
