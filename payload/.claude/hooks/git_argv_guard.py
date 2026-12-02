@@ -3069,11 +3069,11 @@ DIRECTORY_CHANGES = frozenset({"cd", "pushd", "popd"})
 DIRECTORY_WRAPPERS = frozenset({"builtin", "command"})
 
 # A glob is listed, and a copied tree read, when the hook runs, before any of the line does, so a run that writes
-# files no check reads by name can fill that directory first: a `git clone`, a `tar x`, an `unzip` or a script. A run
-# led by one of these writes none, and neither does a loop's head or end: a redirection's target and what a writing
-# verb lands are read by name, so on a line with no other writer they never land a version file unread.
-QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | (
-    set(WRITING_VERBS) - {"perl", "sed"}) | {"mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
+# a file can fill that directory first: a `git clone`, a `tar x` or a script, and a copy or a redirection too, since a
+# `config.toml` that is no selector where it lands is one once a glob copies it under `mise/`. A run led by one of
+# these writes nothing, and neither does a loop's head or end, unless it is redirected into a file.
+QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | {
+    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
 QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
@@ -3086,17 +3086,26 @@ def staging_runs(command):
     """How many runs of `command` may write files no check reads by name: each not `QUIET_COMMANDS`-led, and a
     substitution, which runs before the words around it are globbed, as one more."""
     if command not in STAGING_COUNTS:
-        count = int(any(mark in command for mark in ("$(", "`", "<(", ">(")))
-        count += sum(run_stages(item[0]) for item in raw_runs(performed_text(command)) if not isinstance(item, str))
+        # Each substitution, since an earlier one on the line runs before a later one globs.
+        count = sum(command.count(mark) for mark in ("$(", "<(", ">(")) + (command.count("`") + 1) // 2
+        count += sum(run_stages(*item) for item in raw_runs(performed_text(command)) if not isinstance(item, str))
         STAGING_COUNTS[command] = count
     return STAGING_COUNTS[command]
 
 
-def run_stages(words):
-    """Whether the run `words` may write files no check reads by name."""
+def loops(command):
+    """Whether a run of `command` holds a loop word, so a run in its body may read what its own last pass wrote."""
+    return any(not isinstance(item, str) and LOOP_WORDS.intersection(target_literal(word) for word in item[0])
+               for item in raw_runs(performed_text(command)))
+
+
+def run_stages(words, written=()):
+    """Whether the run `words`, redirected by `written`, may write a file."""
     literals = [target_literal(word) or "" for word in words]
     lead = program_name(leading_command(literals)) if literals else ""
-    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS
+    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS or any(
+        (match := WRITING_REDIRECTION.match(text)) is not None and match.group("target").strip() not in (
+            "", "-", "/dev/null") and not match.group("target").strip().isdigit() for text in written)
 
 
 # Whether the run `write_offence` is judging is one `run_stages` counts; `None` outside it, read as one that is.
@@ -3106,10 +3115,10 @@ JUDGED_STAGES = None
 def line_staged(command):
     """Whether another run on the line `command` belongs to may fill a directory before the judged one reads it.
 
-    The judged run's own writes follow its globbing. Each script `ENCLOSING` holds around a nested one is asked too:
-    the run holding it is one of that line's own, so the line needs a second.
+    The judged run's own writes follow its globbing, but for a loop's next pass. Each script `ENCLOSING` holds around
+    a nested one is asked too: the run holding it is one of that line's own, so the line needs a second.
     """
-    own = 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
+    own = 0 if loops(command) else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
     return staging_runs(command) > own or any(staging_runs(text) > 1 for text in ENCLOSING[:-1])
 
 
@@ -4065,7 +4074,7 @@ def _write_offence(command, starts):
         extra += len(directories) - 1
         if len(directories) > MAX_STANDINGS or extra > MAX_EXTRA_JUDGEMENTS:
             return TOO_MANY_STANDINGS
-        JUDGED_STAGES = run_stages(words)
+        JUDGED_STAGES = run_stages(words, written)
         for cwd in directories:
             for text in written:
                 match = WRITING_REDIRECTION.match(text)
