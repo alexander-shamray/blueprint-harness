@@ -3073,9 +3073,10 @@ DIRECTORY_WRAPPERS = frozenset({"builtin", "command"})
 
 # A glob is listed, and a copied tree read, when the hook runs, before any of the line does, so a run that writes
 # files no check reads by name can fill that directory first: a `git clone`, a `tar x`, an `unzip` or a script. A run
-# led by one of these writes none (a redirection's target is read by name), and neither does a loop's head or end.
-QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | {
-    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
+# led by one of these writes none, and neither does a loop's head or end: a redirection's target and what a writing
+# verb lands are read by name, so on a line with no other writer they never land a version file unread.
+QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | (
+    set(WRITING_VERBS) - {"perl", "sed"}) | {"mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
 QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
@@ -3083,9 +3084,8 @@ STAGING_COUNTS = {}
 
 
 def staging_runs(command):
-    """How many runs of `command` may write files no check reads by name, or write through a glob: each not
-    `QUIET_COMMANDS`-led or redirected into a glob, and a substitution, which runs before the words around it are
-    globbed, as one more."""
+    """How many runs of `command` may write files no check reads by name: each not `QUIET_COMMANDS`-led, and a
+    substitution, which runs before the words around it are globbed, as one more."""
     if command not in STAGING_COUNTS:
         count = int(any(mark in command for mark in ("$(", "`", "<(", ">(")))
         for item in raw_runs(performed_text(command)):
@@ -3093,18 +3093,18 @@ def staging_runs(command):
                 continue
             literals = [target_literal(word) or "" for word in item[0]]
             lead = program_name(leading_command(literals)) if literals else ""
-            count += bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS or any(
-                mark in text for text in item[1] for mark in "*?[")
+            count += bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS
         STAGING_COUNTS[command] = count
     return STAGING_COUNTS[command]
 
 
 def line_staged(command):
-    """Whether another run on the line `command` belongs to may fill a directory before one of its runs reads it.
+    """Whether a run on the line `command` belongs to may fill a directory before one of its runs reads it.
 
-    The event's whole command is asked too, since a script nested in one run is judged as `command` alone.
+    The event's whole command is asked too, since a script nested in one run is judged as `command` alone; that run
+    is one of its own, so the line around it needs a second.
     """
-    return any(staging_runs(text) > 1 for text in (command, EVENT_COMMAND) if text)
+    return staging_runs(command) > 0 or bool(EVENT_COMMAND) and staging_runs(EVENT_COMMAND) > 1
 
 
 def lands_trees(verb, words):
