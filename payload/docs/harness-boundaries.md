@@ -2652,26 +2652,36 @@ asked of the `MISE_ENV` forms' shape too, so `mise.d*` and `mise.dev.t?ml` are
 refused, as is `?ise.dev.toml`, since for that shape only a leading `*` goes
 unasked; a comma brace is expanded once over the whole path, before it is
 split, a copied source's included, so a brace spanning a `/` is asked word by
-word; one left whole, past 64 words or around a brace of its own as
-`{a/{x},b}` is, is refused as possibly any name, and a sequence brace such as
-`{n..p}` is read as any run, in a `mise` directory's name as in a file's
-(#756). A directory that a copy, a move or a link
+word, a range and a brace nested in one as bash expands them (#761); one
+left whole, past 64 words or a range of mixed or non-ASCII ends, is refused
+as possibly any name, and a sequence brace such as `{n..p}` is read as any
+run, in a `mise` directory's name as in a file's (#756). A directory that a copy, a move or a link
 lands is read for those names below it, as they land under the destination:
 inside a directory under its own name, and as the destination itself for a
 rename, a `.` or a `-T`, with a symbolic link's relative source read from the
-link's directory unless `-r` reads it from the working one. A glob or a comma
-brace in the source is expanded as bash expands it, and one command's trees
-are read to 20,000 entries between them (#748). Both are read when the hook
-runs, before any of the line does, so a glob or a tree is not read at all
-where another run on the same line, a substitution or the line around a
-nested script included, may fill its directory first: one led by anything but
-a reader, a printer, a directory change, `mkdir` or a test, or redirected into
-a file. A copy counts, since a `config.toml` that is no version file where it
-lands is one once a glob copies it under `mise/`. `git clone <repo>
-/tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and `mv a b && mv
-c d` are refused, and are admitted as two commands; a removal lands nothing
-and is still listed, and a run's own writes follow its globbing, so `sed -i`
-alone is read as before, but for a loop's next pass (#768).
+link's directory unless `-r` reads it from the working one. A glob, a comma
+brace or a range of integers or letters in the source, one nested in another
+included, is expanded as bash expands it, to 64 distinct words, each word's
+literal name read as well since bash passes an unmatched glob as it stands,
+and a source quoted whole, holding no other quote, backslash, `$` or
+backtick, read as the one name it is; any other source with a brace beside a
+quote or backslash is refused, since bash may not expand it, and one
+command's trees are read to 20,000 entries between them (#748). A source the
+guard cannot expand as bash does — a range of mixed or non-ASCII ends or more
+than 64 words — names no directory it can read, so the copy, move or link is
+refused, a file's included, and the source is named outright (#761); a
+POSIX class in it is read as any character, as a written name's is. Both are
+read when the hook runs, before any of the line does, so a glob or a tree is
+not read at all where another run on the same line, a substitution or the
+line around a nested script included, may fill its directory first: one led
+by anything but a reader, a printer, a directory change, `mkdir` or a test, or
+redirected into a file. A copy counts, since a `config.toml` that is no
+version file where it lands is one once a glob copies it under `mise/`. `git
+clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
+`mv a b && mv c d` are refused, and are admitted as two commands; a removal
+lands nothing and is still listed, and a run's own writes follow its
+globbing, so `sed -i` alone is read as before, but for a loop's next pass
+(#768).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever below the
@@ -2679,13 +2689,12 @@ home a redirect moved them, the first holding PowerShell's two trees and the
 second whole, and each install PEP 514 registers below the home, in the user's
 hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
-20,000 entries, a range in a copied source, a `..` path component inside a
-comma brace, which the path's normalising folds before the brace is expanded,
-a file that a background job from an earlier command fills while this one is
-judged, a Documents or Startup folder
-redirected outside the home, an install outside it or one the launcher reaches
-by no `PATH` entry, no name here and no registered key, and what runs at
-sign-in from the registry or a scheduled task rather than a file, are this
+20,000 entries, a `..` path component inside a comma brace, which the path's
+normalising folds before the brace is expanded, a file that a background job
+from an earlier command fills while this one is judged, a Documents or Startup
+folder redirected outside the home, an install outside it or one the launcher
+reaches by no `PATH` entry, no name here and no registered key, and what runs
+at sign-in from the registry or a scheduled task rather than a file, are this
 rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
