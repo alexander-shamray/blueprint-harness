@@ -4074,12 +4074,15 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "ls stage && cp stage/* notes/", "echo x > notes/b.md && cp stage/* notes/",
                       "git clone r stage && cp stage/a.md notes/", "git clone r stage && rm -rf stage/*",
                       "bash -c 'cp stage/* notes/'", "for f in a b; do cp stage/* notes/; done",
-                      "if test -d stage; then cp -r stage notes/; fi", hook=hook)
+                      "if test -d stage; then cp -r stage notes/; fi",
+                      # A writing verb lands only what the guard reads by name, so two of them leave each read current.
+                      "mv a.txt b.txt && mv c.txt d.txt", "ln -s a b; ln -s c d", "cp -r stage notes/ && cp stage/* notes/",
+                      hook=hook)
         spec = importlib.util.spec_from_file_location("guard_git_argv", HOOK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.assertEqual(1, module.staging_runs("for f in a; do cp stage/* notes/; done"))
-        self.assertEqual(2, module.staging_runs("git clone r stage && cp stage/* notes/"))
+        self.assertEqual(0, module.staging_runs("for f in a; do cp stage/* notes/; done"))
+        self.assertEqual(1, module.staging_runs("git clone r stage && cp stage/* notes/"))
         self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
         self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
 
