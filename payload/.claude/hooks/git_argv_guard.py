@@ -711,9 +711,8 @@ def classes_as_any(word):
 def expanded_places(path, command=None):
     """The places absolute shell-spelled `path` names, as bash expands it: each comma brace's words, each glob's matches.
 
-    A glob is listed on disk, so a bare `*` is asked of each name it matches; an unmatched one adds no place, its
-    literal word the caller's to ask, and a share is not listed. Past `EXPANDED_NAMES` names it is `None`, and it is
-    `STAGED` where another run on `command`'s line may fill its directory before bash expands it.
+    A glob is listed on disk, so a bare `*` is asked of each name it matches; an unmatched one adds no place, and a
+    share is not listed. `None` past `EXPANDED_NAMES` names; `STAGED` where `line_staged(command)` holds.
     """
     if path is None or elsewhere(path):
         return []
