@@ -1339,8 +1339,8 @@ is consulted at all. Measured, not read — the docs do not say so, and a
 
 **The hook is a launcher, and the judging is in `git_argv_guard.py` beside
 it** (#769). A script Python runs is compiled on every run and a module it
-imports is compiled once, its bytecode kept under `.claude/hooks/__pycache__/`,
-so importing the body took the compile of its 4300 lines out of every Bash
+imports is compiled once, its bytecode kept in a `__pycache__` directory
+beside it, so importing the body took the compile of its 4300 lines out of every Bash
 call: about 30 ms of 135, measured locally. The launcher clears the host's
 `PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` for that import, since the
 first would keep the bytecode outside every deny below and the second would
