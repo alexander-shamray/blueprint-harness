@@ -2651,13 +2651,13 @@ second whole, and each install PEP 514 registers below the home, in the user's
 hive and both of the machine's views, whole as a `PATH` directory is, since
 the `py` launcher picks among them when the guards' own fails. Trees past
 20,000 entries, a range in a copied source, a `..` path component inside a
-comma brace, which the path's normalising folds before the brace is expanded, a wildcard with
-no lead whose `mise.toml` the same command line stages, since the guard
-lists the disk before the line runs, a Documents or Startup folder redirected
-outside the home, an install outside it or one the launcher reaches by no
-`PATH` entry, no name here and no registered key, and what runs at sign-in
-from the registry or a scheduled task rather than a file, are this rule's
-residual. An
+comma brace, which the path's normalising folds before the brace is expanded,
+a wildcard with no lead whose `mise.toml` the same command line stages, since
+the guard lists the disk before the line runs, a Documents or Startup folder
+redirected outside the home, an install outside it or one the launcher reaches
+by no `PATH` entry, no name here and no registered key, and what runs at
+sign-in from the registry or a scheduled task rather than a file, are this
+rule's residual. An
 allow-list of roots is the stronger form and it was measured against what
 sessions write: it refuses sibling checkouts, `run-locally.md` and the task
 list, a false refusal under *The guards' threat model*. `~/.claude/CLAUDE.md`
