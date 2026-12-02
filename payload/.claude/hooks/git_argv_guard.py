@@ -3322,11 +3322,11 @@ def home_target(path, cwd, command, whole=False, removing=False):
     return moved_config(path, cwd, whole)
 
 
-def destination_offence(word, cwd, command, writer, whole=False, inside=None, removing=False):
+def destination_offence(word, cwd, command, writer, whole=False, inside=None, removing=False, landing=True):
     """The reason to refuse writing the file shell `word` names, or `None`.
 
     `inside` is the name a copy gives its source in the directory `word` names.
-    `removing` is `home_target`'s.
+    `removing` is `home_target`'s; `landing` is false for every removal, `rmdir`, `shred` and `find -delete` too.
     """
     path = written_path(word, cwd, command)
     if path is not None and inside is not None:
@@ -3355,7 +3355,7 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
         )
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
     # what an earlier run staged under its glob is not asked of it.
-    places = expanded_places(path, None if removing else command) if path is not None else []
+    places = expanded_places(path, command if landing else None) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
@@ -3684,7 +3684,7 @@ def find_offence(words, cwd, command):
                 position += 1
     for start in starts if deleting else ():
         refusal = (removal_offence(start, cwd, command, "`find -delete`")
-                   or destination_offence(start, cwd, command, "`find -delete`", True))
+                   or destination_offence(start, cwd, command, "`find -delete`", True, landing=False))
         if refusal is not None:
             return refusal
     for word in files:
@@ -3714,7 +3714,7 @@ def verb_offence(verb, operands, cwd, command, writer):
                 return refusal
         for name in names:
             refusal = destination_offence(word, cwd, command, writer, verb in TREE_VERBS, name,
-                                          verb in ("rm", "unlink"))
+                                          verb in ("rm", "unlink"), verb not in ("rm", "rmdir", "shred", "unlink"))
             if refusal is not None:
                 return refusal
     return None
