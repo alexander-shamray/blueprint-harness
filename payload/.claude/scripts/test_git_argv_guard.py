@@ -4126,6 +4126,61 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       # Under `-T` the source's own name does not land; a link from the cwd's spelling dangles.
                       "cp -rT staging/project/mise notes/other", "ln -s staging/held notes/z", hook=hook)
 
+    def test_a_source_the_guard_cannot_expand_is_refused(self):
+        # A range of mixed or non-ASCII ends and a word past `BRACE_ALTERNATIVES` name no directory `glob` finds, so
+        # each would land `staging/held`'s version file unread (#761): refused, as a name is not known.
+        os.makedirs(os.path.join(self.root, "staging", "held"))
+        os.makedirs(os.path.join(self.root, "staging", "clean"))
+        with open(os.path.join(self.root, "staging", "held", ".python-version"), "w", encoding="utf-8") as handle:
+            handle.write("3.9\n")
+        hook = self.hook_denying()
+        many = ",".join(f"x{index}" for index in range(70))
+        for command in (f"cp -r staging/{{{many},held}} notes", "cp -r staging/held{0..99} notes",
+                        "cp -r staging/{a..1}held notes", "cp -r staging/held{١..٣} notes"):
+            with self.subTest(command=command):
+                self.assertIn("cannot expand", self.assertRefused(command, hook=hook))
+        # A move also removes its source, whose range left whole may be any name, so the write check refuses it first.
+        self.assertIn("a version file or mise config", self.assertRefused("mv staging/held{0..99} notes/y", hook=hook))
+        # A comma brace inside a comma brace and a range, nested or not, are expanded, so each reaches the tree or
+        # misses it as bash would; a POSIX class is read as `classes_as_any` reads it, whatever it holds.
+        for command in ("cp -r staging/[[:alpha:]]eld notes", "cp -r staging/h[[=e=]]ld notes",
+                        "cp -r staging/[[.].]h]eld notes", "cp -r staging/[[.[.]h]eld notes",
+                        "ln -s ../staging/[[:alpha:]]eld notes/",
+                        "cp -r staging/{x,{held,y}} notes", "cp -r staging/{a..z}eld notes",
+                        "cp -r staging/{{a,b},held} notes", "cp -r staging/{x,{a..c}{1,2},held} notes",
+                        # A `}` before any comma at its brace's level is text, as bash reads it.
+                        "cp -r staging/{a}b,held} notes",
+                        "cp -r staging/h{e..e}ld notes", "cp -r staging/{h{e..e}ld,x} notes",
+                        "mv staging/{g..i}eld notes/y", "ln -s ../staging/{a..z}eld notes/"):
+            with self.subTest(command=command):
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
+        self.admitted("cp -r staging/{x,{clean,y}} notes", "cp -r staging/{clean} notes",
+                      "cp -r staging/{a..c}lean notes", "cp staging/clean/notes{1..10}.md notes", hook=hook)
+        # An outer brace is cut at its own commas first, as bash cuts it, so the count is of the words bash makes, and
+        # a plain brace inside one is text: `{x,{held}}` names `x` and `{held}`.
+        self.admitted("cp -r staging/{x,{1..40}} notes", "cp -r staging/{{a,b},{1..40}} notes",
+                      "cp -r staging/{{1..30},{a..z}} notes", "cp -r staging/{x,{held}} notes", hook=hook)
+        # A quoted brace or glob is passed as it stands, so a directory of that literal name is read as well.
+        for name, command in (("{a..c}", "cp -r 'staging/{a..c}' notes"), ("h[eld]", "cp -r 'staging/h[eld]' notes")):
+            os.makedirs(os.path.join(self.root, "staging", name))
+            with open(os.path.join(self.root, "staging", name, ".python-version"), "w", encoding="utf-8") as handle:
+                handle.write("3.9\n")
+            with self.subTest(command=command):
+                self.assertIn("from the directory", self.assertRefused(command, hook=hook))
+        # So is an unmatched glob a brace makes; and a brace beside a quote not around the whole word may not expand.
+        self.assertIn("from the directory", self.assertRefused("cp -r staging/{x,h[eld]} notes", hook=hook))
+        # The quoted `}` is refused first by the tokeniser's brace reading; the escaped `{` reaches this check.
+        self.assertRefused("cp -r staging/{x,he\"}\"ld} notes", hook=hook)
+        for command in ("cp -r staging/{x,h\\{eld} notes", "cp -r staging/{x,\"held\"} notes",
+                        "cp -r 'staging/'{x,held} notes"):
+            with self.subTest(command=command):
+                self.assertIn("cannot expand", self.assertRefused(command, hook=hook))
+        # A `..` straight before a `}` closes nothing, as bash reads it: `{a..}b,held}` is `a..}b` and `held`.
+        self.assertIn("from the directory", self.assertRefused("cp -r staging/{a..}b,held} notes", hook=hook))
+        # A bracket expression that merely holds a `.` or a `:` is `glob`'s own, not a class, two in a word included.
+        self.admitted("cp -r staging/[.]clean notes", "cp -r staging/c[.l]ean notes", "mv staging/*[.:]md notes/",
+                      "cp -r staging/[.]clean/[.]x notes", "cp -r staging/[.]a.] notes", hook=hook)
+
     def test_a_tree_past_the_bound_is_admitted_unread(self):
         # One count of `SOURCE_TREE_ENTRIES` for every tree a command lands, so its hook call stays bounded.
         spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
@@ -4150,6 +4205,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertEqual(["a", "b"], module.brace_alternatives("{a,b}"))
         self.assertEqual(["xa1", "xa2", "xb1", "xb2"], sorted(module.brace_alternatives("x{a,b}{1,2}")))
         self.assertLessEqual(len(module.brace_alternatives("{a,b}" * 8)), module.BRACE_ALTERNATIVES)
+        # A range is expanded as bash 5's `echo` prints it, and one past the count is left whole before it is made.
+        for word, words in (("{a..e..2}", ["a", "c", "e"]), ("{5..1..2}", ["5", "3", "1"]),
+                            ("{01..03}", ["01", "02", "03"]), ("{0..0}", ["0"]), ("{a..1}", ["{a..1}"]),
+                            ("x{1..1000000000000}", ["x{1..1000000000000}"])):
+            with self.subTest(word=word):
+                self.assertEqual(words, module.brace_alternatives(word))
 
     def test_a_glob_past_the_bound_is_refused_unread(self):
         # A glob asked for a selector's name is listed to `EXPANDED_NAMES`; past it the write is refused, not admitted.
