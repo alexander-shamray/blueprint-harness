@@ -11,9 +11,6 @@
       "Edit(./AGENTS.md)",
       "Edit(.github/**)",
       "Edit(./.github/**)",
-      "Edit(package.json)",
-      "Edit(./package.json)",
-      "Edit(**/package.json)",
       "Edit(.npmrc)",
       "Edit(./.npmrc)",
       "Edit(**/.npmrc)",
@@ -54,5 +51,8 @@
   ],
   "exclude": [
     ".github/output-gate/**"
+  ],
+  "manifests": [
+    "package.json"
   ]
 }
