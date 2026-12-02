@@ -26,6 +26,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Output deny and shell-expansion residuals | The --output entry closed by the hook, expansion readings, locale quotes, process substitution, crashes and pipes. |
 | Agent-type and push entries | Agent-type deny enumeration and the inverted push check. |
 | The edit-target guard | The symbolic-link premise and guard-edit-target.py refusing spelling mismatches. |
+| Dependency manifests | The content rule that admits a dependency change to package.json or Directory.Packages.props and refuses the rest, the target's list, the shell refusal and the residuals. |
 | Edit guard path resolution | Link anchors, case folding, checkout-root anchors, UNC and device prefixes, and short-name aliases. |
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
@@ -2563,10 +2564,11 @@ and its gate stays green.
 **That guard holds no copy of any deny list, and refusing to write one is
 the whole of why it is safe to run on every write this repository makes.**
 A path deny is *correct* when the spelling is true of the file, so inside a
-checkout the session stands in, the home's own names and a build's names above
-another checkout aside, the hook judges only the disagreement and leaves every
-list — `.claude/settings.json`'s and both commands' frontmatter — to say what
-may be edited; where no rule reaches it reads that list rather than copying it,
+checkout the session stands in, the home's own names, a build's names above
+another checkout and a target's dependency manifests (*Dependency manifests*)
+aside, the hook judges only the disagreement and leaves every list —
+`.claude/settings.json`'s and both commands' frontmatter — to say what may be
+edited; where no rule reaches it reads that list rather than copying it,
 as the next paragraph says. Nothing here goes stale as those change, and the PR
 that lifts a deny to edit a helper is not refused by the guard on its way past.
 A test pins that control: a denied tree spelled as itself is **admitted** here.
@@ -2754,6 +2756,64 @@ to `MEMORY.md`; the refusal names the editing tool, which does the same. 3 were
 so `rm` and `unlink` of a file named below a project's `memory/` are admitted. A
 `mv` stays refused, as the 1 typed was, since the same verb plants a file, and
 so does a glob there, or a removal of the directory or anything wider.
+
+## Dependency manifests
+
+**A target's dependency manifests are guarded by what a change does, not by
+their path** (#764). An outright `Edit` deny on `package.json` or
+`Directory.Packages.props` sent every version bump, `overrides` entry and
+Dependabot repair to the owner, while the inputs left writable carried the same
+power: a spec file Vitest runs in Node, `eslint.config.js`, a lock whose
+`resolved` names any tarball, and in admin any `.csproj`, which may hold a
+`<Target>` of its own. Install scripts are off by the tracked `.npmrc`, which
+stays denied. What the deny held alone was the `scripts` block, the names a
+check script runs, and the MSBuild around the package versions; those are what
+the guard still refuses.
+
+**The list is the target's.** `.harness/config.json` names the manifests under
+`manifests`, by file name, folded, at any depth of the checkout that holds the
+config; a target with no such key has none. Each name must be one a rule below
+parses, `package.json` or `Directory.Packages.props`: `harness_sync.config` and
+the drift gate refuse any other, and `test_target_configs.py` holds the guards'
+lists to theirs. The config sits under `.harness/`, which is Edit-denied, so a
+session cannot shorten its own list. Admin names its `package.json` as well,
+which no deny held, though its check script runs that file's `scripts`.
+
+**The edit guard reads the file as the call leaves it.** For an `Edit`,
+`MultiEdit` or `Write` of a named manifest, `guard-edit-target.py` reads the
+file, applies the call's edits in order, line endings folded, and parses both
+sides:
+
+- `package.json`: the two objects must be equal once `dependencies`,
+  `devDependencies`, `optionalDependencies`, `peerDependencies`,
+  `peerDependenciesMeta` and `overrides` are removed. Values are compared as
+  JSON text, so `true` and `1` differ. A refusal names each key that changed.
+- `Directory.Packages.props`: the two documents must be equal, canonically and
+  without comments or whitespace, once every `PackageVersion` and
+  `GlobalPackageReference` element is removed, with an `ItemGroup` that held
+  only those and carries no attribute. A DTD on either side is refused before
+  parsing, so no entity expands. A refusal names each element whose count
+  changed.
+
+**Whatever cannot be worked out refuses**: a side that does not parse, an
+`old_string` that is not in the file or is empty, a manifest that does not
+exist yet, a `NotebookEdit`, and a config that cannot be read, which refuses
+only a target named like a manifest.
+
+**A shell write to a named manifest is refused** by `git_argv_guard.py`, which
+owns the list's reading (`manifest_names`, `manifest_name`) as it owns the
+denies: a redirect, `sed -i`, `perl -i`, `cp`, `mv`, `tee`, `touch`, `rm`, and
+a glob that lists one, since a shell write cannot be read as the edit guard
+reads a call. The Edit deny used to give that refusal through `denied_path`,
+and dropping the deny would have taken it away.
+
+**Residuals.** `npm pkg set`, `npm install <pkg>` and `dotnet add package`
+write a manifest and are ungranted, so they are the auto classifier's to
+judge. A new dependency is admitted: whether it should be added is the
+reviewer's question, and the lock's checks in CI (`audit`, `lockfile-check`).
+A version attribute in the props file may name a property, and an MSBuild
+property function in one is read at evaluation; it can do no more than a
+project file, which is writable.
 
 ## Edit guard path resolution
 

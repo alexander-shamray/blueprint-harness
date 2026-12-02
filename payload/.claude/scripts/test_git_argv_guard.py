@@ -3928,6 +3928,30 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       f"ls > {self.spelled('artifacts', 'dispatched')}/x", cwd=worktree, env=dispatched)
         self.admitted(*writes[:4], cwd=worktree)
 
+    def test_a_dependency_manifest_takes_no_shell_write(self):
+        # The edit guard admits a dependency change only once it has read the file the change leaves; a shell write
+        # it never sees, so a manifest the checkout's `.harness/config.json` names takes none, wherever it sits.
+        os.makedirs(os.path.join(self.root, ".harness"))
+        config = os.path.join(self.root, ".harness", "config.json")
+        with open(config, "w", encoding="utf-8") as handle:
+            json.dump({"repo": "o/r", "task_list": "t", "manifests": ["package.json", "Directory.Packages.props"]},
+                      handle)
+        for name in ("package.json", os.path.join("notes", "package.json"), "Directory.Packages.props"):
+            with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
+                handle.write("{}\n")
+        writes = ("echo x > package.json", "echo x >> notes/package.json", "sed -i s/a/b/ package.json",
+                  "cp /tmp/a package.json", "mv /tmp/a notes/package.json", "echo x | tee Directory.Packages.props",
+                  "echo x > DIRECTORY.PACKAGES.PROPS", "echo x > pack*.json", "echo x > 'package.json.'",
+                  "rm package.json", "perl -pi -e s/a/b/ package.json")
+        for command in writes:
+            with self.subTest(command=command):
+                self.assertIn("a dependency manifest", self.assertRefused(command))
+        self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md")
+        # The control: the same writes, in a checkout whose config names no manifest.
+        with open(config, "w", encoding="utf-8") as handle:
+            json.dump({"repo": "o/r", "task_list": "t"}, handle)
+        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props")
+
     def test_a_build_loads_nothing_written_above_the_checkout(self):
         # The .NET SDK and NuGet read these names from every directory above a project.
         writes = ("echo x > ../Directory.Build.targets", "ls > ../NuGet.Config", "ls >> ../nuget.config",
