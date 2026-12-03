@@ -22,6 +22,8 @@ from review_helpers import BASH, SCRIPTS, SETTINGS, setUpModule  # noqa: F401 - 
 
 GUARD = re.compile(r"guard-[A-Za-z0-9-]+\.py")
 LAUNCHER_PATH = "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"
+# What the guards load from beside themselves: the git guard's body and the path grammar.
+BODIES = ("git_argv_guard.py", "path_grammar.py")
 
 
 def bash_event(command):
@@ -108,7 +110,7 @@ class ALauncherCheckout:
         for path in self.source.glob("run-guard.*"):
             shutil.copy2(path, self.hooks / path.name)
         if guards:
-            for path in [*self.source.glob("guard-*.py"), self.source / "path_grammar.py"]:
+            for path in [*self.source.glob("guard-*.py"), *(self.source / name for name in BODIES)]:
                 shutil.copy2(path, self.hooks / path.name)
         self.launcher = self.hooks / "run-guard.sh"
         self.cache = self.root / ".claude" / "cache"
@@ -251,7 +253,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.addCleanup(shutil.rmtree, str(parent), ignore_errors=True)
         hooks = parent / "O'Brien" / ".claude" / "hooks"
         hooks.mkdir(parents=True)
-        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", "path_grammar.py"):
+        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", "git_argv_guard.py", "path_grammar.py"):
             shutil.copy2(self.LAUNCHER.parent / name, hooks / name)
         event = json.dumps(REFUSES[0][1])
         for shell in sorted({BASH, shutil.which("sh")} - {None}):
@@ -380,7 +382,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.addCleanup(shutil.rmtree, str(root), ignore_errors=True)
         hooks = root / "checkout" / ".claude" / "hooks"
         hooks.mkdir(parents=True)
-        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", "path_grammar.py"):
+        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", "git_argv_guard.py", "path_grammar.py"):
             shutil.copy2(self.LAUNCHER.parent / name, hooks / name)
         canary = root / "canary"
         env = {name: value for name, value in os.environ.items() if name != "PYTHONNOUSERSITE"}
@@ -918,10 +920,10 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
 
     # Every guard the closed set admits, the guards that load a sibling by path last, since they leave its bytecode.
     EVENTS = (
-        ("guard-git-argv.py", bash_event("ls")),
-        ("guard-git-argv.py", bash_event("git push --force origin main")),
         ("guard-sed-crlf.py", bash_event("sed -i s/a/b/ notes.txt")),
         ("guard-sed-crlf.py", "not json"),
+        ("guard-git-argv.py", bash_event("ls")),
+        ("guard-git-argv.py", bash_event("git push --force origin main")),
         ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {}}),
         ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {"file_path": "notes.txt"}}),
         ("guard-index-argv.py", bash_event("cbx search cart")),
@@ -929,8 +931,9 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         ("guard-helper-argv.py", bash_event('gh pr create --title "$(id)"')),
         ("guard-helper-argv.py", "not json"),
     )
-    SIBLING_LOADERS = ("guard-edit-target.py", "guard-index-argv.py", "guard-helper-argv.py")
-    LOADED_BY_A_SIBLING = ("guard-git-argv.", "guard-index-argv.")
+    # `guard-git-argv.py` among them: it imports its body, so that body's bytecode is kept.
+    SIBLING_LOADERS = ("guard-git-argv.py", "guard-edit-target.py", "guard-index-argv.py", "guard-helper-argv.py")
+    LOADED_BY_A_SIBLING = ("git_argv_guard.", "guard-index-argv.")
 
     def both(self, box, guard="guard-git-argv.py", event="{}"):
         """One probed call and one remembered call, with their log lines."""
