@@ -712,9 +712,10 @@ target*)
      ```
 
      Owed work: `done owed --branch <b>`. Exit 2 is reported, not a stop,
-     and never routed round by hand: a `back` refused for want of a saved
-     row is the owner's to place (why: docs/commands/ship.md, *Step 6: the
-     teardown*).
+     and never routed round by hand; a row `tasks start` saved no line for
+     goes where its labels put it, and one `back` says waits unplaced is
+     named in the report for regrouping (why: docs/commands/ship.md, *Step
+     6: the teardown*).
    - Under `--dispatched`, skip this write, and only lines 1 and 8 run: no
      `ExitWorktree`, no `git-worktree-remove.sh`, no switch, pull,
      containment read or branch drop; `/dispatch` does those once it has

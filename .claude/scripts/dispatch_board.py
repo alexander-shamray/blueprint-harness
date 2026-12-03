@@ -770,17 +770,29 @@ def finish_issue(text, number, branch=None):
     return _checked(delete_in_progress(text, {_a_day_row(held).key}))
 
 
-def return_issue(text, number, saved):
+def return_issue(text, number, saved, issue=None, cells=None, owned=frozenset()):
     """The list with `#number` back where `start` took it from, `saved` being that Remaining line; None when it is
-    not in progress. With no saved line, a row written by hand or started with --what, it is refused: an open issue
-    goes back to its wave, and nothing here knows the wave or the cells."""
+    not in progress. With no saved line, a row written by hand or started with --what, the row goes where `settle`
+    adds the live `issue`'s, keeping its text: in the caller's wave and group, or unplaced when it names none."""
     held = _in_progress_row(parse_tasks(text), f"#{number}")
     if held is None:
         return None
     key = _a_day_row(held).key
-    if saved is None:
-        raise Refusal(f"{key} has no Remaining line saved by tasks start, so its wave is unknown; it stays In progress")
+    cells = _caller_cells(cells)
     lines = _lines(text)
+    if saved is None:
+        if issue is None:
+            raise Refusal(f"{key} has no Remaining line saved by tasks start and is not an issue in this repository; "
+                          "it stays In progress")
+        target = where(issue)
+        if target is None:
+            raise Refusal(f"{key} is closed; tasks done {number} ends its row")
+        _remove(lines, "In progress", {key})
+        _insert(lines, target, _cells_for(target, issue, parse_tasks("\n".join(lines)), cells, held, owned))
+        return _checked("\n".join(lines), text)
+    if cells:
+        raise Refusal(f"{key}'s row goes back as tasks start saved it; --{', --'.join(sorted(cells))} is for a row "
+                      "with no saved line")
     _remove(lines, "In progress", {key})
     row = _row("Remaining", saved)
     if row.key != key:
@@ -1200,8 +1212,8 @@ def _day_command(args, issues_source, merged_source, owned_source):
             try:
                 _write(saved, took[0])
             except Refusal as error:
-                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will refuse "
-                              f"it: {error}") from None
+                raise Refusal(f"started #{number}, but its Remaining row was not kept, so tasks back will place it "
+                              f"from the live issue and its cells are lost: {error}") from None
         print(f"started #{number}" if wrote else f"#{number} is already in progress on {args.branch}; nothing written")
         return
     if args.action == "state":
@@ -1212,10 +1224,21 @@ def _day_command(args, issues_source, merged_source, owned_source):
         wrote = _swap(path, lambda text: finish_issue(text, number))
     else:
         line = _read_or_refuse(saved).rstrip("\r\n") if saved.is_file() else None
-        wrote = _swap(path, lambda text: return_issue(text, number, line))
+        # With no saved line the row is placed from the live issue, as `tasks place` would place it.
+        issue, owned = (None, frozenset()) if line is not None else (issues_source().get(number), owned_source())
+        cells = _cells_given(args)
+        wrote = _swap(path, lambda text: return_issue(text, number, line, issue, cells, owned))
     if wrote or args.action == "done":
         with contextlib.suppress(FileNotFoundError):
             saved.unlink()
+    if wrote and args.action == "back" and line is None:
+        # No saved line: say where the row landed, so a row left unplaced is named for regrouping.
+        row = next((r for r in _rows(parse_tasks(_read_or_refuse(path))) if r.key == f"#{number}"), None)
+        if row is not None:
+            waits = ("; it waits unplaced until a session regroups it"
+                     if row.section == "Remaining" and UNPLACED in row.cells[DEPENDS] else "")
+            print(f"back #{number}: no saved line, placed in {row.section} as {row.group or '—'}{waits}")
+            return
     print(f"{args.action} #{number}" if wrote else f"#{number} has no In progress row; nothing written")
 
 
@@ -1742,6 +1765,11 @@ def _cell_options(command):
         command.add_argument(f"--{name}")
 
 
+def _cells_given(args):
+    """The cells `tasks place` or `tasks back` was given, whose --wave and --group sit beside a positional group."""
+    return {name: getattr(args, f"{name}_cell" if name in ("wave", "group") else name, None) for name in CALLER_CELLS}
+
+
 def _run_less_place(args):
     """`tasks place <n>` with no run is a filing; with a run, `<wave> <group> <n>` as /dispatch step 2 gives it."""
     if args.run is None:
@@ -1751,8 +1779,7 @@ def _run_less_place(args):
         return
     if len(args.spec) != 3 or not re.fullmatch(r"\d+", args.spec[0]) or not re.fullmatch(r"\d+", args.spec[2]):
         raise Refusal("tasks place --run takes <wave> <group> <issue>")
-    given = [name for name in CALLER_CELLS if getattr(args, name if name not in ("wave", "group") else
-                                                          f"{name}_cell", None) is not None]
+    given = [name for name, value in _cells_given(args).items() if value is not None]
     if given:
         raise Refusal(f"tasks place --run reads its cells from place-<n>.json, not --{', --'.join(given)}")
     args.wave, args.group, args.issue = int(args.spec[0]), args.spec[1], int(args.spec[2])
@@ -1794,10 +1821,11 @@ def _parser():
             s.add_argument("--from", dest="source", required=True)
         elif action == "place":
             s.add_argument("spec", nargs="+")
-            for name in CALLER_CELLS:
-                s.add_argument(f"--{name}", dest=f"{name}_cell" if name in ("wave", "group") else name)
         else:
             s.add_argument("group")
+        if action in ("place", "back"):
+            for name in CALLER_CELLS:
+                s.add_argument(f"--{name}", dest=f"{name}_cell" if name in ("wave", "group") else name)
         if action in ("move", "done"):
             s.add_argument("--branch")
         if action == "move":
@@ -1826,6 +1854,10 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     try:
         if args.command == "tasks" and args.action == "place":
             _run_less_place(args)
+        if args.command == "tasks" and args.action == "back" and args.run is not None:
+            given = [name for name, value in _cells_given(args).items() if value is not None]
+            if given:
+                raise Refusal(f"tasks back --run returns the rows its run saved, not --{', --'.join(given)}")
         # A group names files under the run, so only a group letter and number, or a sync's, may reach a path.
         known = ROW_GROUP if args.command == "tasks" else GROUP_ID
         if getattr(args, "group", None) is not None and not re.fullmatch(known.pattern, args.group):
