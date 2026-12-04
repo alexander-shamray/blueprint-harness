@@ -307,6 +307,13 @@ class Tools:
     def issues(self) -> list[dict]:
         return self._read("gh-issue-list.sh")
 
+    def owned(self) -> frozenset:
+        """The issues the repository's owner opened: only one of those holds a cause as an earlier repair's."""
+        try:
+            return board.owned_issues(self.root)
+        except Refusal as error:
+            raise Unread(str(error)) from None
+
     def _argv(self, argv):
         if argv[0] == "git":
             exe = board.path_which("git")
@@ -626,16 +633,21 @@ REPAIRED = "repaired: "
 LIMIT = "usage limit: resumes next night"
 UNCONFIRMED = "a repair's merge could not be confirmed in main"
 ISSUE_URL = re.compile(r"https://\S+/issues/([1-9]\d*)")
-# A cause is a pull request's title, which a package's name reaches: only these go on into a row or a prompt.
+# A cause is a pull request's title, which a package's name reaches, and a check's name is a workflow's: only
+# these characters go on into an issue, a row or a prompt, each of which an executor reads.
 UNSAFE = re.compile(r"[^\w .@/:+-]|-{2,}")
 ACTIVE = ("running", "waiting", "verify")
 
 
+def _plain(text):
+    return board.one_line(UNSAFE.sub(" ", text), 120)
+
+
 def causes(red: list[dict]) -> dict[str, list[dict]]:
-    """The red pull requests by `cause_of`, in the order the list gave them."""
+    """The red pull requests by `cause_of`, in plain characters, in the order the list gave them."""
     found = {}
     for pr in red:
-        found.setdefault(cause_of(pr["title"]), []).append(pr)
+        found.setdefault(_plain(cause_of(pr["title"])), []).append(pr)
     return found
 
 
@@ -653,7 +665,8 @@ def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
 
 def issue_text(cause: str, prs: list[dict]) -> str:
     """What `gh-issue-hand.sh` reads: the title, a blank line, each pull request, the task, and the route last."""
-    rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(failed_checks(pr))}" for pr in prs]
+    rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(_plain(name) for name in failed_checks(pr))}"
+            for pr in prs]
     return "\n".join([ISSUE_TITLE.format(cause=cause), "",
                       "Still red after one rerun of the failed jobs, with the same checks green on `main`:", "",
                       *rows, "", HOW, "",
@@ -670,10 +683,6 @@ def file_cause(cause: str, prs: list[dict], tools) -> int:
     if not url:
         raise Refusal("gh-issue-hand.sh printed no issue URL")
     return int(url.group(1))
-
-
-def _plain(cause):
-    return board.one_line(UNSAFE.sub(" ", cause), 120)
 
 
 def place_cells(cause: str) -> dict:
@@ -723,9 +732,9 @@ class Repairs:
     notes, is what keeps a cause from a second launch and what the report reads.
     """
 
-    def __init__(self, root, run, tools, tasks, pairs, closed=None, resume=()):
+    def __init__(self, root, run, tools, tasks, pairs, closed=None, resume=(), beside=None):
         self.root, self.run, self.tools, self.tasks = root, run, tools, str(tasks)
-        self.pairs, self.closed, self.earlier = pairs, closed, list(resume)
+        self.pairs, self.closed, self.earlier, self.beside = pairs, closed, list(resume), beside
         self.children, self.ended = [], None
         self.notes, self.saved, self.halted = {"repairs": {}}, (lambda: None), (lambda: False)
 
@@ -801,6 +810,14 @@ class Repairs:
         if isinstance(issues, Unread):
             return prs, ("report", f"not repaired: the issues could not be read: {issues}")
         state, number = cause_state(cause, issues)
+        if number is not None:
+            # A title is anyone's to type: a stranger's issue under it is reported, and is no earlier repair.
+            try:
+                if number not in self.tools.owned():
+                    return prs, ("report", f"not repaired: #{number} carries the cause's title and is not the "
+                                           "owner's")
+            except Unread as error:
+                return prs, ("report", f"not repaired: whether #{number} is the owner's could not be read: {error}")
         if state == "open":
             return prs, ("report", f"repair already attempted: #{number}")
         if state == "closed":
@@ -809,6 +826,10 @@ class Repairs:
             return prs, ("wait", ENDED)
         if len(self.children) >= self.pairs:
             return prs, ("wait", "waiting for a free executor")
+        # Asked again at each launch: a `/dispatch` run opened since the night began is the list's writer now.
+        self.closed = self.beside() if self.beside else None
+        if self.closed:
+            return prs, ("report", f"not repaired: {self.closed}")
         # Asked last, as it is the slow read; one it refuses has its own event, and is no part of the cause.
         owned = [pr for pr in prs if run_pass.may_write(pr, "red")]
         return owned, self.start(cause, owned) if owned else ("report", "")
@@ -1274,6 +1295,14 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     for stale in ("beside", "unknown", "ended", "repair_notes"):
         notes.pop(stale, None)
     tasks, closed = None, None
+
+    def beside():
+        """Why no repair may start, or None: a `/dispatch` run open here, or no way to tell."""
+        try:
+            name = dispatch_open(root, tasks)
+        except Refusal:
+            return "whether /dispatch is open here could not be read"
+        return f"/dispatch run {name} is open" if name else None
     if not problems:
         try:
             tasks = task_list(root)
@@ -1288,7 +1317,7 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     if not problems:
         # The dispatcher is the task list's one writer while its run is open, and a resumed repair writes it.
         earlier = [] if closed else unfinished_nights(root)
-        repair = Repairs(root, run, tools, tasks, args.pairs, closed, earlier)
+        repair = Repairs(root, run, tools, tasks, args.pairs, closed, earlier, beside)
         with Awake(kernel32):
             night_loop(root, run, tools, repair, args.until or cutoff_after(clock(), args.cutoff), clock, sleep)
     print(write_report(root, run, [] if problems else usage_lines(root, run, tools)), flush=True)
