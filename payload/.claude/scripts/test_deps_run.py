@@ -323,6 +323,18 @@ class TheChain(unittest.TestCase):
         code, printed = cli(["chain", "--cutoff", "late", "a"], run_child=lambda checkout, until: 0)
         self.assertEqual(2, code, printed)
 
+    def test_a_chain_hands_its_pairs_to_each_night(self):
+        until = NOW.replace(hour=6)
+        self.assertEqual(["--until", until.isoformat(), "--pairs", "3"], deps.night_argv(until, 3)[-4:])
+        handed = []
+        with mock.patch.object(deps, "_night_child", lambda checkout, end, pairs: handed.append(pairs) or 0):
+            code, printed = cli(["chain", "--pairs", "3", "a", "b"], clock=lambda: NOW, kernel32=FakeKernel32())
+        self.assertEqual((0, [3, 3]), (code, handed), printed)
+
+    def test_a_chain_s_pairs_outside_one_to_four_exit_2(self):
+        code, printed = cli(["chain", "--pairs", "5", "a"], run_child=lambda checkout, until: 0)
+        self.assertEqual(2, code, printed)
+
     def test_the_child_is_handed_the_end_as_a_moment_not_a_time_of_day(self):
         until = NOW.replace(hour=6)
         self.assertEqual(["night", "--until", until.isoformat()], deps.night_argv(until)[-3:])

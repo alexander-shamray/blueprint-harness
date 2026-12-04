@@ -539,13 +539,14 @@ def cutoff_after(start: datetime, cutoff: str) -> datetime:
     return end if end > start else end + timedelta(days=1)
 
 
-def night_argv(until: datetime) -> list[str]:
+def night_argv(until: datetime, pairs: int | None = None) -> list[str]:
     """A chained night's command line: its end as a moment, since a time of day read after it means tomorrow."""
-    return [sys.executable, ".claude/scripts/deps_run.py", "night", "--until", until.isoformat()]
+    limit = [] if pairs is None else ["--pairs", str(pairs)]
+    return [sys.executable, ".claude/scripts/deps_run.py", "night", "--until", until.isoformat(), *limit]
 
 
-def _night_child(checkout, until):
-    return subprocess.run(night_argv(until), cwd=checkout).returncode
+def _night_child(checkout, until, pairs=None):
+    return subprocess.run(night_argv(until, pairs), cwd=checkout).returncode
 
 
 def _command(root):
@@ -588,6 +589,7 @@ def _parser():
     night.add_argument("--until", type=_until)
     night.add_argument("--dry-run", action="store_true")
     chained = sub.add_parser("chain")
+    chained.add_argument("--pairs", type=_pairs)
     chained.add_argument("--cutoff", type=_cutoff, default="06:00")
     chained.add_argument("checkouts", nargs="+")
     return parser
@@ -653,7 +655,8 @@ def main(argv=None, run_command=None, clock=None, run_child=None, kernel32=None,
     args = _parser().parse_args(argv)
     if args.command == "chain":
         # One end for every night of the chain, worked out before the first: a night started after it ends at once.
-        until, child = cutoff_after((clock or runs.now)(), args.cutoff), run_child or _night_child
+        until = cutoff_after((clock or runs.now)(), args.cutoff)
+        child = run_child or (lambda checkout, end: _night_child(checkout, end, args.pairs))
         return chain(args.checkouts, lambda checkout: child(checkout, until), kernel32)
     try:
         return night(root, args, run_command or _command(root), clock or runs.now, tools or Tools(root),
