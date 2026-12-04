@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -457,6 +458,57 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
     return why
 
 
+# The report: every pull request the night listed, under the one heading its last event puts it.
+
+SECTIONS = ("Merged", "Repaired", "Still waiting", "Needs a human", "Usage")
+WAITING = ("wait", "rebase", "rerun")
+NO_USAGE = "no executor ran, so the night spent no model usage"
+
+
+def section_of(events_for_pr: list[dict]) -> str:
+    """The heading a pull request's last event puts it under; one with no event at all is still waiting."""
+    if not events_for_pr:
+        return "Still waiting"
+    last = events_for_pr[-1]
+    if last["outcome"] in ("merged", "repaired"):
+        return last["outcome"].capitalize()
+    return "Still waiting" if last["action"] in WAITING else "Needs a human"
+
+
+def _human_lines(notes):
+    lines = list(notes.get("problems") or [])
+    if notes.get("unknown"):
+        lines.append(notes["unknown"])
+    if notes.get("beside"):
+        lines.append(f"`/dispatch` run {notes['beside']} is open here: a red pull request is reported, not repaired")
+    unread = [event["outcome"] for event in notes["events"] if event["pr"] is None]
+    return lines + [f"a pass was not read: {why}" for why in dict.fromkeys(unread)]
+
+
+def write_report(root, run: str, usage_lines: list[str]) -> Path:
+    """Write the run's report.md, which is also what ends the run for `open_deps_run`."""
+    directory = runs.run_dir(root, run)
+    notes = runs.load_state(directory)["deps"]
+    found = {name: [] for name in SECTIONS}
+    found["Needs a human"] = _human_lines(notes)
+    found["Usage"] = list(usage_lines) or [NO_USAGE]
+    titles = dict(notes["seen"])
+    for event in notes["events"]:
+        if event["pr"] is not None:
+            titles.setdefault(str(event["pr"]), event["title"])
+    for number in sorted(titles, key=int):
+        events = [event for event in notes["events"] if event["pr"] == int(number)]
+        why = events[-1]["outcome"] if events else "listed, and nothing was done about it"
+        found[section_of(events)].append(f"#{number} {titles[number]}: {why}")
+    ended = f"on {notes['ended']}" if notes.get("ended") else "before its first pass"
+    text = [f"# Dependabot night {run}", "", f"Ended {ended}."]
+    for name in SECTIONS:
+        text += ["", f"## {name}", "", *(f"- {board.one_line(line)}" for line in found[name] or ["none"])]
+    path = directory / "report.md"
+    board._write(path, "\n".join(text) + "\n")
+    return path
+
+
 def cutoff_after(start: datetime, cutoff: str) -> datetime:
     """The next moment the clock reads `cutoff` after `start`: today, or tomorrow when today's has passed."""
     hour, minute = (int(part) for part in cutoff.split(":"))
@@ -501,20 +553,49 @@ def _parser():
     return parser
 
 
-def night(args, run_command, clock) -> int:
-    """Preflight, then this checkout's night: the one left unreported, or a new one."""
+def _dry_run(tools, problems) -> int:
+    """One pass that writes nothing, to GitHub or to disk: a line a pull request, and 3 if it could not read."""
+    for problem in problems:
+        print(f"preflight: {problem}", flush=True)
+    if problems:
+        return 3
+    state = {"deps": {"asked": [], "rerun": [], "seen": {}, "events": []}}
+    one_pass(state, tools, no_repair, True)
+    return 3 if state["deps"].get("unread") else 0
+
+
+def night(args, run_command, clock, tools, sleep, kernel32) -> int:
+    """Preflight, then this checkout's night, the one left unreported or a new one, and its report at every end."""
+    root = args.root
     problems = preflight(run_command)
-    if open_deps_run(args.root) is None:
-        start_night(args.root, args.pairs, clock())
+    if args.dry_run:
+        return _dry_run(tools, problems)
+    run = open_deps_run(root) or start_night(root, args.pairs, clock())
+    directory = runs.run_dir(root, run)
+    state = runs.load_state(directory)
+    notes = state["deps"]
+    if not problems:
+        try:
+            notes["beside"] = dispatch_open(root, task_list(root))
+        except Refusal as error:
+            notes["unknown"] = f"could not tell whether `/dispatch` is open here: {error}"
+    # A resumed run keeps the heads it asked about and starts its count of unread passes again.
+    notes.update(problems=problems, unread=0)
+    runs.save_state(directory, state)
+    if not problems:
+        with Awake(kernel32):
+            night_loop(root, run, tools, no_repair, cutoff_after(clock(), args.cutoff), clock, sleep)
+    print(write_report(root, run, []), flush=True)
     return 3 if problems else 0
 
 
-def main(argv=None, run_command=None, clock=None, run_child=None, kernel32=None) -> int:
+def main(argv=None, run_command=None, clock=None, run_child=None, kernel32=None, tools=None, sleep=None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "chain":
         return chain(args.checkouts, run_child or _night_child, kernel32)
     try:
-        return night(args, run_command or _command(args.root), clock or runs.now)
+        return night(args, run_command or _command(args.root), clock or runs.now, tools or Tools(args.root),
+                     sleep or time.sleep, kernel32)
     except Refusal as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
