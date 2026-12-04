@@ -38,7 +38,11 @@ made, so a killed night leaves what it did; a pass that finds what the
 last one found records it once. `report.md` puts each pull request the
 night listed under one of *Merged*, *Repaired*, *Still waiting* and *Needs
 a human*, and is what ends the run: a night that finds an earlier run with
-no report resumes it, with the heads it had already asked about.
+no report resumes it, with the heads it had already asked about. The
+state names the process that holds the run, and a night that finds that
+process alive refuses, exit 1, and resumes nothing: two writers of one
+state lose each other's events, and the second would ask again for every
+rebase the first had asked for.
 
 ## Green is settled green
 
