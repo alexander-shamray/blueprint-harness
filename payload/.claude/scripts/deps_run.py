@@ -167,6 +167,296 @@ def chain(checkouts: list[str], run_child, kernel32=None) -> int:
     return worst
 
 
+# The pass: one reading of every open pull request, and what each state is owed.
+
+PASS_SECONDS = 300
+UNREAD_PASSES = 3
+OID = re.compile(r"[0-9a-f]{40}")
+ROW_TEXTS = ("title", "headRefName", "mergeable", "mergeStateStatus")
+NOT_YET = "red: repair arrives in a later pull request"
+ENDED = "the night ended before this write"
+
+
+class Unread(Exception):
+    """A read of GitHub that did not arrive, or not as expected: nothing it would have shown is acted on."""
+
+
+def _last_line(text):
+    lines = [line for line in text.splitlines() if line.strip()]
+    return board.one_line(lines[-1], 200) if lines else ""
+
+
+def _checks_problem(checks):
+    if not isinstance(checks, list):
+        return "checks that are not a list"
+    for check in checks:
+        if not isinstance(check, dict) or not all(isinstance(check.get(key), str) for key in ("name", "state")):
+            return "a check that is not a name and a state"
+    return None
+
+
+def _row_problem(row):
+    if not isinstance(row, dict):
+        return "a row that is not an object"
+    if type(row.get("number")) is not int or row["number"] <= 0:
+        return "a row with no number"
+    if not all(isinstance(row.get(key), str) for key in ROW_TEXTS):
+        return f"#{row['number']} without its text fields"
+    if not isinstance(row.get("headRefOid"), str) or not OID.fullmatch(row["headRefOid"]):
+        return f"#{row['number']} with no head oid"
+    if type(row.get("isCrossRepository")) is not bool:
+        return f"#{row['number']} without its fork flag"
+    problem = _checks_problem(row.get("checks"))
+    return f"#{row['number']} with {problem}" if problem else None
+
+
+class Tools:
+    """Every read and write a night makes, each one fixed-field helper run from the checkout as its grant names it."""
+
+    def __init__(self, root):
+        self.root = root
+
+    def _run(self, script, *args):
+        try:
+            return board._child([board.git_bash(), f".claude/scripts/{script}", *args], self.root)
+        except Refusal as error:
+            return -1, "", str(error)
+
+    def _read(self, script):
+        code, out, err = self._run(script)
+        if code:
+            raise Unread(f"{script} exited {code}: {_last_line(err or out)}")
+        try:
+            rows = json.loads(out)
+        except ValueError:
+            raise Unread(f"{script} did not print JSON") from None
+        if not isinstance(rows, list):
+            raise Unread(f"{script} did not print a list")
+        return rows
+
+    def list_prs(self) -> list[dict]:
+        rows = self._read("pr-dependabot-list.sh")
+        for row in rows:
+            problem = _row_problem(row)
+            if problem:
+                raise Unread(f"pr-dependabot-list.sh printed {problem}")
+        return rows
+
+    def main_checks(self) -> dict[str, str]:
+        rows = self._read("pr-main-checks.sh")
+        problem = _checks_problem(rows)
+        if problem:
+            raise Unread(f"pr-main-checks.sh printed {problem}")
+        checks = {}
+        for row in rows:
+            # A name run twice on one commit is failed when either run is: that is the one a bump is excused by.
+            if checks.get(row["name"]) not in FAILED_STATES:
+                checks[row["name"]] = row["state"]
+        return checks
+
+    def main_red(self) -> list[str]:
+        try:
+            return board.main_red(self.root)
+        except Refusal as error:
+            raise Unread(str(error)) from None
+
+    def own(self, pr: int, oid: str) -> tuple[int, str]:
+        """(0, "") for a pull request wholly Dependabot's, (3, why) for a foreign one, (2, why) when it cannot say."""
+        code, _, err = self._run("dependabot-own-read.sh", str(pr), oid)
+        line = _last_line(err)
+        if code == 0:
+            return 0, ""
+        return (3 if code == 3 and line.startswith("foreign:") else 2), line
+
+    def _write(self, script, pr, oid):
+        code, out, err = self._run(script, str(pr), oid)
+        return code, _last_line(err or out) if code else ""
+
+    def merge(self, pr: int, oid: str) -> tuple[int, str]:
+        return self._write("gh-pr-merge-dependabot.sh", pr, oid)
+
+    def rebase(self, pr: int, oid: str) -> tuple[int, str]:
+        return self._write("gh-pr-dependabot-rebase.sh", pr, oid)
+
+    def rerun(self, pr: int, oid: str) -> tuple[int, str]:
+        return self._write("gh-pr-dependabot-rerun.sh", pr, oid)
+
+
+def no_repair(reds: list[dict]) -> list[tuple[dict, str]]:
+    """The repair of a night that has none yet: each red pull request, and the line its report carries."""
+    return [(pr, NOT_YET) for pr in reds]
+
+
+class _Pass:
+    """One pass's bookkeeping: the events it records, the heads it remembers, and whether it wrote anything."""
+
+    def __init__(self, state, tools, dry, halted, saved):
+        self.deps, self.tools, self.dry = state["deps"], tools, dry
+        self.halted, self.saved = halted or (lambda: False), saved or (lambda: None)
+        self.deps["pass"] = []
+        self.changed = False
+        self.red_lines = []
+        self.main = None
+
+    def record(self, pr, state, action, outcome):
+        number = pr["number"] if pr else None
+        title = board.one_line(pr["title"], 120) if pr else ""
+        self.deps["pass"].append(action)
+        if self.dry:
+            print(f"#{number} {state} -> {action}  {title}" if pr else f"unread: {outcome}", flush=True)
+            return
+        event = {"pr": number, "title": title, "oid": pr["headRefOid"] if pr else "", "state": state,
+                 "action": action, "outcome": outcome}
+        earlier = [e for e in self.deps["events"] if e["pr"] == number]
+        # A pass that finds what the last one found says it once, or a night of waiting is a report of waits.
+        if earlier and earlier[-1] == event:
+            return
+        self.deps["events"].append(event)
+        self.saved()
+
+    def listed(self):
+        prs = self.tools.list_prs()
+        for pr in prs:
+            self.deps["seen"].setdefault(str(pr["number"]), board.one_line(pr["title"], 120))
+        return prs
+
+    def state_of(self, pr):
+        if pr["isCrossRepository"]:
+            return "foreign"
+        rerun = set(self.deps["rerun"])
+        if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and failed_checks(pr):
+            self.main = self.tools.main_checks()
+        return classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
+
+    def may_write(self, pr, state):
+        """Whether a write to this pull request may go ahead, recording why not when it may not."""
+        if self.halted():
+            self.record(pr, state, "wait", ENDED)
+            return False
+        code, why = self.tools.own(pr["number"], pr["headRefOid"])
+        if code:
+            self.record(pr, state, "report" if code == 3 else "wait", why or "the ownership check did not say")
+        return code == 0
+
+    def write(self, pr, state, action, call, done, heads=None):
+        """One write through its helper; a refusal is reported, never retried within the pass."""
+        code, line = call(pr["number"], pr["headRefOid"])
+        if code == 0:
+            if heads is not None:
+                heads.append(pr["headRefOid"])
+            self.changed = True
+            self.record(pr, state, action, done)
+        elif code == 3:
+            self.record(pr, state, "report", f"{action} refused: {line}")
+        else:
+            self.record(pr, state, "report", f"{action} failed (exit {code}): {line}")
+
+    def merges(self, prs):
+        """Merge each green pull request, one at a time, with a fresh list after every merge tried."""
+        tried = set()
+        while not self.dry:
+            rows = [pr for pr in prs if pr["number"] not in tried]
+            pr = next((row for row in rows if self.state_of(row) == "green"), None)
+            if pr is None:
+                break
+            tried.add(pr["number"])
+            if self.red_lines:
+                self.record(pr, "green", "report",
+                            f"main is red ({'; '.join(self.red_lines)}): nothing merges onto it")
+            elif self.may_write(pr, "green"):
+                self.write(pr, "green", "merge", self.tools.merge, "merged")
+                # A merge can move every other pull request, and a refused one says this list is already old.
+                prs = self.listed() if len(rows) > 1 else []
+        return [pr for pr in prs if pr["number"] not in tried]
+
+    def rest(self, prs, repair):
+        reds = []
+        for pr in prs:
+            state = self.state_of(pr)
+            action = action_for(state, pr, set(self.deps["asked"]))
+            if self.dry:
+                self.record(pr, state, action, "dry run")
+            elif action == "repair":
+                reds.append(pr)
+            elif action == "rebase":
+                if self.may_write(pr, state):
+                    self.write(pr, state, action, self.tools.rebase, "asked Dependabot to rebase",
+                               self.deps["asked"])
+            elif action == "rerun":
+                if self.may_write(pr, state):
+                    self.write(pr, state, action, self.tools.rerun, "reran the failed jobs", self.deps["rerun"])
+            else:
+                self.record(pr, state, action, self.why(pr, state))
+        for pr, outcome in (repair(reds) if reds else []):
+            self.record(pr, "red", "report", outcome)
+
+    def why(self, pr, state):
+        if state == "foreign":
+            return "foreign: the head is in another repository"
+        if state == "red-main":
+            return "red on main too: " + ("; ".join(self.red_lines) or ", ".join(failed_checks(pr)))
+        if state == "stale":
+            return "waiting for the rebase Dependabot was asked for"
+        if state == "pending":
+            return "its checks or its mergeability are not settled"
+        if state == "green":
+            return "green"
+        if pr["mergeStateStatus"] == "CLEAN":
+            return "blocked: no check succeeded"
+        return f"blocked: GitHub's merge state is {pr['mergeStateStatus']}"
+
+
+def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None) -> bool:
+    """One pass over every open pull request; whether it wrote anything to GitHub.
+
+    Each action is an event in `state["deps"]["events"]`, saved as it is made. A read that fails ends the pass with
+    what it had already done: an unread pull request is never green.
+    """
+    run = _Pass(state, tools, dry, halted, saved)
+    try:
+        run.red_lines = list(tools.main_red())
+        run.rest(run.merges(run.listed()), repair)
+        run.deps["unread"] = 0
+    except Unread as error:
+        run.deps["unread"] = run.deps.get("unread", 0) + 1
+        run.record(None, "unread", "report", str(error))
+    return run.changed
+
+
+def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) -> str:
+    """Pass after pass until one moves nothing and leaves nothing waiting, the cutoff, or the stop file; which."""
+    directory = runs.run_dir(root, run)
+    state = runs.load_state(directory)
+
+    def ended():
+        if clock() >= cutoff:
+            return "the cutoff"
+        return "the stop file" if (directory / "STOP").exists() else None
+
+    def saved():
+        runs.save_state(directory, state)
+    while True:
+        why = ended()
+        if why:
+            break
+        changed = one_pass(state, tools, repair, False, lambda: ended() is not None, saved)
+        why = ended()
+        if why:
+            break
+        # One read that did not arrive is read again; a third in a row is GitHub or `gh` down, not a slow answer.
+        unread = state["deps"].get("unread", 0)
+        if unread >= UNREAD_PASSES:
+            why = "three passes in a row could not be read"
+            break
+        if not unread and not changed and not {"wait", "rebase", "rerun"} & set(state["deps"]["pass"]):
+            why = "nothing left to move"
+            break
+        sleep(PASS_SECONDS)
+    state["deps"]["ended"] = why
+    saved()
+    return why
+
+
 def cutoff_after(start: datetime, cutoff: str) -> datetime:
     """The next moment the clock reads `cutoff` after `start`: today, or tomorrow when today's has passed."""
     hour, minute = (int(part) for part in cutoff.split(":"))
