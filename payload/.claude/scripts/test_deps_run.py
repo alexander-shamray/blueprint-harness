@@ -302,8 +302,29 @@ class TheChain(unittest.TestCase):
 
     def test_the_command_line_hands_chain_its_checkouts(self):
         ran = []
-        code, _ = cli(["chain", "a", "b"], run_child=lambda checkout: ran.append(checkout) or 0)
-        self.assertEqual((0, ["a", "b"]), (code, ran))
+        code, _ = cli(["chain", "a", "b"], run_child=lambda checkout, until: ran.append((checkout, until)) or 0,
+                      clock=lambda: NOW, kernel32=FakeKernel32())
+        self.assertEqual((0, [("a", NOW.replace(hour=6)), ("b", NOW.replace(hour=6))]), (code, ran))
+
+    def test_every_night_of_a_chain_ends_at_the_one_cutoff_the_chain_worked_out(self):
+        # A child started after the cutoff must not read it as tomorrow's and run through the owner's day.
+        now, ran = [NOW], []
+
+        def run_child(checkout, until):
+            ran.append(until)
+            now[0] = until + timedelta(seconds=5)
+            return 0
+        cli(["chain", "--cutoff", "05:30", "a", "b"], run_child=run_child, clock=lambda: now[0],
+            kernel32=FakeKernel32())
+        self.assertEqual([NOW.replace(hour=5, minute=30)] * 2, ran)
+
+    def test_a_chain_s_cutoff_that_is_not_hh_mm_exits_2(self):
+        code, printed = cli(["chain", "--cutoff", "late", "a"], run_child=lambda checkout, until: 0)
+        self.assertEqual(2, code, printed)
+
+    def test_the_child_is_handed_the_end_as_a_moment_not_a_time_of_day(self):
+        until = NOW.replace(hour=6)
+        self.assertEqual(["night", "--until", until.isoformat()], deps.night_argv(until)[-3:])
 
 
 class TheCommandLine(InRoot):
@@ -876,6 +897,24 @@ class ANightFromItsCommandLine(InRoot):
             cli(["night", "--root", str(self.root)], run_command=lambda argv: 0, clock=lambda: NOW, tools=tools,
                 sleep=lambda seconds: None, kernel32=kernel32)
         self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
+
+    def test_a_night_started_after_the_moment_it_was_given_reads_nothing_and_reports(self):
+        tools = FakeTools([pr(7)])
+        code, printed = self.night(tools, "--until", (NOW - timedelta(seconds=5)).isoformat())
+        self.assertEqual(0, code, printed)
+        self.assertEqual([], tools.log)
+        self.assertIn("Ended on the cutoff.", self.report())
+
+    def test_a_night_given_a_moment_ends_at_it_whatever_the_time_of_day(self):
+        tools = FakeTools([pr(7, checks=(("build", "pending"),))])
+        self.night(tools, "--until", (NOW + timedelta(minutes=7)).isoformat(), "--cutoff", "06:00")
+        self.assertEqual(2, tools.log.count("list"))
+
+    def test_a_moment_that_is_not_one_exits_2(self):
+        for until in ("06:00", "tomorrow", "2026-12-04T06:00:00"):
+            with self.subTest(until=until):
+                code, printed = self.night(FakeTools([]), "--until", until)
+                self.assertEqual(2, code, printed)
 
     def test_a_dry_run_prints_each_pull_request_and_leaves_no_run(self):
         tools = FakeTools([pr(7), stale(8)])

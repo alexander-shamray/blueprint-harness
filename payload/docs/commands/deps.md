@@ -139,6 +139,12 @@ the cutoff, 06:00 local unless `--cutoff` says otherwise, or when
 means that time tomorrow. The cutoff and the stop file are read before
 every write, so a merge is never started after either.
 
+The chain works that moment out once, before its first night, and hands
+it to each one as `--until`. A night given only a time of day and started
+after it, as the second of a chain is when the first ran to the cutoff,
+would read it as tomorrow's and merge through the owner's day; given the
+moment, it reads nothing, writes its report and ends.
+
 Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
 scheduled task has no terminal to fail in.
