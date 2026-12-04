@@ -9,8 +9,9 @@ across two repositories on one day, after 15 merged in the three days
 before. That made the owner a queue step for a decision the checks had
 already made, and left a red one waiting until the owner had time for it.
 The night brings each one to an end without them: merged when green,
-asked for a rebase when stale, rerun when red, and named in a report with
-its reason when none of those is enough.
+asked for a rebase when stale, rerun when red, repaired by an executor
+when it stays red, and named in a report with its reason when none of
+those is enough.
 
 ## A script, not a session
 
@@ -83,6 +84,12 @@ the cause under another change.
 A green major-version bump merges like any other. The owner asked for no
 human step, and the checks are the bar the owner's own merges used.
 
+A head GitHub calls `CLEAN` that shows no check at all waits, since its
+runs may not have started. After three passes of that it is reported
+under *Needs a human* and stops counting as waiting: a repository whose
+Dependabot branches start no check would otherwise hold the night, and
+the machine, to the cutoff.
+
 ## Never a push to its branch
 
 A stale pull request, conflicting or behind where the ruleset wants it
@@ -110,9 +117,64 @@ bump one dependency to one version are one cause: `cause_of` reduces a
 title to that, without its commit prefix or its directory, so eight
 directories of one digest bump are one repair and not eight.
 
-The repair itself, an issue a cause and a `/ship --dispatched` executor an
-issue, is not built yet. Until it is, the night names each red pull
-request under *Needs a human* and spends no model usage at all.
+The repair is an issue a cause and a `/ship --dispatched` executor an
+issue. The issue is filed through `gh-issue-hand.sh` under the title
+`Dependabot red: <cause>`, naming each pull request, its head and its
+failed checks; the title is the marker, because the issue helpers list
+titles and never bodies. It is what gives `/ship` its tag, its trailer
+and its closing keyword, with no change to `/ship`. Before filing, the
+night asks the ownership question of each pull request, and one that is
+not wholly Dependabot's is reported and left out of the cause.
+
+The executor is launched exactly as `/dispatch` launches a group of one
+row, through the same commands: the row placed in a group of its own in
+the earliest wave, as `Opus` and waiting on nobody; `git-worktree-fork.sh`;
+`tasks move`; `launch`; and `dispatch_board.py run` as a child of the
+night. A refusal at `launch` sends the group back, and a refusal anywhere
+is reported with its line. The executor works on a branch of its own,
+`fix/deps-<cause>-<issue>`, and lands through `/ship`'s usual review and
+merge; it never pushes to the Dependabot branch. What reaches its prompt
+and the task list's row from the title is letters, digits and a few
+marks only, since a title carries a package's name and a package is
+anyone's to publish.
+
+On the executor's exit the night runs `result` and acts on the first
+word of the decision it prints, as `/dispatch` step 2 does:
+
+| Decision | The night |
+|---|---|
+| `merged-claimed` | `verify`; then `git pull --ff-only`, the containment read, `tasks done`, the worktree's removal and the branch's drop |
+| `handed-back`, `stopped`, `crash-hand-back`, `crashed-before-launch` | `tasks back`, and a comment on the issue giving the reason; the worktree stays |
+| `relaunch` | `run` again |
+| `window` | `wait`, then `run` |
+| `week`, `account` | Nothing: the row stays *In progress* and the night ends |
+
+A merge `verify` could not read from GitHub is asked about again, and
+once more before the report. A merge that `main` cannot be shown to hold
+finishes nothing, and no other repair starts that night. The Dependabot
+pull request is not closed by the night: once the repair is on `main`
+the next pass asks Dependabot to rebase it, and Dependabot closes its own
+when the rebase finds the bump already there. That needs no close helper.
+
+**A cause is repaired once.** The key is the cause, not the head, since
+the night's own rebase requests give a pull request a new head most
+nights. A failed repair leaves its issue open, and a later night that
+finds an open issue under the title reports the cause and starts nothing:
+a migration an executor could not do is the owner's, not a nightly spend.
+A closed issue with a pull request of the cause still red is reported
+too, as repaired once and still red. A newer version is a new cause.
+
+At most `--pairs` executors run at once. None starts after the cutoff or
+the stop file, and one already running is left to finish, the report
+waiting for its exit, for two hours at most: an executor that hangs must
+not hold the machine awake for good, and the next night reads what it
+left. A window's wait still pending at the night's end is ended, and its
+repair resumes the next night.
+
+The report puts a landed cause under *Repaired*, a failed one under
+*Needs a human* with its reason, and one a usage limit cut short under
+*Still waiting*; *Usage* gives the week's figure, where a source for it
+is set, and each executor's tokens.
 
 ## Beside /dispatch
 
@@ -122,11 +184,31 @@ guards a repair reuses resolve that directory. So `dispatch_run.py`'s
 as a run of its own, and `start` beside one opens a new run.
 
 While a `/dispatch` run is open in the checkout, the night still merges,
-asks and reruns, and its report says the run was open. The dispatcher is
-the task list's only writer, and repair is the only part of a night that
-would write it or spend usage. A merge that moves `main` under dispatch's
+asks and reruns, repairs nothing, and names each red cause in its report
+with the run that was open. The dispatcher is the task list's only
+writer, and repair is the only part of a night that writes it or spends
+usage; so the night reads no issue, files none and resumes no earlier
+repair either. Where it cannot tell whether a run is open, it repairs
+nothing for the same reason. A merge that moves `main` under dispatch's
 executors is what the owner's hand merges did, and an executor whose
 branch the merge leaves conflicting rebases at `/ship` step 6.
+
+The night's state and the board's are one file: the board's commands
+write the run's groups and the night writes its own notes, so each save
+of the night reads the file afresh and replaces only its notes.
+
+**A night ends what an earlier one left.** A repair a usage limit cut
+short, or one whose night died, leaves its group open in that night's
+run, reported or not. The next night asks `dispatch_board.py resume` of
+each such run before its first pass and acts on each line as `/dispatch`
+does on its own: a result not yet read is read; a claimed merge is
+verified and finished; a group to send back is sent back, with its
+comment; a window is waited for and a relaunch run. An executor still
+running is left alone, holds one of the night's slots, and is read when
+it ends. A group moved and never launched is sent back, not forked
+again. A week not yet reset ends the night as it ended the last. A line
+the night cannot act on, a worktree that is gone among them, is reported
+with the `tasks back` that ends its row.
 
 ## Power and the schedule
 
@@ -146,9 +228,10 @@ machine nobody touched suspends again by that same timeout. The night
 never calls `system-sleep.sh`: it cannot tell an owner who sat down at
 05:50 from an empty room as well as Windows can.
 
-The night ends when a pass writes nothing and leaves nothing waiting, at
-the cutoff, 06:00 local unless `--cutoff` says otherwise, or when
-`artifacts/dispatch/<run>/STOP` exists. A cutoff earlier than the start
+The night ends when a pass writes nothing and leaves nothing waiting or
+running, at the cutoff, 06:00 local unless `--cutoff` says otherwise,
+when `artifacts/dispatch/<run>/STOP` exists, or when an executor meets
+the week's or the account's limit. A cutoff earlier than the start
 means that time tomorrow. The cutoff and the stop file are read before
 every write, so a merge is never started after either.
 
@@ -176,6 +259,10 @@ are the working directory's own. `chain` runs the `deps_run.py` of each
 directory it is given, so a grant that reached it would auto-approve
 another tree's code; it is the scheduler's line, and a session that wants
 it asks.
+
+The script runs the repair's commands itself, as children: the board's,
+the worktree helpers, `issue_decisions.py comment` and `git pull`. None
+is a line the session types, so the command grants none of them.
 
 It denies every agent type, because a night spawns none, and `claude` as a
 shell command, because the only launcher of an executor is the script's.

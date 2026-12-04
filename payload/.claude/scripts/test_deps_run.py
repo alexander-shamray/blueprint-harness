@@ -501,7 +501,7 @@ class OnePass(unittest.TestCase):
         self.assertEqual([OID], self.state["deps"]["rerun"])
         events = self.go(tools)
         self.assertEqual([("rerun", 7, OID)], tools.writes)
-        self.assertEqual((7, "report", "red: repair arrives in a later pull request"), facts(events)[-1])
+        self.assertEqual((7, "report", "red: this pass repairs nothing"), facts(events)[-1])
         self.assertEqual("red", events[-1]["state"])
 
     def test_red_on_a_red_main_is_reported_not_repaired(self):
@@ -509,7 +509,7 @@ class OnePass(unittest.TestCase):
         tools = FakeTools([red()], main={"build": "failure"})
         state = night_state()
         state["deps"]["rerun"].append(OID)
-        deps.one_pass(state, tools, lambda reds: repaired.extend(reds) or [], False)
+        deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
         self.assertEqual([], repaired)
         event = state["deps"]["events"][-1]
         self.assertEqual(("red-main", "report"), (event["state"], event["action"]))
@@ -660,6 +660,19 @@ class TheNight(InRoot):
         self.assertEqual([300, 300, 300], self.slept)
         self.assertEqual(1, len(self.state()["deps"]["events"]))
 
+    def test_a_clean_head_no_check_starts_on_stops_holding_the_night(self):
+        tools = FakeTools([pr(7, checks=())])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([300] * deps.BARE_PASSES, self.slept)
+        last = self.state()["deps"]["events"][-1]
+        self.assertEqual(("report", "no check has started on this head in 3 passes"),
+                         (last["action"], last["outcome"]))
+        self.assertEqual("Needs a human", deps.section_of([last]))
+
+    def test_a_head_whose_mergeability_is_unknown_is_not_counted_as_bare(self):
+        tools = FakeTools([pr(7, checks=(), state="UNKNOWN")])
+        self.assertEqual("the cutoff", self.loop(tools, NOW + timedelta(minutes=32)))
+
     def test_every_pass_saves_the_state_even_one_that_recorded_nothing(self):
         # The save is the sign of life a second night reads before it takes an unreported run.
         tools = FakeTools([pr(7, checks=(("build", "pending"),))])
@@ -735,8 +748,9 @@ class TheHelpersBehindTools(InRoot):
         source = Path(deps.__file__).read_text(encoding="utf-8")
         named = set(re.findall(r'"([a-z][a-z-]*\.sh)"', source))
         self.assertEqual({"pr-dependabot-list.sh", "pr-main-checks.sh", "dependabot-own-read.sh",
-                          "gh-pr-merge-dependabot.sh", "gh-pr-dependabot-rebase.sh", "gh-pr-dependabot-rerun.sh"},
-                         named)
+                          "gh-pr-merge-dependabot.sh", "gh-pr-dependabot-rebase.sh", "gh-pr-dependabot-rerun.sh",
+                          "gh-issue-list.sh", "gh-issue-hand.sh", "git-worktree-fork.sh", "git-worktree-remove.sh",
+                          "git-branch-drop.sh"}, named)
         for name in sorted(named | {"main-red-open.sh"}):
             with self.subTest(helper=name):
                 self.assertTrue((SCRIPTS / name).is_file(), f"deps_run.py runs {name}, which is not shipped")
