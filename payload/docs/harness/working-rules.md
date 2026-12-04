@@ -53,7 +53,7 @@ cited from here, never restated.
   publishes under a lease. Set `git config rerere.enabled true` once per
   clone. `/ship` step 6 merges after its own wait on the checks.
 - **A pull request that is ready merges in the turn that establishes it
-  is ready**, a Dependabot one aside, which the owner merges: every check
+  is ready**, a Dependabot one aside, which the night lands: every check
   settled green, the review ended, no blocking deny left open, and, for
   the one of a set serving one issue that carries the set's closing
   keyword, every other pull request of the set landed, so the issue closes
@@ -63,21 +63,25 @@ cited from here, never restated.
 - **A Dependabot pull request is the one exception to the trailer and to
   the class row.** It declares no class and no touch set and carries no
   `PR:` trailer, so the gates that read them skip it, and a skipped step
-  passes a required check. The owner merges it. The commit gate stands
+  passes a required check. The night merges it. The commit gate stands
   down only where every commit's author and committer are Dependabot's; it
   judges by the identities a commit records, not by who pushed it. Once it
   judges, every commit in the range must carry the trailer and the form,
   Dependabot's included, so the commits are rewritten or the branch
   replaced. With no trailer, `git-revert-pr.sh` cannot find its commit, so
   one is reverted with `git revert` on a branch of its own.
-- **Landing a Dependabot pull request is the owner's, and has three
-  catches.** `gh-pr-merge.sh` binds to the checked-out branch, so a
-  session cannot land one from elsewhere; the owner's merge is `gh pr
-  merge <n> --rebase --match-head-commit <oid>`; and where GitHub reports
-  the branch conflicting, the update is a rebase request
-  (`@dependabot rebase`), not a push to its branch, which can wait tens of
-  minutes for its run, so a session asks, does other work and reads the
-  head again, rather than polling.
+- **Landing a Dependabot pull request is the night's, never a
+  session's.** `/deps` runs `deps_run.py night`, which merges a pull
+  request only on settled green and only through
+  `gh-pr-merge-dependabot.sh`, the one route that checks every commit is
+  Dependabot's (`docs/commands/deps.md`, *Green is settled green*). A
+  session still lands none: `gh-pr-merge.sh` binds to the checked-out
+  branch. The owner's own `gh pr merge <n> --rebase --match-head-commit
+  <oid>` stays as the route by hand. Where GitHub reports the branch
+  conflicting, the update is a rebase request (`@dependabot rebase`), not
+  a push to its branch, which can wait tens of minutes for its run, so the
+  night asks once per head and reads again on a later pass, and a session
+  asks, does other work and reads the head again, rather than polling.
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.
