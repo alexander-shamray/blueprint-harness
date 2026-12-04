@@ -280,6 +280,31 @@ class RunDirectoryTests(InRoot):
         os.makedirs("artifacts/dispatch/spike-notes")
         self.assertIsNone(dr.open_run(".", "todo.md")[0])
 
+    def deps_run(self, run=RUN):
+        state_dir(run).mkdir(parents=True)
+        (state_dir(run) / "state.json").write_text(json.dumps({"run": run, "kind": "deps", "groups": {}}),
+                                                   encoding="utf-8")
+
+    def test_a_deps_run_is_not_an_open_dispatch_run(self):
+        self.deps_run()
+        self.assertEqual((None, None), dr.open_run(".", "todo.md"))
+        # Reported or not, and whatever rows it once held, a night's run is the night's to resume.
+        (state_dir() / "report.md").write_text("done", encoding="utf-8")
+        self.assertEqual((None, None), dr.open_run(".", "no-such-list.md"))
+
+    def test_a_dispatch_run_older_than_a_deps_run_is_still_found(self):
+        dr.new_run(".", 2, "en", NOW)
+        self.deps_run("20261101-230000")
+        self.assertEqual((RUN, None), dr.open_run(".", "todo.md"))
+
+    def test_start_beside_a_deps_run_opens_a_new_run(self):
+        self.deps_run()
+        self.clock = NOW + timedelta(hours=1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, db.main(["start", "--pairs", "2", "--tasks", "todo.md"]))
+        self.assertEqual("20261101-230000\n", out.getvalue())
+
     def start(self, tasks="todo.md"):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
