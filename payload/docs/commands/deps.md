@@ -135,7 +135,8 @@ does, set to wake the machine and to run while the owner is logged on, so
 `gh`'s and `claude`'s stored credentials are there. Its action is
 `deps_run.py chain <checkout>...`, one night a checkout, in order and past
 a failure, the small repositories first. One at a time keeps the account
-at `--pairs` executors, with no coordination between repositories.
+at `--pairs` executors, with no coordination between repositories; the
+chain takes `--pairs` and hands it to each night.
 
 The chain, and a night run alone, hold a system-required power request
 from the first pass to the last. The owner's machine suspends 120 seconds
