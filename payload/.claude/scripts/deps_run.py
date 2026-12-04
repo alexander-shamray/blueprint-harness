@@ -735,6 +735,8 @@ class Repairs:
     def __init__(self, root, run, tools, tasks, pairs, closed=None, resume=(), beside=None):
         self.root, self.run, self.tools, self.tasks = root, run, tools, str(tasks)
         self.pairs, self.closed, self.earlier, self.beside = pairs, closed, list(resume), beside
+        # Beside `/dispatch` nothing is resumed, so nothing is known of what an earlier attempt left running.
+        self.resumes = closed is None
         self.children, self.ended = [], None
         self.notes, self.saved, self.halted = {"repairs": {}}, (lambda: None), (lambda: False)
 
@@ -752,7 +754,10 @@ class Repairs:
         self.earlier = []
         # A record no line above names runs nowhere: its group ended, or never began, as an earlier attempt died.
         for cause, record in self.records.items():
-            if cause not in named and record.get("state") in (*ACTIVE, "limit", "filed"):
+            if not self.resumes:
+                if record.get("state") in (*ACTIVE, "limit"):
+                    record.update(state="limit", why=f"not resumed: {self.closed}")
+            elif cause not in named and record.get("state") in (*ACTIVE, "limit", "filed"):
                 record.update(state="failed", why="an earlier attempt at the night ended before its repair did")
         saved()
 
