@@ -508,7 +508,11 @@ def write_report(root, run: str, usage_lines: list[str]) -> Path:
             continue
         why = events[-1]["outcome"] if events else "listed, and nothing was done about it"
         found[section].append(f"#{number} {titles[number]}: {why}")
-    ended = f"on {notes['ended']}" if notes.get("ended") else "before its first pass"
+    ended = "before its first pass"
+    if notes.get("ended"):
+        ended = f"on {notes['ended']}"
+    elif notes["events"]:
+        ended = "before a pass of this attempt; the events are an earlier attempt's"
     text = [f"# Dependabot night {run}", "", f"Ended {ended}."]
     if gone:
         text += ["", f"No longer open, and not merged by this night: {'; '.join(gone)}."]
@@ -606,6 +610,9 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     if owner != os.getpid() and runs.alive(owner):
         raise Refusal(f"night {run} is still running as pid {owner}")
     notes["pid"] = os.getpid()
+    # What an earlier attempt at this run noted about itself is not true of this one.
+    for stale in ("beside", "unknown", "ended"):
+        notes.pop(stale, None)
     if not problems:
         try:
             notes["beside"] = dispatch_open(root, task_list(root))
