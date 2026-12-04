@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -707,6 +708,186 @@ class TheHelpersBehindTools(InRoot):
                            ("gh-pr-dependabot-rerun.sh", "rerun")):
             with self.subTest(helper=name):
                 self.assertEqual((3, f"refused: 7 {OID}"), getattr(self.helper(name, body), call)(7, OID))
+
+
+def event(number, action, outcome, state="green", title="Bump x from 1 to 2"):
+    return {"pr": number, "title": title, "oid": OID, "state": state, "action": action, "outcome": outcome}
+
+
+class TheMorningReport(InRoot):
+
+    def setUp(self):
+        super().setUp()
+        self.run_name = deps.start_night(self.root, 2, NOW)
+
+    def report(self, events=(), seen=None, usage=(), **more):
+        directory = dr.run_dir(self.root, self.run_name)
+        state = dr.load_state(directory)
+        state["deps"].update(events=list(events), seen=seen or {}, **more)
+        dr.save_state(directory, state)
+        path = deps.write_report(self.root, self.run_name, list(usage))
+        self.assertEqual(directory / "report.md", path)
+        return path.read_text(encoding="utf-8")
+
+    def sections(self, text):
+        found, name = {}, None
+        for row in text.splitlines():
+            if row.startswith("## "):
+                name = row[3:]
+                found[name] = []
+            elif name and row.strip():
+                found[name].append(row)
+        return found
+
+    def test_the_sections_come_in_the_spec_s_order(self):
+        sections = self.sections(self.report())
+        self.assertEqual(["Merged", "Repaired", "Still waiting", "Needs a human", "Usage"], list(sections))
+        for name in ("Merged", "Repaired", "Still waiting", "Needs a human"):
+            self.assertEqual(["- none"], sections[name], name)
+
+    def test_the_section_is_the_last_event_s(self):
+        self.assertEqual("Merged", deps.section_of([event(7, "wait", "x"), event(7, "merge", "merged")]))
+        self.assertEqual("Repaired", deps.section_of([event(7, "report", "repaired")]))
+        for action in ("wait", "rebase", "rerun"):
+            self.assertEqual("Still waiting", deps.section_of([event(7, "merge", "merged"), event(7, action, "x")]))
+        self.assertEqual("Needs a human", deps.section_of([event(7, "report", "merge refused: no")]))
+        self.assertEqual("Still waiting", deps.section_of([]))
+
+    def test_every_listed_pull_request_is_in_exactly_one_section(self):
+        events = [event(1, "merge", "merged"), event(2, "report", "repaired"), event(3, "rebase", "asked"),
+                  event(4, "report", "foreign: the head is in another repository"), event(3, "wait", "waiting"),
+                  event(5, "rerun", "reran the failed jobs"), event(5, "report", "red: no repair yet", "red")]
+        seen = {str(number): f"Bump dep{number}" for number in range(1, 7)}
+        sections = self.sections(self.report(events, seen))
+        placed = {name: [int(re.match(r"- #(\d+) ", row).group(1)) for row in rows if row != "- none"]
+                  for name, rows in sections.items() if name != "Usage"}
+        self.assertEqual({"Merged": [1], "Repaired": [2], "Still waiting": [3, 6], "Needs a human": [4, 5]}, placed)
+        self.assertIn("- #4 Bump dep4: foreign: the head is in another repository", sections["Needs a human"])
+
+    def test_a_pull_request_seen_but_never_acted_on_is_still_waiting(self):
+        sections = self.sections(self.report(seen={"9": "Bump y from 1 to 2"}))
+        self.assertEqual(["- #9 Bump y from 1 to 2: listed, and nothing was done about it"],
+                         sections["Still waiting"])
+
+    def test_a_pass_that_could_not_be_read_is_named_under_needs_a_human(self):
+        unread = {"pr": None, "title": "", "oid": "", "state": "unread", "action": "report",
+                  "outcome": "pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"}
+        sections = self.sections(self.report([unread]))
+        self.assertEqual(["- a pass was not read: pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"],
+                         sections["Needs a human"])
+
+    def test_a_night_beside_dispatch_says_so_in_needs_a_human(self):
+        sections = self.sections(self.report(beside="20261203-220000"))
+        self.assertEqual(1, len(sections["Needs a human"]))
+        self.assertIn("`/dispatch` run 20261203-220000 is open", sections["Needs a human"][0])
+
+    def test_the_usage_is_the_lines_given_or_says_nothing_was_spent(self):
+        self.assertEqual(["- weekly: 80% left"], self.sections(self.report(usage=["weekly: 80% left"]))["Usage"])
+        self.assertEqual(["- no executor ran, so the night spent no model usage"],
+                         self.sections(self.report())["Usage"])
+
+    def test_the_report_says_how_the_night_ended(self):
+        self.assertIn("Ended before its first pass.", self.report())
+        self.assertIn("Ended on the cutoff.", self.report(ended="the cutoff"))
+
+    def test_a_report_ends_the_run_for_open_deps_run(self):
+        self.assertEqual(self.run_name, deps.open_deps_run(self.root))
+        self.report()
+        self.assertIsNone(deps.open_deps_run(self.root))
+
+
+class ANightFromItsCommandLine(InRoot):
+
+    def night(self, tools, *flags, run_command=lambda argv: 0, beside=None):
+        self.now = NOW
+
+        def sleep(seconds):
+            self.now += timedelta(seconds=seconds)
+        with mock.patch.object(deps, "dispatch_open", lambda root, tasks: beside), \
+                mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
+            return cli(["night", "--root", str(self.root), *flags], run_command=run_command,
+                       clock=lambda: self.now, tools=tools, sleep=sleep, kernel32=FakeKernel32())
+
+    def report(self):
+        return (dr.run_dir(self.root, RUN) / "report.md").read_text(encoding="utf-8")
+
+    def test_a_preflight_problem_is_the_whole_report_and_exits_3(self):
+        tools = FakeTools([pr(7)])
+        code, printed = self.night(tools, run_command=lambda argv: 1)
+        self.assertEqual(3, code, printed)
+        self.assertIn("- `gh auth status` exited 1: gh is not signed in", self.report())
+        self.assertIn("- `claude --version` exited 1: claude does not start", self.report())
+        self.assertEqual([], tools.log)
+        self.assertIsNone(deps.open_deps_run(self.root))
+
+    def test_a_night_merges_what_is_green_and_reports_it(self):
+        tools = FakeTools([pr(7)], [])
+        code, printed = self.night(tools)
+        self.assertEqual(0, code, printed)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertIn("- #7 Bump x from 1 to 2: merged", self.report())
+        self.assertIn("Ended on nothing left to move.", self.report())
+        self.assertIn("report.md", printed)
+
+    def test_a_night_resumes_the_run_an_earlier_one_left_unreported(self):
+        earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"]["asked"].append(OID)
+        dr.save_state(directory, state)
+        tools = FakeTools([stale()])
+        code, printed = self.night(tools, "--cutoff", "01:07")
+        self.assertEqual(0, code, printed)
+        self.assertEqual([], tools.writes, "a head the earlier night asked about was asked again")
+        self.assertTrue((directory / "report.md").is_file())
+        self.assertFalse(dr.run_dir(self.root, RUN).exists())
+
+    def test_a_night_beside_dispatch_is_told_so(self):
+        self.night(FakeTools([]), beside="20261203-220000")
+        self.assertIn("`/dispatch` run 20261203-220000 is open", self.report())
+
+    def test_a_task_list_that_cannot_be_read_is_reported_and_the_night_goes_on(self):
+        def refuse(root):
+            raise db.Refusal("could not read task_list")
+        tools = FakeTools([pr(7)], [])
+        with mock.patch.object(deps, "task_list", refuse):
+            code, printed = cli(["night", "--root", str(self.root)], run_command=lambda argv: 0,
+                                clock=lambda: NOW, tools=tools, sleep=lambda seconds: None,
+                                kernel32=FakeKernel32())
+        self.assertEqual(0, code, printed)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertIn("could not read task_list", self.report())
+
+    def test_the_passes_run_inside_the_power_request(self):
+        kernel32 = FakeKernel32()
+        tools = FakeTools([])
+        listed = tools.list_prs
+
+        def list_awake():
+            self.assertEqual([0x80000001], kernel32.asked)
+            return listed()
+        tools.list_prs = list_awake
+        with mock.patch.object(deps, "dispatch_open", lambda root, tasks: None), \
+                mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
+            cli(["night", "--root", str(self.root)], run_command=lambda argv: 0, clock=lambda: NOW, tools=tools,
+                sleep=lambda seconds: None, kernel32=kernel32)
+        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
+
+    def test_a_dry_run_prints_each_pull_request_and_leaves_no_run(self):
+        tools = FakeTools([pr(7), stale(8)])
+        code, printed = self.night(tools, "--dry-run")
+        self.assertEqual(0, code, printed)
+        self.assertEqual(["#7 green -> merge  Bump x from 1 to 2", "#8 stale -> rebase  Bump x from 1 to 2"],
+                         printed.splitlines())
+        self.assertEqual([], tools.writes)
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_a_dry_run_with_nothing_open_prints_nothing(self):
+        self.assertEqual((0, ""), self.night(FakeTools([]), "--dry-run"))
+
+    def test_a_dry_run_that_could_not_read_says_so_and_exits_3(self):
+        code, printed = self.night(FakeTools(deps.Unread("gh did not answer")), "--dry-run")
+        self.assertEqual((3, "unread: gh did not answer\n"), (code, printed))
 
 
 if __name__ == "__main__":
