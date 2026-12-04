@@ -338,7 +338,12 @@ class _Pass:
         code, why = self.tools.own(pr["number"], pr["headRefOid"])
         if code:
             self.record(pr, state, "report" if code == 3 else "wait", why or "the ownership check did not say")
-        return code == 0
+            return False
+        # Asked again: the ownership read is a helper that can take minutes, and the write comes straight after.
+        if self.halted():
+            self.record(pr, state, "wait", ENDED)
+            return False
+        return True
 
     def write(self, pr, state, action, call, done, heads=None):
         """One write through its helper; a refusal is reported, never retried within the pass."""
