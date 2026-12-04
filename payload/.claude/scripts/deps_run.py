@@ -564,7 +564,6 @@ def _parser():
     night.add_argument("--cutoff", type=_cutoff, default="06:00")
     night.add_argument("--until", type=_until)
     night.add_argument("--dry-run", action="store_true")
-    night.add_argument("--root", default=".")
     chained = sub.add_parser("chain")
     chained.add_argument("--cutoff", type=_cutoff, default="06:00")
     chained.add_argument("checkouts", nargs="+")
@@ -582,9 +581,8 @@ def _dry_run(tools, problems) -> int:
     return 3 if state["deps"].get("unread") else 0
 
 
-def night(args, run_command, clock, tools, sleep, kernel32) -> int:
+def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     """Preflight, then this checkout's night, the one left unreported or a new one, and its report at every end."""
-    root = args.root
     problems = preflight(run_command)
     if args.dry_run:
         return _dry_run(tools, problems)
@@ -613,14 +611,17 @@ def night(args, run_command, clock, tools, sleep, kernel32) -> int:
     return 3 if problems else 0
 
 
-def main(argv=None, run_command=None, clock=None, run_child=None, kernel32=None, tools=None, sleep=None) -> int:
+def main(argv=None, run_command=None, clock=None, run_child=None, kernel32=None, tools=None, sleep=None,
+         root=".") -> int:
+    """`root` is the checkout, the working directory but in a suite: no argument names one, since the command's
+    grant approves the line and another tree's helpers would run under it."""
     args = _parser().parse_args(argv)
     if args.command == "chain":
         # One end for every night of the chain, worked out before the first: a night started after it ends at once.
         until, child = cutoff_after((clock or runs.now)(), args.cutoff), run_child or _night_child
         return chain(args.checkouts, lambda checkout: child(checkout, until), kernel32)
     try:
-        return night(args, run_command or _command(args.root), clock or runs.now, tools or Tools(args.root),
+        return night(root, args, run_command or _command(root), clock or runs.now, tools or Tools(root),
                      sleep or time.sleep, kernel32)
     except Refusal as error:
         print(f"refused: {error}", file=sys.stderr)
