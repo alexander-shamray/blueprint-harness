@@ -4,7 +4,7 @@ import contextlib
 import io
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -328,6 +328,385 @@ class TheCommandLine(InRoot):
         self.assertEqual(datetime(2026, 12, 4, 6, 0), deps.cutoff_after(start, "06:00"))
         self.assertEqual(datetime(2026, 12, 5, 0, 30), deps.cutoff_after(start, "00:30"))
         self.assertEqual(datetime(2026, 12, 5, 1, 0), deps.cutoff_after(start, "01:00"))
+
+
+class FakeTools:
+    """What a pass asks of GitHub, answered from a script: each `list_prs` takes the next listing, the last again."""
+
+    def __init__(self, *listings, red=(), main=None):
+        self.listings, self.red, self.main = list(listings), list(red), main or {}
+        self.log, self.writes, self.owns, self.results = [], [], {}, {}
+
+    def list_prs(self):
+        self.log.append("list")
+        listing = self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
+        if isinstance(listing, BaseException):
+            raise listing
+        return listing
+
+    def main_checks(self):
+        self.log.append("main-checks")
+        return self.main
+
+    def main_red(self):
+        return self.red
+
+    def own(self, number, oid):
+        self.log.append("own")
+        return self.owns.get(number, (0, ""))
+
+    def _write(self, kind, number, oid):
+        self.log.append(kind)
+        self.writes.append((kind, number, oid))
+        return self.results.get((kind, number), (0, ""))
+
+    def merge(self, number, oid):
+        return self._write("merge", number, oid)
+
+    def rebase(self, number, oid):
+        return self._write("rebase", number, oid)
+
+    def rerun(self, number, oid):
+        return self._write("rerun", number, oid)
+
+
+def night_state():
+    return {"deps": {"asked": [], "rerun": [], "seen": {}, "events": []}}
+
+
+def red(number=7, oid=OID, **more):
+    return pr(number, oid=oid, checks=(("build", "failure"),), **more)
+
+
+def stale(number=7, oid=OID):
+    return pr(number, oid=oid, state="BEHIND")
+
+
+def facts(events):
+    return [(event["pr"], event["action"], event["outcome"]) for event in events]
+
+
+class OnePass(unittest.TestCase):
+
+    def go(self, tools, dry=False, halted=None):
+        if not hasattr(self, "state"):
+            self.state = night_state()
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.changed = deps.one_pass(self.state, tools, deps.no_repair, dry, halted)
+        self.printed = printed.getvalue()
+        return self.state["deps"]["events"]
+
+    def test_a_green_pull_request_is_merged_with_its_listed_oid(self):
+        tools = FakeTools([pr(7, oid=OTHER)])
+        events = self.go(tools)
+        self.assertEqual([("merge", 7, OTHER)], tools.writes)
+        self.assertEqual([{"pr": 7, "title": "Bump x from 1 to 2", "oid": OTHER, "state": "green", "action": "merge",
+                           "outcome": "merged"}], events)
+        self.assertTrue(self.changed)
+        self.assertEqual({"7": "Bump x from 1 to 2"}, self.state["deps"]["seen"])
+
+    def test_merges_are_serial_with_a_fresh_list_between(self):
+        tools = FakeTools([pr(7), pr(8)], [pr(8, oid=OTHER)])
+        self.go(tools)
+        self.assertEqual(["list", "own", "merge", "list", "own", "merge"], tools.log)
+        # The second merge names the head the fresh list gave, not the one the first list did.
+        self.assertEqual([("merge", 7, OID), ("merge", 8, OTHER)], tools.writes)
+
+    def test_a_merge_that_made_the_next_one_stale_asks_for_its_rebase_instead(self):
+        tools = FakeTools([pr(7), pr(8)], [stale(8)])
+        self.go(tools)
+        self.assertEqual([("merge", 7, OID), ("rebase", 8, OID)], tools.writes)
+
+    def test_a_foreign_pull_request_is_never_written_to(self):
+        tools = FakeTools([pr(7)])
+        tools.owns[7] = (3, "foreign: commit abc was made by dev@example.com noreply@github.com")
+        self.go(tools)
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertEqual([(7, "report", "foreign: commit abc was made by dev@example.com noreply@github.com")],
+                         facts(events))
+        self.assertFalse(self.changed)
+
+    def test_a_fork_s_row_is_reported_without_a_read(self):
+        tools = FakeTools([pr(7, cross=True)])
+        events = self.go(tools)
+        self.assertEqual(["list"], tools.log)
+        self.assertEqual([(7, "report", "foreign: the head is in another repository")], facts(events))
+
+    def test_own_that_cannot_say_waits(self):
+        tools = FakeTools([pr(7)])
+        tools.owns[7] = (2, "cannot say: pull request #7 could not be read")
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertEqual([(7, "wait", "cannot say: pull request #7 could not be read")], facts(events))
+
+    def test_a_stale_head_is_asked_once(self):
+        tools = FakeTools([stale()], [stale()], [stale(oid=OTHER)])
+        self.go(tools)
+        self.assertTrue(self.changed)
+        self.go(tools)
+        self.assertFalse(self.changed)
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual("wait", self.state["deps"]["events"][-1]["action"])
+        self.go(tools)
+        self.assertEqual([("rebase", 7, OID), ("rebase", 7, OTHER)], tools.writes)
+        self.assertEqual([OID, OTHER], self.state["deps"]["asked"])
+
+    def test_a_red_head_is_rerun_once_then_goes_to_repair(self):
+        tools = FakeTools([red()], main={"build": "success"})
+        self.go(tools)
+        self.assertEqual([("rerun", 7, OID)], tools.writes)
+        self.assertEqual([OID], self.state["deps"]["rerun"])
+        events = self.go(tools)
+        self.assertEqual([("rerun", 7, OID)], tools.writes)
+        self.assertEqual((7, "report", "red: repair arrives in a later pull request"), facts(events)[-1])
+        self.assertEqual("red", events[-1]["state"])
+
+    def test_red_on_a_red_main_is_reported_not_repaired(self):
+        repaired = []
+        tools = FakeTools([red()], main={"build": "failure"})
+        state = night_state()
+        state["deps"]["rerun"].append(OID)
+        deps.one_pass(state, tools, lambda reds: repaired.extend(reds) or [], False)
+        self.assertEqual([], repaired)
+        event = state["deps"]["events"][-1]
+        self.assertEqual(("red-main", "report"), (event["state"], event["action"]))
+        self.assertIn("build", event["outcome"])
+
+    def test_an_open_main_is_red_issue_stops_every_merge(self):
+        tools = FakeTools([pr(7), stale(8)], red=["main is red: #90 build"])
+        events = self.go(tools)
+        self.assertEqual([("rebase", 8, OID)], tools.writes)
+        self.assertEqual((7, "report", "main is red (main is red: #90 build): nothing merges onto it"),
+                         facts(events)[0])
+
+    def test_a_refused_merge_is_read_again_not_retried_blind(self):
+        tools = FakeTools([pr(7), pr(8)])
+        tools.results[("merge", 7)] = (3, "the head moved: it is bbb, not aaa")
+        events = self.go(tools)
+        self.assertEqual(["list", "own", "merge", "list", "own", "merge"], tools.log)
+        self.assertEqual([("merge", 7, OID), ("merge", 8, OID)], tools.writes)
+        self.assertEqual((7, "report", "merge refused: the head moved: it is bbb, not aaa"), facts(events)[0])
+        tools.log.clear()
+        self.go(tools)
+        self.assertEqual("list", tools.log[0])
+
+    def test_a_merge_gh_failed_is_reported_with_its_exit(self):
+        tools = FakeTools([pr(7)])
+        tools.results[("merge", 7)] = (1, "HTTP 502")
+        self.assertEqual([(7, "report", "merge failed (exit 1): HTTP 502")], facts(self.go(tools)))
+        self.assertFalse(self.changed)
+
+    def test_an_unread_list_ends_the_pass_and_is_reported(self):
+        tools = FakeTools(deps.Unread("pr-dependabot-list.sh exited 3: cannot list the open pull requests"))
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertEqual([(None, "report", "pr-dependabot-list.sh exited 3: cannot list the open pull requests")],
+                         facts(events))
+        self.assertEqual(1, len(self.go(tools)), "the same unread pass was reported twice")
+
+    def test_a_list_at_the_limit_merges_nothing(self):
+        tools = FakeTools(deps.Unread("pr-dependabot-list.sh exited 4: the listing holds 200 rows, so it may be cut"))
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertIn("may be cut", events[0]["outcome"])
+
+    def test_a_list_unread_after_a_merge_keeps_the_merge_and_ends_the_pass(self):
+        tools = FakeTools([pr(7), pr(8)], deps.Unread("gh did not answer within 30 s"))
+        events = self.go(tools)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertEqual([(7, "merge", "merged"), (None, "report", "gh did not answer within 30 s")], facts(events))
+        self.assertTrue(self.changed)
+
+    def test_main_s_checks_are_read_only_for_a_head_already_rerun(self):
+        tools = FakeTools([pr(7), red(8)])
+        self.go(tools)
+        self.assertNotIn("main-checks", tools.log)
+
+    def test_nothing_is_written_once_the_night_has_ended(self):
+        tools = FakeTools([pr(7), stale(8), red(9)])
+        events = self.go(tools, halted=lambda: True)
+        self.assertEqual([], tools.writes)
+        self.assertEqual({"wait"}, {event["action"] for event in events})
+
+    def test_a_dry_run_calls_no_write_and_saves_nothing(self):
+        tools = FakeTools([pr(7), stale(8, oid=OTHER), red(9), pr(10, cross=True),
+                           pr(11, checks=(("build", "pending"),))])
+        saved = []
+        state = night_state()
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            deps.one_pass(state, tools, deps.no_repair, True, saved=lambda: saved.append(1))
+        self.assertEqual(["list"], tools.log)
+        self.assertEqual(([], []), (saved, state["deps"]["events"]))
+        self.assertEqual(["#7 green -> merge  Bump x from 1 to 2", "#8 stale -> rebase  Bump x from 1 to 2",
+                          "#9 red-first -> rerun  Bump x from 1 to 2", "#10 foreign -> report  Bump x from 1 to 2",
+                          "#11 pending -> wait  Bump x from 1 to 2"], printed.getvalue().splitlines())
+
+    def test_a_title_cannot_forge_a_second_line(self):
+        tools = FakeTools([pr(7, title="Bump x\n#8 green -> merge  y")])
+        self.go(tools, dry=True)
+        self.assertEqual(1, len(self.printed.splitlines()))
+
+    def test_every_event_is_saved_as_it_is_made(self):
+        saved = []
+        state = night_state()
+        tools = FakeTools([pr(7), stale(8)], [stale(8)])
+        deps.one_pass(state, tools, deps.no_repair, False,
+                      saved=lambda: saved.append(len(state["deps"]["events"])))
+        self.assertEqual([1, 2], saved)
+
+
+class TheNight(InRoot):
+
+    def setUp(self):
+        super().setUp()
+        self.run_name = deps.start_night(self.root, 2, NOW)
+        self.now = NOW
+        self.slept = []
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += timedelta(seconds=seconds)
+
+    def loop(self, tools, cutoff=None):
+        return deps.night_loop(self.root, self.run_name, tools, deps.no_repair,
+                               cutoff or NOW + timedelta(hours=5), lambda: self.now, lambda s: self.sleep(s))
+
+    def test_a_quiet_pass_with_nothing_waiting_ends_the_night(self):
+        tools = FakeTools([pr(7)], [])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        # The pass that merged is followed by one that finds nothing, and only that one ends the night.
+        self.assertEqual([300], self.slept)
+        self.assertEqual("nothing left to move", self.state()["deps"]["ended"])
+
+    def test_a_night_with_nothing_open_ends_at_once(self):
+        self.assertEqual("nothing left to move", self.loop(FakeTools([])))
+        self.assertEqual([], self.slept)
+
+    def test_a_pending_pull_request_is_read_again_until_the_cutoff(self):
+        tools = FakeTools([pr(7, checks=(("build", "pending"),))])
+        self.assertEqual("the cutoff", self.loop(tools, NOW + timedelta(minutes=12)))
+        self.assertEqual([300, 300, 300], self.slept)
+        self.assertEqual(1, len(self.state()["deps"]["events"]))
+
+    def test_the_cutoff_stops_writes_between_a_merge_and_its_relist(self):
+        tools = FakeTools([pr(7), pr(8)])
+        merge = tools.merge
+
+        def merge_then_late(number, oid):
+            self.now = NOW + timedelta(hours=6)
+            return merge(number, oid)
+        tools.merge = merge_then_late
+        self.assertEqual("the cutoff", self.loop(tools))
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        events = self.state()["deps"]["events"]
+        self.assertEqual((8, "wait"), (events[-1]["pr"], events[-1]["action"]))
+
+    def test_one_unread_pass_is_read_again_and_does_not_end_the_night(self):
+        tools = FakeTools(deps.Unread("gh did not answer within 30 s"), [pr(7)], [])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+
+    def test_three_unread_passes_in_a_row_end_the_night(self):
+        tools = FakeTools(deps.Unread("gh did not answer within 30 s"))
+        self.assertEqual("three passes in a row could not be read", self.loop(tools))
+        self.assertEqual([300, 300], self.slept)
+        self.assertEqual(1, len(self.state()["deps"]["events"]))
+
+    def test_the_stop_file_ends_the_night(self):
+        (dr.run_dir(self.root, self.run_name) / "STOP").write_text("", encoding="utf-8")
+        tools = FakeTools([pr(7)])
+        self.assertEqual("the stop file", self.loop(tools))
+        self.assertEqual([], tools.log)
+
+    def test_a_stop_file_written_mid_night_ends_it_after_the_pass(self):
+        tools = FakeTools([pr(7, checks=(("build", "pending"),))])
+        stop = dr.run_dir(self.root, self.run_name) / "STOP"
+        sleep = self.sleep
+
+        def sleep_then_stop(seconds):
+            sleep(seconds)
+            stop.write_text("", encoding="utf-8")
+        self.sleep = sleep_then_stop
+        self.assertEqual("the stop file", self.loop(tools))
+        self.assertEqual(["list"], tools.log)
+
+    def test_a_killed_night_leaves_what_it_did(self):
+        tools = FakeTools([pr(7), pr(8)], KeyboardInterrupt())
+        with self.assertRaises(KeyboardInterrupt):
+            self.loop(tools)
+        self.assertEqual([(7, "merged")], [(e["pr"], e["outcome"]) for e in self.state()["deps"]["events"]])
+
+
+class TheHelpersBehindTools(InRoot):
+    """The real `Tools` over stand-in helpers: what each exit and each printed shape becomes."""
+
+    def helper(self, name, body):
+        scripts = self.root / ".claude" / "scripts"
+        scripts.mkdir(parents=True, exist_ok=True)
+        (scripts / name).write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8", newline="\n")
+        return deps.Tools(self.root)
+
+    def printing(self, name, value):
+        text = value if isinstance(value, str) else json.dumps(value)
+        return self.helper(name, f"cat <<'JSON'\n{text}\nJSON\n")
+
+    def test_the_list_is_the_helper_s_rows(self):
+        self.assertEqual([pr(7)], self.printing("pr-dependabot-list.sh", [pr(7)]).list_prs())
+
+    def test_a_list_that_exits_non_zero_is_unread(self):
+        for code, line in ((3, "cannot list the open pull requests"), (4, "200 rows, so it may be cut")):
+            with self.subTest(code=code):
+                tools = self.helper("pr-dependabot-list.sh", f"echo '[]'\necho '{line}' >&2\nexit {code}\n")
+                with self.assertRaisesRegex(deps.Unread, f"pr-dependabot-list.sh exited {code}: {line}"):
+                    tools.list_prs()
+
+    def test_a_list_of_another_shape_is_unread(self):
+        short = pr(7)
+        del short["headRefOid"]
+        for printed in ("oops", {}, [short], [{**pr(7), "checks": [{"name": None, "state": "success"}]}],
+                        [{**pr(7), "number": True}], [{**pr(7), "isCrossRepository": "false"}]):
+            with self.subTest(printed=printed):
+                with self.assertRaises(deps.Unread):
+                    self.printing("pr-dependabot-list.sh", printed).list_prs()
+
+    def test_a_missing_helper_is_unread_not_a_crash(self):
+        with self.assertRaises(deps.Unread):
+            deps.Tools(self.root).list_prs()
+
+    def test_main_s_checks_keep_a_failure_over_a_second_run_of_that_name(self):
+        rows = [{"name": "build", "state": "failure"}, {"name": "build", "state": "success"},
+                {"name": "lint", "state": "success"}]
+        self.assertEqual({"build": "failure", "lint": "success"},
+                         self.printing("pr-main-checks.sh", rows).main_checks())
+        self.assertEqual({"build": "failure", "lint": "success"},
+                         self.printing("pr-main-checks.sh", rows[::-1]).main_checks())
+
+    def test_main_red_is_its_lines_and_a_read_that_cannot_say_is_unread(self):
+        self.assertEqual([], self.helper("main-red-open.sh", "exit 0\n").main_red())
+        self.assertEqual(["main is red: #90 build"],
+                         self.helper("main-red-open.sh", "echo 'main is red: #90 build'\nexit 3\n").main_red())
+        with self.assertRaises(deps.Unread):
+            self.helper("main-red-open.sh", "exit 2\n").main_red()
+
+    def test_own_tells_foreign_from_cannot_say_by_the_helper_s_line(self):
+        cases = (("exit 0\n", (0, "")),
+                 ("echo 'foreign: the author is someone' >&2\nexit 3\n", (3, "foreign: the author is someone")),
+                 ("echo 'cannot say: no commits' >&2\nexit 3\n", (2, "cannot say: no commits")),
+                 ("echo 'usage: x' >&2\nexit 2\n", (2, "usage: x")))
+        for body, verdict in cases:
+            with self.subTest(body=body):
+                self.assertEqual(verdict, self.helper("dependabot-own-read.sh", body).own(7, OID))
+
+    def test_a_write_hands_the_helper_the_number_and_oid_and_returns_its_last_line(self):
+        body = 'echo noise >&2\necho "refused: $1 $2" >&2\nexit 3\n'
+        for name, call in (("gh-pr-merge-dependabot.sh", "merge"), ("gh-pr-dependabot-rebase.sh", "rebase"),
+                           ("gh-pr-dependabot-rerun.sh", "rerun")):
+            with self.subTest(helper=name):
+                self.assertEqual((3, f"refused: 7 {OID}"), getattr(self.helper(name, body), call)(7, OID))
 
 
 if __name__ == "__main__":
