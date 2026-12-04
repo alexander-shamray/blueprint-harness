@@ -133,10 +133,10 @@ the earliest wave, as `Opus` and waiting on nobody; `git-worktree-fork.sh`;
 night. A refusal at `launch` sends the group back, and a refusal anywhere
 is reported with its line. The executor works on a branch of its own,
 `fix/deps-<cause>-<issue>`, and lands through `/ship`'s usual review and
-merge; it never pushes to the Dependabot branch. What reaches its prompt
-and the task list's row from the title is letters, digits and a few
-marks only, since a title carries a package's name and a package is
-anyone's to publish.
+merge; it never pushes to the Dependabot branch. What reaches the issue,
+the task list's row and the executor's prompt from a title or a check's
+name is letters, digits and a few marks only: a title carries a package's
+name, a package is anyone's to publish, and an executor reads all three.
 
 On the executor's exit the night runs `result` and acts on the first
 word of the decision it prints, as `/dispatch` step 2 does:
@@ -163,6 +163,9 @@ finds an open issue under the title reports the cause and starts nothing:
 a migration an executor could not do is the owner's, not a nightly spend.
 A closed issue with a pull request of the cause still red is reported
 too, as repaired once and still red. A newer version is a new cause.
+Only an issue the repository's owner opened counts as either: a title is
+anyone's to type, so a stranger's issue under it is reported as that and
+neither stands for a repair nor starts one.
 
 At most `--pairs` executors run at once. None starts after the cutoff or
 the stop file, and one already running is left to finish, the report
@@ -189,9 +192,12 @@ with the run that was open. The dispatcher is the task list's only
 writer, and repair is the only part of a night that writes it or spends
 usage; so the night reads no issue, files none and resumes no earlier
 repair either. Where it cannot tell whether a run is open, it repairs
-nothing for the same reason. A merge that moves `main` under dispatch's
-executors is what the owner's hand merges did, and an executor whose
-branch the merge leaves conflicting rebases at `/ship` step 6.
+nothing for the same reason. It asks again before each launch, since a
+run can open after the night began; a repair already running then is
+still read and ended, as its row is the night's. A merge that moves
+`main` under dispatch's executors is what the owner's hand merges did,
+and an executor whose branch the merge leaves conflicting rebases at
+`/ship` step 6.
 
 The night's state and the board's are one file: the board's commands
 write the run's groups and the night writes its own notes, so each save
