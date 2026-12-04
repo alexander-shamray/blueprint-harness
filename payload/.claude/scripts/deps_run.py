@@ -801,10 +801,16 @@ class Repairs:
                 run_pass.record(pr, "red", *told.get(state, ("report", why)))
             elif pr["headRefOid"] in self.notes["asked"]:
                 run_pass.record(pr, "red", "wait", f"{REPAIRED}waiting for the rebase Dependabot was asked for")
+            elif pr["number"] in record.setdefault("rebased", []):
+                # Red again on the head its one rebase gave: asking again would cycle to the cutoff.
+                run_pass.record(pr, "red", "report", f"repaired once by #{issue} and still red")
             elif run_pass.may_write(pr, "red"):
                 # Dependabot closes its own pull request once its rebase finds the bump already on main.
+                before = len(self.notes["asked"])
                 run_pass.write(pr, "red", "rebase", self.tools.rebase,
                                f"{REPAIRED}asked Dependabot to rebase onto the fix of #{issue}", self.notes["asked"])
+                if len(self.notes["asked"]) > before:
+                    record["rebased"].append(pr["number"])
 
     def _new(self, run_pass, cause, prs, issues):
         if isinstance(issues, Unread):

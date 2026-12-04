@@ -155,6 +155,9 @@ finishes nothing, and no other repair starts that night. The Dependabot
 pull request is not closed by the night: once the repair is on `main`
 the next pass asks Dependabot to rebase it, and Dependabot closes its own
 when the rebase finds the bump already there. That needs no close helper.
+It asks once a pull request: one red again on the head that rebase gave
+is reported as repaired once and still red, since asking again would
+cycle a rebase and a rerun to the cutoff.
 
 **A cause is repaired once.** The key is the cause, not the head, since
 the night's own rebase requests give a pull request a new head most
