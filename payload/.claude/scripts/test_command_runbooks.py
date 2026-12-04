@@ -21,6 +21,7 @@ CEILINGS = {
     "branch.md": 9300,
     "team.md": 6300,
     "dispatch.md": 21000,
+    "deps.md": 2900,
 }
 
 ROOT = COMMANDS.parent.parent
