@@ -37,7 +37,9 @@ The night is a run under `artifacts/dispatch/<run>/` whose state says
 made, so a killed night leaves what it did; a pass that finds what the
 last one found records it once. `report.md` puts each pull request the
 night listed under one of *Merged*, *Repaired*, *Still waiting* and *Needs
-a human*, and is what ends the run: a night that finds an earlier run with
+a human*; one that left the list without the night merging it, closed by
+Dependabot or landed by hand, is named in a line above them, being
+neither. The report is what ends the run: a night that finds an earlier run with
 no report resumes it, with the heads it had already asked about. The
 state names the process that holds the run, and a night that finds that
 process alive refuses, exit 1, and resumes nothing: two writers of one

@@ -577,6 +577,13 @@ class OnePass(unittest.TestCase):
         self.go(FakeTools([pr(7)], red=["main is red: #90 build"]), dry=True)
         self.assertEqual("#7 green -> report  Bump x from 1 to 2\n", self.printed)
 
+    def test_the_state_holds_the_numbers_of_the_last_list_that_arrived(self):
+        tools = FakeTools([pr(7), stale(8)], [stale(8)], deps.Unread("gh did not answer"))
+        self.go(tools)
+        self.assertEqual([8], self.state["deps"]["listed"])
+        self.go(tools)
+        self.assertEqual([8], self.state["deps"]["listed"], "an unread pass emptied the list")
+
     def test_a_title_cannot_forge_a_second_line(self):
         tools = FakeTools([pr(7, title="Bump x\n#8 green -> merge  y")])
         self.go(tools, dry=True)
@@ -800,6 +807,21 @@ class TheMorningReport(InRoot):
         sections = self.sections(self.report(seen={"9": "Bump y from 1 to 2"}))
         self.assertEqual(["- #9 Bump y from 1 to 2: listed, and nothing was done about it"],
                          sections["Still waiting"])
+
+    def test_a_pull_request_that_left_the_list_unmerged_is_under_no_heading(self):
+        # Closed by Dependabot or merged by hand mid-night: it is neither waiting nor anyone's to act on.
+        events = [event(7, "merge", "merged"), event(8, "rebase", "asked"), event(9, "report", "blocked: x")]
+        seen = {"7": "Bump a", "8": "Bump b", "9": "Bump c", "10": "Bump d", "11": "Bump e"}
+        text = self.report(events, seen, listed=[11])
+        sections = self.sections(text)
+        self.assertEqual(["- #7 Bump a: merged"], sections["Merged"])
+        self.assertEqual(["- #11 Bump e: listed, and nothing was done about it"], sections["Still waiting"])
+        self.assertEqual(["- none"], sections["Needs a human"])
+        self.assertIn("No longer open, and not merged by this night: #8 Bump b; #9 Bump c; #10 Bump d.", text)
+
+    def test_a_night_that_never_listed_reports_what_it_saw_as_before(self):
+        sections = self.sections(self.report([event(8, "rebase", "asked")], {"8": "Bump b"}))
+        self.assertEqual(["- #8 Bump b: asked"], sections["Still waiting"])
 
     def test_a_pass_that_could_not_be_read_is_named_under_needs_a_human(self):
         unread = {"pr": None, "title": "", "oid": "", "state": "unread", "action": "report",

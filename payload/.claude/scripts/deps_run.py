@@ -318,6 +318,8 @@ class _Pass:
         prs = self.tools.list_prs()
         for pr in prs:
             self.deps["seen"].setdefault(str(pr["number"]), board.one_line(pr["title"], 120))
+        # What is still open, for the report: one seen earlier and gone from here was closed or merged elsewhere.
+        self.deps["listed"] = sorted(pr["number"] for pr in prs)
         return prs
 
     def state_of(self, pr):
@@ -496,12 +498,20 @@ def write_report(root, run: str, usage_lines: list[str]) -> Path:
     for event in notes["events"]:
         if event["pr"] is not None:
             titles.setdefault(str(event["pr"]), event["title"])
+    still_open, gone = notes.get("listed"), []
     for number in sorted(titles, key=int):
         events = [event for event in notes["events"] if event["pr"] == int(number)]
+        section = section_of(events)
+        # Closed by Dependabot or landed by hand mid-night: neither waiting nor anyone's to act on.
+        if still_open is not None and int(number) not in still_open and section not in ("Merged", "Repaired"):
+            gone.append(f"#{number} {titles[number]}")
+            continue
         why = events[-1]["outcome"] if events else "listed, and nothing was done about it"
-        found[section_of(events)].append(f"#{number} {titles[number]}: {why}")
+        found[section].append(f"#{number} {titles[number]}: {why}")
     ended = f"on {notes['ended']}" if notes.get("ended") else "before its first pass"
     text = [f"# Dependabot night {run}", "", f"Ended {ended}."]
+    if gone:
+        text += ["", f"No longer open, and not merged by this night: {'; '.join(gone)}."]
     for name in SECTIONS:
         text += ["", f"## {name}", "", *(f"- {board.one_line(line)}" for line in found[name] or ["none"])]
     path = directory / "report.md"
