@@ -144,7 +144,7 @@ word of the decision it prints, as `/dispatch` step 2 does:
 | Decision | The night |
 |---|---|
 | `merged-claimed` | `verify`; then `git pull --ff-only`, the containment read, `tasks done`, the worktree's removal and the branch's drop |
-| `handed-back`, `stopped`, `crash-hand-back`, `crashed-before-launch` | `tasks back`, and a comment on the issue giving the reason; the worktree stays |
+| `handed-back`, `stopped`, `crash-hand-back`, `crashed-before-launch` | `tasks back`, and once the row is back a comment on the issue giving the reason; the worktree stays |
 | `relaunch` | `run` again |
 | `window` | `wait`, then `run` |
 | `week`, `account` | Nothing: the row stays *In progress* and the night ends |
