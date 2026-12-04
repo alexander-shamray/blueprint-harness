@@ -627,6 +627,20 @@ class TheCommandLinesBehindTools(InRoot):
                          tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="Dependabot red: é\n\nbody\n",
                                     env={"HARNESS_DISPATCHED": "1"}))
 
+    def test_a_command_given_input_is_bounded_as_every_other_is(self):
+        # `subprocess.run`'s own timeout does not end a hung Git Bash, so no command may reach it.
+        tools = self.script("gh-issue-hand.sh", "#!/usr/bin/env bash\ncat\n")
+        with mock.patch.object(deps.subprocess, "run", side_effect=AssertionError("unbounded")), \
+                mock.patch.object(db, "run_bounded", wraps=db.run_bounded) as bounded:
+            self.assertEqual((0, "t\n", ""), tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="t\n"))
+        self.assertEqual((deps.REPAIR_TIMEOUT, None, b"t\n"), bounded.call_args.args[2:])
+
+    def test_a_command_that_outlasts_its_limit_is_an_exit(self):
+        tools = self.script("gh-issue-hand.sh", "#!/usr/bin/env bash\ncat\n")
+        with mock.patch.object(db, "run_bounded", side_effect=deps.subprocess.TimeoutExpired("x", 1)):
+            self.assertEqual((-1, "", f"gh-issue-hand.sh took over {deps.REPAIR_TIMEOUT} s"),
+                             tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="t\n"))
+
     def test_a_helper_s_exit_and_stderr_come_back(self):
         tools = self.script("git-worktree-fork.sh", "#!/usr/bin/env bash\necho no >&2\nexit 4\n")
         self.assertEqual((4, "", "no\n"), tools.call("git-worktree-fork.sh", "w", "b"))
