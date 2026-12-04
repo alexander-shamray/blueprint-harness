@@ -955,7 +955,7 @@ class Repairs:
         return self.fail(cause, record, f"its result named no decision the night knows: {reason}")
 
     def _again(self, cause, record):
-        if self.halted():
+        if self.halted() or self.ended:
             record.update(state="limit", why="cut short by the night's end: resumes next night")
             return "waiting"
         self._run(cause, record)
