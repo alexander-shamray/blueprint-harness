@@ -1,0 +1,283 @@
+# /deps — the argument
+
+This file holds why `/deps` is shaped the way it is; the runbook is
+`.claude/commands/deps.md`, and it wins where they differ. Read this when
+the command is disputed or edited, not when it runs.
+
+The owner used to merge every Dependabot pull request by hand: 20 open
+across two repositories on one day, after 15 merged in the three days
+before. That made the owner a queue step for a decision the checks had
+already made, and left a red one waiting until the owner had time for it.
+The night brings each one to an end without them: merged when green,
+asked for a rebase when stale, rerun when red, repaired by an executor
+when it stays red, and named in a report with its reason when none of
+those is enough.
+
+## A script, not a session
+
+The orchestrator is `deps_run.py night`, not a model session. Every step
+it takes is a table lookup on GitHub's state, so a model adds nothing to a
+green pull request but tokens, and a headless session that must stay alive
+for hours on background waits is the fragile part of `/dispatch` that a
+scheduler should not depend on. `/deps` the command is a thin runbook over
+the same script, for a night started by hand and for `--dry-run`, which
+prints `#<n> <state> -> <action>  <title>` for each pull request and
+writes nothing, to GitHub or to disk.
+
+The script sorts in one function with no I/O, `classify_pr`, so the whole
+table is pinned by cases that build a row and compare a word. Everything
+it knows about GitHub arrives through `Tools`, one fixed-field helper a
+read and a write. A read of the list, of `main`'s checks or of the `main
+is red` issues that exits non-zero or prints another shape ends the pass:
+an unread pull request is never green. The ownership read is per pull
+request, so one it cannot judge waits and the pass goes on. One unread
+pass is
+read again five minutes later; three in a row end the night, since a `gh`
+that stays down would otherwise hold the machine and the chain until the
+cutoff.
+
+The night is a run under `artifacts/dispatch/<run>/` whose state says
+`"kind": "deps"`. Every action is an event in that state, saved as it is
+made, so a killed night leaves what it did; a pass that finds what the
+last one found records it once. `report.md` puts each pull request the
+night listed under one of *Merged*, *Repaired*, *Still waiting* and *Needs
+a human*; one that left the list without the night merging it, closed by
+Dependabot or landed by hand, is named in a line above them, being
+neither. The report is what ends the run: a night that finds an earlier run with
+no report resumes it, with the heads it had already asked about. The
+state names the process that holds the run and is saved on every pass,
+and a night that finds that process alive and the state saved within the
+last half hour refuses, exit 1, and resumes nothing. The age is asked for
+because a process number alone can be another program's after a reboot,
+and would hold the run against every later night. Two writers of one
+state lose each other's events, and the second would ask again for every
+rebase the first had asked for.
+
+## Green is settled green
+
+A pull request merges only when every check is settled, none failed, at
+least one succeeded, and GitHub reports it `CLEAN`: mergeable and not
+behind a required update. `skipped` and `neutral` are settled and not
+failed; `cancelled`, `timed_out`, `action_required`, `startup_failure`,
+`stale` and `error` are failed; anything else waits. A rollup with no
+success in it is not green, because `gh-pr-merge-dependabot.sh` refuses
+one, and a night that called it green would be refused on every pass.
+
+The merge helper is handed the oid the list gave and refuses a head that
+has moved, so what merges is what was sorted. Merges are serial, with a
+fresh list after each one tried: a merge can move every other pull request
+to stale, and a refused one says the list is already old. A refusal is
+reported with the helper's own line and not retried within the pass.
+
+Before any write the night asks `dependabot-own-read.sh` whether the pull
+request is wholly Dependabot's at that head. A foreign one, a fork's head
+or a commit by anyone else, is reported and never written to; one the read
+cannot judge waits for the next pass. The three write helpers ask the same
+question again themselves, so the night's read is what sorts and theirs is
+what guards.
+
+An open `main is red` issue stops every merge of the pass. `/ship` treats
+that issue as a red check for the same reason: a pull request's own checks
+never rerun when `main` turns red, and a merge onto a red `main` buries
+the cause under another change.
+
+A green major-version bump merges like any other. The owner asked for no
+human step, and the checks are the bar the owner's own merges used.
+
+A head GitHub calls `CLEAN` that shows no check at all waits, since its
+runs may not have started. After three passes of that it is reported
+under *Needs a human* and stops counting as waiting: a repository whose
+Dependabot branches start no check would otherwise hold the night, and
+the machine, to the cutoff.
+
+## Never a push to its branch
+
+A stale pull request, conflicting or behind where the ruleset wants it
+current, is brought up to date by the comment `@dependabot rebase`, posted
+once per head by `gh-pr-dependabot-rebase.sh`, whose body no caller can
+change. A push would do it sooner and cost more: a commit by anyone else
+ends the commit gate's stand-down, and then every commit in the range owes
+the trailer and the form, Dependabot's included
+(`docs/harness/working-rules.md`, *Pull requests*).
+
+A red head is rerun once, by `gh-pr-dependabot-rerun.sh`, before anything
+else is concluded from it: a flaky check or a runner fault should cost a
+rerun, not an issue and an executor. A failed check is read before the
+merge state, so a head that is both red and conflicting is rerun first; a
+rebase gives a new head and new runs, and nothing is learnt by asking for
+one before the rerun.
+
+## One cause, one repair
+
+A head still red after its rerun is the bump's own failure only where
+`main` is green: when the same checks fail on `main`'s head, or a `main
+is red` issue is open, the pull request is reported under *Needs a human*
+and nothing is repaired. Otherwise it is red, and red pull requests that
+bump one dependency to one version are one cause: `cause_of` reduces a
+title to that, without its commit prefix or its directory, so eight
+directories of one digest bump are one repair and not eight.
+
+The repair is an issue a cause and a `/ship --dispatched` executor an
+issue. The issue is filed through `gh-issue-hand.sh` under the title
+`Dependabot red: <cause>`, naming each pull request, its head and its
+failed checks; the title is the marker, because the issue helpers list
+titles and never bodies. It is what gives `/ship` its tag, its trailer
+and its closing keyword, with no change to `/ship`. Before filing, the
+night asks the ownership question of each pull request, and one that is
+not wholly Dependabot's is reported and left out of the cause.
+
+The executor is launched exactly as `/dispatch` launches a group of one
+row, through the same commands: the row placed in a group of its own in
+the earliest wave, as `Opus` and waiting on nobody; `git-worktree-fork.sh`;
+`tasks move`; `launch`; and `dispatch_board.py run` as a child of the
+night. A refusal at `launch` sends the group back, and a refusal anywhere
+is reported with its line. The executor works on a branch of its own,
+`fix/deps-<cause>-<issue>`, and lands through `/ship`'s usual review and
+merge; it never pushes to the Dependabot branch. What reaches the issue,
+the task list's row and the executor's prompt from a title or a check's
+name is letters, digits and a few marks only: a title carries a package's
+name, a package is anyone's to publish, and an executor reads all three.
+
+On the executor's exit the night runs `result` and acts on the first
+word of the decision it prints, as `/dispatch` step 2 does:
+
+| Decision | The night |
+|---|---|
+| `merged-claimed` | `verify`; then `git pull --ff-only`, the containment read, `tasks done`, the worktree's removal and the branch's drop |
+| `handed-back`, `stopped`, `crash-hand-back`, `crashed-before-launch` | `tasks back`, and once the row is back a comment on the issue giving the reason; the worktree stays |
+| `relaunch` | `run` again |
+| `window` | `wait`, then `run` |
+| `week`, `account` | Nothing: the row stays *In progress* and the night ends |
+
+A merge `verify` could not read from GitHub is asked about again, and
+once more before the report. A merge that `main` cannot be shown to hold
+finishes nothing, and no other repair starts that night. The Dependabot
+pull request is not closed by the night: once the repair is on `main`
+the next pass asks Dependabot to rebase it, and Dependabot closes its own
+when the rebase finds the bump already there. That needs no close helper.
+It asks once a pull request: one red again on the head that rebase gave
+is reported as repaired once and still red, since asking again would
+cycle a rebase and a rerun to the cutoff.
+
+**A cause is repaired once.** The key is the cause, not the head, since
+the night's own rebase requests give a pull request a new head most
+nights. A failed repair leaves its issue open, and a later night that
+finds an open issue under the title reports the cause and starts nothing:
+a migration an executor could not do is the owner's, not a nightly spend.
+A closed issue with a pull request of the cause still red is reported
+too, as repaired once and still red. A newer version is a new cause.
+Only an issue the repository's owner opened counts as either: a title is
+anyone's to type, so a stranger's issue under it is reported as that and
+neither stands for a repair nor starts one.
+
+At most `--pairs` executors run at once. None starts after the cutoff or
+the stop file, and one already running is left to finish, the report
+waiting for its exit, for two hours at most: an executor that hangs must
+not hold the machine awake for good, and the next night reads what it
+left. A window's wait still pending at the night's end is ended, and its
+repair resumes the next night.
+
+The report puts a landed cause under *Repaired*, a failed one under
+*Needs a human* with its reason, and one a usage limit cut short under
+*Still waiting*; *Usage* gives the week's figure, where a source for it
+is set, and each executor's tokens.
+
+## Beside /dispatch
+
+A night's run lives where `/dispatch`'s do, because the commands and
+guards a repair reuses resolve that directory. So `dispatch_run.py`'s
+`open_run` skips a run of kind `deps`: `/dispatch` never resumes a night
+as a run of its own, and `start` beside one opens a new run.
+
+While a `/dispatch` run is open in the checkout, the night still merges,
+asks and reruns, repairs nothing, and names each red cause in its report
+with the run that was open. The dispatcher is the task list's only
+writer, and repair is the only part of a night that writes it or spends
+usage; so the night reads no issue, files none and resumes no earlier
+repair either. Where it cannot tell whether a run is open, it repairs
+nothing for the same reason. It asks again before each launch, since a
+run can open after the night began; a repair already running then is
+still read and ended, as its row is the night's. A merge that moves
+`main` under dispatch's executors is what the owner's hand merges did,
+and an executor whose branch the merge leaves conflicting rebases at
+`/ship` step 6.
+
+The night's state and the board's are one file: the board's commands
+write the run's groups and the night writes its own notes, so each save
+of the night reads the file afresh and replaces only its notes.
+
+**A night ends what an earlier one left.** A repair a usage limit cut
+short, or one whose night died, leaves its group open in that night's
+run, reported or not. The next night asks `dispatch_board.py resume` of
+each such run before its first pass and acts on each line as `/dispatch`
+does on its own: a result not yet read is read; a claimed merge is
+verified and finished; a group to send back is sent back, with its
+comment; a window is waited for and a relaunch run. An executor still
+running is left alone, holds one of the night's slots, and is read when
+it ends. A group moved and never launched is sent back, not forked
+again. A week not yet reset ends the night as it ended the last. A group
+held on the account the API refused is not asked about at all: `resume`
+lifts that hold as the owner's word that the account is fixed, which a
+scheduled night is not, so the night names the run, starts no repair,
+and leaves the lift to the owner's own `resume`. A line
+the night cannot act on, a worktree that is gone among them, is reported
+with the `tasks back` that ends its row.
+
+## Power and the schedule
+
+Nothing in a repository schedules the night; a Windows Task Scheduler task
+does, set to wake the machine and to run while the owner is logged on, so
+`gh`'s and `claude`'s stored credentials are there. Its action is
+`deps_run.py chain <checkout>...`, one night a checkout, in order and past
+a failure, the small repositories first. One at a time keeps the account
+at `--pairs` executors, with no coordination between repositories; the
+chain takes `--pairs` and hands it to each night.
+
+The chain, and a night run alone, hold a system-required power request
+from the first pass to the last. The owner's machine suspends 120 seconds
+after a timer wake unless something asks otherwise, so without the request
+the night would be cut two minutes in. When the request is released, a
+machine nobody touched suspends again by that same timeout. The night
+never calls `system-sleep.sh`: it cannot tell an owner who sat down at
+05:50 from an empty room as well as Windows can.
+
+The night ends when a pass writes nothing and leaves nothing waiting or
+running, at the cutoff, 06:00 local unless `--cutoff` says otherwise,
+when `artifacts/dispatch/<run>/STOP` exists, or when an executor meets
+the week's or the account's limit. A cutoff earlier than the start
+means that time tomorrow. The cutoff and the stop file are read before
+every write, so a merge is never started after either.
+
+The chain works that moment out once, before its first night, and hands
+it to each one as `--until`. A night given only a time of day and started
+after it, as the second of a chain is when the first ran to the cutoff,
+would read it as tomorrow's and merge through the owner's day; given the
+moment, it reads nothing, writes its report and ends.
+
+Before its first pass the night checks that `gh` is signed in and `claude`
+starts. A failure is the whole report and exit 3, not a silent exit: a
+scheduled task has no terminal to fail in.
+
+## Grants
+
+The command grants one shell line, `py -3.12
+.claude/scripts/deps_run.py night`, and no `gh` at all: every read and
+write of GitHub is a helper the script runs, each with a fixed field set
+and a suite of its own, so nothing in a pull request's title or body
+reaches a command line a grant auto-approves. It grants no `Edit`; the run
+directory is the script's.
+
+The grant stops at `night`, and `night` takes no checkout: its helpers
+are the working directory's own. `chain` runs the `deps_run.py` of each
+directory it is given, so a grant that reached it would auto-approve
+another tree's code; it is the scheduler's line, and a session that wants
+it asks.
+
+The script runs the repair's commands itself, as children: the board's,
+the worktree helpers, `issue_decisions.py comment` and `git pull`. None
+is a line the session types, so the command grants none of them.
+
+It denies every agent type, because a night spawns none, and `claude` as a
+shell command, because the only launcher of an executor is the script's.
+`git push` is denied for the reason above: the night never pushes to a
+Dependabot branch, and it has no branch of its own.

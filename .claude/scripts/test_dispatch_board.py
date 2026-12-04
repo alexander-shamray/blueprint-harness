@@ -2249,6 +2249,26 @@ class ChildTimeout(unittest.TestCase):
         self.assertIn("took over 2 s", str(outcome["error"]))
         self.assertLess(took, self.DRAIN - 15, "the call waited out the drain, so the grandchild outlived the timeout")
 
+    def test_a_hung_child_given_input_is_ended_in_time_too(self):
+        with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
+              mock.patch.object(db, "DRAIN_TIMEOUT", self.DRAIN)):
+            script = str(hung_child(directory))
+            outcome, took = self.call_in_thread(lambda: db.run_bounded([BASH, script], directory, 2, None, b"title\n"))
+        self.assertIsInstance(outcome.get("error"), db.subprocess.TimeoutExpired, outcome)
+        self.assertLess(took, self.DRAIN - 15, "the call waited out the drain, so the grandchild outlived the timeout")
+
+    def test_a_child_reads_the_input_it_is_given_and_none_otherwise(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            script = Path(directory) / "echo.sh"
+            script.write_bytes(b"#!/usr/bin/env bash\ncat\n")
+            self.assertEqual((0, "один\n".encode("utf-8"), b""),
+                             db.run_bounded([BASH, str(script)], directory, self.LIMIT, None, "один\n".encode("utf-8")))
+            piped = []
+            with mock.patch.object(db.subprocess, "Popen", side_effect=lambda *a, **k: piped.append(k) or 1 / 0):
+                with self.assertRaises(ZeroDivisionError):
+                    db.run_bounded([BASH, str(script)], directory, self.LIMIT)
+            self.assertIsNone(piped[0]["stdin"], "a child with no input must inherit stdin, as it did")
+
     @unittest.skipUnless(os.name == "nt", "the job is Windows'")
     def test_the_child_starts_suspended_inside_its_job(self):
         # Started running and assigned after, the launcher could start its bash outside the job in between.

@@ -78,7 +78,7 @@ class GhShim:
         if timeout_program is not None:
             env["GH_READ_TIMEOUT"] = timeout_program
         return subprocess.run(
-            [BASH, str(scripts / helper), arg],
+            [BASH, str(scripts / helper), *([] if arg is None else [arg])],
             capture_output=True, text=True, encoding="utf-8", env=env,
         )
 
@@ -1051,12 +1051,15 @@ class AStalledGhReadEndsAtTheBound(GhShim, unittest.TestCase):
         helpers = sorted(p.name for p in SCRIPTS.glob("pr-*.sh"))
         # Named, so a glob that stopped finding one fails rather than passing on fewer.
         self.assertLessEqual(
-            {"pr-closure-input.sh", "pr-for-branch.sh", "pr-locality.sh", "pr-state.sh"},
+            {"pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-locality.sh",
+             "pr-main-checks.sh", "pr-state.sh"},
             set(helpers),
         )
         # Under GNU `timeout`, and under the watchdog a host without it runs, as macOS, which ships none.
         for helper, program in itertools.product(helpers, (None, "no-such-timeout")):
-            arg = "some-branch" if helper == "pr-for-branch.sh" else "187"
+            # A helper that takes no argument refuses one before its first read, which would leave the bound unasked.
+            arg = {"pr-for-branch.sh": "some-branch", "pr-dependabot-list.sh": None,
+                   "pr-main-checks.sh": None}.get(helper, "187")
             with self.subTest(helper=helper, timeout=program or "timeout"):
                 start = time.monotonic()
                 r = self._run_helper_with_gh(helper, arg, "exec sleep 30\n", bound="1", timeout_program=program)

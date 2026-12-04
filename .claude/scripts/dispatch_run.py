@@ -199,6 +199,14 @@ def new_run(root, pairs, lang, now, flag=False):
     return name
 
 
+def _deps_run(directory):
+    """Whether a run is a Dependabot night's, which deps_run.py resumes and `start` never does."""
+    try:
+        return load_state(directory).get("kind") == "deps"
+    except Refusal:
+        return False
+
+
 def open_run(root, tasks_path):
     """The newest run `start` resumes, and why it was kept open when that could not be read, or (None, None)."""
     base = Path(root) / "artifacts" / "dispatch"
@@ -214,6 +222,8 @@ def open_run(root, tasks_path):
             read.append(_in_progress_keys(tasks_path))
         return read[0]
     for path in runs:
+        if _deps_run(path):
+            continue
         if not (path / "report.md").exists():
             return path.name, None
         held, why = _holds_rows(path, listed)

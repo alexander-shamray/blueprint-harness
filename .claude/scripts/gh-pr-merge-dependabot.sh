@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Land one green Dependabot pull request by rebase, bound to a named head: the only route that merges a pull request
+# no session wrote. gh-pr-merge.sh binds a merge to the checked-out branch, which a Dependabot head never is, so this
+# one binds it to what `dependabot_own` answers and to checks it reads itself. Exit 2 is arguments, 3 a refusal with
+# one line, and anything else `gh`'s own.
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/dependabot-own.sh"
+dependabot_bind gh-pr-merge-dependabot.sh "$@" || exit "$?"
+pr="$1"
+oid="$2"
+repo="$DEPENDABOT_REPO"
+
+# Green is every check settled, none failed and one at least succeeded, on a head GitHub would merge as it stands:
+# CLEAN, since BEHIND, BLOCKED and UNSTABLE are each a reason the owner would not have merged it either. The caller
+# read these too, some time ago; this read is the one the merge rests on.
+state=$(gh_read pr view "$pr" --repo "$repo" --json headRefOid,mergeStateStatus,statusCheckRollup) ||
+  { echo "cannot read the checks of pull request #$pr" >&2; exit 3; }
+verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" '
+  def word: tostring | @json | .[1:-1];
+  def named: "check \(.name // .context // "?" | word)";
+  if type != "object" or (.headRefOid | type) != "string" or (.mergeStateStatus | type) != "string"
+     or (.statusCheckRollup | type) != "array"
+  then "its checks did not arrive as the JSON expected"
+  elif .headRefOid != $oid then "the head is \(.headRefOid | word), not \($oid)"
+  elif .mergeStateStatus != "CLEAN" then "its merge state is \(.mergeStateStatus | word), not CLEAN"
+  elif (.statusCheckRollup | length) == 0 then "no check has run on this head"
+  else first(
+    (.statusCheckRollup[]
+     | if type != "object" then "a check did not arrive as the JSON expected"
+       elif .__typename == "CheckRun" then
+         if .status != "COMPLETED" then "\(named) is not settled"
+         elif .conclusion == "SUCCESS" or .conclusion == "SKIPPED" or .conclusion == "NEUTRAL" then empty
+         else "\(named) ended \(.conclusion | word)" end
+       elif .__typename == "StatusContext" then
+         if .state == "SUCCESS" then empty
+         elif .state == "PENDING" or .state == "EXPECTED" then "\(named) is not settled"
+         else "\(named) ended \(.state | word)" end
+       else "\(named) is of a kind this helper does not know" end),
+    (if any(.statusCheckRollup[]; .conclusion == "SUCCESS" or .state == "SUCCESS") then "green"
+     else "no check succeeded" end))
+  end' 2> /dev/null | tr -d '\r') || verdict=""
+[ "$verdict" = green ] ||
+  { echo "pull request #$pr is not settled green: ${verdict:-its checks did not arrive as the JSON expected}" >&2
+    exit 3; }
+
+gh pr merge --rebase --repo "$repo" --match-head-commit "$oid" "$pr"
