@@ -1,8 +1,7 @@
 """The night that lands Dependabot's pull requests: sort each one, act on it through a fixed helper, report.
 
-A script and not a session, since every step is a table lookup on GitHub's state (docs/commands/deps.md, *A script,
-not a session*). The sorting half reads nothing and writes nothing; the helpers under `Tools` are the only route to
-GitHub.
+A script and not a session (docs/commands/deps.md, *A script, not a session*). The sorting half reads nothing and
+writes nothing; the helpers under `Tools` are the only route to GitHub.
 """
 
 import argparse
