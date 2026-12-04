@@ -13,7 +13,7 @@ from unittest import mock
 import deps_run as deps
 import dispatch_board as db
 import dispatch_run as dr
-from review_helpers import temp_root
+from review_helpers import SCRIPTS, temp_root
 
 NOW = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
 RUN = "20261204-010000"
@@ -717,6 +717,17 @@ class TheHelpersBehindTools(InRoot):
     def printing(self, name, value):
         text = value if isinstance(value, str) else json.dumps(value)
         return self.helper(name, f"cat <<'JSON'\n{text}\nJSON\n")
+
+    def test_every_helper_tools_runs_is_one_the_payload_ships(self):
+        # The cases below plant stand-ins, so only this one fails when a real helper is renamed or removed.
+        source = Path(deps.__file__).read_text(encoding="utf-8")
+        named = set(re.findall(r'"([a-z][a-z-]*\.sh)"', source))
+        self.assertEqual({"pr-dependabot-list.sh", "pr-main-checks.sh", "dependabot-own-read.sh",
+                          "gh-pr-merge-dependabot.sh", "gh-pr-dependabot-rebase.sh", "gh-pr-dependabot-rerun.sh"},
+                         named)
+        for name in sorted(named | {"main-red-open.sh"}):
+            with self.subTest(helper=name):
+                self.assertTrue((SCRIPTS / name).is_file(), f"deps_run.py runs {name}, which is not shipped")
 
     def test_the_list_is_the_helper_s_rows(self):
         self.assertEqual([pr(7)], self.printing("pr-dependabot-list.sh", [pr(7)]).list_prs())
