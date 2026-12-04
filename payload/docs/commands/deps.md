@@ -212,7 +212,11 @@ verified and finished; a group to send back is sent back, with its
 comment; a window is waited for and a relaunch run. An executor still
 running is left alone, holds one of the night's slots, and is read when
 it ends. A group moved and never launched is sent back, not forked
-again. A week not yet reset ends the night as it ended the last. A line
+again. A week not yet reset ends the night as it ended the last. A group
+held on the account the API refused is not asked about at all: `resume`
+lifts that hold as the owner's word that the account is fixed, which a
+scheduled night is not, so the night names the run, starts no repair,
+and leaves the lift to the owner's own `resume`. A line
 the night cannot act on, a worktree that is gone among them, is reported
 with the `tasks back` that ends its row.
 
