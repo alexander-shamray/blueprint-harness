@@ -517,6 +517,47 @@ class TheLaunchSequence(Repairing):
         self.assertEqual((7, "report", "repair failed (#40): an earlier attempt at the night ended before its "
                           "repair did"), facts(events)[-1])
 
+    def test_after_a_limit_ended_the_night_nothing_is_run_again(self):
+        rows = [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")]
+        tools = RepairTools(rows)
+        tools.result("D1: week - resets 2026-12-07T00:00:00+00:00", "D2: relaunch - no result; exit 1")
+        self.go(tools)
+        tools.children[0].code = 0
+        self.repair.reap()
+        self.assertEqual("the usage limit (week)", self.repair.ended)
+        tools.children[1].code = 1
+        self.repair.reap()
+        self.assertEqual(2, len(tools.children))
+        self.assertEqual("limit", self.records()["bump y from 1 to 2"]["state"])
+
+    def test_a_pull_request_red_again_after_its_one_rebase_is_reported_not_asked_again(self):
+        tools = self.started("D1: merged-claimed pr #50")
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.end(tools)
+        self.go(tools)
+        tools.listings = [[red(7, oid=OTHER)]]
+        events = self.go(tools)
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual((7, "report", "repaired once by #40 and still red"), facts(events)[-1])
+        self.assertEqual("Needs a human", deps.section_of(events))
+
+    def test_a_rebase_that_was_refused_is_asked_again(self):
+        tools = self.started("D1: merged-claimed pr #50")
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.end(tools)
+        tools.results[("rebase", 7)] = (4, "gh did not answer")
+        self.go(tools)
+        del tools.results[("rebase", 7)]
+        self.go(tools)
+        self.assertEqual([("rebase", 7, OID)] * 2, tools.writes)
+
+    def test_a_group_that_would_not_go_back_gets_no_comment(self):
+        tools = self.started("D1: handed-back - x")
+        tools.answers[(BOARD, "tasks", "back")] = [(2, "", "refused: In progress does not hold D1's rows #40")]
+        self.end(tools)
+        self.assertEqual(["result", "tasks back"], tools.names())
+        self.assertIn("In progress does not hold", self.records()[CAUSE]["notes"][0])
+
     def test_a_child_s_exit_wakes_the_loop(self):
         tools = RepairTools([red(7)])
         tools.result("D1: handed-back - x")
@@ -830,6 +871,27 @@ class BesideDispatchAndResuming(Repairing):
         self.assertFalse(self.repair.reap())
         self.assertTrue(self.repair.reap())
         self.assertEqual(["resume", "result", "tasks back", "issue_decisions.py"], tools.names())
+
+    def test_a_group_held_on_the_account_is_left_for_the_owner_to_lift(self):
+        self.setUp()
+        self.unfinished("account")
+        tools = RepairTools([red(8, oid=OTHER, title="Bump y from 1 to 2")])
+        self.state_["deps"]["repairs"] = dr.load_state(self.directory)["deps"]["repairs"]
+        events = self.go(tools, resume=[self.run_name])
+        self.assertEqual([], tools.calls)
+        self.assertEqual([], tools.children)
+        self.assertEqual("limit", self.records()[CAUSE]["state"])
+        self.assertIn(f"`dispatch_board.py resume {self.run_name}`", self.state_["deps"]["repair_notes"][0])
+        self.assertIn("not repaired: an earlier night's repair is held on the account", events[-1]["outcome"])
+
+    def test_beside_dispatch_a_record_left_running_is_not_called_failed(self):
+        self.setUp()
+        self.unfinished()
+        self.state_["deps"]["repairs"] = dr.load_state(self.directory)["deps"]["repairs"]
+        tools = RepairTools([])
+        self.go(tools, closed="/dispatch run 20261203-220000 is open")
+        self.assertEqual(("limit", "not resumed: /dispatch run 20261203-220000 is open"),
+                         (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
 
     def test_a_week_still_running_ends_the_night(self):
         self.resumed("wait D1: the week resets 2026-12-07T00:00:00+00:00")
