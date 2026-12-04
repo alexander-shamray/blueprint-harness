@@ -156,11 +156,17 @@ scheduled task has no terminal to fail in.
 ## Grants
 
 The command grants one shell line, `py -3.12
-.claude/scripts/deps_run.py`, and no `gh` at all: every read and write of
-GitHub is a helper the script runs, each with a fixed field set and a
-suite of its own, so nothing in a pull request's title or body reaches a
-command line a grant auto-approves. It grants no `Edit`; the run directory
-is the script's.
+.claude/scripts/deps_run.py night`, and no `gh` at all: every read and
+write of GitHub is a helper the script runs, each with a fixed field set
+and a suite of its own, so nothing in a pull request's title or body
+reaches a command line a grant auto-approves. It grants no `Edit`; the run
+directory is the script's.
+
+The grant stops at `night`, and `night` takes no checkout: its helpers
+are the working directory's own. `chain` runs the `deps_run.py` of each
+directory it is given, so a grant that reached it would auto-approve
+another tree's code; it is the scheduler's line, and a session that wants
+it asks.
 
 It denies every agent type, because a night spawns none, and `claude` as a
 shell command, because the only launcher of an executor is the script's.

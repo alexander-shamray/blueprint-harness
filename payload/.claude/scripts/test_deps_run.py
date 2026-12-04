@@ -333,7 +333,7 @@ class TheCommandLine(InRoot):
     def test_a_cutoff_that_is_not_hh_mm_exits_2(self):
         for cutoff in ("6", "6:00", "24:00", "06:60", "0600", "06:00:00", "soon"):
             with self.subTest(cutoff=cutoff):
-                code, printed = cli(["night", "--cutoff", cutoff, "--root", str(self.root)])
+                code, printed = cli(["night", "--cutoff", cutoff], root=self.root)
                 self.assertEqual(2, code, printed)
                 self.assertIn("--cutoff", printed)
         self.assertFalse((self.root / "artifacts").exists())
@@ -341,9 +341,15 @@ class TheCommandLine(InRoot):
     def test_pairs_outside_1_to_4_exits_2(self):
         for pairs in ("0", "5", "two"):
             with self.subTest(pairs=pairs):
-                code, printed = cli(["night", "--pairs", pairs, "--root", str(self.root)])
+                code, printed = cli(["night", "--pairs", pairs], root=self.root)
                 self.assertEqual(2, code, printed)
                 self.assertIn("--pairs", printed)
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_the_command_line_names_no_other_checkout(self):
+        # The grant auto-approves the line, so a root or a script directory given on it would run another tree's code.
+        code, printed = cli(["night", "--root", str(self.root)], root=self.root)
+        self.assertEqual(2, code, printed)
         self.assertFalse((self.root / "artifacts").exists())
 
     def test_a_cutoff_already_past_is_that_time_tomorrow(self):
@@ -831,7 +837,7 @@ class ANightFromItsCommandLine(InRoot):
             self.now += timedelta(seconds=seconds)
         with mock.patch.object(deps, "dispatch_open", lambda root, tasks: beside), \
                 mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
-            return cli(["night", "--root", str(self.root), *flags], run_command=run_command,
+            return cli(["night", *flags], root=self.root, run_command=run_command,
                        clock=lambda: self.now, tools=tools, sleep=sleep, kernel32=FakeKernel32())
 
     def report(self):
@@ -903,7 +909,7 @@ class ANightFromItsCommandLine(InRoot):
             raise db.Refusal("could not read task_list")
         tools = FakeTools([pr(7)], [])
         with mock.patch.object(deps, "task_list", refuse):
-            code, printed = cli(["night", "--root", str(self.root)], run_command=lambda argv: 0,
+            code, printed = cli(["night"], root=self.root, run_command=lambda argv: 0,
                                 clock=lambda: NOW, tools=tools, sleep=lambda seconds: None,
                                 kernel32=FakeKernel32())
         self.assertEqual(0, code, printed)
@@ -921,7 +927,7 @@ class ANightFromItsCommandLine(InRoot):
         tools.list_prs = list_awake
         with mock.patch.object(deps, "dispatch_open", lambda root, tasks: None), \
                 mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
-            cli(["night", "--root", str(self.root)], run_command=lambda argv: 0, clock=lambda: NOW, tools=tools,
+            cli(["night"], root=self.root, run_command=lambda argv: 0, clock=lambda: NOW, tools=tools,
                 sleep=lambda seconds: None, kernel32=kernel32)
         self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
 
