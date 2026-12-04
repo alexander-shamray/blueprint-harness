@@ -1,7 +1,7 @@
 # Sourced by the Dependabot helpers, never run: `dependabot_own <repo> <pr> <oid>`, the one check that a pull request
 # is wholly Dependabot's. It returns 0 when it is, 3 with one `foreign: <why>` line when it is not, and 2 with one
 # `cannot say: <why>` line when a read failed or was not the JSON expected; a caller treats 2 as a refusal too.
-# Read-only: both reads go through `gh_read`, and no write to GitHub belongs in this file.
+# Read-only: every read goes through `gh_read`, and no write to GitHub belongs in this file.
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 # The login `gh pr view --json author` prints for the app, which is not the `dependabot[bot]` an event's payload names.
