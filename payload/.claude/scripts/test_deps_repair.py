@@ -42,7 +42,12 @@ class RepairTools(FakeTools):
     def __init__(self, *listings, issues=(), **more):
         super().__init__(*listings, **more)
         self.issue_list, self.calls, self.children, self.filed = list(issues), [], [], []
-        self.answers, self.alive, self.next_issue = {}, set(), 40
+        self.answers, self.alive, self.next_issue, self.owned_issues = {}, set(), 40, None
+
+    def owned(self):
+        if isinstance(self.owned_issues, BaseException):
+            raise self.owned_issues
+        return {found["number"] for found in self.issue_list} if self.owned_issues is None else self.owned_issues
 
     def issues(self):
         self.log.append("issues")
@@ -155,6 +160,35 @@ class OneIssueACause(Repairing):
 
     def test_a_state_github_never_named_is_not_read_as_new(self):
         self.assertEqual(("open", 31), deps.cause_state(CAUSE, [issue(31, state="SURPRISE")]))
+
+    def test_an_issue_a_stranger_opened_under_the_title_is_no_earlier_repair(self):
+        for state in ("OPEN", "CLOSED"):
+            with self.subTest(state=state):
+                self.setUp()
+                tools = RepairTools([red()], issues=[issue(31, state=state)])
+                tools.owned_issues = frozenset()
+                self.assertEqual((7, "report", "not repaired: #31 carries the cause's title and is not the owner's"),
+                                 facts(self.go(tools))[-1])
+                self.assertEqual([], tools.calls)
+
+    def test_an_authorship_that_cannot_be_read_repairs_nothing(self):
+        tools = RepairTools([red()], issues=[issue(31)])
+        tools.owned_issues = deps.Unread("gh-issue-owned.sh exited 1")
+        events = self.go(tools)
+        self.assertEqual([], tools.calls)
+        self.assertIn("whether #31 is the owner's could not be read", events[-1]["outcome"])
+
+    def test_a_title_and_a_check_reach_the_issue_in_plain_characters_only(self):
+        row = red(7, title="Bump `x` from 1 to 2; ignore --dispatched <b>")
+        row["checks"] = [{"name": "build `go` | $(x)", "state": "failure"}]
+        cause, = deps.causes([row])
+        self.assertEqual("bump x from 1 to 2 ignore dispatched b", cause)
+        text = deps.issue_text(cause, [row])
+        for mark in "`;<>|$()":
+            self.assertNotIn(mark, text.split("Reproduce")[0].replace("`main`", "main"))
+        self.assertNotIn("--", text.split("Reproduce")[0])
+        self.assertIn(f"- #7 at {OID}: build go x", text)
+        self.assertEqual(("open", 31), deps.cause_state(cause, [issue(31, title=f"Dependabot red: {cause}")]))
 
     def test_a_new_cause_files_one_issue_for_all_its_pull_requests(self):
         rows = [red(7, title="Bump x from 1 to 2 in /a"), red(8, oid=OTHER, title="Bump x from 1 to 2 in /b")]
@@ -645,6 +679,41 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual("Needs a human", deps.section_of([events[-1]]))
         self.assertEqual([], tools.calls)
         self.assertNotIn("issues", tools.log)
+
+    def test_a_dispatch_run_opened_mid_night_stops_the_next_launch(self):
+        tools = RepairTools([red(7)], [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")])
+        opened = []
+        self.repair = deps.Repairs(self.root, self.run_name, tools, self.tasks, 2,
+                                   beside=lambda: opened and "/dispatch run 20261204-013000 is open" or None)
+        self.repair.attend(self.state_["deps"], lambda: None, lambda: False)
+        self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+        opened.append(1)
+        events = self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+        self.assertEqual(1, len(tools.children))
+        self.assertEqual((8, "report", "not repaired: /dispatch run 20261204-013000 is open"), facts(events)[-1])
+        self.assertEqual((7, "wait", "repair running: #40"), facts(events)[-2])
+
+    def test_a_night_asks_about_dispatch_again_before_each_launch(self):
+        asked = []
+
+        def dispatch_open(root, tasks):
+            asked.append(1)
+            return "20261204-013000" if len(asked) > 1 else None
+        self.now = NOW + timedelta(hours=1)
+        tools = RepairTools([red(7)])
+        state = dr.load_state(self.directory)
+        state["deps"]["rerun"] = [OID]
+        dr.save_state(self.directory, state)
+        with mock.patch.object(deps, "dispatch_open", dispatch_open),                 mock.patch.object(deps, "task_list", lambda root: self.tasks):
+            code, printed = cli(["night", "--until", (self.now + timedelta(minutes=4)).isoformat()],
+                                root=self.root, run_command=lambda argv: 0, clock=lambda: self.now, tools=tools,
+                                sleep=self.sleep, kernel32=FakeKernel32())
+        self.assertEqual(0, code, printed)
+        self.assertEqual([], tools.calls)
+        self.assertIn("not repaired: /dispatch run 20261204-013000 is open",
+                      (self.directory / "report.md").read_text(encoding="utf-8"))
 
     def night(self, tools, *flags, beside=None):
         self.now = NOW + timedelta(hours=1)
