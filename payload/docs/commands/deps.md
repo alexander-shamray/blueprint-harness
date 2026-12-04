@@ -41,8 +41,11 @@ a human*; one that left the list without the night merging it, closed by
 Dependabot or landed by hand, is named in a line above them, being
 neither. The report is what ends the run: a night that finds an earlier run with
 no report resumes it, with the heads it had already asked about. The
-state names the process that holds the run, and a night that finds that
-process alive refuses, exit 1, and resumes nothing: two writers of one
+state names the process that holds the run and is saved on every pass,
+and a night that finds that process alive and the state saved within the
+last half hour refuses, exit 1, and resumes nothing. The age is asked for
+because a process number alone can be another program's after a reboot,
+and would hold the run against every later night. Two writers of one
 state lose each other's events, and the second would ask again for every
 rebase the first had asked for.
 

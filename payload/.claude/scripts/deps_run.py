@@ -171,6 +171,8 @@ def chain(checkouts: list[str], run_child, kernel32=None) -> int:
 
 PASS_SECONDS = 300
 UNREAD_PASSES = 3
+# How long a state nobody saved still counts as a running night's: several passes, since each one saves it.
+HELD_SECONDS = 1800
 OID = re.compile(r"[0-9a-f]{40}")
 ROW_TEXTS = ("title", "headRefName", "mergeable", "mergeStateStatus")
 NOT_YET = "red: repair arrives in a later pull request"
@@ -448,6 +450,8 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
         if why:
             break
         changed = one_pass(state, tools, repair, False, lambda: ended() is not None, saved)
+        # Saved every pass, new event or not: the file's age is how a second night tells this one is alive.
+        saved()
         why = ended()
         if why:
             break
@@ -600,6 +604,15 @@ def _dry_run(tools, problems) -> int:
     return 3 if state["deps"].get("unread") else 0
 
 
+def _fresh(path):
+    """Whether a state was saved lately. A pid alone can be another process's after a reboot, and would then hold
+    the run against every later night."""
+    try:
+        return time.time() - path.stat().st_mtime < HELD_SECONDS
+    except OSError:
+        return False
+
+
 def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     """Preflight, then this checkout's night, the one left unreported or a new one, and its report at every end."""
     problems = preflight(run_command)
@@ -612,7 +625,7 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
     # An unreported run is a night that died or one still running, and two writers of one state lose each other's
     # events: the second would ask again for every rebase the first had asked for.
     owner = notes.get("pid")
-    if owner != os.getpid() and runs.alive(owner):
+    if owner != os.getpid() and runs.alive(owner) and _fresh(directory / "state.json"):
         raise Refusal(f"night {run} is still running as pid {owner}")
     notes["pid"] = os.getpid()
     # What an earlier attempt at this run noted about itself is not true of this one.
