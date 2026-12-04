@@ -206,5 +206,37 @@ class TheOwnershipCheck(StubbedGh, unittest.TestCase):
         self.assertEqual([step.group(1).strip()], printed.stdout.splitlines())
 
 
+class TheOwnershipRead(StubbedGh, unittest.TestCase):
+    """dependabot-own-read.sh: the check as a command, for a caller that sorts before it writes."""
+
+    HELPER = "dependabot-own-read.sh"
+
+    def setUp(self):
+        self.stub_gh()
+
+    def test_a_wholly_dependabot_pull_request_exits_0_and_prints_nothing(self):
+        result = self.run_helper(self.HELPER, "7", OID)
+        self.assertEqual((0, "", ""), (result.returncode, result.stdout, result.stderr))
+        self.assertIn("pr view 7 --repo acme/widgets", self.calls.read_text(encoding="utf-8"))
+
+    def test_a_foreign_one_and_one_it_cannot_judge_both_exit_3_with_their_line(self):
+        self.assert_refused(self.run_helper(self.HELPER, "7", OID, view_body=view(login="someone")),
+                            "foreign: the author is someone")
+        self.assert_refused(self.run_helper(self.HELPER, "7", OID, commits_body=[]),
+                            "cannot say: the pull request holds no commit")
+
+    def test_arguments_that_are_not_a_number_and_an_oid_exit_2_before_any_read(self):
+        for args in ((), ("7",), ("7", "abc"), ("x", OID), ("7", OID, "extra")):
+            with self.subTest(args=args):
+                result = self.run_helper(self.HELPER, *args)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertFalse(self.calls.exists(), "a read was made for arguments it refuses")
+
+    def test_it_holds_no_write(self):
+        text = (SCRIPTS / self.HELPER).read_text(encoding="utf-8")
+        code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        self.assertEqual([], [line for line in code if re.search(r"""(?<![\w-])(["']?)gh\1\s""", line)])
+
+
 if __name__ == "__main__":
     unittest.main()
