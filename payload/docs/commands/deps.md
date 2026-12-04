@@ -26,8 +26,11 @@ writes nothing, to GitHub or to disk.
 The script sorts in one function with no I/O, `classify_pr`, so the whole
 table is pinned by cases that build a row and compare a word. Everything
 it knows about GitHub arrives through `Tools`, one fixed-field helper a
-read and a write, and a read that exits non-zero or prints another shape
-ends the pass: an unread pull request is never green. One unread pass is
+read and a write. A read of the list, of `main`'s checks or of the `main
+is red` issues that exits non-zero or prints another shape ends the pass:
+an unread pull request is never green. The ownership read is per pull
+request, so one it cannot judge waits and the pass goes on. One unread
+pass is
 read again five minutes later; three in a row end the night, since a `gh`
 that stays down would otherwise hold the machine and the chain until the
 cutoff.
@@ -122,8 +125,8 @@ While a `/dispatch` run is open in the checkout, the night still merges,
 asks and reruns, and its report says the run was open. The dispatcher is
 the task list's only writer, and repair is the only part of a night that
 would write it or spend usage. A merge that moves `main` under dispatch's
-executors is what the owner's hand merges did, and each executor rebases
-at `/ship` step 6.
+executors is what the owner's hand merges did, and an executor whose
+branch the merge leaves conflicting rebases at `/ship` step 6.
 
 ## Power and the schedule
 
