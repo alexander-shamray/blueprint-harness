@@ -1,0 +1,129 @@
+"""The two writes a night makes on a pull request it will not merge yet: a rebase request and a rerun.
+
+Both are aimed by the ownership check, so each refusal is asserted by its message and by nothing reaching the stubbed
+`gh`.
+"""
+
+import unittest
+
+from review_helpers import SCRIPTS, setUpModule  # noqa: F401
+from test_dependabot_own import OID, OTHER, StubbedGh, commit, view
+
+REBASE = "gh-pr-dependabot-rebase.sh"
+RERUN = "gh-pr-dependabot-rerun.sh"
+
+
+def runs(*conclusions):
+    return [{"databaseId": 100 + n, "conclusion": conclusion} for n, conclusion in enumerate(conclusions)]
+
+
+class BothWrites(StubbedGh, unittest.TestCase):
+
+    def setUp(self):
+        self.stub_gh()
+
+    def test_bad_arguments_exit_2(self):
+        for helper in (REBASE, RERUN):
+            for args, message in (((), "usage:"), (("7",), "usage:"), (("7", OID, "--body"), "usage:"),
+                                  (("12a", OID), "pr must be a number"), (("7", OID[:39]), "head oid must be a full")):
+                with self.subTest(helper=helper, args=args):
+                    result = self.run_helper(helper, *args, runs=runs("failure"))
+                    self.assert_refused(result, message, code=2)
+        self.assertFalse(self.calls.exists(), "a bad argument still asked GitHub something")
+
+    def test_a_foreign_pull_request_is_refused(self):
+        for helper in (REBASE, RERUN):
+            with self.subTest(helper=helper):
+                foreign = self.run_helper(helper, "7", OID, view_body=view(login="someone"), runs=runs("failure"))
+                self.assert_refused(foreign, "foreign: the author is someone")
+                unsigned = self.run_helper(helper, "7", OID, commits_body=[commit(verified=False)],
+                                           runs=runs("failure"))
+                self.assert_refused(unsigned, "carries no verified signature")
+
+    def test_a_moved_head_is_refused(self):
+        for helper in (REBASE, RERUN):
+            with self.subTest(helper=helper):
+                moved = self.run_helper(helper, "7", OID, view_body=view(oid=OTHER), commits_body=[commit(sha=OTHER)],
+                                        runs=runs("failure"))
+                self.assert_refused(moved, f"the head is {OTHER}, not {OID}")
+
+    def test_cannot_say_is_refused(self):
+        for helper in (REBASE, RERUN):
+            with self.subTest(helper=helper):
+                self.assert_refused(self.run_helper(helper, "7", OID, commits_body="oops", runs=runs("failure")),
+                                    "cannot say: ")
+
+
+class TheRebaseRequest(StubbedGh, unittest.TestCase):
+
+    def setUp(self):
+        self.stub_gh()
+
+    def test_the_comment_body_is_fixed(self):
+        result = self.run_helper(REBASE, "7", OID)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([["pr", "comment", "7", "--repo", "acme/widgets", "--body", "@dependabot rebase"]],
+                         self.writes())
+
+    def test_no_argument_reaches_the_body(self):
+        # The body is the one thing Dependabot acts on, so it is a literal and not built from anything.
+        code = [line for line in (SCRIPTS / REBASE).read_text(encoding="utf-8").splitlines()
+                if not line.lstrip().startswith("#")]
+        comments = [line for line in code if "gh pr comment" in line]
+        self.assertEqual(1, len(comments), "one comment")
+        self.assertTrue(comments[0].rstrip().endswith("--body '@dependabot rebase'"), comments[0])
+
+    def test_the_comment_s_own_exit_is_the_helper_s(self):
+        self.assertEqual(1, self.run_helper(REBASE, "7", OID, STUB_WRITE_EXIT="1").returncode)
+
+
+class TheRerun(StubbedGh, unittest.TestCase):
+
+    def setUp(self):
+        self.stub_gh()
+
+    def rerun(self, listed, **more):
+        return self.run_helper(RERUN, "7", OID, runs=listed, **more)
+
+    def test_rerun_reruns_only_failed_runs(self):
+        result = self.rerun(runs("failure", "success", "cancelled"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([["run", "rerun", "100", "--repo", "acme/widgets", "--failed"],
+                          ["run", "rerun", "102", "--repo", "acme/widgets", "--failed"]], self.writes())
+        self.assertEqual(["rerun 100", "rerun 102"], result.stdout.splitlines())
+
+    def test_each_failed_conclusion_is_rerun_and_no_other(self):
+        failed = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
+        others = ("success", "skipped", "neutral", "", None)
+        result = self.rerun(runs(*failed, *others))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([str(100 + n) for n in range(len(failed))], [write[2] for write in self.writes()])
+
+    def test_the_runs_are_read_for_this_head_in_this_repository(self):
+        self.assertEqual(0, self.rerun(runs("failure")).returncode)
+        asked = [line for line in self.calls.read_text(encoding="utf-8").splitlines() if line.startswith("run list")]
+        self.assertEqual(1, len(asked), asked)
+        self.assertIn("--repo acme/widgets", asked[0])
+        self.assertIn(f"--commit {OID}", asked[0])
+
+    def test_rerun_with_nothing_failed_exits_3(self):
+        self.assert_refused(self.rerun(runs("success", "skipped")), "nothing to rerun")
+        self.assert_refused(self.rerun([]), "nothing to rerun")
+
+    def test_a_run_list_that_did_not_arrive_is_refused(self):
+        for body in ("oops", {"message": "Not Found"}, [{"databaseId": "1;id", "conclusion": "failure"}], ["failure"]):
+            with self.subTest(runs=body):
+                self.assert_refused(self.rerun(body), "did not arrive as")
+        self.assert_refused(self.rerun(runs("failure"), STUB_RUNS_EXIT="1"), "cannot list the runs")
+
+    def test_a_run_list_at_its_limit_is_refused(self):
+        self.assert_refused(self.rerun(runs(*["failure"] * 100)), "may be cut")
+
+    def test_a_rerun_that_fails_ends_the_helper_with_its_exit(self):
+        result = self.rerun(runs("failure", "failure"), STUB_WRITE_EXIT="1")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual(1, len(self.writes()), "a second rerun was asked for after the first failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
