@@ -922,6 +922,20 @@ class ANightFromItsCommandLine(InRoot):
         self.assertEqual(0, code, printed)
         self.assertEqual(os.getpid(), dr.load_state(directory)["deps"]["pid"])
 
+    def test_a_resumed_night_drops_what_the_earlier_attempt_noted_about_itself(self):
+        earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"].update(unknown="could not tell whether `/dispatch` is open here: x", beside="20261203-220000",
+                             ended="the cutoff", events=[event(7, "wait", "waiting")])
+        dr.save_state(directory, state)
+        code, printed = self.night(FakeTools([pr(7)]), run_command=lambda argv: 1)
+        self.assertEqual(3, code, printed)
+        report = (directory / "report.md").read_text(encoding="utf-8")
+        self.assertNotIn("could not tell", report)
+        self.assertNotIn("20261203-220000", report)
+        self.assertIn("Ended before a pass of this attempt; the events are an earlier attempt's.", report)
+
     def test_a_night_beside_dispatch_is_told_so(self):
         self.night(FakeTools([]), beside="20261203-220000")
         self.assertIn("`/dispatch` run 20261203-220000 is open", self.report())
