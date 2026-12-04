@@ -1006,9 +1006,10 @@ class Repairs:
 
     def fail(self, cause, record, reason) -> str:
         """Send the group back and say why on its issue, which stays open and so holds the cause from a retry."""
-        self._note(record, "tasks back", *self._tasks("back", record))
+        sent = not self._note(record, "tasks back", *self._tasks("back", record))
         record.update(state="failed", why=reason)
-        if record.get("issue"):
+        # Only with the row sent back: a `back` refused tonight is tried by every later night, and would comment again.
+        if sent and record.get("issue"):
             path = runs.run_dir(self.root, record["run"]) / f"deps-{record['issue']}-failure.txt"
             try:
                 board._write(path, f"The `/deps` night's repair of this cause ended without a merge: {reason}\n\n"
