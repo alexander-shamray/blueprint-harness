@@ -1,9 +1,11 @@
 """pick-python.sh: the one rule every shell launcher takes to choose Python, and the cases that keep it one.
 
 The rule runs against stand-in interpreters, run-guard.sh's and cbx.ps1's copies are pinned to it, and a launcher
-that names an interpreter itself is refused. Why: docs/harness-boundaries.md (*The guard launcher*).
-"""
+that names an interpreter itself is refused, bar a target's `local` ones. Why: docs/harness-boundaries.md (*The guard
+launcher*)."""
 
+import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -15,6 +17,7 @@ from review_helpers import BASH, SCRIPTS, bash_path, code_lines, interpreter_sta
 
 HELPER = SCRIPTS / "pick-python.sh"
 CLAUDE = SCRIPTS.parent
+ROOT = CLAUDE.parent
 RUN_GUARD = CLAUDE / "hooks" / "run-guard.sh"
 CBX_PS1 = CLAUDE / "skills" / "codebase-index" / "scripts" / "cbx.ps1"
 ORDER = ["py -3.12", "py -3", "python3", "python"]
@@ -104,11 +107,30 @@ NAMED = re.compile(r"(?<![${\w./-])(?:py\s+-3(?:\.\d+)?|python3?)(?![\w.=-])")
 MESSAGE = re.compile(r"""\b(?:echo|printf)(?:\s+(?:"[^"]*"|'[^']*'))+|WriteLine\("[^"]*"\)""")
 
 
-def launchers():
-    """Every shell file under .claude/ that is not a suite: the surface a new copy of the choice would appear on."""
-    for path in sorted(CLAUDE.rglob("*")):
+# `local` is matched as the drift gate matches it, which every target is shipped: `**` crosses `/`, `*` does not, and
+# case folds.
+_spec = importlib.util.spec_from_file_location("drift_gate", ROOT / ".github" / "harness-drift" / "drift_gate.py")
+_drift_gate = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_drift_gate)
+
+
+def local_globs(root):
+    config = root / ".harness" / "config.json"
+    return tuple(json.loads(config.read_text(encoding="utf-8")).get("local", [])) if config.is_file() else ()
+
+
+def launchers(root=ROOT):
+    """Every shell file under .claude/ that is not a suite: the surface a new copy of the choice would appear on.
+
+    A path the root's config lists as `local` is the target's own, to adopt the rule once a sync has brought it and
+    held by the target's suite: this suite arrives in the same sync as `pick-python.sh`, before the target can
+    source it."""
+    claude, globs = root / ".claude", local_globs(root)
+    for path in sorted(claude.rglob("*")):
         if path.is_file() and (path.suffix in (".sh", ".ps1") or path.name == "cbx"):
-            if "cache" not in path.relative_to(CLAUDE).parts and "worktrees" not in path.relative_to(CLAUDE).parts:
+            parts = path.relative_to(claude).parts
+            if "cache" not in parts and "worktrees" not in parts and not _drift_gate.is_local(
+                    globs, path.relative_to(root).as_posix()):
                 yield path
 
 
@@ -119,6 +141,23 @@ class NoOtherCopy(unittest.TestCase):
         for name in ("run-guard.sh", "hint-bound.sh", "index-hook.sh", "gate.sh", "cbx", "cbx.ps1",
                      "git-worktree-remove.sh", "git-worktree-fork.sh", "gh-issue-create.sh"):
             self.assertIn(name, names)
+
+    def test_a_local_launcher_is_the_target_s_and_is_not_scanned(self):
+        with tempfile.TemporaryDirectory(prefix="pick-python-") as held:
+            root = Path(held)
+            for rel in (".claude/scripts/harness-checks.sh", ".claude/scripts/Nested/npm-checks.sh",
+                        ".claude/scripts/kept.sh"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("python3 -c 'pass'", encoding="utf-8")
+            every = {path.relative_to(root).as_posix() for path in launchers(root)}
+            self.assertEqual({".claude/scripts/Nested/npm-checks.sh", ".claude/scripts/harness-checks.sh",
+                              ".claude/scripts/kept.sh"}, every)
+            (root / ".harness").mkdir()
+            (root / ".harness" / "config.json").write_text(
+                json.dumps({"local": [".claude/scripts/harness-checks.sh", ".claude/scripts/nested/**"]}),
+                encoding="utf-8")
+            # Matched as the drift gate matches: `**` crosses into the folder and case folds onto `Nested`.
+            self.assertEqual([root / ".claude/scripts/kept.sh"], list(launchers(root)))
 
     def test_no_launcher_but_the_rule_s_copies_names_an_interpreter(self):
         found = []
