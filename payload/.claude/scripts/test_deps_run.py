@@ -577,6 +577,22 @@ class OnePass(unittest.TestCase):
         self.go(FakeTools([pr(7)], red=["main is red: #90 build"]), dry=True)
         self.assertEqual("#7 green -> report  Bump x from 1 to 2\n", self.printed)
 
+    def test_a_night_that_ended_during_the_ownership_read_does_not_start_the_write(self):
+        # The read is a helper that can take two minutes, so the cutoff is asked about again after it.
+        for row in (pr(7), stale(7), red(7)):
+            with self.subTest(state=row["mergeStateStatus"], checks=row["checks"]):
+                tools, over = FakeTools([row]), []
+                own = tools.own
+
+                def own_then_late(number, oid):
+                    over.append(1)
+                    return own(number, oid)
+                tools.own = own_then_late
+                self.state = night_state()
+                events = self.go(tools, halted=lambda: bool(over))
+                self.assertEqual([], tools.writes)
+                self.assertEqual([(7, "wait", "the night ended before this write")], facts(events))
+
     def test_the_state_holds_the_numbers_of_the_last_list_that_arrived(self):
         tools = FakeTools([pr(7), stale(8)], [stale(8)], deps.Unread("gh did not answer"))
         self.go(tools)
