@@ -648,6 +648,14 @@ class TheNight(InRoot):
         self.assertEqual([300, 300, 300], self.slept)
         self.assertEqual(1, len(self.state()["deps"]["events"]))
 
+    def test_every_pass_saves_the_state_even_one_that_recorded_nothing(self):
+        # The save is the sign of life a second night reads before it takes an unreported run.
+        tools = FakeTools([pr(7, checks=(("build", "pending"),))])
+        with mock.patch.object(dr, "save_state", wraps=dr.save_state) as save:
+            self.loop(tools, NOW + timedelta(minutes=12))
+        self.assertEqual(3, tools.log.count("list"))
+        self.assertGreaterEqual(save.call_count, 4, "a pass that found what the last one found saved nothing")
+
     def test_the_cutoff_stops_writes_between_a_merge_and_its_relist(self):
         tools = FakeTools([pr(7), pr(8)])
         merge = tools.merge
@@ -926,6 +934,21 @@ class ANightFromItsCommandLine(InRoot):
         self.assertEqual([], tools.log)
         self.assertEqual(state, dr.load_state(directory), "the second night wrote to the first one's state")
         self.assertFalse((directory / "report.md").exists())
+
+    def test_a_pid_another_process_took_after_a_reboot_does_not_hold_the_run(self):
+        # A live night saves its state every pass, so one untouched for half an hour is not running, whoever
+        # holds the number it recorded.
+        earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"]["pid"] = 4242
+        dr.save_state(directory, state)
+        long_ago = (directory / "state.json").stat().st_mtime - deps.HELD_SECONDS - 60
+        os.utime(directory / "state.json", (long_ago, long_ago))
+        with mock.patch.object(dr, "alive", lambda pid: pid == 4242):
+            code, printed = self.night(FakeTools([]))
+        self.assertEqual(0, code, printed)
+        self.assertEqual(os.getpid(), dr.load_state(directory)["deps"]["pid"])
 
     def test_a_night_whose_process_is_gone_is_resumed_and_takes_the_run(self):
         earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
