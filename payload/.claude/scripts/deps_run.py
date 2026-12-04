@@ -592,6 +592,12 @@ def night(args, run_command, clock, tools, sleep, kernel32) -> int:
     directory = runs.run_dir(root, run)
     state = runs.load_state(directory)
     notes = state["deps"]
+    # An unreported run is a night that died or one still running, and two writers of one state lose each other's
+    # events: the second would ask again for every rebase the first had asked for.
+    owner = notes.get("pid")
+    if owner != os.getpid() and runs.alive(owner):
+        raise Refusal(f"night {run} is still running as pid {owner}")
+    notes["pid"] = os.getpid()
     if not problems:
         try:
             notes["beside"] = dispatch_open(root, task_list(root))

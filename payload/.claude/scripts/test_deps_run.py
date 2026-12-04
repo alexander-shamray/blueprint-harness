@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import re
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -866,6 +867,32 @@ class ANightFromItsCommandLine(InRoot):
         self.assertEqual([], tools.writes, "a head the earlier night asked about was asked again")
         self.assertTrue((directory / "report.md").is_file())
         self.assertFalse(dr.run_dir(self.root, RUN).exists())
+
+    def test_a_night_still_running_is_not_resumed_by_a_second_one(self):
+        earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"]["pid"] = 4242
+        dr.save_state(directory, state)
+        tools = FakeTools([pr(7)])
+        with mock.patch.object(dr, "alive", lambda pid: pid == 4242):
+            code, printed = self.night(tools)
+        self.assertEqual(1, code, printed)
+        self.assertIn(f"refused: night {earlier} is still running as pid 4242", printed)
+        self.assertEqual([], tools.log)
+        self.assertEqual(state, dr.load_state(directory), "the second night wrote to the first one's state")
+        self.assertFalse((directory / "report.md").exists())
+
+    def test_a_night_whose_process_is_gone_is_resumed_and_takes_the_run(self):
+        earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"]["pid"] = 4242
+        dr.save_state(directory, state)
+        with mock.patch.object(dr, "alive", lambda pid: False):
+            code, printed = self.night(FakeTools([]))
+        self.assertEqual(0, code, printed)
+        self.assertEqual(os.getpid(), dr.load_state(directory)["deps"]["pid"])
 
     def test_a_night_beside_dispatch_is_told_so(self):
         self.night(FakeTools([]), beside="20261203-220000")
