@@ -1555,11 +1555,12 @@ def _kernel32():
 CREATE_SUSPENDED = 0x00000004
 
 
-def _start(argv, cwd, env):
+def _start(argv, cwd, env, piped=False):
     """(process, job): the child, and on Windows the job holding it from its first instruction, so each process it
     starts joins the job whatever its parent. Parentage cannot do this: msys's `exec` leaves its process under a parent
     that has exited, which `taskkill /T` cannot walk past. The job is None off Windows, or where none can be made."""
-    pipes = {"cwd": cwd, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": env}
+    pipes = {"cwd": cwd, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": env,
+             "stdin": subprocess.PIPE if piped else None}
     if os.name != "nt":
         return subprocess.Popen(argv, start_new_session=True, **pipes), None
     try:
@@ -1603,13 +1604,13 @@ def _end_tree(process, job):
         process.kill()
 
 
-def run_bounded(argv, cwd, timeout, env=None):
+def run_bounded(argv, cwd, timeout, env=None, stdin=None):
     """(code, stdout, stderr) as bytes, or subprocess.TimeoutExpired once `timeout` has passed and the child's tree is
     ended. `subprocess.run`'s own timeout kills the direct child and then, on Windows, waits with no limit for pipes a
     grandchild still holds, so the wait after the kill is bounded here too (docs/harness/pitfalls.md)."""
-    process, job = _start(argv, cwd, env)
+    process, job = _start(argv, cwd, env, stdin is not None)
     try:
-        out, err = process.communicate(timeout=timeout)
+        out, err = process.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         _end_tree(process, job)
         # Output already read is dropped: the caller refuses the read either way.

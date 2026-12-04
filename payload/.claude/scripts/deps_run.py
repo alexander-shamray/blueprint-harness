@@ -329,13 +329,9 @@ class Tools:
         if env is not None:
             env = {**os.environ, **env}
         try:
-            full = self._argv(argv)
-            if stdin is None:
-                code, out, err = board.run_bounded(full, self.root, REPAIR_TIMEOUT, env)
-            else:
-                done = subprocess.run(full, cwd=self.root, env=env, input=stdin.encode("utf-8"),
-                                      capture_output=True, timeout=REPAIR_TIMEOUT, check=False)
-                code, out, err = done.returncode, done.stdout, done.stderr
+            # Through `run_bounded` with its input too: a Python timeout alone does not end a hung Git Bash.
+            code, out, err = board.run_bounded(self._argv(argv), self.root, REPAIR_TIMEOUT, env,
+                                               None if stdin is None else stdin.encode("utf-8"))
         except Refusal as error:
             return -1, "", str(error)
         except subprocess.TimeoutExpired:
