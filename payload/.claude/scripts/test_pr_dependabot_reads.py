@@ -14,6 +14,7 @@ from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
 
 LIST = SCRIPTS / "pr-dependabot-list.sh"
 MAIN = SCRIPTS / "pr-main-checks.sh"
+SHA = "c" * 40
 WORDS = ("success", "skipped", "neutral", "failure", "cancelled", "timed_out", "action_required", "startup_failure",
          "stale", "error", "pending")
 
@@ -22,6 +23,7 @@ echo "$*" >> "$STUB_CALLS"
 case "$1 $2" in
   "repo view") printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
   "pr list") cat "$STUB_ROWS_FILE"; exit "${STUB_ROWS_EXIT:-0}" ;;
+  "api repos/"*"/commits/heads/main") printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
   "api repos/"*"/check-runs"*) cat "$STUB_RUNS_FILE"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "api repos/"*"/status"*) cat "$STUB_STATUS_FILE"; exit "${STUB_STATUS_EXIT:-0}" ;;
 esac
@@ -46,7 +48,7 @@ class StubbedReads:
             (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                **{f"STUB_{name}_FILE": (self.bin / f"{name}.json").as_posix() for name in files},
-               "STUB_CALLS": self.calls.as_posix(), **more}
+               "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, **more}
         return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def assert_exit(self, result, code, message):
@@ -199,15 +201,24 @@ class TheChecksOnMain(StubbedReads, unittest.TestCase):
         self.assertEqual([{"name": "ci", "state": "success"}, {"name": "build", "state": "failure"},
                           {"name": "legacy", "state": "success"}], printed)
 
-    def test_the_reads_name_main_as_a_branch_of_this_repository(self):
-        # `heads/main`, since a bare `main` is also what a tag of that name answers to.
+    def test_main_is_resolved_once_and_both_reads_name_that_commit(self):
+        # `heads/main`, since a bare `main` is also what a tag of that name answers to; and one commit for both
+        # reads, since each resolving the branch itself would mix two heads' checks when `main` moves between them.
         self.checks()
         asked = self.calls.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(3, len(asked), asked)
-        self.assertIn("api repos/acme/widgets/commits/heads/main/check-runs", asked[1])
-        self.assertIn("api repos/acme/widgets/commits/heads/main/status", asked[2])
-        for line in asked[1:]:
+        self.assertEqual(4, len(asked), asked)
+        self.assertIn("api repos/acme/widgets/commits/heads/main ", asked[1] + " ")
+        self.assertIn(f"api repos/acme/widgets/commits/{SHA}/check-runs", asked[2])
+        self.assertIn(f"api repos/acme/widgets/commits/{SHA}/status", asked[3])
+        for line in asked[2:]:
             self.assertIn("--paginate", line)
+        self.assertEqual(1, sum("heads/main" in line for line in asked), asked)
+
+    def test_a_head_that_is_not_a_commit_exits_3(self):
+        for head in ("", "main", "c" * 39, '{"message": "Not Found"}'):
+            with self.subTest(head=head):
+                self.assert_exit(self.read(STUB_HEAD=head), 3, "did not arrive as a commit")
+        self.assert_exit(self.read(STUB_HEAD_EXIT="1"), 3, "cannot read the head of main")
 
     def test_states_are_normalised(self):
         conclusions = [word for word in WORDS if word not in ("error", "pending")]
