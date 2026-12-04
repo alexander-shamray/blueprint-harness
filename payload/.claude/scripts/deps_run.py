@@ -1044,16 +1044,28 @@ class Repairs:
     def resume(self, run) -> set[str]:
         """Act on each line `resume` prints for an earlier night's groups, as `/dispatch` does on its own; the
         causes those lines named, every one of that night's when it could not be asked."""
-        code, out, err = self._board("resume", run)
-        if code:
-            self.notes.setdefault("repair_notes", []).append(
-                f"night {run} was not resumed: {_last_line(err or out)}")
-            return {cause for cause, record in self.records.items() if record.get("run") == run}
+        mine = {cause for cause, record in self.records.items() if record.get("run") == run}
         try:
             state = runs.load_state(runs.run_dir(self.root, run))
         except Refusal:
             state = {}
         groups = state.get("groups", {})
+        held = sorted(gid for gid, entry in groups.items() if isinstance(entry, dict) and entry.get("status") == "account")
+        if held:
+            # `resume` lifts an account's hold as the owner's word that it is fixed, which a scheduled night is not.
+            self.notes.setdefault("repair_notes", []).append(
+                f"night {run} holds {', '.join(held)} on the account the API refused: nothing of it is resumed, and "
+                f"no repair starts, until the owner runs `dispatch_board.py resume {run}`")
+            self.closed = self.closed or "an earlier night's repair is held on the account the API refused"
+            for cause in mine:
+                if self.records[cause].get("state") in ACTIVE:
+                    self.records[cause].update(state="limit", why="held on the account the API refused")
+            return mine
+        code, out, err = self._board("resume", run)
+        if code:
+            self.notes.setdefault("repair_notes", []).append(
+                f"night {run} was not resumed: {_last_line(err or out)}")
+            return mine
         saved = (state.get("deps") or {}).get("repairs") or {}
         named = set()
         for line in out.splitlines():
