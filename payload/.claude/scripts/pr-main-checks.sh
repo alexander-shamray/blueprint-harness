@@ -15,10 +15,17 @@ repo="${repo%$'\r'}"
 [ -n "$repo" ] ||
   { echo "this checkout's repository resolved to nothing" >&2; exit 2; }
 
-# `heads/main`, since a bare `main` is also what a tag of that name answers to. Both reads run to their last page.
-runs=$(gh_read api "repos/$repo/commits/heads/main/check-runs?per_page=100" --paginate) ||
+# `heads/main`, since a bare `main` is also what a tag of that name answers to. The head is resolved once and both
+# reads, and each page of them, name that commit: a push to `main` between two of them would otherwise be one list
+# of two commits' checks.
+sha=$(gh_read api "repos/$repo/commits/heads/main" --jq .sha) ||
+  { echo "cannot read the head of main" >&2; exit 3; }
+sha="${sha%$'\r'}"
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+  { echo "the head of main did not arrive as a commit" >&2; exit 3; }
+runs=$(gh_read api "repos/$repo/commits/$sha/check-runs?per_page=100" --paginate) ||
   { echo "cannot read the check runs on main" >&2; exit 3; }
-status=$(gh_read api "repos/$repo/commits/heads/main/status?per_page=100" --paginate) ||
+status=$(gh_read api "repos/$repo/commits/$sha/status?per_page=100" --paginate) ||
   { echo "cannot read the statuses on main" >&2; exit 3; }
 
 # Each read is slurped, a page an object. A check run is pending until it is completed with a conclusion, and a
