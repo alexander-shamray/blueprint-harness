@@ -375,7 +375,8 @@ class _Pass:
             state = self.state_of(pr)
             action = action_for(state, pr, set(self.deps["asked"]))
             if self.dry:
-                self.record(pr, state, action, "dry run")
+                # A night would merge nothing onto a red main, so a dry run must not print that it would.
+                self.record(pr, state, "report" if action == "merge" and self.red_lines else action, "dry run")
             elif action == "repair":
                 reds.append(pr)
             elif action == "rebase":

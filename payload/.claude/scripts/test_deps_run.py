@@ -545,6 +545,10 @@ class OnePass(unittest.TestCase):
                           "#9 red-first -> rerun  Bump x from 1 to 2", "#10 foreign -> report  Bump x from 1 to 2",
                           "#11 pending -> wait  Bump x from 1 to 2"], printed.getvalue().splitlines())
 
+    def test_a_dry_run_on_a_red_main_does_not_promise_a_merge(self):
+        self.go(FakeTools([pr(7)], red=["main is red: #90 build"]), dry=True)
+        self.assertEqual("#7 green -> report  Bump x from 1 to 2\n", self.printed)
+
     def test_a_title_cannot_forge_a_second_line(self):
         tools = FakeTools([pr(7, title="Bump x\n#8 green -> merge  y")])
         self.go(tools, dry=True)
