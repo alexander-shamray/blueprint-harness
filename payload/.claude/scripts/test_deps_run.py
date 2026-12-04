@@ -1,8 +1,20 @@
 """deps_run.py: how a Dependabot night sorts a pull request, what it does about it, and what it leaves written."""
 
+import contextlib
+import io
+import json
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
 
 import deps_run as deps
+import dispatch_board as db
+import dispatch_run as dr
+from review_helpers import temp_root
+
+NOW = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
+RUN = "20261204-010000"
 
 OID = "a" * 40
 OTHER = "b" * 40
@@ -147,6 +159,175 @@ class TheFailedChecksOfAPullRequest(unittest.TestCase):
 
     def test_a_green_pull_request_has_none(self):
         self.assertEqual([], deps.failed_checks(pr()))
+
+
+class InRoot(unittest.TestCase):
+
+    def setUp(self):
+        self.root = Path(temp_root(self))
+
+    def state(self, run=RUN):
+        return dr.load_state(dr.run_dir(self.root, run))
+
+
+def cli(argv, **seams):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        try:
+            code = deps.main(argv, **seams)
+        except SystemExit as stop:
+            code = stop.code
+    return code, out.getvalue()
+
+
+class ANightIsItsOwnKindOfRun(InRoot):
+
+    def test_a_night_s_state_says_deps(self):
+        self.assertEqual(RUN, deps.start_night(self.root, 2, NOW))
+        state = self.state()
+        self.assertEqual(("deps", 2, "en", False), (state["kind"], state["pairs"], state["lang"], state["berserk"]))
+        self.assertEqual({"asked": [], "rerun": [], "seen": {}, "events": []}, state["deps"])
+
+    def test_an_unreported_deps_run_is_found_and_a_reported_one_is_not(self):
+        self.assertIsNone(deps.open_deps_run(self.root))
+        deps.start_night(self.root, 2, NOW)
+        later = deps.start_night(self.root, 2, NOW.replace(hour=2))
+        self.assertEqual(later, deps.open_deps_run(self.root))
+        (dr.run_dir(self.root, later) / "report.md").write_text("done", encoding="utf-8")
+        self.assertEqual(RUN, deps.open_deps_run(self.root))
+        (dr.run_dir(self.root, RUN) / "report.md").write_text("done", encoding="utf-8")
+        self.assertIsNone(deps.open_deps_run(self.root))
+
+    def test_a_dispatch_run_is_not_a_deps_run(self):
+        dr.new_run(self.root, 2, "en", NOW)
+        self.assertIsNone(deps.open_deps_run(self.root))
+        self.assertEqual(RUN, deps.dispatch_open(self.root, self.root / "todo.md"))
+
+    def test_a_state_that_cannot_be_read_is_not_a_deps_run(self):
+        directory = self.root / "artifacts" / "dispatch" / RUN
+        directory.mkdir(parents=True)
+        (directory / "state.json").write_text("{", encoding="utf-8")
+        self.assertIsNone(deps.open_deps_run(self.root))
+
+    def test_a_night_is_not_an_open_dispatch_run(self):
+        deps.start_night(self.root, 2, NOW)
+        self.assertIsNone(deps.dispatch_open(self.root, self.root / "todo.md"))
+
+
+class ThePreflight(unittest.TestCase):
+
+    def test_preflight_names_each_tool_that_fails(self):
+        asked = []
+
+        def run_command(argv, codes):
+            asked.append(argv)
+            return codes[argv[0]]
+        self.assertEqual([], deps.preflight(lambda argv: run_command(argv, {"gh": 0, "claude": 0})))
+        self.assertEqual([["gh", "auth", "status"], ["claude", "--version"]], asked)
+        problems = deps.preflight(lambda argv: run_command(argv, {"gh": 1, "claude": 0}))
+        self.assertEqual(["`gh auth status` exited 1: gh is not signed in"], problems)
+        problems = deps.preflight(lambda argv: run_command(argv, {"gh": 4, "claude": 127}))
+        self.assertEqual(2, len(problems))
+        self.assertIn("`claude --version` exited 127", problems[1])
+
+    def test_a_tool_that_is_not_there_is_a_problem_not_a_crash(self):
+        def missing(argv):
+            raise db.Refusal(f"no {argv[0]} on PATH")
+        self.assertEqual(["`gh auth status`: no gh on PATH", "`claude --version`: no claude on PATH"],
+                         deps.preflight(missing))
+
+
+class FakeKernel32:
+
+    def __init__(self):
+        self.asked = []
+
+    def SetThreadExecutionState(self, flags):
+        self.asked.append(flags)
+        return 0x80000000
+
+
+class TheMachineIsHeldAwake(unittest.TestCase):
+
+    def test_awake_sets_and_clears_the_request(self):
+        kernel32 = FakeKernel32()
+        with deps.Awake(kernel32):
+            self.assertEqual([0x80000001], kernel32.asked)
+        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
+
+    def test_the_request_is_cleared_when_the_night_raises(self):
+        kernel32 = FakeKernel32()
+        with self.assertRaises(RuntimeError):
+            with deps.Awake(kernel32):
+                raise RuntimeError("the night failed")
+        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
+
+    def test_off_windows_it_asks_nothing(self):
+        with mock.patch.object(deps.os, "name", "posix"):
+            with deps.Awake() as held:
+                self.assertIsNone(held.kernel32)
+
+    @unittest.skipUnless(deps.os.name == "nt", "the real call is Windows's")
+    def test_the_real_call_is_accepted(self):
+        with deps.Awake() as held:
+            self.assertIsNotNone(held.kernel32)
+
+
+class TheChain(unittest.TestCase):
+
+    def test_chain_runs_each_checkout_in_order_and_past_a_failure(self):
+        ran, kernel32 = [], FakeKernel32()
+
+        def run_child(checkout):
+            self.assertEqual([0x80000001], kernel32.asked, "a night ran outside the power request")
+            ran.append(checkout)
+            return {"admin": 0, "frontend": 3, "backend": 1}[checkout]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(3, deps.chain(["admin", "frontend", "backend"], run_child, kernel32))
+        self.assertEqual(["admin", "frontend", "backend"], ran)
+        self.assertEqual(["admin: exit 0", "frontend: exit 3", "backend: exit 1"], out.getvalue().splitlines())
+        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
+
+    def test_a_child_that_cannot_start_is_an_exit_and_the_chain_goes_on(self):
+        def run_child(checkout):
+            if checkout == "gone":
+                raise OSError("no such directory")
+            return 0
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(2, deps.chain(["gone", "here"], run_child, FakeKernel32()))
+        self.assertEqual(["gone: exit 2 (no such directory)", "here: exit 0"], out.getvalue().splitlines())
+
+    def test_the_command_line_hands_chain_its_checkouts(self):
+        ran = []
+        code, _ = cli(["chain", "a", "b"], run_child=lambda checkout: ran.append(checkout) or 0)
+        self.assertEqual((0, ["a", "b"]), (code, ran))
+
+
+class TheCommandLine(InRoot):
+
+    def test_a_cutoff_that_is_not_hh_mm_exits_2(self):
+        for cutoff in ("6", "6:00", "24:00", "06:60", "0600", "06:00:00", "soon"):
+            with self.subTest(cutoff=cutoff):
+                code, printed = cli(["night", "--cutoff", cutoff, "--root", str(self.root)])
+                self.assertEqual(2, code, printed)
+                self.assertIn("--cutoff", printed)
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_pairs_outside_1_to_4_exits_2(self):
+        for pairs in ("0", "5", "two"):
+            with self.subTest(pairs=pairs):
+                code, printed = cli(["night", "--pairs", pairs, "--root", str(self.root)])
+                self.assertEqual(2, code, printed)
+                self.assertIn("--pairs", printed)
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_a_cutoff_already_past_is_that_time_tomorrow(self):
+        start = datetime(2026, 12, 4, 1, 0)
+        self.assertEqual(datetime(2026, 12, 4, 6, 0), deps.cutoff_after(start, "06:00"))
+        self.assertEqual(datetime(2026, 12, 5, 0, 30), deps.cutoff_after(start, "00:30"))
+        self.assertEqual(datetime(2026, 12, 5, 1, 0), deps.cutoff_after(start, "01:00"))
 
 
 if __name__ == "__main__":
