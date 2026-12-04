@@ -1,5 +1,5 @@
 {
-  "harness_commit": "571dd75c77b382e3048402ed9253b014a14b1c08",
+  "harness_commit": "a86830cd92ece676759bae557ea264aedff77583",
   "files": {
     ".claude/agents/branch-reviewer.md": "c6bdaa06cfa86d674b80afc2180d58d27e0c277bbc6e2280bf46102339385740",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -125,7 +125,7 @@
     ".claude/scripts/test_issue_decisions.py": "3611ef517cfcee61dd7448d874a9b05ee7b7aeba320dda709ad4f493a1eaee46",
     ".claude/scripts/test_link_skips.py": "edca6bf4375ce9d8d169ed93f34fbf03fc91f7be342c8c71a9f7a1da60fbee0e",
     ".claude/scripts/test_main_red_open.py": "7af3de817fb20fc86f1cedbe2d0d86826d3b661f6d0d5a0606ccb2268d5ccca0",
-    ".claude/scripts/test_pick_python.py": "02e988e612e23a1b42f1d9409da93bdc8afd1a5b6c7e8ab5984cc0b4d909d6ec",
+    ".claude/scripts/test_pick_python.py": "7a68be7b0f7c2d7e04964a9512631058020676ce8fa3759f2908f626a63dffc9",
     ".claude/scripts/test_pr_for_branch.py": "6d1fd3b492e1844d0c426ad7f8da6cbb95400096d71b55461dcfc97d6c6ab02e",
     ".claude/scripts/test_pr_helpers.py": "2dda36ed4d02fcf5f68e443b01be894f7e7b07ec5c9e3aa1ffd6ae0477dbc636",
     ".claude/scripts/test_python_hygiene.py": "0270fa1cd34b8390f31e32877096235e19ad46cf590b326df1c976606360af93",
@@ -186,7 +186,7 @@
     "docs/commands/security-sweep.md": "1621fb2f801b187399b829cd5eae7d715291a6538d6dbd46ed0a932f78a3d2fb",
     "docs/commands/ship.md": "f0265d46740049982b012f60e91dd1f64678114537c8baeaf595ebc889508030",
     "docs/commands/team.md": "531af8940a65401355d3bac6087f725d8e392975ac1d855dc8b60e86cd1569f5",
-    "docs/harness-boundaries.md": "ff60ed96fad193f5478bbf689f921c93f5fd7e39be8a522c5f12a30970d9cc18",
+    "docs/harness-boundaries.md": "6637660aa277052575f5aed18539682e5235f8999928de03fbac6bdb7174a763",
     "docs/harness/pitfalls.md": "32d9113ed503dd296b66729497869458e48552718b20bb53e38c353adf507b4e",
     "docs/harness/task-list.md": "94280f9672f1ea61660b88078ddfcab1f9ae3145df1a0c78bea3fc587475601d",
     "docs/harness/token-rules.md": "cd83a078de693e468130242357b1eb6994df7e5beb0fad5c5dff510c6e4c7300",
