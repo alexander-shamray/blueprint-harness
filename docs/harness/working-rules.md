@@ -88,10 +88,12 @@ cited from here, never restated.
 
 ## Review
 
-- **Every pull request runs the review loop before it merges**, and an
-  inline self-review does not replace a round (`.harness/agent-rules.md`,
-  *Subagents, review rounds and plans*). A zero-review merge is never
-  allowed.
+- **Every pull request runs the review loop before it merges**, bar one
+  wholly Dependabot's, every commit its own, which the night lands on its
+  settled checks (`docs/commands/deps.md`, *Green is settled green*), and
+  an inline self-review does not replace a round
+  (`.harness/agent-rules.md`, *Subagents, review rounds and plans*). A
+  zero-review merge of any other pull request is never allowed.
 - **Green gates say nothing about prose.** The gates read paths, diffs and
   code; none reads a sentence for meaning, so a specification change can
   be green everywhere and contradict its peers. The review is what reads
@@ -130,11 +132,11 @@ produces (`docs/harness-local.md` *Review examples*):
 
 1. **Incomplete reconciliation**: a rule or fix this change states that
    the corpus still violates in the same change set.
-2. **A file outside the declared touch set**, resolved as the change
-   contract `docs/harness-local.md` *Documents* names says — a file
-   outside the class's own trees by a narrower diff or a different class,
-   any other by the contract's own route — never by a row widened
-   silently. Where the
+2. **A file outside the declared touch set**, resolved by a narrower
+   diff, never by a widened row or a different class: both rows are final
+   once the pull request is open, so a fix that needs a file outside them
+   is filed, not made (`.claude/commands/pr.md`, *The class and the touch
+   set*). Where the
    target has no contract, or its locality check prints nothing or cannot
    run, say so and skip; never infer a class.
 
@@ -258,7 +260,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `/dispatch` is the list's one writer from its step 0 to its report, and
   sends a hand-back or a stop back to its wave marked `OWNER`
   (`docs/commands/dispatch.md`, *One writer of the task list* and
-  *Waking*); its executors write nothing.
+  *Waking*); its executors write nothing, and a `/deps` night beside it
+  writes only the `tasks done` or `back` of a repair already running when
+  the run opened (`docs/commands/deps.md`, *Beside /dispatch*).
 
   Work that ends with its issue still open (a claim abandoned, a pull
   request closed unmerged, or one merged without closing its issue) stays

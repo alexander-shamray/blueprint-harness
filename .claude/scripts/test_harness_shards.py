@@ -8,7 +8,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import random
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -293,10 +296,13 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
         self.assertEqual(2, out.returncode, out.stdout + out.stderr)
         self.assertIn("no ids to run", out.stderr)
 
-    def test_it_takes_no_arguments_of_its_own_but_the_selective_switch(self):
+    def test_it_takes_no_arguments_of_its_own_but_the_selective_switch_and_a_slice(self):
         # The shard count is the host's, capped; a caller who could set it
-        # would be a second opinion about what the suite is.
-        for args in (["--shards", "3"], ["--selective", "x"], ["--selective=yes"]):
+        # would be a second opinion about what the suite is. A slice says
+        # which part of the whole this host runs, and nothing else.
+        for args in (["--shards", "3"], ["--selective", "x"], ["--selective=yes"], ["--slice"],
+                     ["--slice", "0/3"], ["--slice", "4/3"], ["--slice", "1/0"], ["--slice", "x/3"],
+                     ["--slice=1/3"], ["--slice", "1/3", "--selective"], ["--selective", "--slice", "1/3"]):
             with self.subTest(args=args):
                 out = subprocess.run([sys.executable, str(RUNNER), *args],
                                      cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
@@ -497,6 +503,104 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         run_all.assert_not_called()
 
 
+class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
+    """`--slice i/N` runs one part of the whole on each of N hosts, so a slice can only be trusted beside the others:
+    each test in exactly one, on every host's reading of one commit."""
+
+    def ran(self, part, found_ids=None):
+        """The ids `discover_and_run` hands its workers under `--slice <part>`, and its status."""
+        handed = []
+
+        def run_all(units, tail, _count, _facts):
+            handed.extend([i for unit in units for i in unit] + tail)
+            return 0
+
+        with mock.patch.object(SHARD, "discovered", return_value=list(found_ids or found())), \
+                mock.patch.object(SHARD, "run_all", side_effect=run_all), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            status = SHARD.discover_and_run(part=part)
+        return status, handed, err.getvalue()
+
+    def test_the_slices_runs_between_them_hold_every_discovered_test_once(self):
+        # The whole claim, through the path the runner takes rather than the partition alone: what N hosts hand
+        # their workers adds up to discovery, nothing in two slices and nothing in none.
+        for count in (1, 2, 3, 5):
+            with self.subTest(count=count):
+                handed = []
+                for index in range(1, count + 1):
+                    status, ids, err = self.ran((index, count))
+                    self.assertEqual(0, status, err)
+                    self.assertTrue(ids, f"slice {index}/{count} ran nothing")
+                    handed.extend(ids)
+                self.assertEqual(len(handed), len(set(handed)), "a test in two slices")
+                self.assertEqual(sorted(found()), sorted(handed))
+
+    def test_one_slice_is_the_whole_suite(self):
+        self.assertEqual([found()], SHARD.partition(found(), 1))
+
+    def test_a_unit_never_straddles_two_slices(self):
+        # One `TOGETHER` group shares state, so its classes run in one unit on one host, never on two at once.
+        slices = SHARD.partition(found(), 3)
+        where = {}
+        for n, ids in enumerate(slices):
+            for test_id in ids:
+                name = SHARD.owner(test_id)
+                where.setdefault(SHARD.TOGETHER.get(name, name), set()).add(n)
+        self.assertEqual({}, {unit: hosts for unit, hosts in where.items() if len(hosts) != 1})
+        for group in set(SHARD.TOGETHER.values()):
+            with self.subTest(group=group):
+                self.assertIn(group, where)
+
+    def test_every_host_cuts_the_same_slices_whatever_order_it_discovers_in(self):
+        # Each host discovers on its own, and a directory listing's order is the file system's.
+        shuffled = list(found())
+        random.Random(784).shuffle(shuffled)
+        self.assertEqual([set(ids) for ids in SHARD.partition(found(), 3)],
+                         [set(ids) for ids in SHARD.partition(shuffled, 3)])
+
+    def test_each_unit_goes_to_the_slice_holding_the_fewest_seconds(self):
+        # Longest first, to the lightest, the lower number on a tie: A 10 to slice 1, B 6 and C 5 to slice 2, the
+        # serial class's one second to slice 1. Ids stay in discovery order within a slice.
+        ids = ["m.C.a", "m.Serial.a", "m.A.a", "m.B.a"]
+        with mock.patch.object(SHARD, "WEIGHT", {"m.A": 10.0, "m.B": 6.0, "m.C": 5.0}), \
+                mock.patch.object(SHARD, "TOGETHER", {}), \
+                mock.patch.object(SHARD, "SERIAL", frozenset({"m.Serial"})), \
+                mock.patch.object(SHARD, "UNMEASURED", 1.0):
+            self.assertEqual([["m.Serial.a", "m.A.a"], ["m.C.a", "m.B.a"]], SHARD.partition(ids, 2))
+            # A serial class sliced in still runs alone, in its slice's tail.
+            self.assertEqual(([["m.A.a"]], ["m.Serial.a"]), SHARD.plan(SHARD.partition(ids, 2)[0]))
+
+    def test_a_slice_beyond_the_units_refuses_rather_than_passing_over_nothing(self):
+        status, ids, err = self.ran((3, 3), ["m.A.a", "m.B.a"])
+        self.assertEqual((2, []), (status, ids))
+        self.assertIn("slice 3/3 holds no test", err)
+
+    def test_slices_that_lose_a_unit_run_nothing(self):
+        def lossy(found_ids, count):
+            return [found_ids[1:]] + [[] for _ in range(count - 1)]
+
+        with mock.patch.object(SHARD, "partition", side_effect=lossy):
+            status, ids, err = self.ran((1, 2))
+        self.assertEqual((2, []), (status, ids))
+        self.assertIn("the 2 slices do not cover discovery", err)
+
+    def test_slices_that_place_a_test_twice_run_nothing(self):
+        def doubled(found_ids, count):
+            return [list(found_ids), [found_ids[0]]]
+
+        with mock.patch.object(SHARD, "partition", side_effect=doubled):
+            status, ids, err = self.ran((1, 2))
+        self.assertEqual((2, []), (status, ids))
+        self.assertIn("in more than one", err)
+
+    def test_a_slice_is_read_as_one_based_index_over_count(self):
+        for text, expected in (("1/1", (1, 1)), ("2/3", (2, 3)), ("3/3", (3, 3)), ("0/3", None), ("4/3", None),
+                               ("1/0", None), ("-1/3", None), ("1/3/3", None), ("a/3", None), ("1", None),
+                               ("", None), ("١/3", None)):
+            with self.subTest(text=text):
+                self.assertEqual(expected, SHARD.slice_of(text))
+
+
 class EachRunIsRecorded(unittest.TestCase):
 
     def test_run_all_hands_back_every_class_time(self):
@@ -518,21 +622,30 @@ class EachRunIsRecorded(unittest.TestCase):
         def held(*_args, **_kwargs):
             yield 7.5
 
-        def ran(selective, facts):
+        asked = []
+
+        def ran(selective, facts, part):
+            asked.append((selective, part))
             facts.update(tests=3, workers=2, classes={"a.A": 1.0})
             return 1
 
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "t.jsonl"
-            with mock.patch.dict("os.environ", {SHARD.harness_timings.ENV: str(path)}), \
-                    mock.patch.object(SHARD, "host_lock", held), \
-                    mock.patch.object(SHARD, "discover_and_run", side_effect=ran):
-                self.assertEqual(1, SHARD.main(["shard-harness-suite.py", "--selective"]))
-            line = json.loads(path.read_text(encoding="utf-8"))
+        lines = []
+        for args in (["--selective"], ["--slice", "2/3"], []):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "t.jsonl"
+                with mock.patch.dict("os.environ", {SHARD.harness_timings.ENV: str(path)}), \
+                        mock.patch.object(SHARD, "host_lock", held), \
+                        mock.patch.object(SHARD, "discover_and_run", side_effect=ran):
+                    self.assertEqual(1, SHARD.main(["shard-harness-suite.py", *args]))
+                lines.append(json.loads(path.read_text(encoding="utf-8")))
+        line = lines[0]
         self.assertEqual(("shard-harness-suite.py", "selective", 7.5, 1, 3, {"a.A": 1.0}),
                          (line["script"], line["mode"], line["lock_wait"], line["exit"], line["tests"],
                           line["classes"]))
         self.assertLessEqual({"repository", "branch", "commit", "wall", "at", "host"}, set(line))
+        # A slice's seconds are a part's, so its mode keeps them apart from a whole run's in the report.
+        self.assertEqual(["selective", "slice 2/3", "whole"], [line["mode"] for line in lines])
+        self.assertEqual([(True, None), (False, (2, 3)), (False, None)], asked)
 
 
 class OneRunAtATime(unittest.TestCase):
@@ -544,12 +657,93 @@ class OneRunAtATime(unittest.TestCase):
 
     def test_the_lock_lives_in_the_temp_directory_under_the_users_name(self):
         # Not the checkout: two worktrees are two checkouts and one host. And
-        # the user's own file, because opening another user's in a shared
-        # `/tmp` would fail rather than wait.
-        self.assertEqual(Path(tempfile.gettempdir()), SHARD.LOCK.parent)
+        # a directory of the user's own, which another user cannot hold first.
+        self.assertEqual(Path(tempfile.gettempdir()), SHARD.LOCK.parent.parent)
         with mock.patch.object(SHARD.getpass, "getuser", return_value="a b/c"):
-            self.assertEqual("blueprint-harness-suite-a_b_c.lock",
-                             SHARD.lock_path().name)
+            found = SHARD.lock_path()
+        self.assertEqual(("blueprint-harness-a_b_c", "suite.lock"), (found.parent.name, found.name))
+
+    def test_the_users_lock_directory_is_made_private(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "mine" / "suite.lock"
+            with mock.patch.object(SHARD, "LOCK", lock), SHARD.host_lock():
+                self.assertTrue(lock.is_file())
+            if hasattr(os, "getuid"):
+                self.assertEqual(0o700, stat.S_IMODE(os.stat(lock.parent).st_mode))
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners and modes")
+    def test_a_lock_directory_open_to_others_or_a_link_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            linked = Path(tmp) / "linked"
+            linked.symlink_to(Path(tmp) / "elsewhere", target_is_directory=True)
+            (Path(tmp) / "elsewhere").mkdir(mode=0o700)
+            for directory in (shared, linked):
+                with self.subTest(directory=directory.name), \
+                        mock.patch.object(SHARD, "LOCK", directory / "suite.lock"):
+                    with self.assertRaisesRegex(SHARD.LockUnavailable, "only you own"):
+                        with SHARD.host_lock():
+                            pass
+                    self.assertFalse((directory / "suite.lock").exists())
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners and modes")
+    def test_a_lock_directory_another_user_owns_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "theirs" / "suite.lock"
+            lock.parent.mkdir(mode=0o700)
+            with mock.patch.object(SHARD, "LOCK", lock), \
+                    mock.patch.object(SHARD.os, "getuid", return_value=os.getuid() + 1):
+                with self.assertRaisesRegex(SHARD.LockUnavailable, "only you own"):
+                    with SHARD.host_lock():
+                        pass
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "an open that can refuse a link")
+    def test_a_lock_file_that_is_a_link_is_never_followed(self):
+        # Followed, the open would create the file the link names, wherever another user pointed it.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "chosen"
+            path = Path(tmp) / "lock"
+            path.symlink_to(target)
+            with self.assertRaises(SHARD.LockUnavailable):
+                with SHARD.host_lock(path):
+                    pass
+            self.assertFalse(target.exists())
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners")
+    def test_a_lock_file_another_user_owns_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(SHARD.os, "getuid", return_value=os.getuid() + 1):
+                with self.assertRaisesRegex(SHARD.LockUnavailable, "not a file of yours"):
+                    with SHARD.host_lock(Path(tmp) / "lock"):
+                        pass
+
+    def test_a_wait_past_the_bound_refuses_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lock"
+            with open(path, "a+b") as first:
+                self.assertTrue(SHARD.try_lock(first))
+                try:
+                    began = time.monotonic()
+                    with mock.patch("builtins.print"), \
+                            self.assertRaisesRegex(SHARD.LockUnavailable, "still holds"):
+                        with SHARD.host_lock(path, poll=0.05, bound=0.3):
+                            pass
+                    self.assertGreaterEqual(time.monotonic() - began, 0.3)
+                finally:
+                    SHARD.unlock(first)
+
+    def test_main_refuses_a_lock_it_cannot_take_with_exit_2(self):
+        def refused(*_args, **_kwargs):
+            raise SHARD.LockUnavailable("another run still holds x after 3600s")
+
+        with mock.patch.object(SHARD, "host_lock", refused), \
+                mock.patch.object(SHARD, "discover_and_run") as ran, \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(2, SHARD.main(["shard-harness-suite.py"]))
+        ran.assert_not_called()
+        self.assertIn("still holds", said.getvalue())
 
     def test_a_lock_that_cannot_be_opened_refuses_the_run(self):
         # A run that cannot take the lock cannot know it is alone; carrying on

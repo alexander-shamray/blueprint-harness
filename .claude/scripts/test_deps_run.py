@@ -51,6 +51,13 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
             with self.subTest(main=main):
                 self.assertEqual("red", sort(row, main, [OID]))
 
+    def test_a_rerun_head_whose_failure_is_unsettled_on_main_waits(self):
+        # Not failed on `main` is not green there: a check still running after a merge may yet fail.
+        row = pr(checks=(("build", "failure"), ("lint", "failure")))
+        for main in ({"build": "pending", "lint": "failure"}, {"build": "pending"}, {"build": "surprise"}):
+            with self.subTest(main=main):
+                self.assertEqual("pending", sort(row, main, [OID]))
+
     def test_a_rerun_of_another_head_does_not_count(self):
         self.assertEqual("red-first", sort(pr(checks=(("build", "failure"),)), rerun=[OTHER]))
 
@@ -152,6 +159,18 @@ class ACauseIsTheBumpWithoutItsDirectory(unittest.TestCase):
     def test_another_version_is_another_cause(self):
         self.assertNotEqual(deps.cause_of("Bump x from 1 to 2"), deps.cause_of("Bump x from 1 to 3"))
 
+    def test_a_group_s_cause_carries_its_branch_s_update_set(self):
+        title = "build(deps): bump the nuget group in /src/Api with 3 updates"
+        cause = deps.cause_of(title, "dependabot/nuget/src/Api/nuget-1a2b3c4d5e")
+        self.assertEqual("bump the nuget group set 1a2b3c4d5e with 3 updates", cause)
+        # Another update set of the same size is another cause; the same set in another directory is not.
+        self.assertNotEqual(cause, deps.cause_of(title, "dependabot/nuget/src/Api/nuget-9f8e7d6c5b"))
+        self.assertEqual(cause, deps.cause_of(title.replace("/src/Api", "/src/Web"),
+                                              "dependabot/nuget/src/Web/nuget-1a2b3c4d5e"))
+
+    def test_a_single_bump_s_cause_ignores_its_branch(self):
+        self.assertEqual("bump x from 1 to 2", deps.cause_of("Bump x from 1 to 2", "dependabot/pip/x-2"))
+
 
 class TheFailedChecksOfAPullRequest(unittest.TestCase):
 
@@ -189,6 +208,15 @@ class ANightIsItsOwnKindOfRun(InRoot):
         state = self.state()
         self.assertEqual(("deps", 2, "en", False), (state["kind"], state["pairs"], state["lang"], state["berserk"]))
         self.assertEqual({"asked": [], "rerun": [], "seen": {}, "events": []}, state["deps"])
+
+    def test_no_save_leaves_a_night_without_its_kind(self):
+        # A state saved without `kind` is one `open_run` takes as /dispatch's, crash or not before the next save.
+        with mock.patch.object(dr, "save_state", wraps=dr.save_state) as save:
+            deps.start_night(self.root, 2, NOW)
+        self.assertTrue(save.call_args_list)
+        for call in save.call_args_list:
+            self.assertEqual(("deps", {"asked": [], "rerun": [], "seen": {}, "events": []}),
+                             (call.args[1].get("kind"), call.args[1].get("deps")))
 
     def test_an_unreported_deps_run_is_found_and_a_reported_one_is_not(self):
         self.assertIsNone(deps.open_deps_run(self.root))
@@ -515,6 +543,17 @@ class OnePass(unittest.TestCase):
         self.assertEqual(("red-main", "report"), (event["state"], event["action"]))
         self.assertIn("build", event["outcome"])
 
+    def test_red_beside_a_check_still_running_on_main_waits_not_repaired(self):
+        repaired = []
+        tools = FakeTools([red()], main={"build": "pending"})
+        state = night_state()
+        state["deps"]["rerun"].append(OID)
+        deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+        self.assertEqual([], repaired)
+        event = state["deps"]["events"][-1]
+        self.assertEqual(("pending", "wait", "red, and one of its failed checks is not settled on main"),
+                         (event["state"], event["action"], event["outcome"]))
+
     def test_an_open_main_is_red_issue_stops_every_merge(self):
         tools = FakeTools([pr(7), stale(8)], red=["main is red: #90 build"])
         events = self.go(tools)
@@ -666,6 +705,16 @@ class TheNight(InRoot):
         self.assertEqual([300] * deps.BARE_PASSES, self.slept)
         last = self.state()["deps"]["events"][-1]
         self.assertEqual(("report", "no check has started on this head in 3 passes"),
+                         (last["action"], last["outcome"]))
+        self.assertEqual("Needs a human", deps.section_of([last]))
+
+    def test_a_head_dependabot_never_rebases_stops_holding_the_night(self):
+        tools = FakeTools([stale()])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual([300] * (deps.ASKED_PASSES + 1), self.slept)
+        last = self.state()["deps"]["events"][-1]
+        self.assertEqual(("report", f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes"),
                          (last["action"], last["outcome"]))
         self.assertEqual("Needs a human", deps.section_of([last]))
 

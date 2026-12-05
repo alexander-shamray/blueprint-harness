@@ -523,10 +523,12 @@ target*)
       hold, refuse the rest with the reason, and record both for the report. A
       fix in a tree a deny covers cannot be made here. Outside `--dispatched`,
       file it at once as the ceiling files it, say so in the report and go on.
-      Decide a judgement here, the recommended option taken. Then rerun the
-      step 2 checks that apply to what changed, `/commit` **scoped to the paths
-      the fixes touched**, one commit per finding naming it, and push the
-      branch by name.
+      A fix that needs a file outside the touch set is filed so too,
+      dispatched or not: the open PR's rows are final (`/pr`, *The class and
+      the touch set*). Decide a judgement here, the recommended option
+      taken. Then rerun the step 2 checks that apply to what changed,
+      `/commit` **scoped to the paths the fixes touched**, one commit per
+      finding naming it, and push the branch by name.
    3. **Choose the next round.** A recheck reads the diff since the round
       before and the findings still open, and nothing else. A **full pass**
       runs instead when a fix closed a finding the round that raised it labelled
