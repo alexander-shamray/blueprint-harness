@@ -88,10 +88,11 @@ cited from here, never restated.
 
 ## Review
 
-- **Every pull request runs the review loop before it merges**, and an
-  inline self-review does not replace a round (`.harness/agent-rules.md`,
-  *Subagents, review rounds and plans*). A zero-review merge is never
-  allowed.
+- **Every pull request runs the review loop before it merges**, bar a
+  Dependabot one, whose bar is its settled checks (`docs/commands/deps.md`,
+  *Green is settled green*), and an inline self-review does not replace a
+  round (`.harness/agent-rules.md`, *Subagents, review rounds and plans*).
+  A zero-review merge of any other pull request is never allowed.
 - **Green gates say nothing about prose.** The gates read paths, diffs and
   code; none reads a sentence for meaning, so a specification change can
   be green everywhere and contradict its peers. The review is what reads
