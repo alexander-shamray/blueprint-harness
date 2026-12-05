@@ -730,6 +730,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("declaration", "<!DOCTYPE html>\n" + table),
             ("cdata", "<![CDATA[\n\n" + hidden + "]]>\n\n" + table),
             ("an indented row after the start", "<div>\n | Class | D |\n"),
+            # GitHub may end a fence opened in a list item before the start, so a start inside a fence opened after
+            # a container counts as the CI gate counts it.
+            ("script in a fence after a list", "- note\n\n  ```\n<script>\n```\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))

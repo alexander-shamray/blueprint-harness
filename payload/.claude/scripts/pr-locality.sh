@@ -74,7 +74,9 @@ while IFS= read -r line; do
     if [ "$contained" -eq 1 ] && [[ "$line" =~ $rowish ]]; then
       refuse "a Class or Touch set row sits in a fenced block after a list, block quote or HTML block"
     fi
+    # GitHub may have ended a contained fence already, so an HTML block start in one counts as it does outside.
     if [ "$contained" -eq 1 ]; then
+      if [[ "$line" =~ $html_start ]]; then html=1; fi
       case "$line" in *'<!--'*) case "--${line##*'<!--'}" in *'-->'*) ;; *) comment=1 ;; esac ;; esac
     fi
     if [[ "$line" =~ $fence_close ]] && [ "${BASH_REMATCH[1]:0:1}" = "${fence:0:1}" ] &&
