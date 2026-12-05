@@ -5,6 +5,7 @@ writes nothing; the helpers under `Tools` are the only route to GitHub.
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -82,6 +83,51 @@ def cause_of(title: str, branch: str = "") -> str:
     cause = " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
     group, digest = GROUP_TITLE.match(cause), branch.rsplit("/", 1)[-1].rsplit("-", 1)[-1].lower()
     return f"{cause[:group.end()]} set {digest}{cause[group.end():]}" if group and digest else cause
+
+
+# A target's hold: dependencies a person lands, read from `.harness/config.json` (docs/commands/deps.md, *A held
+# dependency is a person's*).
+CONFIG = Path(".harness") / "config.json"
+HOLD_KEY = "deps_hold"
+
+
+def hold_problem(value: object) -> str | None:
+    """Why a `deps_hold` value is not a hold: a list of names, each one word, since a title is matched word by word."""
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        return f"{HOLD_KEY!r} must be a list of strings"
+    for name in value:
+        # A blank name or one with a space matches no word of any title, so it would hold nothing and say nothing.
+        if not name or name != "".join(name.split()):
+            return f"{HOLD_KEY!r} name {name!r} must be one word: no blank and no whitespace"
+    return None
+
+
+def held_by(title: str, hold) -> str | None:
+    """The first hold name any word of a pull request's title matches, case folded and as a glob; None for none.
+
+    The title is all the list helper reads, and a group's names its group, not its members, so a held dependency is
+    kept out of every group or its group is held by name."""
+    words = [word.strip(",;:`'\"()[]") for word in PREFIX.sub("", title.strip()).lower().split()]
+    for name in hold:
+        if any(word and fnmatch.fnmatchcase(word, name.lower()) for word in words):
+            return name
+    return None
+
+
+def read_hold(root) -> tuple[str, ...]:
+    """The checkout's hold, empty where its config names none; a config it cannot read is an unread pass."""
+    path = Path(root) / CONFIG
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Unread(f"could not read {CONFIG.as_posix()}: {error}") from None
+    if not isinstance(raw, dict):
+        raise Unread(f"{CONFIG.as_posix()} is not a JSON object")
+    value = raw.get(HOLD_KEY, [])
+    problem = hold_problem(value)
+    if problem:
+        raise Unread(f"{CONFIG.as_posix()} {problem}")
+    return tuple(value)
 
 
 # A run, the preflight, the power request and the chain.
@@ -285,6 +331,9 @@ class Tools:
                 checks[row["name"]] = row["state"]
         return checks
 
+    def hold(self) -> tuple[str, ...]:
+        return read_hold(self.root)
+
     def main_red(self) -> list[str]:
         try:
             return board.main_red(self.root)
@@ -416,6 +465,7 @@ class _Pass:
         self.changed = False
         self.red_lines = []
         self.main = None
+        self.hold = ()
 
     def record(self, pr, state, action, outcome):
         number = pr["number"] if pr else None
@@ -444,6 +494,9 @@ class _Pass:
     def state_of(self, pr):
         if pr["isCrossRepository"]:
             return "foreign"
+        # Before any check is read: a held pull request is a person's whatever its checks say, so nothing is written.
+        if held_by(pr["title"], self.hold):
+            return "held"
         rerun = set(self.deps["rerun"])
         if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and failed_checks(pr):
             self.main = self.tools.main_checks()
@@ -542,6 +595,9 @@ class _Pass:
     def why(self, pr, state):
         if state == "foreign":
             return "foreign: the head is in another repository"
+        if state == "held":
+            return (f"held: {held_by(pr['title'], self.hold)} is on this repository's {HOLD_KEY}, "
+                    "so a person lands it")
         if state == "red-main":
             return "red on main too: " + ("; ".join(self.red_lines) or ", ".join(failed_checks(pr)))
         if state == "stale":
@@ -565,6 +621,7 @@ def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None) -> 
     """
     run = _Pass(state, tools, dry, halted, saved)
     try:
+        run.hold = tuple(tools.hold())
         run.red_lines = list(tools.main_red())
         run.rest(run.merges(run.listed()), repair)
         run.deps["unread"] = 0
