@@ -75,6 +75,44 @@ class GuardHelperArgv(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("substitution", self.judge(command) or "")
 
+    def test_every_granted_shell_helper_is_judged(self):
+        # Read from the grants, so a shell helper granted later is judged from its first grant.
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        granted = sorted({found for rule in settings["permissions"]["allow"]
+                          for found in re.findall(r"^Bash\((?:bash|sh) (\.claude/scripts/[\w.-]+\.sh):\*\)$", rule)})
+        self.assertTrue(granted, "no shell helper is granted by prefix, so this case would pass on nothing")
+        for script in granted:
+            for command in (f'bash {script} "$(id)"', f"bash {script} x `id`"):
+                with self.subTest(command=command):
+                    self.assertIn("substitution", self.judge(command) or "")
+
+    def test_a_shell_helper_however_launched_is_judged(self):
+        for command in (
+            'sh .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash -x .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash -o pipefail .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash -eo pipefail -- ./.claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash -oe pipefail .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash -oO pipefail extglob .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash - .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash --norc ".claude\\scripts\\git-branch-drop.sh" "$(id)"',
+            '/usr/bin/bash .claude/scripts/git-branch-drop.sh "$(id)"',
+            'bash.exe .claude/scripts/git-branch-drop.sh "$(id)"',
+            'timeout 60 bash .claude/scripts/git-branch-drop.sh "$(id)"',
+        ):
+            with self.subTest(command=command):
+                self.assertIn("substitution", self.judge(command) or "")
+
+    def test_a_shell_line_that_runs_no_helper_is_left_alone(self):
+        for command in (
+            'bash other.sh "$(id)"',
+            'bash .claude/scripts/notes.txt "$(id)"',
+            'bash -c "echo $(id)"',
+            "bash .claude/scripts/git-branch-drop.sh 'it says $(id)'",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.judge(command))
+
     def test_a_wrapped_line_that_runs_no_helper_is_left_alone(self):
         for command in (
             'PYTHONUTF8=1 echo "$(id)"',

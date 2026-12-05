@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -137,6 +138,25 @@ class OneIssueACause(Repairing):
     def test_two_bumps_are_two_causes(self):
         rows = [red(1), red(2, title="Bump y from 1 to 2")]
         self.assertEqual([CAUSE, "bump y from 1 to 2"], list(deps.causes(rows)))
+
+    def test_two_update_sets_of_one_group_are_two_causes(self):
+        rows = [red(1, title="Bump the npm group with 2 updates"), red(2, title="Bump the npm group with 2 updates")]
+        rows[0]["headRefName"], rows[1]["headRefName"] = "dependabot/npm/npm-0a1b2c", "dependabot/npm/npm-3d4e5f"
+        self.assertEqual(["bump the npm group set 0a1b2c with 2 updates",
+                          "bump the npm group set 3d4e5f with 2 updates"], list(deps.causes(rows)))
+
+    def test_a_long_group_keeps_its_digest_through_the_cut_to_one_line(self):
+        name = "development-dependencies-of-the-admin-web-and-its-end-to-end-suites-x"
+        title = f"Bump the {name} group across 3 directories with 12 updates"
+        rows = [red(1, title=title), red(2, title=title)]
+        rows[0]["headRefName"] = f"dependabot/npm_and_yarn/{name}-1a2b3c4d5e"
+        rows[1]["headRefName"] = f"dependabot/npm_and_yarn/{name}-9f8e7d6c5b"
+        self.assertEqual(2, len(deps.causes(rows)))
+
+    def test_the_issue_claims_only_that_not_every_failed_check_failed_on_main(self):
+        text = deps.issue_text(CAUSE, [red()])
+        self.assertNotIn("green on", text)
+        self.assertIn("not every one of them failed on `main`, where some never run", text)
 
     def test_a_cause_with_an_open_issue_is_skipped_and_reported(self):
         tools = RepairTools([red()], issues=[issue(31)])
@@ -610,6 +630,17 @@ class TheLaunchSequence(Repairing):
         self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual((7, "wait", "repaired: waiting for the rebase Dependabot was asked for"), facts(events)[-1])
 
+    def test_a_repaired_head_dependabot_never_rebases_is_reported(self):
+        tools = self.started("D1: merged-claimed pr #50")
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.end(tools)
+        for _ in range(deps.ASKED_PASSES + 2):
+            events = self.go(tools)
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual((7, "report", f"{deps.UNANSWERED} since #40 repaired its cause"), facts(events)[-1])
+        self.assertEqual(f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes", deps.UNANSWERED)
+        self.assertEqual("Needs a human", deps.section_of([events[-1]]))
+
 
 class TheCommandLinesBehindTools(InRoot):
     """The real `Tools` over stand-ins: a repair's command line reaches its helper with its input and marker."""
@@ -938,6 +969,26 @@ class BesideDispatchAndResuming(Repairing):
         notes = dr.load_state(self.directory)["deps"]
         self.assertEqual(([OID], [OTHER]), (notes["asked"], notes["rerun"]))
         self.assertEqual([7], notes["repairs"][CAUSE]["prs"])
+
+
+class TheSoleWriterClaimNamesTheRepair(unittest.TestCase):
+    """A repair running when /dispatch opens still ends its row, so each document that states the dispatcher's
+    sole write as the rule names that write where it states it. A runbook line telling an executor to skip its own
+    write restates the claim for that executor only, and is not read here."""
+
+    DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md",
+            ".claude/commands/dispatch.md")
+
+    def test_each_claim_names_the_repair_s_done_or_back(self):
+        root = Path(__file__).resolve().parents[2]
+        for name in self.DOCS:
+            paragraphs = [" ".join(p.split()) for p in (root / name).read_text(encoding="utf-8").split("\n\n")]
+            claims = [p for p in paragraphs if re.search(r"\bis the (?:task )?list's (?:only|one) writer", p)]
+            with self.subTest(doc=name):
+                self.assertTrue(claims, "the claim moved, so this case no longer reads it")
+                for claim in claims:
+                    self.assertIn("repair already running", claim)
+                    self.assertIn("`tasks done` or `back`", claim)
 
 
 if __name__ == "__main__":

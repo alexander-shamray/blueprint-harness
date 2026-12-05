@@ -94,11 +94,20 @@ the machine, to the cutoff.
 
 A stale pull request, conflicting or behind where the ruleset wants it
 current, is brought up to date by the comment `@dependabot rebase`, posted
-once per head by `gh-pr-dependabot-rebase.sh`, whose body no caller can
-change. A push would do it sooner and cost more: a commit by anyone else
-ends the commit gate's stand-down, and then every commit in the range owes
-the trailer and the form, Dependabot's included
+once per head each night by `gh-pr-dependabot-rebase.sh`, whose body no
+caller can change. A push would do it sooner and cost more: a commit by
+anyone else ends the commit gate's stand-down, and then every commit in
+the range owes the trailer and the form, Dependabot's included
 (`docs/harness/working-rules.md`, *Pull requests*).
+
+A night that resumes an earlier run keeps the heads it asked about; a
+new night asks once more about a head still stale, since a rebase
+Dependabot did not do one night it may do the next. A head asked about
+waits for its rebase, and after six passes on which it is still the
+listed head it is reported under *Needs a human* and stops counting as
+waiting: a pull request Dependabot cannot rebase, such as one whose
+`dependabot.yml` entry was deleted, would otherwise hold the night, and
+the machine, to the cutoff.
 
 A red head is rerun once, by `gh-pr-dependabot-rerun.sh`, before anything
 else is concluded from it: a flaky check or a runner fault should cost a
@@ -112,10 +121,17 @@ one before the rerun.
 A head still red after its rerun is the bump's own failure only where
 `main` is green: when the same checks fail on `main`'s head, or a `main
 is red` issue is open, the pull request is reported under *Needs a human*
-and nothing is repaired. Otherwise it is red, and red pull requests that
-bump one dependency to one version are one cause: `cause_of` reduces a
-title to that, without its commit prefix or its directory, so eight
-directories of one digest bump are one repair and not eight.
+and nothing is repaired. One of its failed checks still running on
+`main`, as after a merge, waits for the next pass, since it may yet fail
+there. Otherwise it is red, one failed check or more passing on `main` or
+never run there, as a gate that runs on a pull request alone never is. Red
+pull requests that bump one dependency to one version are one cause:
+`cause_of` reduces a title to that, without its commit prefix or its
+directory, so eight directories of one digest bump are one repair and
+not eight. A group's title names no dependency and no version, only its
+count of updates, so its cause also takes the digest ending its branch,
+which Dependabot changes with the group's update set: a later red
+set of the same size is a new cause, not one repaired already.
 
 The repair is an issue a cause and a `/ship --dispatched` executor an
 issue. The issue is filed through `gh-issue-hand.sh` under the title
@@ -157,7 +173,8 @@ the next pass asks Dependabot to rebase it, and Dependabot closes its own
 when the rebase finds the bump already there. That needs no close helper.
 It asks once a pull request: one red again on the head that rebase gave
 is reported as repaired once and still red, since asking again would
-cycle a rebase and a rerun to the cutoff.
+cycle a rebase and a rerun to the cutoff, and one whose head the rebase
+never moves is reported after six passes, as a stale head is.
 
 **A cause is repaired once.** The key is the cause, not the head, since
 the night's own rebase requests give a pull request a new head most
@@ -192,15 +209,19 @@ as a run of its own, and `start` beside one opens a new run.
 While a `/dispatch` run is open in the checkout, the night still merges,
 asks and reruns, repairs nothing, and names each red cause in its report
 with the run that was open. The dispatcher is the task list's only
-writer, and repair is the only part of a night that writes it or spends
-usage; so the night reads no issue, files none and resumes no earlier
-repair either. Where it cannot tell whether a run is open, it repairs
-nothing for the same reason. It asks again before each launch, since a
-run can open after the night began; a repair already running then is
-still read and ended, as its row is the night's. A merge that moves
-`main` under dispatch's executors is what the owner's hand merges did,
-and an executor whose branch the merge leaves conflicting rebases at
-`/ship` step 6.
+writer among what the run and the night start, bar one, and repair is
+the only part of a night that writes it or spends usage; so the night
+reads no issue, files none and resumes no earlier repair either. Where
+it cannot tell whether a run is open, it repairs nothing for the same
+reason. It asks again before each launch, since a run can open after the
+night began. A repair already running then is that one: it is still read
+and ended, as its row is the night's, so its `tasks done` or `back`
+writes the list beside the dispatcher. Each `tasks` action re-reads the
+file as it writes, so neither undoes the other's earlier writes; only
+two actions in the same moment can race. A merge that moves `main` under
+dispatch's executors is what the owner's hand merges did, and an
+executor whose branch the merge leaves conflicting rebases at `/ship`
+step 6.
 
 The night's state and the board's are one file: the board's commands
 write the run's groups and the night writes its own notes, so each save

@@ -21,6 +21,11 @@ HELPER = SCRIPTS / "main-red-open.sh"
 STUB = (
     "#!/usr/bin/env bash\n"
     'echo "$*" >> "$STUB_LOG"\n'
+    'if [ "$1" = repo ]; then\n'
+    '  [ -z "${STUB_REPO_FAIL:-}" ] || exit 1\n'
+    '  echo "${STUB_OWNER-own}"\n'
+    '  exit 0\n'
+    'fi\n'
     'if [ "$2" = view ]; then\n'
     '  [ -z "${STUB_VIEW_FAIL:-}" ] || exit 1\n'
     '  case " ${STUB_CLOSED:-} " in *" $3 "*) echo CLOSED;; *) echo "${STUB_STATE-OPEN}";; esac\n'
@@ -31,8 +36,12 @@ STUB = (
 )
 
 
-def rows(*titles):
-    return json.dumps([{"number": n, "title": t, "url": f"u{n}"} for n, t in enumerate(titles, start=1)])
+BOT = {"login": "app/github-actions", "is_bot": True}
+
+
+def rows(*titles, author=BOT):
+    return json.dumps([{"number": n, "title": t, "url": f"u{n}", "author": author}
+                       for n, t in enumerate(titles, start=1)])
 
 
 class MainRedOpen(unittest.TestCase):
@@ -113,6 +122,36 @@ class MainRedOpen(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stdout)
 
+    def test_the_owners_issue_counts_as_the_workflows_does(self):
+        result = self.run_helper(rows("main is red: ci", author={"login": "own", "is_bot": False}))
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertEqual("main is red: #1 u1\n", result.stdout)
+
+    def test_an_issue_anyone_else_filed_does_not_count(self):
+        # A collaborator's bug retitled `main is red` would halt every landing; so would an account spelling the
+        # bot's login without the bot flag, which no account can have.
+        for author in ({"login": "mallory", "is_bot": False}, {"login": "app/github-actions", "is_bot": False},
+                       {"login": "app/other-app", "is_bot": True}, None):
+            with self.subTest(author=author):
+                result = self.run_helper(rows("main is red", "main is red: ci", author=author))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual("", result.stdout)
+
+    def test_only_the_admitted_filers_one_is_named(self):
+        listing = json.loads(rows("main is red: ci", "main is red: Helm"))
+        listing[0]["author"] = {"login": "mallory", "is_bot": False}
+        result = self.run_helper(json.dumps(listing))
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertEqual("main is red: #2 u2\n", result.stdout)
+
+    def test_an_owner_that_cannot_be_read_exits_2(self):
+        for env in ({"STUB_REPO_FAIL": "1"}, {"STUB_OWNER": ""}):
+            with self.subTest(env=env):
+                result = self.run_helper(rows("main is red"), **env)
+                self.assertEqual(2, result.returncode)
+                self.assertIn("owner", result.stderr)
+                self.assertEqual("", result.stdout)
+
     def test_a_failed_listing_exits_2(self):
         result = self.run_helper(STUB_FAIL="1")
         self.assertEqual(2, result.returncode)
@@ -142,7 +181,7 @@ class MainRedOpen(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertFalse(self.log.exists())
 
-    def test_it_reads_open_bugs_with_no_field_beyond_the_three(self):
+    def test_it_reads_open_bugs_with_no_field_beyond_the_four(self):
         self.run_helper(rows())
         call = self.log.read_text(encoding="utf-8")
         for part in ("issue list ", "--state open", "--label bug"):
@@ -151,7 +190,7 @@ class MainRedOpen(unittest.TestCase):
         # The token after `--json` whole: a substring match passes an appended `,body`.
         listing = [line for line in call.splitlines() if line.startswith("issue list ")]
         self.assertEqual(1, len(listing), call)
-        self.assertEqual(["number,title,url"], re.findall(r"--json ([\w,]+)", listing[0]))
+        self.assertEqual(["number,title,url,author"], re.findall(r"--json ([\w,]+)", listing[0]))
         # A search reads the search index, which lags a filing: a `main is red` issue filed moments ago is not in it.
         self.assertNotIn("--search", call)
 
