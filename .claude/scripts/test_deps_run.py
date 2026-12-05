@@ -120,7 +120,7 @@ class EachStateHasOneAction(unittest.TestCase):
 
     def test_the_action_table(self):
         table = {"green": "merge", "red-first": "rerun", "red": "repair", "red-main": "report",
-                 "blocked": "report", "pending": "wait", "foreign": "report"}
+                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "report"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -402,9 +402,14 @@ class TheCommandLine(InRoot):
 class FakeTools:
     """What a pass asks of GitHub, answered from a script: each `list_prs` takes the next listing, the last again."""
 
-    def __init__(self, *listings, red=(), main=None):
-        self.listings, self.red, self.main = list(listings), list(red), main or {}
+    def __init__(self, *listings, red=(), main=None, hold=()):
+        self.listings, self.red, self.main, self.held = list(listings), list(red), main or {}, hold
         self.log, self.writes, self.owns, self.results = [], [], {}, {}
+
+    def hold(self):
+        if isinstance(self.held, BaseException):
+            raise self.held
+        return self.held
 
     def list_prs(self):
         self.log.append("list")
@@ -502,6 +507,38 @@ class OnePass(unittest.TestCase):
         events = self.go(tools)
         self.assertEqual(["list"], tools.log)
         self.assertEqual([(7, "report", "foreign: the head is in another repository")], facts(events))
+
+    def test_a_held_pull_request_is_reported_and_never_written_to(self):
+        # Green, red, red after its rerun and stale alike: each would otherwise merge, rerun, repair or rebase.
+        rows = [pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
+                red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10),
+                red(11, oid=OTHER, title="Bump MassTransit.Abstractions from 8 to 9")]
+        rows[2]["title"] = "Bump the nuget group with 3 updates"
+        tools = FakeTools(rows, hold=("MassTransit*", "nuget"))
+        repaired = []
+        self.state = night_state()
+        self.state["deps"]["rerun"] = [OID]
+        with contextlib.redirect_stdout(io.StringIO()):
+            deps.one_pass(self.state, tools, lambda run, reds: repaired.extend(reds), False)
+        events = self.state["deps"]["events"]
+        self.assertEqual([("merge", 10, OID)], tools.writes)
+        self.assertEqual([], repaired)
+        self.assertEqual([(7, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
+                          (8, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
+                          (9, "report", "held: nuget is on this repository's deps_hold, so a person lands it"),
+                          (10, "merge", "merged"),
+                          (11, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it")],
+                         sorted(facts(events)))
+
+    def test_a_held_pull_request_is_held_in_a_dry_run_too(self):
+        self.go(FakeTools([pr(7, title="Bump left-pad from 1 to 2")], hold=("left-pad",)), dry=True)
+        self.assertEqual("#7 held -> report  Bump left-pad from 1 to 2\n", self.printed)
+
+    def test_a_hold_that_cannot_be_read_merges_nothing(self):
+        tools = FakeTools([pr(7)], hold=deps.Unread("could not read .harness/config.json: no such file"))
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertEqual([(None, "report", "could not read .harness/config.json: no such file")], facts(events))
 
     def test_own_that_cannot_say_waits(self):
         tools = FakeTools([pr(7)])
@@ -863,6 +900,55 @@ def event(number, action, outcome, state="green", title="Bump x from 1 to 2"):
     return {"pr": number, "title": title, "oid": OID, "state": state, "action": action, "outcome": outcome}
 
 
+class AHoldNamesWhatAPersonLands(InRoot):
+
+    def test_a_name_matches_a_whole_word_of_the_title_case_folded(self):
+        self.assertEqual("MassTransit", deps.held_by("Bump MassTransit from 8.1.0 to 9.0.0 in /src", ["MassTransit"]))
+        self.assertEqual("react", deps.held_by("build(deps): bump react and react-dom", ["react"]))
+        self.assertEqual("actions/checkout", deps.held_by("Bump actions/checkout from 4 to 5", ["actions/checkout"]))
+        self.assertIsNone(deps.held_by("Bump react-dom from 18 to 19", ["react"]))
+        self.assertIsNone(deps.held_by("Bump x from 1 to 2", []))
+
+    def test_a_name_is_a_glob_so_one_entry_holds_a_family(self):
+        self.assertEqual("MassTransit*", deps.held_by("Bump MassTransit.RabbitMQ from 8 to 9", ["MassTransit*"]))
+        self.assertEqual("@aws-sdk/*", deps.held_by("Bump @aws-sdk/client-s3 from 3.1 to 3.2", ["@aws-sdk/*"]))
+
+    def test_a_group_is_held_by_its_group_s_name_since_its_title_names_no_member(self):
+        title = "Bump the nuget group across 1 directory with 3 updates"
+        self.assertEqual("nuget", deps.held_by(title, ["nuget"]))
+        self.assertIsNone(deps.held_by(title, ["MassTransit"]))
+
+    def write(self, text):
+        (self.root / ".harness").mkdir(exist_ok=True)
+        (self.root / ".harness" / "config.json").write_text(text, encoding="utf-8")
+
+    def test_a_config_with_no_hold_holds_nothing(self):
+        self.write('{"repo": "o/r", "task_list": "t"}')
+        self.assertEqual((), deps.read_hold(self.root))
+        self.assertEqual((), deps.Tools(self.root).hold())
+
+    def test_the_config_s_hold_is_read(self):
+        self.write('{"repo": "o/r", "task_list": "t", "deps_hold": ["MassTransit*", "left-pad"]}')
+        self.assertEqual(("MassTransit*", "left-pad"), deps.read_hold(self.root))
+
+    def test_a_hold_that_is_not_a_list_of_words_is_an_unread_pass(self):
+        for value in ('"left-pad"', "[1]", '[""]', '["left pad"]', '["x", " "]', "{}"):
+            with self.subTest(value=value):
+                self.write('{"deps_hold": %s}' % value)
+                with self.assertRaises(deps.Unread) as raised:
+                    deps.read_hold(self.root)
+                self.assertIn("deps_hold", str(raised.exception))
+
+    def test_a_config_that_cannot_be_read_is_an_unread_pass(self):
+        with self.assertRaises(deps.Unread):
+            deps.read_hold(self.root)
+        for text in ("{", "[]"):
+            with self.subTest(text=text):
+                self.write(text)
+                with self.assertRaises(deps.Unread):
+                    deps.read_hold(self.root)
+
+
 class TheMorningReport(InRoot):
 
     def setUp(self):
@@ -912,6 +998,11 @@ class TheMorningReport(InRoot):
                   for name, rows in sections.items() if name != "Usage"}
         self.assertEqual({"Merged": [1], "Repaired": [2], "Still waiting": [3, 6], "Needs a human": [4, 5]}, placed)
         self.assertIn("- #4 Bump dep4: foreign: the head is in another repository", sections["Needs a human"])
+
+    def test_a_held_pull_request_is_under_needs_a_human(self):
+        why = "held: left-pad is on this repository's deps_hold, so a person lands it"
+        sections = self.sections(self.report([event(7, "report", why)], {"7": "Bump left-pad from 1 to 2"}))
+        self.assertEqual([f"- #7 Bump left-pad from 1 to 2: {why}"], sections["Needs a human"])
 
     def test_a_pull_request_seen_but_never_acted_on_is_still_waiting(self):
         sections = self.sections(self.report(seen={"9": "Bump y from 1 to 2"}))

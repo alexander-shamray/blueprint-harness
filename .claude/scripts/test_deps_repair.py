@@ -236,6 +236,13 @@ class OneIssueACause(Repairing):
         self.assertIn("- #8 at", tools.filed[0][0])
         self.assertNotIn("#7", tools.filed[0][0])
 
+    def test_the_body_says_the_severity_the_label_files_it_under(self):
+        tools = RepairTools([red()])
+        self.go(tools)
+        severity = tools.calls[0][2]
+        self.assertEqual("medium", severity)
+        self.assertIn(f"Severity: {severity}.", tools.filed[0][0].splitlines())
+
     def test_filing_runs_under_harness_dispatched(self):
         tools = RepairTools([red()])
         self.go(tools)
