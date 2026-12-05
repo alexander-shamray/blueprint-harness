@@ -95,13 +95,9 @@ PREFLIGHT = ((("gh", "auth", "status"), "gh is not signed in"), (("claude", "--v
 
 def start_night(root, pairs: int, now: datetime) -> str:
     """Open a run of kind `deps` under artifacts/dispatch/, which `/dispatch` never takes for one of its own."""
-    name = runs.new_run(root, pairs, "en", now, False)
-    directory = runs.run_dir(root, name)
-    state = runs.load_state(directory)
-    state["kind"] = "deps"
-    state["deps"] = {"asked": [], "rerun": [], "seen": {}, "events": []}
-    runs.save_state(directory, state)
-    return name
+    # One save: a state without `kind` is one `open_run` would take for /dispatch's, a crash before a second or not.
+    return runs.new_run(root, pairs, "en", now, False, kind="deps",
+                        deps={"asked": [], "rerun": [], "seen": {}, "events": []})
 
 
 def open_deps_run(root) -> str | None:
