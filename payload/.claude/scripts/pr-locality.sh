@@ -69,7 +69,6 @@ to_lower() {
 # no backslash escapes, as GFM's cell scanner reads it, less tags and link destinations, then its ASCII letters and
 # digits alone. A gate that also decodes references and folds Unicode look-alikes refuses a few labels this passes.
 row_lead='^[[:space:]]*((>|[-+*]|[0123456789]{1,9}[.)])[[:space:]]*)*\|?'
-label_markup='<[^>]*>|[]][(][^)]*[)]|[]][[][^]]*[]]'
 is_rowish() {
   local s=$1 rest label c i esc=0 end=-1
   case "$s" in *'|'*) ;; *) return 1 ;; esac
@@ -83,12 +82,21 @@ is_rowish() {
   done
   [ "$end" -ge 0 ] || return 1
   label=${rest:0:end}
-  # A comment goes to its first closer first, so a `>` inside one does not end it.
-  while [[ "$label" == *'<!--'*'-->'* ]]; do
-    rest=${label#*'<!--'}
-    case "$rest" in *'-->'*) label=${label%%'<!--'*}${rest#*'-->'} ;; *) break ;; esac
+  # Markup goes in one pass from the left, as the gate's alternation finds it: a comment through its first closer, a
+  # tag through its first `>`, and a link's `](...)` or `][...]`.
+  rest=$label label=""
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      '<!--'*'-->'*) case "${rest:4}" in *'-->'*) rest=${rest:4}; rest=${rest#*'-->'}; continue ;; esac ;;
+    esac
+    case "$rest" in
+      '<'*'>'*) rest=${rest#*'>'}; continue ;;
+      ']('*')'*) rest=${rest#*')'}; continue ;;
+      ']['*']'*) rest=${rest:2}; rest=${rest#*']'}; continue ;;
+    esac
+    label+=${rest:0:1}
+    rest=${rest:1}
   done
-  while [[ "$label" =~ $label_markup ]]; do label=${label/"${BASH_REMATCH[0]}"/}; done
   label=${label//[[:punct:][:space:][:cntrl:]]/}
   to_lower "$label"
   label=${lowered//[i1]/l}
