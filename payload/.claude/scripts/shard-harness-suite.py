@@ -464,9 +464,8 @@ def slowest(work):
 def lock_path():
     """Where the lock lives: a directory of the user's own in the temp directory, under the user's name.
 
-    The temp directory, because two checkouts contend for one host's cores. A directory of the user's, 0700, because in
-    a shared `/tmp` another user could otherwise hold the name first, or plant a link where the open would create a
-    file of their choosing.
+    The temp directory, because two checkouts contend for one host's cores. A 0700 directory of the user's, because in a
+    shared `/tmp` another user could otherwise hold the name first, or plant a link for the open to follow.
     """
     try:
         user = getpass.getuser()
