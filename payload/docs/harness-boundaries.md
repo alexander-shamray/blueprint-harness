@@ -3295,8 +3295,12 @@ A workflow's issue counts by its author, `app/github-actions` flagged a bot,
 which only a workflow run in that repository writes as, and by its exact title,
 admitted once every workflow that files it, in the payload and in each target,
 was read for text an outside account controls and found to write none. No
-workflow in any of them runs on `pull_request_target` or an issue event, so a
-fork's own run holds a read-only token. The red-main filers that run on
+workflow in any of them that files or edits an issue runs on
+`pull_request_target` or an issue event, so a fork's own run holds a read-only
+token. The one `pull_request_target` workflow is blueprint-admin's
+`pin-gate.yml`, which files and writes nothing, holds `contents: read` and
+`packages: read` alone, and refuses a fork's head before any checkout, so it
+leaves that token read-only too. The red-main filers that run on
 `workflow_run`, which holds a write token whatever run it heard, and whose
 `branches: [main]` also matches a fork's pull request from a branch named
 `main`, file only for a heard run whose event is `push`, directly or through
