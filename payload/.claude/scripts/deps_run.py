@@ -46,6 +46,9 @@ def classify_pr(pr: dict, main_checks: dict[str, str], rerun_heads: set[str], as
             return "red-first"
         if main_red or all(main_checks.get(name) in FAILED_STATES for name in failed):
             return "red-main"
+        # Not failed on `main` is green there only once settled: one still running after a merge may yet fail.
+        if any(main_checks.get(name, "success") not in GREEN_STATES | FAILED_STATES for name in failed):
+            return "pending"
         return "red"
     states = [check["state"] for check in pr["checks"]]
     # Anything but a settled word waits, `pending` and a word this table has never seen alike.
@@ -534,6 +537,8 @@ class _Pass:
             return "red on main too: " + ("; ".join(self.red_lines) or ", ".join(failed_checks(pr)))
         if state == "stale":
             return "waiting for the rebase Dependabot was asked for"
+        if state == "pending" and failed_checks(pr):
+            return "red, and its failed checks are not settled on main"
         if state == "pending":
             return "its checks or its mergeability are not settled"
         if state == "green":
@@ -671,7 +676,8 @@ def issue_text(cause: str, prs: list[dict]) -> str:
     rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(_plain(name) for name in failed_checks(pr))}"
             for pr in prs]
     return "\n".join([ISSUE_TITLE.format(cause=cause), "",
-                      "Still red after one rerun of the failed jobs, with the same checks green on `main`:", "",
+                      "Still red after one rerun of the failed jobs, and none of them failed on `main`, where some may "
+                      "never run:", "",
                       *rows, "", HOW, "",
                       "Found by the `/deps` night, which read each pull request's check rollup.", "", ROUTE, ""])
 
