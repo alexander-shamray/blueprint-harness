@@ -59,9 +59,10 @@ TABLE_ROW = re.compile(
 )
 
 # A reference in the row's cell, with the repository it names when it names one: an `owner/repo` prefix or an issue
-# URL names another repository's issue unless the repository is this one, never this repository's of that number.
+# URL names another repository's issue unless the repository is this one, never this repository's of that number. A
+# short `repo#n`, a `#` after a word character, `-` or `.`, is another repository's too: GitHub links nothing for it.
 CELL_REFERENCE = re.compile(
-    r"(?:(?P<repo>[\w.-]+/[\w.-]+)?#|(?<![^\W_])gh-)(?P<number>\d+)\b"
+    r"(?:(?P<repo>[\w.-]+(?:/[\w.-]+)?)?#|(?<![^\W_])gh-)(?P<number>\d+)\b"
     r"|https?://github\.com/(?P<url_repo>[\w.-]+/[\w.-]+)/issues/(?P<url_number>\d+)\b",
     re.IGNORECASE,
 )
