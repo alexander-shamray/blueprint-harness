@@ -155,7 +155,7 @@ class OneIssueACause(Repairing):
     def test_the_issue_claims_only_that_the_checks_did_not_fail_on_main(self):
         text = deps.issue_text(CAUSE, [red()])
         self.assertNotIn("green on", text)
-        self.assertIn("none of them failed on `main`, where some may never run", text)
+        self.assertIn("not every one of them failed on `main`, where some never run", text)
 
     def test_a_cause_with_an_open_issue_is_skipped_and_reported(self):
         tools = RepairTools([red()], issues=[issue(31)])
