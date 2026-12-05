@@ -307,8 +307,8 @@ for path in "${verdicts[@]}"; do
   verdict=outside
   [ -z "${hits[i]:-}" ] || verdict=inside
   # The class's verdict overrides the row's, because no row may declare a path
-  # its class does not admit: `outside-class` is resolved by a narrower diff or
-  # a different class, and `outside` by a narrower diff or a wider row.
+  # its class does not admit. On an open pull request both rows are final, so
+  # either verdict is resolved by a narrower diff or by filing the fix.
   [ -n "${class_hits[i]:-}" ] || verdict=outside-class
   printf '%s %s\n' "$verdict" "$path"
   i=$((i + 1))
