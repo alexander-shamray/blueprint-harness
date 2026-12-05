@@ -127,14 +127,16 @@ rerun, no rebase, no repair, green or red. A config the night cannot read,
 or a hold that is not a list of one-word names, is an unread pass, since
 a night that merged past a hold it could not read would land the bump the
 hold exists for; `harness_sync` and the drift gate refuse the same shapes.
+The owner lands a held pull request by hand, with no review round: the
+reading no check makes is the one their landing stands for.
 
-The title is all the list helper reads, and its fields reach no body. A
-grouped bump's title names its group, not its members, so a held
-dependency is kept out of every group in `dependabot.yml`, its own entry
-or an `exclude-patterns` line, or else the group is held by its name. A
-match on a word over-holds rather than under-holds: a version or a
-directory that happens to spell a held name holds the pull request, which
-a person then lands.
+The hold matches the title alone, and the list helper's fields reach no
+body. A grouped bump's title names its group, not its members, and its
+branch names only the group and a digest, so a held dependency is kept
+out of every group in `dependabot.yml`, its own entry or an
+`exclude-patterns` line, or else the group is held by its name. A match
+on a word over-holds rather than under-holds: a version that happens to
+spell a held name holds the pull request, which a person then lands.
 
 ## Never a push to its branch
 

@@ -105,8 +105,8 @@ def hold_problem(value: object) -> str | None:
 def held_by(title: str, hold) -> str | None:
     """The first hold name any word of a pull request's title matches, case folded and as a glob; None for none.
 
-    The title is all the list helper reads, and a group's names its group, not its members, so a held dependency is
-    kept out of every group or its group is held by name."""
+    The hold matches the title alone, and a group's names its group, not its members, so a held dependency is kept
+    out of every group or its group is held by name."""
     words = [word.strip(",;:`'\"()[]") for word in PREFIX.sub("", title.strip()).lower().split()]
     for name in hold:
         if any(word and fnmatch.fnmatchcase(word, name.lower()) for word in words):
