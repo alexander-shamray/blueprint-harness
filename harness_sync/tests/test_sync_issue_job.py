@@ -18,6 +18,7 @@ printf '%s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   "issue list"*) printf '%s' "$STUB_ROWS" ;;
   "issue create"*) cat >> "$STUB_LOG" ;;
+  "repo view"*) echo own ;;
   api*/check-runs/*)
     id="$*"
     id=${id##*/check-runs/}
@@ -283,7 +284,9 @@ class TheTitleIsNotMainIsRed(unittest.TestCase):
             _stub_dir(directory)
             env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
                    "STUB_LOG": (Path(directory) / "log").as_posix(),
-                   "STUB_ROWS": json.dumps([{"number": 7, "title": _title(), "url": "u"}])}
+                   # Filed as the workflow files it, so the title rule is what decides, not the author rule.
+                   "STUB_ROWS": json.dumps([{"number": 7, "title": _title(), "url": "u",
+                                             "author": {"login": "app/github-actions", "is_bot": True}}])}
             result = subprocess.run([bash, str(HELPER)], capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stdout)
