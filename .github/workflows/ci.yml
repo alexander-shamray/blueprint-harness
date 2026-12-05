@@ -59,7 +59,7 @@ jobs:
   # not live here, so this is the only place its tests run before a sync
   # carries it into a target.
 
-  # Every leg runs the whole `.claude/scripts` suite, so a helper that fails on one host is this repository's red
+  # Every host runs the whole `.claude/scripts` suite, so a helper that fails on one host is this repository's red
   # before it is a target's: frontend's first whole run of it off Linux failed 132 cases on macOS and 10 on Windows.
   # The gates run on Linux alone, as backend's workflows run them, and Windows adds the comment gate's suite
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
