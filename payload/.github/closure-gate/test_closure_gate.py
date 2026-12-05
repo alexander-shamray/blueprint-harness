@@ -274,7 +274,10 @@ class TableRow(unittest.TestCase):
                 self.assertFalse(any("GitHub linked nothing" in p for p in problems), problems)
 
     def test_this_repositorys_own_prefix_or_url_in_the_row_is_local(self):
-        for cell in (f"{REPO}#5", f"https://github.com/{REPO}/issues/5", f"{REPO.upper()}#5"):
+        short = REPO.rpartition("/")[2]
+        for cell in (
+            f"{REPO}#5", f"https://github.com/{REPO}/issues/5", f"{REPO.upper()}#5", f"{short}#5", f"{short.upper()}#5"
+        ):
             with self.subTest(cell=cell):
                 self.assertEqual([], check(payload(body=f"| Closes | {cell} |\n\nCloses #5\n", linked=(5,))))
 
