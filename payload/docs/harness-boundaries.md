@@ -3317,6 +3317,20 @@ residual: a workflow later changed to write an admitted title, or outside text
 under one, is not caught by the helper, so a title's reading is redone with any
 change to a workflow that files it.
 
+**Authorship is read at filing, so every repository has one collaborator: its
+owner.** An issue is the owner's by who opened it, and nothing reads who
+edited it since. A collaborator with triage or write access could rewrite an
+owner's title, body or `## Owner decisions` into work the night then merges,
+and the helper would admit it. Checking the last editor was rejected: GitHub
+lists body edits per issue (`userContentEdits`) and title renames apart, in
+the timeline, so the bare listing `gh-issue-owned.sh` makes over every issue
+would become two paged reads per issue, for an actor these repositories do not
+have. Adding a collaborator to a repository on this harness reopens the
+reading: the check is added to `gh-issue-owned.sh` before the access is
+granted. `main-red-open.sh` counts a `main is red` issue by the same two
+authors, the workflow's bot and the owner, so another account's retitled bug
+halts no landing.
+
 **What an executor reports is not trusted.** A prompt-injected body, which is
 now text an owner's issue quotes, reaches an executor as it reaches any
 `/ship`. Its result file is checked
