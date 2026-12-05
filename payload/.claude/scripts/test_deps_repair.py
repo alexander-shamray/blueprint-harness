@@ -141,8 +141,16 @@ class OneIssueACause(Repairing):
     def test_two_update_sets_of_one_group_are_two_causes(self):
         rows = [red(1, title="Bump the npm group with 2 updates"), red(2, title="Bump the npm group with 2 updates")]
         rows[0]["headRefName"], rows[1]["headRefName"] = "dependabot/npm/npm-0a1b2c", "dependabot/npm/npm-3d4e5f"
-        self.assertEqual(["bump the npm group with 2 updates as npm-0a1b2c",
-                          "bump the npm group with 2 updates as npm-3d4e5f"], list(deps.causes(rows)))
+        self.assertEqual(["bump the npm group as npm-0a1b2c with 2 updates",
+                          "bump the npm group as npm-3d4e5f with 2 updates"], list(deps.causes(rows)))
+
+    def test_a_long_group_keeps_its_digest_through_the_cut_to_one_line(self):
+        name = "development-dependencies-of-the-admin-web"
+        title = f"Bump the {name} group across 3 directories with 12 updates"
+        rows = [red(1, title=title), red(2, title=title)]
+        rows[0]["headRefName"] = f"dependabot/npm_and_yarn/{name}-1a2b3c4d5e"
+        rows[1]["headRefName"] = f"dependabot/npm_and_yarn/{name}-9f8e7d6c5b"
+        self.assertEqual(2, len(deps.causes(rows)))
 
     def test_the_issue_claims_only_that_the_checks_did_not_fail_on_main(self):
         text = deps.issue_text(CAUSE, [red()])
