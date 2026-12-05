@@ -705,7 +705,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                     ">| Class | E |", "> > | Touch set | src/y.py |", "- | Class | E |", "1. | Class | E |",
                     "| **Class** | E |", "| `Class` | E |", "| _Touch set_ | src/y.py |", "| <b>Class</b> | E |",
                     "| Class<!-- x --> | E |", "| Class<!-- a > b --> | E |", "| Cl\\ass | E |", "> - | Class | E |",
-                    "| Class: | E |",
+                    "| Class: | E |", "| <a <!-- >Class --> | E |",
                     "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
                     "| \\| Class | E |", "| Cl\\|ass | E |"):
             for body in (table + row + "\n", row + "\n\n" + table):
