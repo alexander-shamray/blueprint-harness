@@ -932,16 +932,20 @@ command line* names, and in the title file `gh-pr-create.sh` reads, which
 withdrew the raw `gh pr create` grant (*Grant inventory and push helpers*).
 `.claude/hooks/guard-helper-argv.py` is what holds when a session spells it
 otherwise: it refuses a command substitution anywhere in a command that runs a
-`.py` under `.claude/scripts/` or `gh pr create`, as `guard-index-argv.py` does
-for its own. So `oid=$(git rev-parse HEAD)` and a helper line beneath it are
-refused though that line is clean: a heredoc's substitution runs for the
-helper's stdin on no helper line, so the whole command is what is judged, and
-such a value is read in a call of its own. It takes the command word past
+`.py` under `.claude/scripts/`, a `.sh` there through `bash` or `sh`, or
+`gh pr create`, as `guard-index-argv.py` does for its own. So
+`oid=$(git rev-parse HEAD)` and a helper line beneath it are refused though
+that line is clean: a heredoc's substitution runs for the helper's stdin on no
+helper line, so the whole command is what is judged, and such a value is read
+in a call of its own. The `.sh` helpers take numbers and names, but their
+`Bash(bash .claude/scripts/<name>.sh:*)` grants match the typed string too, and
+the shell runs a substitution before the helper reads a word; the guard reads
+past the shell's options and their values to the script, and leaves a
+`bash -c` line, which no grant matches. It takes the command word past
 assignment prefixes, `env`, `timeout`, `nice`, `nohup`, `stdbuf`, `time`,
 `command` and `exec`, the interpreter's value flags (`py -X utf8`) and gh's
 `--repo`, as `guard-sed-crlf.py` does; a wrapper it does not name (`xargs`,
-`sudo`, `bash -c`) is a residual. It leaves the `.sh` helpers, whose
-arguments are numbers and names, and it judges substitutions alone: a second
+`sudo`, `bash -c`) is a residual. It judges substitutions alone: a second
 command is the grant's own matching.
 
 ## The guards' threat model
