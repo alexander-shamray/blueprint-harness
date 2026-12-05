@@ -51,6 +51,12 @@ fence="" fence_open='^ {0,3}(`{3,}|~{3,})(.*)$' fence_close='^ {0,3}(`{3,}|~{3,}
 container='^ {0,3}([-+*]|[0123456789]{1,9}[.)])([[:blank:]]|$)|^ {0,3}[<>]'
 rowish='^[[:blank:]]*\|?[[:blank:]]*(Class|Touch set)[[:blank:]]*\|'
 after_container=0 contained=0
+# An HTML block start other than a comment, whose refusal is the open comment's below: an element, a closing tag, a
+# processing instruction, a CDATA section or a declaration. It is never closed, as the CI gate never closes one:
+# GitHub folds or drops the markdown a `<details>` or `<script>` holds past blank lines, and where it ends turns on
+# nesting, quoted attributes and inline context a line reader cannot see. The letters are spelled out, not ranged.
+letters=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+html_start="^ {0,3}<([$letters/?]|![$letters[])" html=0
 # GitHub hides an HTML comment. A `<!--` outside a fence with no `-->` after it on its line leaves one open, the
 # `-->` free to reuse the opener's own `--`, so `<!-->` and `<!--->` close on their line. An open one
 # is never closed here: whether a later `-->` ends it turns on block or inline context and paragraph ends, which a line
@@ -81,6 +87,14 @@ while IFS= read -r line; do
       '`'*'`'*) ;;
       *) fence=${BASH_REMATCH[1]}; contained=$after_container; continue ;;
     esac
+  fi
+  # Outside a fence, the rows read are the ones the page shows as the table: a row after an HTML block start may be
+  # hidden, and one the row patterns do not read may still be shown, so both are refused as the CI gate refuses them.
+  if [[ "$line" =~ $html_start ]]; then html=1; fi
+  if [[ "$line" =~ $rowish ]]; then
+    [ "$html" -eq 0 ] || refuse "a Class or Touch set row sits after an HTML block start, which GitHub may hide"
+    [[ "$line" =~ $class_at ]] || [[ "$line" =~ $touch_at ]] || refuse "a Class or Touch set row is indented, \
+has no leading pipe or has a tab beside its label, which GitHub may still show as the table"
   fi
   case "$line" in *'<!--'*) case "--${line##*'<!--'}" in *'-->'*) ;; *) comment=1 ;; esac ;; esac
   if [[ "$line" =~ $class_at ]]; then class_row=$line; class_rows=$((class_rows + 1)); fi
@@ -293,8 +307,8 @@ for path in "${verdicts[@]}"; do
   verdict=outside
   [ -z "${hits[i]:-}" ] || verdict=inside
   # The class's verdict overrides the row's, because no row may declare a path
-  # its class does not admit: `outside-class` is resolved by a narrower diff or
-  # a different class, and `outside` by a narrower diff or a wider row.
+  # its class does not admit. On an open pull request both rows are final, so
+  # either verdict is resolved by a narrower diff or by filing the fix.
   [ -n "${class_hits[i]:-}" ] || verdict=outside-class
   printf '%s %s\n' "$verdict" "$path"
   i=$((i + 1))

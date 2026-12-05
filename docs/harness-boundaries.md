@@ -31,7 +31,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
-| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run and the time each run records. |
+| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -932,16 +932,20 @@ command line* names, and in the title file `gh-pr-create.sh` reads, which
 withdrew the raw `gh pr create` grant (*Grant inventory and push helpers*).
 `.claude/hooks/guard-helper-argv.py` is what holds when a session spells it
 otherwise: it refuses a command substitution anywhere in a command that runs a
-`.py` under `.claude/scripts/` or `gh pr create`, as `guard-index-argv.py` does
-for its own. So `oid=$(git rev-parse HEAD)` and a helper line beneath it are
-refused though that line is clean: a heredoc's substitution runs for the
-helper's stdin on no helper line, so the whole command is what is judged, and
-such a value is read in a call of its own. It takes the command word past
+`.py` under `.claude/scripts/`, a `.sh` there through `bash` or `sh`, or
+`gh pr create`, as `guard-index-argv.py` does for its own. So
+`oid=$(git rev-parse HEAD)` and a helper line beneath it are refused though
+that line is clean: a heredoc's substitution runs for the helper's stdin on no
+helper line, so the whole command is what is judged, and such a value is read
+in a call of its own. The `.sh` helpers take numbers and names, but their
+`Bash(bash .claude/scripts/<name>.sh:*)` grants match the typed string too, and
+the shell runs a substitution before the helper reads a word; the guard reads
+past the shell's options and their values to the script, and leaves a
+`bash -c` line, which no grant matches. It takes the command word past
 assignment prefixes, `env`, `timeout`, `nice`, `nohup`, `stdbuf`, `time`,
 `command` and `exec`, the interpreter's value flags (`py -X utf8`) and gh's
 `--repo`, as `guard-sed-crlf.py` does; a wrapper it does not name (`xargs`,
-`sudo`, `bash -c`) is a residual. It leaves the `.sh` helpers, whose
-arguments are numbers and names, and it judges substitutions alone: a second
+`sudo`, `bash -c`) is a residual. It judges substitutions alone: a second
 command is the grant's own matching.
 
 ## The guards' threat model
@@ -2273,7 +2277,21 @@ later `-->` ends it on GitHub turns on block or inline context and paragraph
 ends, which a line reader cannot tell. So does such a `<!--` inside a fence
 opened after a list item, block quote or HTML block, which GitHub may have
 ended already. A backtick is not read as a code span there, so a quoted
-`<!--` counts as an opener. A carriage return
+`<!--` counts as an opener. Outside a fence, the rows read are the ones the
+page shows as the table, so two more exit 3 as the gate refuses them (#799).
+A row after an HTML block start other than a comment — an element, a
+closing tag, a processing instruction, a CDATA section or a declaration,
+indented at most three spaces — exits 3 saying it `sits after an HTML block
+start, which GitHub may hide`: GitHub folds a `<details>` away and drops a
+`<script>`, markdown inside included and past blank lines, and the start is
+never closed, as an open comment is not, since where an element ends turns
+on nesting, quoted attributes and inline context a line reader cannot see.
+A row the row patterns do not read — indented, with no leading pipe, or with
+a tab beside its label — exits 3 saying it `is indented, has no leading pipe
+or has a tab beside its label, which GitHub may still show as the table`,
+since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
+A. Not every hiding form is seen: a tag opened mid-line and a link reference
+definition's open title still pass, as they pass the gate. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
 too. A
 class cell is one letter A–E, two distinct letters joined by `+`, or
@@ -3296,12 +3314,16 @@ which only a workflow run in that repository writes as, and by its exact title,
 admitted once every workflow that files it, in the payload and in each target,
 was read for text an outside account controls and found to write none. No
 workflow in any of them runs on `pull_request_target` or an issue event, so a
-fork's own run holds a read-only token. The red-main filers that run on
-`workflow_run`, which holds a write token whatever run it heard, and whose
-`branches: [main]` also matches a fork's pull request from a branch named
-`main`, file only for a heard run whose event is `push`, directly or through
-the rerun job they need; that condition is what the red-main admission rests
-on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
+fork's own run holds a read-only token. blueprint-admin's `pin-gate.yml`, which
+first ran on `pull_request_target` and now runs on `workflow_run`, files no
+issue: its judging job holds `contents: read` and `packages: read` alone and
+refuses a fork's head before any checkout, and the two jobs holding
+`statuses: write` check out and run nothing of the head. The red-main filers
+that run on `workflow_run`, which holds a write token whatever run it heard,
+and whose `branches: [main]` also matches a fork's pull request from a branch
+named `main`, file only for a heard run whose event is `push`, directly or
+through the rerun job they need; that condition is what the red-main admission
+rests on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
 (#741): the red-main
 titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
 repository's file and whose body holds a commit, a run link and job names; the
@@ -3312,6 +3334,20 @@ deployed object store and realm checks, answered by a deployment. Accepted
 residual: a workflow later changed to write an admitted title, or outside text
 under one, is not caught by the helper, so a title's reading is redone with any
 change to a workflow that files it.
+
+**Authorship is read at filing, so every repository has one collaborator: its
+owner.** An issue is the owner's by who opened it, and nothing reads who
+edited it since. A collaborator with triage or write access could rewrite an
+owner's title, body or `## Owner decisions` into work the night then merges,
+and the helper would admit it. Checking the last editor was rejected: GitHub
+lists body edits per issue (`userContentEdits`) and title renames apart, in
+the timeline, so the bare listing `gh-issue-owned.sh` makes over every issue
+would become two paged reads per issue, for an actor these repositories do not
+have. Adding a collaborator to a repository on this harness reopens the
+reading: the check is added to `gh-issue-owned.sh` before the access is
+granted. `main-red-open.sh` counts a `main is red` issue by the same two
+authors, the workflow's bot and the owner, so another account's retitled bug
+halts no landing.
 
 **What an executor reports is not trusted.** A prompt-injected body, which is
 now text an owner's issue quotes, reaches an executor as it reaches any
@@ -3373,8 +3409,8 @@ worktree would refuse that result.
 ## The suite's shard runner
 
 **`py -3.12 .claude/scripts/shard-harness-suite.py` is the `.claude/scripts`
-suite, run in parallel.** It takes no arguments but `--selective`, below, and
-exits 0 only when every
+suite, run in parallel.** It takes no arguments but `--selective` and
+`--slice`, below, and exits 0 only when every
 discovered test ran and passed or skipped itself, as a case does on a host
 without what it needs. `.claude/scripts` is its one root, the tree
 every target holds; a gate's suite or a stack's root is the target's to run
@@ -3414,15 +3450,25 @@ from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
 that does not resolve fails in every other target.
 
-**One run at a time, per user.** A run takes a lock named for the user in their
-temp directory before it discovers anything, and a second run, from another
-session, worktree or target, waits and says so. Two at once ran twice the
-workers the host holds and each took about three times as long. The lock spans
-what one user runs, which on a developer's machine is every session that could
-collide; another user's runs, or one under a different `TMPDIR`, are not held by
-it. The operating system drops the lock with the process that held it, so there
-is nothing stale to clear. A run that waited says how long once the lock comes
-free, since no time it prints after that includes the wait.
+**One run at a time, per user.** A run takes a lock in a directory named for
+the user in their temp directory before it discovers anything, and a second
+run, from another session, worktree or target, waits and says so. Two at once
+ran twice the workers the host holds and each took about three times as long.
+The lock spans what one user runs, which on a developer's machine is every
+session that could collide; another user's runs, or one under a different
+`TMPDIR`, are not held by it. The operating system drops the lock with the
+process that held it, so there is nothing stale to clear. A run that waited
+says how long once the lock comes free, since no time it prints after that
+includes the wait.
+
+**The lock is the user's own, and the wait is bounded.** In a shared `/tmp`
+another user could take a fixed name first, stalling every run, or put a link
+there for the open to create a file where they choose. So the directory is
+made 0700 and refused when it is a link, another user's or open to others; the
+file is opened without following a link and refused unless it is a regular file
+of the user's; and a run that has waited an hour refuses with exit 2 rather
+than waiting on. Windows keeps a temp directory per user, so there the
+directory is only made.
 
 **`--selective` runs what the change reaches, and CI, where it runs the whole
 suite, runs the rest.** The
@@ -3458,6 +3504,24 @@ where it runs the whole suite (`blueprint-harness`'s runs every class on three
 hosts), is what pays it; a target whose CI runs less pays less. A selection
 still goes through the plan's check against what it kept, and a module that
 fails to import runs in every selection.
+
+**`--slice i/N` runs one of N parts of the whole suite, for a CI leg split
+across N hosts.** Process spawn, not any algorithm, is what makes a Windows
+leg slow, and one host's cores cap what its workers can share, so the split is
+across machines. The parts are cut from whole units, a `TOGETHER` group
+included, longest first by `WEIGHT`, each to the part holding the fewest
+seconds so far; the cut reads only the set of discovered ids, so every host
+handed one commit cuts it alike, whatever order its file system lists the
+suites in. A `SERIAL` class still runs alone, after its part's queue. A slice
+sees only its own part run, so the claim that the parts are the suite is
+checked on every host before anything runs: each test in exactly one part,
+or the run refuses. A part left empty, with N above the suite's unit count,
+refuses too, rather than reporting a pass over nothing, and `--slice` takes
+no `--selective` beside it. `test_harness_shards.py` holds the union of what
+the N parts hand their workers to discovery, and a workflow that splits a leg
+lists the slices 1 to N of one N, which `blueprint-harness` holds its own CI
+to by a test of the workflow. A part's line in the timings
+records its mode as `slice i/N`, apart from a whole run's.
 
 **Each run leaves one line of how long it took.** `harness_timings.py` appends
 it to `%LOCALAPPDATA%/blueprint-harness/timings.jsonl`, or

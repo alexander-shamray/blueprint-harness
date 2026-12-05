@@ -35,7 +35,8 @@ review you were given.
 - **The locality verdict**, when the branch has a PR: the
   `pr-locality.sh` output beside the diff. Each `outside <path>` line is a
   finding, and so is each `outside-class <path>` line, a path the class's
-  tree set does not admit, resolved by a narrower diff or a different class;
+  tree set does not admit, resolved by a narrower diff, since an open pull
+  request's class and touch set rows are final;
   with no verdict file, or an empty one, skip that check and name
   `locality` in `skipped`.
 - **The impact file**, beside the diff on a full pass where the caller wrote
@@ -46,6 +47,10 @@ review you were given.
 
 ## How you read
 
+- **Open each input with `Read` at the path the brief gives**, the diff,
+  the bar, the verdict and the impact file alike; never look for one with
+  `Glob` or `Grep`. `artifacts/` is gitignored and both skip a gitignored
+  path, so a search finds nothing there and the round reads as not run.
 - All the reads a step needs go in one message.
 - `Grep -n -C3` for a symbol before a whole-file `Read`; a file over 500
   lines is read with `offset` and `limit`.

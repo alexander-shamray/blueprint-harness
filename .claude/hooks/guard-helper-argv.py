@@ -31,6 +31,9 @@ WRAPPERS = {
     "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
 }
 GH_VALUE_FLAGS = frozenset({"-R", "--repo", "--hostname"})
+SHELLS = frozenset({"bash", "sh"})
+# The long shell options that take the next word as their value; the short ones are `_shell_script`'s.
+SHELL_VALUE_FLAGS = frozenset({"--rcfile", "--init-file"})
 REASON = (
     "a command substitution in a command that runs a helper is refused: its prefix grant matches the typed string "
     "while the shell still runs `$(…)` and backticks, inside double quotes too. Put issue text in the file the "
@@ -98,6 +101,34 @@ def _python_script(run, index):
     return ""
 
 
+def _shell_script(run, index):
+    """The script a `bash` or `sh` line names, past the shell's options and their values, else ''.
+
+    A `-c` line runs a string, not a script, so it names none.
+    """
+    if index._base_name(run[0]).removesuffix(".exe") not in SHELLS:
+        return ""
+    position = 1
+    while position < len(run):
+        word = run[position]
+        # A lone `-` ends the options as `--` does.
+        if word in ("-", "--"):
+            position += 1
+            break
+        if word in SHELL_VALUE_FLAGS:
+            position += 2
+        elif word.startswith("--"):
+            position += 1
+        elif word[:1] in "-+":
+            if "c" in word[1:]:
+                return ""
+            # Each `o` and `O` in a cluster takes the next unused word as its value, as bash parses them.
+            position += 1 + sum(letter in "oO" for letter in word[1:])
+        else:
+            break
+    return run[position].replace("\\", "/") if position < len(run) else ""
+
+
 def _is_pr_create(run):
     """`gh pr create`, past gh's global flags."""
     position = 1
@@ -112,6 +143,10 @@ def _runs_a_helper(run, index):
         return False
     if index._base_name(run[0]).removesuffix(".exe") == "gh":
         return _is_pr_create(run)
+    # The shell helpers' grants are prefixes too, and the shell runs a substitution before the helper reads its words.
+    script = _shell_script(run, index)
+    if script:
+        return ".claude/scripts/" in script and script.endswith(".sh")
     if not index._is_python_launcher(run[0]):
         return False
     script = _python_script(run, index)

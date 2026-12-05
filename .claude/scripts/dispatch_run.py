@@ -188,14 +188,15 @@ def _start_values(pairs, lang):
         raise Refusal(f"--lang {lang!r} is not a language code")
 
 
-def new_run(root, pairs, lang, now, flag=False):
+def new_run(root, pairs, lang, now, flag=False, **fields):
+    """A new run's directory and state; `fields` go in the first save, so no reader sees the run without them."""
     _start_values(pairs, lang)
     name = now.strftime("%Y%m%d-%H%M%S")
     directory = run_dir(root, name)
     if directory.exists():
         raise Refusal(f"{directory} already exists")
     save_state(directory, {"run": name, "pairs": pairs, "lang": lang, "berserk": flag, "started": now.isoformat(),
-                           "groups": {}})
+                           "groups": {}, **fields})
     return name
 
 

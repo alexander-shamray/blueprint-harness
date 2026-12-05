@@ -9,6 +9,7 @@ import getpass
 import importlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -251,26 +252,54 @@ def owner(test_id):
     return test_id.rsplit(".", 1)[0]
 
 
+def costed(found):
+    """Each unit's ids and seconds, keyed by unit: one class, or every class one `TOGETHER` group names.
+
+    A `SERIAL` class is a unit of its own, which `plan()` sets aside before it calls this.
+    """
+    members, cost = {}, {}
+    for name in dict.fromkeys(owner(test_id) for test_id in found):
+        group = [test_id for test_id in found if owner(test_id) == name]
+        unit = name if name in SERIAL else TOGETHER.get(name, name)
+        members.setdefault(unit, []).extend(group)
+        cost[unit] = cost.get(unit, 0.0) + WEIGHT.get(name, UNMEASURED * len(group))
+    return members, cost
+
+
 def plan(found):
     """Cut every id into the units the queue deals, longest first, and the serial tail.
 
-    A unit is one class, or every class one `TOGETHER` group names. Between them the units and the tail hold `found`
-    exactly once, which `test_harness_shards.py` checks rather than takes.
+    Between them the units and the tail hold `found` exactly once, which `test_harness_shards.py` checks rather than
+    takes.
     """
     tail = [test_id for test_id in found if owner(test_id) in SERIAL]
-
-    members, cost = {}, {}
-    for name in dict.fromkeys(owner(test_id) for test_id in found):
-        if name in SERIAL:
-            continue
-        group = [test_id for test_id in found if owner(test_id) == name]
-        unit = TOGETHER.get(name, name)
-        members.setdefault(unit, []).extend(group)
-        cost[unit] = cost.get(unit, 0.0) + WEIGHT.get(name,
-                                                      UNMEASURED * len(group))
-
+    members, cost = costed([test_id for test_id in found if owner(test_id) not in SERIAL])
     order = sorted(members, key=lambda u: (-cost[u], u))
     return [members[unit] for unit in order], tail
+
+
+def partition(found, count):
+    """`found` cut into `count` slices of whole units, each slice's ids in discovery order.
+
+    Longest first, each unit goes to the slice holding the fewest seconds so far, the lower number on a tie. It reads
+    only the set of ids, so every host handed one commit cuts it alike.
+    """
+    members, cost = costed(found)
+    loads, chosen = [0.0] * count, [set() for _ in range(count)]
+    for unit in sorted(members, key=lambda u: (-cost[u], u)):
+        lightest = min(range(count), key=lambda n: (loads[n], n))
+        loads[lightest] += cost[unit]
+        chosen[lightest].update(members[unit])
+    return [[test_id for test_id in found if test_id in ids] for ids in chosen]
+
+
+def slice_of(text):
+    """`(index, count)` from `i/N`, one-based, or None for anything else."""
+    index, sep, count = text.partition("/")
+    if not (sep and index.isdigit() and count.isdigit() and index.isascii() and count.isascii()):
+        return None
+    index, count = int(index), int(count)
+    return (index, count) if 1 <= index <= count else None
 
 
 def unplaced(found, phases):
@@ -433,24 +462,58 @@ def slowest(work):
 
 
 def lock_path():
-    """Where the lock lives: the user's temp directory, under the user's name.
+    """Where the lock lives: a directory of the user's own in the temp directory, under the user's name.
 
-    The temp directory, because two checkouts contend for one host's cores. The user's name, because opening another
-    user's file in a shared `/tmp` would fail rather than wait.
+    The temp directory, because two checkouts contend for one host's cores. A 0700 directory of the user's, because in a
+    shared `/tmp` another user could otherwise hold the name first, or plant a link for the open to follow.
     """
     try:
         user = getpass.getuser()
     except Exception:
         user = "unknown"
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in user)
-    return Path(tempfile.gettempdir()) / f"blueprint-harness-suite-{safe}.lock"
+    return Path(tempfile.gettempdir()) / f"blueprint-harness-{safe}" / "suite.lock"
 
 
 LOCK = lock_path()
+# How long a run waits on another before refusing: past it the holder is taken as stalled, not merely long.
+LOCK_WAIT = 3600
 
 
 class LockUnavailable(RuntimeError):
-    """The lock file cannot be opened, so the run cannot know it is alone."""
+    """The lock cannot be taken safely or in time, so the run cannot know it is alone."""
+
+
+def private_directory(directory):
+    """Make <directory> the user's own: created 0700, and refused when it is a link, another user's or open to others.
+
+    Windows keeps a temp directory per user, and its modes and owners are not POSIX ones, so there it is only created.
+    """
+    try:
+        os.mkdir(directory, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as refused:
+        raise LockUnavailable(f"cannot make the lock directory {directory}: {refused}")
+    if not hasattr(os, "getuid"):
+        return
+    found = os.lstat(directory)
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        raise LockUnavailable(f"{directory} is not a directory only you own and can open")
+
+
+def open_lock(path):
+    """The lock file, opened without following a link and refused unless it is a regular file of the user's."""
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError as refused:
+        raise LockUnavailable(f"cannot open the run lock {path}: {refused}")
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode) or (hasattr(os, "getuid") and found.st_uid != os.getuid()):
+        os.close(descriptor)
+        raise LockUnavailable(f"the run lock {path} is not a file of yours")
+    return os.fdopen(descriptor, "r+b")
 
 
 def try_lock(handle):
@@ -479,12 +542,15 @@ def unlock(handle):
 
 
 @contextlib.contextmanager
-def host_lock(path=LOCK, poll=5.0):
-    """Hold the user's harness lock, waiting for another run to finish first; yields the seconds it waited."""
-    try:
-        handle = open(path, "a+b")
-    except OSError as refused:
-        raise LockUnavailable(f"cannot open the run lock {path}: {refused}")
+def host_lock(path=None, poll=5.0, bound=LOCK_WAIT):
+    """Hold the user's harness lock, waiting up to <bound> seconds for another run first; yields the seconds it waited.
+
+    No <path> is the user's own lock, whose directory is made private first; a case names a file of its own.
+    """
+    if path is None:
+        path = LOCK
+        private_directory(path.parent)
+    handle = open_lock(path)
     with handle:
         began = time.monotonic()
         if not try_lock(handle):
@@ -492,6 +558,8 @@ def host_lock(path=LOCK, poll=5.0):
                   f"holds {path}; waiting for it rather than running beside "
                   f"it", flush=True)
             while not try_lock(handle):
+                if time.monotonic() - began >= bound:
+                    raise LockUnavailable(f"another run still holds {path} after {bound:.0f}s")
                 time.sleep(poll)
             print(f"shard-harness-suite.py: the lock came free after "
                   f"{time.monotonic() - began:.0f}s, which no time below "
@@ -507,19 +575,23 @@ def main(argv):
         return run_listed(Path(argv[2]).read_text(encoding="utf-8").split())
     if len(argv) == 3 and argv[1] == "--queue":
         return run_queue(Path(argv[2]))
-    if argv[1:] not in ([], ["--selective"]):
-        print("usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)",
+    part = slice_of(argv[2]) if len(argv) == 3 and argv[1] == "--slice" else None
+    if argv[1:] not in ([], ["--selective"]) and part is None:
+        print("usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)\n"
+              "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)",
               file=sys.stderr)
         return 2
 
     # The lock before discovery, not after it: a run that waits out another
     # one may wait a whole suite, and a plan made before the wait would deal
     # the tree as it was, leaving a test added meanwhile in no unit at all.
-    facts = {"script": HERE.name, "mode": "selective" if argv[1:] else "whole"}
+    selective = argv[1:] == ["--selective"]
+    mode = "selective" if selective else f"slice {part[0]}/{part[1]}" if part else "whole"
+    facts = {"script": HERE.name, "mode": mode}
     try:
         with host_lock() as waited:
             began = time.monotonic()
-            code = discover_and_run(selective=bool(argv[1:]), facts=facts)
+            code = discover_and_run(selective=selective, facts=facts, part=part)
             # Inside the lock, so two runs' lines never interleave.
             harness_timings.record({**facts, **harness_timings.checkout(ROOT), "lock_wait": waited,
                                     "wall": round(time.monotonic() - began, 1), "exit": code})
@@ -552,8 +624,32 @@ def selection(found):
     return kept
 
 
-def discover_and_run(selective=False, facts=None):
-    """Discover, select under `--selective`, plan, check the plan covers what was kept, then run it."""
+def sliced(found, part):
+    """The ids slice `part` runs of `found`, or None, said, when the slices do not cover `found` or this one is empty.
+
+    Every slice checks that all of them hold `found` exactly once, since a slice can see only its own ids run, and an
+    empty slice refuses rather than reporting a pass over nothing.
+    """
+    index, count = part
+    slices = partition(found, count)
+    missing, extra = unplaced(found, [("slice", ids) for ids in slices])
+    if missing or extra:
+        print(f"shard-harness-suite.py: the {count} slices do not cover discovery — {len(missing)} test(s) in none "
+              f"{missing[:5]}, {len(extra)} in more than one {extra[:5]}", file=sys.stderr)
+        return None
+    mine = slices[index - 1]
+    if not mine:
+        print(f"shard-harness-suite.py: slice {index}/{count} holds no test, since the suite has fewer units than "
+              f"{count}. Refusing the run rather than reporting a pass over nothing.", file=sys.stderr)
+        return None
+    print(f"shard-harness-suite.py: slice {index}/{count}: {len(mine)} of {len(found)} tests; the other "
+          f"{count - 1} slice(s) run the rest", flush=True)
+    return mine
+
+
+def discover_and_run(selective=False, facts=None, part=None):
+    """Discover, select under `--selective` or slice under `--slice`, plan, check the plan covers what was kept, then
+    run it."""
     facts = {} if facts is None else facts
     try:
         found = discovered()
@@ -568,6 +664,10 @@ def discover_and_run(selective=False, facts=None):
             print("shard-harness-suite.py: no changed path reaches a test, so nothing ran", flush=True)
             facts["tests"] = 0
             return 0
+    if part:
+        found = sliced(found, part)
+        if found is None:
+            return 2
     facts["tests"] = len(found)
 
     units, tail = plan(found)
