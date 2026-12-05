@@ -976,7 +976,8 @@ class TheSoleWriterClaimNamesTheRepair(unittest.TestCase):
     sole write as the rule names that write where it states it. A runbook line telling an executor to skip its own
     write restates the claim for that executor only, and is not read here."""
 
-    DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md")
+    DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md",
+            ".claude/commands/dispatch.md")
 
     def test_each_claim_names_the_repair_s_done_or_back(self):
         root = Path(__file__).resolve().parents[2]
