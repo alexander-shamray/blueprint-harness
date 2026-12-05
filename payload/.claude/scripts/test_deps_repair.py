@@ -629,6 +629,17 @@ class TheLaunchSequence(Repairing):
         self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual((7, "wait", "repaired: waiting for the rebase Dependabot was asked for"), facts(events)[-1])
 
+    def test_a_repaired_head_dependabot_never_rebases_is_reported(self):
+        tools = self.started("D1: merged-claimed pr #50")
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.end(tools)
+        for _ in range(deps.ASKED_PASSES + 2):
+            events = self.go(tools)
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual((7, "report", f"{deps.UNANSWERED} since #40 repaired its cause"), facts(events)[-1])
+        self.assertEqual(f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes", deps.UNANSWERED)
+        self.assertEqual("Needs a human", deps.section_of([events[-1]]))
+
 
 class TheCommandLinesBehindTools(InRoot):
     """The real `Tools` over stand-ins: a repair's command line reaches its helper with its input and marker."""
