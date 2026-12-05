@@ -2286,6 +2286,8 @@ start, which GitHub may hide`: GitHub folds a `<details>` away and drops a
 `<script>`, markdown inside included and past blank lines, and the start is
 never closed, as an open comment is not, since where an element ends turns
 on nesting, quoted attributes and inline context a line reader cannot see.
+Such a start counts inside a fence opened after a list item, block quote or
+HTML block too, which GitHub may have ended already (#817).
 A row the row patterns do not read — indented, with no leading pipe, or with
 a tab beside its label — exits 3 saying it `is indented, has no leading pipe
 or has a tab beside its label, which GitHub may still show as the table`,
