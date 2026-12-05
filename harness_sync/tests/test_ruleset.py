@@ -92,26 +92,48 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(missing, [], "harness-drift is not required")
 
     def test_harness_checks_are_its_job_ids(self) -> None:
-        """A required check is a job id or a matrix leg, the legs of the
-        gates' report job included; a renamed one leaves every pull request
-        waiting for a check that never reports. Read from the workflows, so
-        the data and the names cannot drift apart."""
+        """A required check is a job id, a job's literal name or a matrix leg,
+        the gates' report legs included; a renamed one leaves every pull
+        request waiting for a check that never reports. Read from the
+        workflows, so the names cannot drift; an `include` leg listed by `os`
+        alone reports `<job> (<os>)`, as `test_legs.py` holds it to."""
         legs: set[str] = set()
         for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
             lines = path.read_text(encoding="utf-8").splitlines()
             if "jobs:" not in lines:
                 continue
-            job = ""
-            for line in lines[lines.index("jobs:") + 1 :]:
+            job, include = "", False
+            entries: list[dict[str, str]] = []
+            for line in [*lines[lines.index("jobs:") + 1 :], "  end-of-jobs:"]:
                 found = re.fullmatch(r"  ([A-Za-z0-9_-]+):\s*", line)
                 if found:
-                    job = found.group(1)
+                    if entries:
+                        legs.discard(job)
+                        legs.update(f"{job} ({entry['os']})" for entry in entries if set(entry) == {"os"})
+                    job, include, entries = found.group(1), False, []
                     legs.add(job)
                     continue
                 # gates.yml names a leg of its report job after each gate.
                 posted = re.match(r"\s+- gate: ([A-Za-z0-9_-]+)\s*$", line)
                 if posted:
                     legs.add(posted.group(1))
+                    continue
+                if line.strip() == "include:":
+                    include = True
+                    continue
+                if include:
+                    entry = re.fullmatch(r"          (- |  )(\w+): (\S+)\s*", line)
+                    if entry:
+                        if entry.group(1) == "- ":
+                            entries.append({})
+                        if entries:
+                            entries[-1][entry.group(2)] = entry.group(3)
+                        continue
+                    include = False
+                named = re.fullmatch(r"    name: ([^$>|]+?)\s*", line)
+                if named and job:
+                    legs.discard(job)
+                    legs.add(named.group(1))
                     continue
                 matrix = re.fullmatch(r"\s+os:\s*\[(.*)\]\s*", line)
                 if matrix and job:

@@ -183,13 +183,76 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         code = "\n".join(_code_lines(CI))
         step = code.split("- name: Test the review helpers", 1)[1].split("- name:", 1)[0]
         script = [line.strip() for line in step.split("run: |", 1)[1].splitlines() if line.strip()]
-        self.assertEqual(["bash --version | head -n 1", "python .claude/scripts/shard-harness-suite.py"], script)
+        self.assertEqual(["bash --version | head -n 1",
+                          'python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}'], script)
+        self.assertIn("SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}", step)
 
     def test_the_decision_runs_with_the_parent_it_reads(self) -> None:
         code = "\n".join(_code_lines(CI))
         self.assertIn("id: reach", code)
         self.assertIn('python -m harness_sync legs --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"', code)
         self.assertIn("fetch-depth: 2", code.split("  payload-suites:", 1)[1])
+
+
+def _legs() -> list[dict[str, str]]:
+    """Each `payload-suites` leg as the matrix's `include` lists it, keys and values as written."""
+    job = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-", 1)[0]
+    block = job.split("        include:\n", 1)[1].split("\n    runs-on:", 1)[0]
+    legs = []
+    for line in block.splitlines():
+        entry = re.fullmatch(r"          (?:(- )|  )(\w+): (\S+)", line)
+        if entry is None:
+            continue
+        if entry.group(1):
+            legs.append({})
+        legs[-1][entry.group(2)] = entry.group(3)
+    return legs
+
+
+class TheWindowsSlicesTests(unittest.TestCase):
+    """Windows runs the suite in slices, and the slices are only the suite where they are each of one count, once."""
+
+    def test_the_legs_are_the_three_hosts_and_windows_alone_is_sliced(self) -> None:
+        legs = _legs()
+        self.assertEqual(["macos-latest", "ubuntu-latest"], sorted(leg["os"] for leg in legs if "slice" not in leg))
+        self.assertEqual({"windows-latest"}, {leg["os"] for leg in legs if "slice" in leg})
+
+    def test_the_windows_slices_are_one_to_their_count_each_once(self) -> None:
+        # A slice dropped from the list, or two counts in it, passes every leg over tests no leg ran.
+        sliced = [leg for leg in _legs() if leg["os"] == "windows-latest"]
+        counts = {leg.get("slices") for leg in sliced}
+        self.assertEqual(1, len(counts), counts)
+        count = int(counts.pop())
+        self.assertGreater(count, 1)
+        self.assertEqual(list(range(1, count + 1)), sorted(int(leg["slice"]) for leg in sliced))
+
+    def test_a_leg_with_no_slice_reports_the_name_a_whole_leg_always_had(self) -> None:
+        # The ruleset matches a check by its name, so a leg renamed by its matrix waits forever for the old one;
+        # `test_ruleset.py` reads an `os`-only leg as `payload-suites (<os>)`, which this expression is what makes true.
+        job = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1]
+        name = " ".join(re.search(r"^    name: >-\n((?:      .+\n)+)", job, re.MULTILINE).group(1).split())
+        self.assertEqual("payload-suites (${{ matrix.os }}${{ matrix.slice && format(', slice {0} of {1}', "
+                         "matrix.slice, matrix.slices) || '' }})", name)
+
+    def test_the_windows_context_is_green_only_on_every_leg_green(self) -> None:
+        code = "\n".join(_code_lines(CI))
+        job = code.split("\n  payload-windows:\n", 1)[1].split("\n  main-red:", 1)[0]
+        self.assertIn("    name: payload-suites (windows-latest)\n", job)
+        self.assertIn("    needs: payload-suites\n", job)
+        self.assertIn("    if: ${{ !cancelled() }}\n", job)
+        self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
+        self.assertIn('[ "$RESULT" = success ]', job)
+
+    def test_the_comment_gate_fixture_runs_on_one_windows_slice(self) -> None:
+        code = "\n".join(_code_lines(CI))
+        step = code.split("- name: Test the comment gate's fixture", 1)[1].split("\n  payload-windows:", 1)[0]
+        self.assertIn("matrix.os == 'windows-latest' && matrix.slice == 1 &&", step)
+
+    def test_each_leg_keeps_its_timings_under_a_name_of_its_own(self) -> None:
+        # Two legs uploading one artefact name fail the second upload.
+        step = "\n".join(_code_lines(CI)).split("- name: Keep the run's timings", 1)[1].split("- name:", 1)[0]
+        self.assertIn("name: harness-timings-${{ matrix.os }}${{ matrix.slice && "
+                      "format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}", step)
 
 
 if __name__ == "__main__":
