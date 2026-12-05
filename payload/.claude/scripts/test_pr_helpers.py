@@ -737,7 +737,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
-        # HTML that starts no block before the table, or one inside a fence, hides nothing the table holds.
+        # HTML that starts no block before the table, or one inside a fence opened after no container, hides nothing
+        # the table holds.
         for name, body in (
             ("comment closed on its line", "<!-- note -->\n" + table),
             ("html after the table", table + "<div>\n"),
