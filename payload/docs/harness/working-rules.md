@@ -130,13 +130,11 @@ produces (`docs/harness-local.md` *Review examples*):
 
 1. **Incomplete reconciliation**: a rule or fix this change states that
    the corpus still violates in the same change set.
-2. **A file outside the declared touch set**, resolved as the change
-   contract `docs/harness-local.md` *Documents* names says — a file
-   outside the class's own trees by a narrower diff or a different class,
-   any other by the contract's own route — never by a row widened
-   silently. Both rows are final once the pull request is open, so a
-   fix that needs a file outside them is filed, not made
-   (`.claude/commands/pr.md`, *The class and the touch set*). Where the
+2. **A file outside the declared touch set**, resolved by a narrower
+   diff, never by a widened row or a different class: both rows are final
+   once the pull request is open, so a fix that needs a file outside them
+   is filed, not made (`.claude/commands/pr.md`, *The class and the touch
+   set*). Where the
    target has no contract, or its locality check prints nothing or cannot
    run, say so and skip; never infer a class.
 
