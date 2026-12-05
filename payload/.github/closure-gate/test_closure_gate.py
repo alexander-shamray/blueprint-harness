@@ -281,6 +281,22 @@ class TableRow(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.assertEqual([], check(payload(body=f"| Closes | {cell} |\n\nCloses #5\n", linked=(5,))))
 
+    def test_a_reference_in_underscore_emphasis_in_the_row_is_read(self):
+        # Each names this repository's #5; a `\b` after the number, or a prefix taking the leading `_`, once read none.
+        short = REPO.rpartition("/")[2]
+        for cell in (
+            "_#5_", "__#5__", "_GH-5_", "__gh-5__", f"_https://github.com/{REPO}/issues/5_", f"_{short}#5_",
+            f"__{REPO}#5__",
+        ):
+            with self.subTest(cell=cell):
+                self.assertEqual([], check(payload(body=f"| Closes | {cell} |\n\nCloses #5\n", linked=(5,))))
+
+    def test_another_repositorys_reference_in_underscore_emphasis_is_still_foreign(self):
+        for cell in ("_web.app#764_", "__other/repo#764__", "_https://github.com/other/repo/issues/764_"):
+            with self.subTest(cell=cell):
+                problems = check(payload(body=f"| Closes | {cell} |\n"))
+                self.assertTrue(any("outside" in p and "764" in p for p in problems), problems)
+
 
 class Repository(unittest.TestCase):
     def test_the_repository_comes_from_the_pull_request_url(self):
