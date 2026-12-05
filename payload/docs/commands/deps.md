@@ -84,8 +84,8 @@ the cause under another change.
 A green major-version bump merges like any other. The owner asked for no
 human step, and the checks are the bar the owner's own merges used.
 
-Settled green is also the whole bar: the night runs no review round, the
-one exception to the review rule in `docs/harness/working-rules.md`,
+Settled green also stands where a review round would: the night runs none,
+the one exception to the review rule in `docs/harness/working-rules.md`,
 *Review*. A round reads what a session wrote against what the repository
 says it should do; a pull request wholly Dependabot's holds no line a
 session wrote, only a version moved in a manifest and its lock file, and
