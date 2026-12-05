@@ -46,6 +46,10 @@ review you were given.
 
 ## How you read
 
+- **Open each input with `Read` at the path the brief gives**, the diff,
+  the bar, the verdict and the impact file alike; never look for one with
+  `Glob` or `Grep`. `artifacts/` is gitignored and both skip a gitignored
+  path, so a search finds nothing there and the round reads as not run.
 - All the reads a step needs go in one message.
 - `Grep -n -C3` for a symbol before a whole-file `Read`; a file over 500
   lines is read with `offset` and `limit`.
