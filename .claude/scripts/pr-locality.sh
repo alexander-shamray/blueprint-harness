@@ -49,33 +49,199 @@ fence="" fence_open='^ {0,3}(`{3,}|~{3,})(.*)$' fence_close='^ {0,3}(`{3,}|~{3,}
 # After a list item, block quote or HTML block start, GitHub can end a fence sooner than a line reader does, so a
 # row in any spelling it could render, indented or without its pipe, is refused there rather than skipped.
 container='^ {0,3}([-+*]|[0123456789]{1,9}[.)])([[:blank:]]|$)|^ {0,3}[<>]'
-rowish='^[[:blank:]]*\|?[[:blank:]]*(Class|Touch set)[[:blank:]]*\|'
 after_container=0 contained=0
+# The letters are spelled out, not ranged, so no locale reads a range as taking the other case.
+upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ lower=abcdefghijklmnopqrstuvwxyz
+letters=$upper$lower
+# `$1` in lower case, into `lowered`: bash 3.2, which macOS runs, has no case expansion, and a process per call
+# would make a long body slow on Windows.
+to_lower() {
+  local s=$1 c i pre
+  lowered=""
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    case "$upper" in *"$c"*) pre=${upper%%"$c"*}; c=${lower:${#pre}:1} ;; esac
+    lowered+=$c
+  done
+}
+# Whether GitHub could render the line as a Class or Touch set row in any spelling: indented, quoted or listed, without
+# its leading pipe, in another case, marked up, or with `1`, `I` or `0` for a letter. The label runs to the first pipe
+# no backslash escapes, as GFM's cell scanner reads it, less tags and link destinations, then its ASCII letters and
+# digits alone. A gate that also decodes references and folds Unicode look-alikes refuses a few labels this passes.
+row_lead='^[[:space:]]*((>|[-+*]|[0123456789]{1,9}[.)])[[:space:]]*)*\|?'
+is_rowish() {
+  local s=$1 rest label c i esc=0 end=-1
+  case "$s" in *'|'*) ;; *) return 1 ;; esac
+  [[ "$s" =~ $row_lead ]]
+  rest=${s:${#BASH_REMATCH[0]}}
+  for ((i = 0; i < ${#rest}; i++)); do
+    c=${rest:i:1}
+    if [ "$c" = '\' ]; then esc=$((1 - esc)); continue; fi
+    if [ "$c" = '|' ] && [ "$esc" -eq 0 ]; then end=$i; break; fi
+    esc=0
+  done
+  [ "$end" -ge 0 ] || return 1
+  label=${rest:0:end}
+  # Markup goes in one pass from the left, as the gate's alternation finds it: a comment through its first closer, a
+  # tag through its first `>`, and a link's `](...)` or `][...]`.
+  rest=$label label=""
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      '<!--'*'-->'*) case "${rest:4}" in *'-->'*) rest=${rest:4}; rest=${rest#*'-->'}; continue ;; esac ;;
+    esac
+    case "$rest" in
+      '<'*'>'*) rest=${rest#*'>'}; continue ;;
+      ']('*')'*) rest=${rest#*')'}; continue ;;
+      ']['*']'*) rest=${rest:2}; rest=${rest#*']'}; continue ;;
+    esac
+    label+=${rest:0:1}
+    rest=${rest:1}
+  done
+  label=${label//[[:punct:][:space:][:cntrl:]]/}
+  to_lower "$label"
+  label=${lowered//[i1]/l}
+  label=${label//0/o}
+  [ "$label" = class ] || [ "$label" = touchset ]
+}
 # An HTML block start other than a comment, whose refusal is the open comment's below: an element, a closing tag, a
 # processing instruction, a CDATA section or a declaration. It is never closed, as the CI gate never closes one:
 # GitHub folds or drops the markdown a `<details>` or `<script>` holds past blank lines, and where it ends turns on
-# nesting, quoted attributes and inline context a line reader cannot see. The letters are spelled out, not ranged.
-letters=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+# nesting, quoted attributes and inline context a line reader cannot see. An autolink, `<https://x>` or `<a@b.c>`, is
+# no element: a name holding `:` or `@` before a blank or angle bracket starts none, as blueprint-admin's gate reads it.
 html_start="^ {0,3}<([$letters/?]|![$letters[])" html=0
-# GitHub hides an HTML comment. A `<!--` outside a fence with no `-->` after it on its line leaves one open, the
-# `-->` free to reuse the opener's own `--`, so `<!-->` and `<!--->` close on their line. An open one
-# is never closed here: whether a later `-->` ends it turns on block or inline context and paragraph ends, which a line
-# reader cannot tell. So every row or fence line after one is refused, as after such a `<!--` inside a fence opened
-# after a container, which GitHub may have ended. A backtick is no code span here, so a quoted `<!--` is an opener.
+autolink="^ {0,3}<[$letters][^[:space:]<>]*[:@]"
+starts_html() { [[ "$1" =~ $html_start ]] && ! [[ "$1" =~ $autolink ]]; }
+# A tag opened mid-line may hold the lines after it, never closed here, as a block start is not: one with no `>` on
+# the line outside quotes may carry a quoted value past it, and a hiding element, or one with a `hidden` or `style`
+# attribute, with no `</name>` after it on the line may stay open past the paragraph. Any other, `IOptions<T>` among
+# them, shows what it holds. A name ends at a blank, `/`, `>` or the line's end, so an autolink is none.
+tag_open="^<([$letters][${letters}0123456789-]*)([[:blank:]/>]|\$)"
+end_tag="^</([$letters][${letters}0123456789-]*)[[:blank:]]*>"
+hiding_elements=" applet details dialog frame frameset head iframe math noembed noframes noscript object plaintext \
+script select style svg template textarea title xmp "
+# The functions below read the line in `scan`, since this script takes no second argument. The index of the `>`
+# ending the tag whose name ends before `tag_from`, outside quotes, into `tag_at`, or -1.
+tag_end() {
+  local at=$tag_from quote="" c
+  tag_at=-1
+  for ((; at < ${#scan}; at++)); do
+    c=${scan:at:1}
+    if [ -n "$quote" ]; then
+      [ "$c" != "$quote" ] || quote=""
+    elif [ "$c" = '"' ] || [ "$c" = "'" ]; then
+      quote=$c
+    elif [ "$c" = '>' ]; then
+      tag_at=$at
+      return 0
+    fi
+  done
+}
+# Whether the element `want`, in lower case, has its own `</name>` on the line from index `close_from`, nested ones
+# of its name counted, outside another tag's quotes and outside a comment.
+closed_after() {
+  local s=$scan at=$close_from depth=1 rest name2 sub
+  while :; do
+    rest=${s:at}
+    case "$rest" in *'<'*) ;; *) return 1 ;; esac
+    rest=${rest%%'<'*}
+    at=$((at + ${#rest}))
+    rest=${s:at}
+    if [[ "$rest" =~ $end_tag ]]; then
+      to_lower "${BASH_REMATCH[1]}"
+      if [ "$lowered" = "$want" ]; then
+        depth=$((depth - 1))
+        [ "$depth" -gt 0 ] || return 0
+      fi
+      at=$((at + 1))
+      continue
+    fi
+    case "$rest" in
+      '<!--'*)
+        sub=${s:at+4}
+        case "$sub" in *'-->'*) ;; *) return 1 ;; esac
+        sub=${sub%%'-->'*}
+        at=$((at + 4 + ${#sub} + 3))
+        continue ;;
+    esac
+    if [[ "$rest" =~ $tag_open ]]; then
+      name2=${BASH_REMATCH[1]}
+      tag_from=$((at + 1 + ${#name2}))
+      tag_end
+      [ "$tag_at" -ge 0 ] || return 1
+      to_lower "$name2"
+      if [ "$lowered" = "$want" ] && [ "${s:tag_at-1:1}" != / ]; then depth=$((depth + 1)); fi
+      at=$((tag_at + 1))
+      continue
+    fi
+    at=$((at + 1))
+  done
+}
+opens_element() {
+  local s=$1 at=0 rest name attrs
+  scan=$1
+  while :; do
+    rest=${s:at}
+    case "$rest" in *'<'*) ;; *) return 1 ;; esac
+    rest=${rest%%'<'*}
+    at=$((at + ${#rest}))
+    rest=${s:at}
+    if [[ "$rest" =~ $tag_open ]]; then
+      name=${BASH_REMATCH[1]}
+      tag_from=$((at + 1 + ${#name}))
+      tag_end
+      [ "$tag_at" -ge 0 ] || return 0
+      to_lower "$name"
+      attrs=${s:tag_from:tag_at-tag_from+1}
+      case "$hiding_elements" in
+        *" $lowered "*) ;;
+        *)
+          case "$attrs" in
+            *[[:space:]\"\'][Hh][Ii][Dd][Dd][Ee][Nn][[:space:]=/\>]*) ;;
+            *[[:space:]\"\'][Ss][Tt][Yy][Ll][Ee][[:space:]=/\>]*) ;;
+            *) at=$((at + 1)); continue ;;
+          esac ;;
+      esac
+      want=$lowered close_from=$((tag_at + 1))
+      if [ "${s:tag_at-1:1}" != / ] && ! closed_after; then return 0; fi
+    fi
+    at=$((at + 1))
+  done
+}
+# GitHub hides a comment, and drops a processing instruction, declaration or CDATA section up to the first `>`. Each
+# such opener on a line, with no closer after it there (`-->` for `<!--`, which may reuse the opener's `--`, else `>`),
+# leaves one open, never closed here, since whether a later closer ends it turns on context a line reader cannot tell.
+# So every row or fence line after one is refused, also after one in a fence opened after a container, which GitHub
+# may have ended. A backtick is no code span here, so a quoted opener is an opener.
+opens_comment() {
+  local rest=$1
+  while :; do
+    case "$rest" in *'<'*) rest=${rest#*'<'} ;; *) return 1 ;; esac
+    case "$rest" in
+      '!--'*) case "${rest:1}" in *'-->'*) ;; *) return 0 ;; esac ;;
+      '?'* | '![CDATA['* | '!'[$letters]*) case "${rest:1}" in *'>'*) ;; *) return 0 ;; esac ;;
+    esac
+  done
+}
+# A link reference definition's title may run across lines, and its label, destination and title may each sit in a
+# container, so every row after a line holding its `]:` mark outside a fence is refused, as the CI gate refuses it.
+reference=0
 comment=0
 while IFS= read -r line; do
   if [ "$comment" -eq 1 ]; then
-    if [[ "$line" =~ $rowish ]] || [[ "$line" =~ $fence_open ]]; then
+    if is_rowish "$line" || [[ "$line" =~ $fence_open ]]; then
       refuse "a Class or Touch set row, or a fence line, sits after an HTML comment left open, which GitHub may hide"
     fi
     continue
   fi
   if [ -n "$fence" ]; then
-    if [ "$contained" -eq 1 ] && [[ "$line" =~ $rowish ]]; then
+    if [ "$contained" -eq 1 ] && is_rowish "$line"; then
       refuse "a Class or Touch set row sits in a fenced block after a list, block quote or HTML block"
     fi
+    # GitHub may have ended a contained fence already, so an HTML block start or a mid-line tag in one counts as it
+    # does outside, and so does a comment-like opener.
     if [ "$contained" -eq 1 ]; then
-      case "$line" in *'<!--'*) case "--${line##*'<!--'}" in *'-->'*) ;; *) comment=1 ;; esac ;; esac
+      if starts_html "$line" || opens_element "$line"; then html=1; fi
+      if opens_comment "$line"; then comment=1; fi
     fi
     if [[ "$line" =~ $fence_close ]] && [ "${BASH_REMATCH[1]:0:1}" = "${fence:0:1}" ] &&
       [ "${#BASH_REMATCH[1]}" -ge "${#fence}" ]; then fence=""; fi
@@ -90,13 +256,19 @@ while IFS= read -r line; do
   fi
   # Outside a fence, the rows read are the ones the page shows as the table: a row after an HTML block start may be
   # hidden, and one the row patterns do not read may still be shown, so both are refused as the CI gate refuses them.
-  if [[ "$line" =~ $html_start ]]; then html=1; fi
-  if [[ "$line" =~ $rowish ]]; then
+  if starts_html "$line"; then html=1; fi
+  case "$line" in *']:'*) reference=1 ;; esac
+  if is_rowish "$line"; then
     [ "$html" -eq 0 ] || refuse "a Class or Touch set row sits after an HTML block start, which GitHub may hide"
+    [ "$reference" -eq 0 ] || refuse "a Class or Touch set row sits after a link reference definition, \
+whose title GitHub may carry past its line"
     [[ "$line" =~ $class_at ]] || [[ "$line" =~ $touch_at ]] || refuse "a Class or Touch set row is indented, \
-has no leading pipe or has a tab beside its label, which GitHub may still show as the table"
+quoted, listed, marked up, in another case or in look-alike letters, has no leading pipe or has a tab beside its \
+label, which GitHub may still show as the table"
   fi
-  case "$line" in *'<!--'*) case "--${line##*'<!--'}" in *'-->'*) ;; *) comment=1 ;; esac ;; esac
+  if opens_comment "$line"; then comment=1; fi
+  # Past this line, a tag opened mid-line may hold the lines after it.
+  if opens_element "$line"; then html=1; fi
   if [[ "$line" =~ $class_at ]]; then class_row=$line; class_rows=$((class_rows + 1)); fi
   if [[ "$line" =~ $touch_at ]]; then touch_row=$line; touch_rows=$((touch_rows + 1)); fi
 done < <(printf '%s\n' "$body")

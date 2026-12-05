@@ -690,19 +690,35 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
 
     def test_a_row_spelled_another_way_outside_a_fence_is_refused(self):
-        # GitHub renders an indented or pipeless row, or one with a tab beside its label, as a table row the row
-        # patterns never read, so a hidden `| Class | E |` beside a visible ` | Class | D |` was judged as E. The CI
-        # gate refuses such a row, and a verdict here would pass a body CI refuses.
+        # GitHub renders an indented or pipeless row, one with a tab beside its label, a quoted or listed one, and one
+        # in another case or marked up, as a table row the row patterns never read, so a hidden `| Class | E |` beside
+        # a visible ` | Class | D |` was judged as E. The CI gate refuses such a row on either side of the rows read,
+        # and a verdict here would pass a body CI refuses. The rows are blueprint-backend's gate suite's that a line
+        # reader of ASCII can judge; the character references and Unicode look-alikes are that gate's alone.
         table = "| Class | D |\n| Touch set | docs/x.md |\n"
-        refusal = ("a Class or Touch set row is indented, has no leading pipe or has a tab beside its label, "
-                   "which GitHub may still show as the table\n")
+        refusal = ("a Class or Touch set row is indented, quoted, listed, marked up, in another case or in look-alike "
+                   "letters, has no leading pipe or has a tab beside its label, which GitHub may still show as the "
+                   "table\n")
         for row in (" | Class | E |", "   | Touch set | src/y.py |", "Class | E |", "Touch set | src/y.py |",
-                    "|\tClass | E |", "\t| Class | E |", "| Touch set\t| src/y.py |"):
-            with self.subTest(row=row):
-                r = self._run_locality_with_gh(self._gh_printing(table + row + "\n"))
-                self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
-        # The same spelling inside a fence is an example, and is still skipped.
-        r = self._run_locality_with_gh(self._gh_printing("```\n | Class | E |\nClass | E |\n```\n" + table))
+                    "|\tClass | E |", "\t| Class | E |", "| Touch set\t| src/y.py |", "| class | E |",
+                    "| CLASS | E |", "| Touch Set | src/y.py |", "| Touch  set | src/y.py |", "> | Class | E |",
+                    ">| Class | E |", "> > | Touch set | src/y.py |", "- | Class | E |", "1. | Class | E |",
+                    "| **Class** | E |", "| `Class` | E |", "| _Touch set_ | src/y.py |", "| <b>Class</b> | E |",
+                    "| Class<!-- x --> | E |", "| Class<!-- a > b --> | E |", "| Cl\\ass | E |", "> - | Class | E |",
+                    "| Class: | E |", "| <a <!-- >Class --> | E |",
+                    "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
+                    "| \\| Class | E |", "| Cl\\|ass | E |"):
+            for body in (table + row + "\n", row + "\n\n" + table):
+                with self.subTest(row=row, first=body.startswith(row)):
+                    r = self._run_locality_with_gh(self._gh_printing(body))
+                    self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
+        # The same spelling inside a fence is an example, and is still skipped; so is a table whose label cell holds
+        # more than a row's label.
+        r = self._run_locality_with_gh(self._gh_printing(
+            "```\n | Class | E |\nClass | E |\n| class | E |\n> | Class | E |\n```\n" + table))
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+        r = self._run_locality_with_gh(self._gh_printing("| CSS class | Purpose |\n| Classes | x |\n\n" + table))
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
 
@@ -726,15 +742,38 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("details closed before the table", "<details>\n\nnote\n\n</details>\n\n" + table),
             ("void element", "<br>\n\n" + table),
             ("closing tag", "</div>\n\n" + table),
-            ("processing instruction", "<?x\n\n" + hidden + "?>\n\n" + table),
+            # Left open on their line, these three are comment-like openers, refused as such below.
+            ("processing instruction", "<?x ?>\n\n" + table),
             ("declaration", "<!DOCTYPE html>\n" + table),
-            ("cdata", "<![CDATA[\n\n" + hidden + "]]>\n\n" + table),
+            ("cdata", "<![CDATA[ x ]]>\n\n" + table),
             ("an indented row after the start", "<div>\n | Class | D |\n"),
+            # GitHub may end a fence opened in a list item before the start, so a start inside a fence opened after
+            # a container counts as the CI gate counts it.
+            ("script in a fence after a list", "- note\n\n  ```\n<script>\n```\n\n" + table),
+            # Opened mid-line, a quoted attribute value may run past its line and an element past its paragraph, as
+            # the CI gate reads it.
+            ("an unclosed double quote", "note <span title=\"\n" + hidden + "\">x</span>\n\n" + table),
+            ("an unclosed single quote", "note <a title='\n" + hidden + "'>x</a>\n\n" + table),
+            ("a tag whose end is on a later line", "note <span\n" + hidden + ">x</span>\n\n" + table),
+            ("details mid-line", "text <details>\n\n" + hidden + table + "\n</details>\n"),
+            ("script mid-line", "text <SCRIPT>\n\n" + table + "</script>\n"),
+            ("a quote unclosed after a closed tag", "x <b>y</b> <i title=\"z\n" + table),
+            ("a quoted tag counts", "the `<details>` element\n\n" + table),
+            ("mid-line in a fence after a list", "- note\n\n  ```\ntext <details>\n```\n" + table),
+            ("an element left open, indented four", "    <details>\n\n" + table),
+            ("an element hidden by an attribute", "text <span hidden>\n\n" + table),
+            ("an element hidden by a style", "text <div style=\"display:none\">\n\n" + table),
+            # Only an exact end tag outside another tag's quotes and outside a comment closes the element.
+            ("a longer end tag", "x <details>y</detailsx>\n\n" + table),
+            ("an end tag in an attribute", "x <details><a title=\"</details>\">z</a>\n\n" + table),
+            ("an end tag in a comment", "x <details><!-- </details> -->\n\n" + table),
+            ("a nested element's end tag", "x <details><details></details>\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
-        # HTML that starts no block before the table, or one inside a fence, hides nothing the table holds.
+        # HTML that starts no block before the table, or one inside a fence opened after no container, hides nothing
+        # the table holds.
         for name, body in (
             ("comment closed on its line", "<!-- note -->\n" + table),
             ("html after the table", table + "<div>\n"),
@@ -742,6 +781,84 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("inline html in prose", "Prose with <b>bold</b>.\n\n" + table),
             ("a lone angle bracket", "< 3 items\n\n" + table),
             ("an element in a fence", "```\n<details>\n```\n\n" + table),
+            # An autolink is no element, opening a line as blueprint-admin's gate reads it, or mid-line as every
+            # gate does.
+            ("an autolink opening a line", "<https://example.com>\n\n" + table),
+            ("an email autolink opening a line", "   <a@b.c> wrote this\n\n" + table),
+            ("an autolink in prose", "See <https://example.com> and <a@b.c>.\n\n" + table),
+            ("a void element mid-line", "one <br> two <img src=\"x\" alt=\">\">\n\n" + table),
+            ("a self-closed tag", "one <x-note/> two\n\n" + table),
+            ("a quoted closer in an attribute", "one <span title=\"a>b\">c</span>\n\n" + table),
+            ("an end tag in another case, with a blank", "one <details>two</DETAILS >\n\n" + table),
+            ("nested and closed", "one <details>two <details>three</details> four</details>\n\n" + table),
+            ("a generic type in prose", "Binds `IOptions<RabbitOptions>` and Task<T> for <T>.\n\n" + table),
+            ("a showing element left open", "text <span>open\n\n" + table),
+            ("a less-than in prose", "a <3 and x < y\n\n" + table),
+            ("an element left open after the table", table + "text <details>\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body))
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+    def test_a_row_after_a_comment_like_opener_left_open_is_refused(self):
+        # The HTML parser drops a processing instruction, a declaration and a CDATA section up to the first `>`, so
+        # one opened anywhere on a line with no `>` after it may hide the rows, as an open comment does. The CI gate
+        # refuses every row and fence line after one, each opener on a line judged on its own.
+        table = "| Class | D |\n| Touch set | docs/x.md |\n"
+        hidden = "| Class | E |\n| Touch set | src/y.py |\n"
+        refusal = ("a Class or Touch set row, or a fence line, sits after an HTML comment left open, "
+                   "which GitHub may hide\n")
+        for name, body in (
+            ("a processing instruction", "<?\n" + hidden + "?>\n" + table),
+            ("a declaration", "<!X\n" + hidden + ">\n" + table),
+            ("a lower-case declaration", table + "<!doctype\n" + hidden),
+            ("a cdata section", "<![CDATA[\n" + hidden + "]]>\n" + table),
+            ("opened mid-line", table + "text <? note\n" + hidden + "?>\n"),
+            ("a declaration opened mid-line", table + "text <!X note\n" + hidden + ">\n"),
+            ("a cdata section opened mid-line", table + "text <![CDATA[ note\n" + hidden + "]]>\n"),
+            ("a closer before the opener", "> <?\n" + hidden + "?>\n" + table),
+            ("an open comment after a closed one", "t <? <!-- x >\n" + hidden + "-->\n" + table),
+            ("an open comment before a closed one", "<!-- x <? y >\n" + hidden + "-->\n" + table),
+            ("a fence line inside one", "<?\n```\n?>\n" + table + "```\n" + hidden + "```\n"),
+            ("in a fence GitHub may have ended", "- note\n\n  ```\n<![CDATA[\n```\n" + hidden),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body))
+                self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
+        # A `>` on the opener's line ends what it drops, and `<!` before a non-letter is no declaration.
+        for name, body in (
+            ("a closed processing instruction", "text <? note ?>\n" + table),
+            ("a closed declaration", "text <!DOCTYPE html>\n" + table),
+            ("a closed cdata section", "text <![CDATA[ note ]]>\n" + table),
+            ("no declaration", "<!1 and <! note\n" + table),
+            ("a marker in a fence", "```\n<?\n```\n" + table),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body))
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+    def test_a_row_after_a_link_reference_definition_is_refused(self):
+        # A definition's title may run across lines, hiding the rows inside it, so every row after a line holding
+        # its `]:` mark outside a fence is refused, as the CI gate refuses it.
+        table = "| Class | D |\n| Touch set | docs/x.md |\n"
+        refusal = ("a Class or Touch set row sits after a link reference definition, whose title GitHub may carry "
+                   "past its line\n")
+        for name, body in (
+            ("an open title", "[x]: /url \"title\n" + table + "\"\n"),
+            ("a title on the next line", "[x]: /url\n'title\n" + table + "'\n"),
+            ("indented three", "   [x]: /url (title\n" + table + ")\n"),
+            ("in a block quote", "> [x]: /url \"title\n" + table + "\"\n"),
+            ("a label across lines", "[x\ny]: /url \"title\n" + table + "\"\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body))
+                self.assertEqual((3, "", refusal), (r.returncode, r.stdout, r.stderr))
+        for name, body in (
+            ("a definition after the table", table + "\n[x]: /url \"title\n"),
+            ("a definition in a fence", "```\n[x]: /url \"title\n```\n" + table),
+            ("a link in prose", "See [x](/url \"t\") and [y].\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))

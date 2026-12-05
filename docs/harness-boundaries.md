@@ -2274,11 +2274,15 @@ open exits 3 too: a `<!--` outside a fence with no `-->` after it on its line
 leaves one open, the `-->` free to reuse the opener's own `--`, so `<!-->` and
 `<!--->` close on their line. An open one is never closed, since whether a
 later `-->` ends it on GitHub turns on block or inline context and paragraph
-ends, which a line reader cannot tell. So does such a `<!--` inside a fence
-opened after a list item, block quote or HTML block, which GitHub may have
-ended already. A backtick is not read as a code span there, so a quoted
-`<!--` counts as an opener. Outside a fence, the rows read are the ones the
-page shows as the table, so two more exit 3 as the gate refuses them (#799).
+ends, which a line reader cannot tell. A processing instruction (`<?`), a
+declaration (`<!` before a letter) or a CDATA section (`<![CDATA[`) opened
+anywhere on a line with no `>` after it on its line is left open the same
+way, since the HTML parser drops each up to the first `>`, and every opener
+on a line is judged, not only the last (#825). So does such an opener inside
+a fence opened after a list item, block quote or HTML block, which GitHub may
+have ended already. A backtick is not read as a code span there, so a quoted
+opener counts. Outside a fence, the rows read are the ones the
+page shows as the table, so three more exit 3 as the gate refuses them (#799).
 A row after an HTML block start other than a comment — an element, a
 closing tag, a processing instruction, a CDATA section or a declaration,
 indented at most three spaces — exits 3 saying it `sits after an HTML block
@@ -2286,12 +2290,33 @@ start, which GitHub may hide`: GitHub folds a `<details>` away and drops a
 `<script>`, markdown inside included and past blank lines, and the start is
 never closed, as an open comment is not, since where an element ends turns
 on nesting, quoted attributes and inline context a line reader cannot see.
-A row the row patterns do not read — indented, with no leading pipe, or with
-a tab beside its label — exits 3 saying it `is indented, has no leading pipe
-or has a tab beside its label, which GitHub may still show as the table`,
+An autolink opening a line, `<https://x>` or `<a@b.c>`, whose name holds a
+`:` or `@` before a blank or angle bracket, starts none (#823). A tag opened
+mid-line counts as a start from the next line on when its `>` is not on the
+line outside quotes, since a quoted attribute value may run past it, or when
+it is an element GitHub folds, drops or hides the content of, or carries a
+`hidden` or `style` attribute, with no `</name>` of its own after it on the
+line, since it may stay open past the paragraph; an element that shows what
+it holds, `<b>` or `IOptions<T>`, does not (#825). Either counts inside a
+fence opened after a list item, block quote or HTML block too, which GitHub
+may have ended already (#817). A row after a line holding a link reference
+definition's `]:` mark exits 3 saying it `sits after a link reference
+definition, whose title GitHub may carry past its line`, since that title
+may run across lines (#825).
+A row the row patterns do not read — indented, quoted or listed, with no
+leading pipe or a tab beside its label, in another case, emphasised,
+code-spanned or tagged, or with `1`, `I` or `0` for a letter — exits 3
+saying it `is indented, quoted, listed, marked up, in another case or in
+look-alike letters, has no leading pipe or has a tab beside its label,
+which GitHub may still show as the table`, on either side of the rows read,
 since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
-A. Not every hiding form is seen: a tag opened mid-line and a link reference
-definition's open title still pass, as they pass the gate. A carriage return
+A. These refusals mirror the strictest target gate, blueprint-backend's,
+with two differences, each a body that gate refuses and this helper passes:
+an autolink opening a line, which blueprint-admin's gate reads as no start,
+and a decoy label spelled only by character references or by non-ASCII
+letters, invisible or look-alike, since the label is read here as ASCII.
+A target whose gate predates a refusal passes a body this helper refuses
+until the gate is ported. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
 too. A
 class cell is one letter A–E, two distinct letters joined by `+`, or

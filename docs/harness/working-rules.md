@@ -53,8 +53,9 @@ cited from here, never restated.
   publishes under a lease. Set `git config rerere.enabled true` once per
   clone. `/ship` step 6 merges after its own wait on the checks.
 - **A pull request that is ready merges in the turn that establishes it
-  is ready**, a Dependabot one aside, which the night lands: every check
-  settled green, the review ended, no blocking deny left open, and, for
+  is ready**, a Dependabot one aside, landed as the bullets below say:
+  every check settled green, the review ended, no blocking deny left
+  open, and, for
   the one of a set serving one issue that carries the set's closing
   keyword, every other pull request of the set landed, so the issue closes
   only once the whole set has. Handing a ready pull request back with
@@ -63,7 +64,8 @@ cited from here, never restated.
 - **A Dependabot pull request is the one exception to the trailer and to
   the class row.** It declares no class and no touch set and carries no
   `PR:` trailer, so the gates that read them skip it, and a skipped step
-  passes a required check. The night merges it. The commit gate stands
+  passes a required check. The night merges it, bar one the target
+  holds. The commit gate stands
   down only where every commit's author and committer are Dependabot's; it
   judges by the identities a commit records, not by who pushed it. Once it
   judges, every commit in the range must carry the trailer and the form,
@@ -82,6 +84,9 @@ cited from here, never restated.
   a push to its branch, which can wait tens of minutes for its run, so the
   night asks once per head and reads again on a later pass, and a session
   asks, does other work and reads the head again, rather than polling.
+  One whose dependency the target holds the night only reports: the
+  owner lands it by that route, once they have read what no check reads
+  (`docs/commands/deps.md`, *A held dependency is a person's*).
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.
@@ -90,7 +95,9 @@ cited from here, never restated.
 
 - **Every pull request runs the review loop before it merges**, bar one
   wholly Dependabot's, every commit its own, which the night lands on its
-  settled checks (`docs/commands/deps.md`, *Green is settled green*), and
+  settled checks (`docs/commands/deps.md`, *Green is settled green*), or
+  the owner by hand where the target holds it (*A held dependency is a
+  person's* there), and
   an inline self-review does not replace a round
   (`.harness/agent-rules.md`, *Subagents, review rounds and plans*). A
   zero-review merge of any other pull request is never allowed.
