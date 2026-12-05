@@ -115,7 +115,11 @@ is red` issue is open, the pull request is reported under *Needs a human*
 and nothing is repaired. Otherwise it is red, and red pull requests that
 bump one dependency to one version are one cause: `cause_of` reduces a
 title to that, without its commit prefix or its directory, so eight
-directories of one digest bump are one repair and not eight.
+directories of one digest bump are one repair and not eight. A group's
+title names no dependency and no version, only its count of updates, so
+its cause also takes its branch's last segment, whose digest Dependabot
+changes with the group's update set: a later red set of the same size is
+a new cause, not one repaired already.
 
 The repair is an issue a cause and a `/ship --dispatched` executor an
 issue. The issue is filed through `gh-issue-hand.sh` under the title

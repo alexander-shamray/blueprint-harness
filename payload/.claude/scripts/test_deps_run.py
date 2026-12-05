@@ -152,6 +152,18 @@ class ACauseIsTheBumpWithoutItsDirectory(unittest.TestCase):
     def test_another_version_is_another_cause(self):
         self.assertNotEqual(deps.cause_of("Bump x from 1 to 2"), deps.cause_of("Bump x from 1 to 3"))
 
+    def test_a_group_s_cause_carries_its_branch_s_update_set(self):
+        title = "build(deps): bump the nuget group in /src/Api with 3 updates"
+        cause = deps.cause_of(title, "dependabot/nuget/src/Api/nuget-1a2b3c4d5e")
+        self.assertEqual("bump the nuget group with 3 updates as nuget-1a2b3c4d5e", cause)
+        # Another update set of the same size is another cause; the same set in another directory is not.
+        self.assertNotEqual(cause, deps.cause_of(title, "dependabot/nuget/src/Api/nuget-9f8e7d6c5b"))
+        self.assertEqual(cause, deps.cause_of(title.replace("/src/Api", "/src/Web"),
+                                              "dependabot/nuget/src/Web/nuget-1a2b3c4d5e"))
+
+    def test_a_single_bump_s_cause_ignores_its_branch(self):
+        self.assertEqual("bump x from 1 to 2", deps.cause_of("Bump x from 1 to 2", "dependabot/pip/x-2"))
+
 
 class TheFailedChecksOfAPullRequest(unittest.TestCase):
 
