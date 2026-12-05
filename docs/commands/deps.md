@@ -82,7 +82,9 @@ never rerun when `main` turns red, and a merge onto a red `main` buries
 the cause under another change.
 
 A green major-version bump merges like any other. The owner asked for no
-human step, and the checks are the bar the owner's own merges used.
+human step, and the checks are the bar the owner's own merges used. A
+target that knows a question its checks cannot answer names the
+dependency in its hold instead (*A held dependency is a person's*).
 
 Settled green also stands where a review round would: the night runs none,
 the one exception to the review rule in `docs/harness/working-rules.md`,
@@ -94,13 +96,47 @@ builds and passes, is the question its checks answer. The exception goes no
 wider than that ownership: a pull request with a commit by anyone else is
 never written to or merged by the night, and the repair branch a night
 opens for a red one lands through `/ship`'s usual review (*One cause, one
-repair*).
+repair*). Nor does it reach a dependency the target holds, where the
+question is one no check asks.
 
 A head GitHub calls `CLEAN` that shows no check at all waits, since its
 runs may not have started. After three passes of that it is reported
 under *Needs a human* and stops counting as waiting: a repository whose
 Dependabot branches start no check would otherwise hold the night, and
 the machine, to the cutoff.
+
+## A held dependency is a person's
+
+Settled green stands for a review only where the one question is whether
+the new version builds and passes. Some bumps carry another: a major that
+may change the package's licence, which a gate reading only the
+repository's own licence register never sees, or a version a person must
+verify before the code may use it, which the target's own gate keeps red
+until someone does. No check answers either, a read-only round with no
+network could not, and a repair would answer it wrongly: its only fix is
+to add the version to the list a person was meant to vet.
+
+So a target names those dependencies under `deps_hold` in its
+`.harness/config.json`, a list of names, each one word. `deps_run.py`
+reads the list at the start of every pass and matches each name, case
+folded and as a glob, against each word of a pull request's title, before
+any check is read: `MassTransit*` holds `MassTransit` and
+`MassTransit.RabbitMQ` alike. A held pull request is reported under *Needs
+a human*, naming the entry, and nothing is written to it: no merge, no
+rerun, no rebase, no repair, green or red. A config the night cannot read,
+or a hold that is not a list of one-word names, is an unread pass, since
+a night that merged past a hold it could not read would land the bump the
+hold exists for; `harness_sync` and the drift gate refuse the same shapes.
+The owner lands a held pull request by hand, with no review round: the
+reading no check makes is the one their landing stands for.
+
+The hold matches the title alone, and the list helper's fields reach no
+body. A grouped bump's title names its group, not its members, and its
+branch names no member either, so a held dependency is kept
+out of every group in `dependabot.yml`, its own entry or an
+`exclude-patterns` line, or else the group is held by its name. A match
+on a word over-holds rather than under-holds: a version that happens to
+spell a held name holds the pull request, which a person then lands.
 
 ## Never a push to its branch
 
