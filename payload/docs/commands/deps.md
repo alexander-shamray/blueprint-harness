@@ -84,6 +84,18 @@ the cause under another change.
 A green major-version bump merges like any other. The owner asked for no
 human step, and the checks are the bar the owner's own merges used.
 
+Settled green is also the whole bar: the night runs no review round, the
+one exception to the review rule in `docs/harness/working-rules.md`,
+*Review*. A round reads what a session wrote against what the repository
+says it should do; a pull request wholly Dependabot's holds no line a
+session wrote, only a version moved in a manifest and its lock file, and
+the one question a round could ask of that, whether the new version still
+builds and passes, is the question its checks answer. The exception goes no
+wider than that ownership: a pull request with a commit by anyone else is
+never written to or merged by the night, and the repair branch a night
+opens for a red one lands through `/ship`'s usual review (*One cause, one
+repair*).
+
 A head GitHub calls `CLEAN` that shows no check at all waits, since its
 runs may not have started. After three passes of that it is reported
 under *Needs a human* and stops counting as waiting: a repository whose
