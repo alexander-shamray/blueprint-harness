@@ -3300,12 +3300,12 @@ fork's own run holds a read-only token. blueprint-admin's `pin-gate.yml`, which
 first ran on `pull_request_target` and now runs on `workflow_run`, files no
 issue: its judging job holds `contents: read` and `packages: read` alone and
 refuses a fork's head before any checkout, and the two jobs holding
-`statuses: write` check out and run nothing of the head. The red-main filers that run on
-`workflow_run`, which holds a write token whatever run it heard, and whose
-`branches: [main]` also matches a fork's pull request from a branch named
-`main`, file only for a heard run whose event is `push`, directly or through
-the rerun job they need; that condition is what the red-main admission rests
-on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
+`statuses: write` check out and run nothing of the head. The red-main filers
+that run on `workflow_run`, which holds a write token whatever run it heard,
+and whose `branches: [main]` also matches a fork's pull request from a branch
+named `main`, file only for a heard run whose event is `push`, directly or
+through the rerun job they need; that condition is what the red-main admission
+rests on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
 (#741): the red-main
 titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
 repository's file and whose body holds a commit, a run link and job names; the
