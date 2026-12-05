@@ -144,6 +144,11 @@ class OneIssueACause(Repairing):
         self.assertEqual(["bump the npm group with 2 updates as npm-0a1b2c",
                           "bump the npm group with 2 updates as npm-3d4e5f"], list(deps.causes(rows)))
 
+    def test_the_issue_claims_only_that_the_checks_did_not_fail_on_main(self):
+        text = deps.issue_text(CAUSE, [red()])
+        self.assertNotIn("green on", text)
+        self.assertIn("none of them failed on `main`, where some may never run", text)
+
     def test_a_cause_with_an_open_issue_is_skipped_and_reported(self):
         tools = RepairTools([red()], issues=[issue(31)])
         self.assertEqual((7, "report", "repair already attempted: #31"), facts(self.go(tools))[-1])
