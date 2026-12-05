@@ -211,11 +211,12 @@ jobs:
 
   # The `main` ruleset requires `payload-suites (windows-latest)`, which no slice reports, so this job does: green only
   # when `payload-suites` passed. `needs` reads that matrix as one result, so a red Ubuntu or macOS leg turns this red
-  # beside its own, which costs a second red and never a pass; a leg skipped or cancelled is not a pass either.
+  # beside its own, which costs a second red and never a pass; a leg skipped or cancelled is not a pass either. It runs
+  # on a cancelled run too, since a job its condition skips passes a required check.
   payload-windows:
     name: payload-suites (windows-latest)
     needs: payload-suites
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

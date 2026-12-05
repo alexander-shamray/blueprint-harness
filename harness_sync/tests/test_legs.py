@@ -239,7 +239,8 @@ class TheWindowsSlicesTests(unittest.TestCase):
         job = code.split("\n  payload-windows:\n", 1)[1].split("\n  main-red:", 1)[0]
         self.assertIn("    name: payload-suites (windows-latest)\n", job)
         self.assertIn("    needs: payload-suites\n", job)
-        self.assertIn("    if: ${{ !cancelled() }}\n", job)
+        # Skipped by its condition, a job passes a required check, so it runs on a cancelled run too and reads it.
+        self.assertIn("    if: always()\n", job)
         self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
         self.assertIn('[ "$RESULT" = success ]', job)
 
