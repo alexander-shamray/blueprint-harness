@@ -265,6 +265,14 @@ class TableRow(unittest.TestCase):
                 self.assertTrue(any("outside" in p and "other/repo" in p for p in problems), problems)
                 self.assertTrue(any("#5" in p and "does not say so" in p for p in problems), problems)
 
+    def test_a_short_repo_prefix_in_the_row_is_another_repositorys_reference(self):
+        # GitHub links no short `repo#n`; read as this repository's number, it asks for a line closing the wrong issue.
+        for cell in ("none: the second half of blueprint-harness#764's frontend step", "web.app#764", "x_y-z#764"):
+            with self.subTest(cell=cell):
+                problems = check(payload(body=f"| Closes | {cell} |\n"))
+                self.assertTrue(any("outside" in p and "#764" in p for p in problems), problems)
+                self.assertFalse(any("GitHub linked nothing" in p for p in problems), problems)
+
     def test_this_repositorys_own_prefix_or_url_in_the_row_is_local(self):
         for cell in (f"{REPO}#5", f"https://github.com/{REPO}/issues/5", f"{REPO.upper()}#5"):
             with self.subTest(cell=cell):
