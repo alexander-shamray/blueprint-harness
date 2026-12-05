@@ -542,7 +542,7 @@ class OnePass(unittest.TestCase):
         deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
         self.assertEqual([], repaired)
         event = state["deps"]["events"][-1]
-        self.assertEqual(("pending", "wait", "red, and its failed checks are not settled on main"),
+        self.assertEqual(("pending", "wait", "red, and one of its failed checks is not settled on main"),
                          (event["state"], event["action"], event["outcome"]))
 
     def test_an_open_main_is_red_issue_stops_every_merge(self):

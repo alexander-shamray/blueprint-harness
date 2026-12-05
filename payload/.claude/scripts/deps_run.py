@@ -539,7 +539,7 @@ class _Pass:
         if state == "stale":
             return "waiting for the rebase Dependabot was asked for"
         if state == "pending" and failed_checks(pr):
-            return "red, and its failed checks are not settled on main"
+            return "red, and one of its failed checks is not settled on main"
         if state == "pending":
             return "its checks or its mergeability are not settled"
         if state == "green":
