@@ -2277,7 +2277,21 @@ later `-->` ends it on GitHub turns on block or inline context and paragraph
 ends, which a line reader cannot tell. So does such a `<!--` inside a fence
 opened after a list item, block quote or HTML block, which GitHub may have
 ended already. A backtick is not read as a code span there, so a quoted
-`<!--` counts as an opener. A carriage return
+`<!--` counts as an opener. Outside a fence, the rows read are the ones the
+page shows as the table, so two more exit 3 as the gate refuses them (#799).
+A row after an HTML block start other than a comment — an element, a
+closing tag, a processing instruction, a CDATA section or a declaration,
+indented at most three spaces — exits 3 saying it `sits after an HTML block
+start, which GitHub may hide`: GitHub folds a `<details>` away and drops a
+`<script>`, markdown inside included and past blank lines, and the start is
+never closed, as an open comment is not, since where an element ends turns
+on nesting, quoted attributes and inline context a line reader cannot see.
+A row the row patterns do not read — indented, with no leading pipe, or with
+a tab beside its label — exits 3 saying it `is indented, has no leading pipe
+or has a tab beside its label, which GitHub may still show as the table`,
+since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
+A. Not every hiding form is seen: a tag opened mid-line and a link reference
+definition's open title still pass, as they pass the gate. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
 too. A
 class cell is one letter A–E, two distinct letters joined by `+`, or
