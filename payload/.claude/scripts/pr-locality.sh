@@ -99,7 +99,7 @@ is_rowish() {
 # processing instruction, a CDATA section or a declaration. It is never closed, as the CI gate never closes one:
 # GitHub folds or drops the markdown a `<details>` or `<script>` holds past blank lines, and where it ends turns on
 # nesting, quoted attributes and inline context a line reader cannot see. An autolink, `<https://x>` or `<a@b.c>`, is
-# no element: a name holding `:` or `@` before a blank or angle bracket starts no block, as the CI gate reads it.
+# no element: a name holding `:` or `@` before a blank or angle bracket starts none, as blueprint-admin's gate reads it.
 html_start="^ {0,3}<([$letters/?]|![$letters[])" html=0
 autolink="^ {0,3}<[$letters][^[:space:]<>]*[:@]"
 starts_html() { [[ "$1" =~ $html_start ]] && ! [[ "$1" =~ $autolink ]]; }

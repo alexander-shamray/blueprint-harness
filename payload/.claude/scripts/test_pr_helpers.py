@@ -781,7 +781,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("inline html in prose", "Prose with <b>bold</b>.\n\n" + table),
             ("a lone angle bracket", "< 3 items\n\n" + table),
             ("an element in a fence", "```\n<details>\n```\n\n" + table),
-            # An autolink is no element, opening a line or mid-line, as the CI gate reads it.
+            # An autolink is no element, opening a line as blueprint-admin's gate reads it, or mid-line as every
+            # gate does.
             ("an autolink opening a line", "<https://example.com>\n\n" + table),
             ("an email autolink opening a line", "   <a@b.c> wrote this\n\n" + table),
             ("an autolink in prose", "See <https://example.com> and <a@b.c>.\n\n" + table),
