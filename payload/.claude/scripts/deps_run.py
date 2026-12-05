@@ -641,6 +641,7 @@ def _wait(repair, sleep, saved):
 # The repair: one issue a red cause and one executor an issue, launched as `/dispatch` launches a group of one row.
 
 ISSUE_TITLE = "Dependabot red: {cause}"
+SEVERITY = "medium"
 ROUTE = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
 HOW = ("Reproduce the bump on a branch of its own, fix what the failed checks name, and land it; never push to the "
        "Dependabot branch.")
@@ -681,10 +682,11 @@ def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
 
 
 def issue_text(cause: str, prs: list[dict]) -> str:
-    """What `gh-issue-hand.sh` reads: the title, a blank line, each pull request, the task, and the route last."""
+    """What `gh-issue-hand.sh` reads: the title, a blank line, the severity the label says, each pull request, the
+    task, and the route last."""
     rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(_plain(name) for name in failed_checks(pr))}"
             for pr in prs]
-    return "\n".join([ISSUE_TITLE.format(cause=cause), "",
+    return "\n".join([ISSUE_TITLE.format(cause=cause), "", f"Severity: {SEVERITY}.", "",
                       "Still red after one rerun of the failed jobs, and not every one of them failed on `main`, where "
                       "some never run:", "",
                       *rows, "", HOW, "",
@@ -693,7 +695,7 @@ def issue_text(cause: str, prs: list[dict]) -> str:
 
 def file_cause(cause: str, prs: list[dict], tools) -> int:
     """File the cause's issue and return its number. The helper places no row under the marker: the night does."""
-    code, out, err = tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin=issue_text(cause, prs),
+    code, out, err = tools.call("gh-issue-hand.sh", "bug", SEVERITY, "code", stdin=issue_text(cause, prs),
                                 env={board.DISPATCHED: "1"})
     if code:
         raise Refusal(f"gh-issue-hand.sh exited {code}: {_last_line(err or out)}")
@@ -705,7 +707,7 @@ def file_cause(cause: str, prs: list[dict], tools) -> int:
 
 def place_cells(cause: str) -> dict:
     """The row `tasks place` reads from `place-<n>.json`: ready, Opus, and waiting on nobody."""
-    return {"task": TASK.format(cause=_plain(cause)), "labels": "bug, medium, code", "depends": "none",
+    return {"task": TASK.format(cause=_plain(cause)), "labels": f"bug, {SEVERITY}, code", "depends": "none",
             "model": "Opus", "conflicts": "none"}
 
 
