@@ -43,7 +43,7 @@ GATE_FILES = (
     ".github/workflows/gates.yml",
 )
 # The config's keys, as harness_sync.config takes them.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold")
 MANIFEST_KINDS = ("package.json", "directory.packages.props")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
@@ -298,6 +298,13 @@ def config_problems(raw: object) -> list[str]:
         # A name no rule of the edit guard parses would leave its file guarded by nothing.
         problems += [f"{CONFIG} 'manifests' name {name!r} is none of {', '.join(MANIFEST_KINDS)}"
                      for name in names if name.lower() not in MANIFEST_KINDS]
+    held = raw.get("deps_hold", [])
+    if not isinstance(held, list) or not all(isinstance(name, str) for name in held):
+        problems.append(f"{CONFIG} 'deps_hold' must be a list of strings")
+    else:
+        # The /deps night matches a name against a title word by word: a blank or spaced one would hold nothing.
+        problems += [f"{CONFIG} 'deps_hold' name {name!r} must be one word: no blank and no whitespace"
+                     for name in held if not name or name != "".join(name.split())]
     return problems
 
 
