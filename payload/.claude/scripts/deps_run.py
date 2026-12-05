@@ -78,11 +78,12 @@ def cause_of(title: str, branch: str = "") -> str:
     """A bump's dependency and versions, without its commit prefix and directory: what two pull requests share.
 
     A group's title names no dependency and no version, so its cause also takes its branch's last segment, whose
-    digest Dependabot changes with the group's update set.
+    digest Dependabot changes with the group's update set: next to the group's name, where no cut of a long
+    title reaches it.
     """
     cause = " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
-    tail = branch.rsplit("/", 1)[-1].lower()
-    return f"{cause} as {tail}" if GROUP_TITLE.match(cause) and tail else cause
+    group, tail = GROUP_TITLE.match(cause), branch.rsplit("/", 1)[-1].lower()
+    return f"{cause[:group.end()]} as {tail}{cause[group.end():]}" if group and tail else cause
 
 
 # A run, the preflight, the power request and the chain.
