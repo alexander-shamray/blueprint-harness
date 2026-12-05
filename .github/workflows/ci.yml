@@ -64,11 +64,30 @@ jobs:
   # The gates run on Linux alone, as backend's workflows run them, and Windows adds the comment gate's suite
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
+
+  # Windows runs the suite as `slices` legs of `--slice <slice>/<slices>`, since process spawn made it the slowest leg;
+  # every entry names one count and the slices 1 to it, which `harness_sync/tests/test_legs.py` holds, and the runner
+  # refuses a slice set that drops or doubles a test. The name keeps the whole legs' required contexts, and
+  # `payload-windows` reports Windows's.
   payload-suites:
+    name: >-
+      payload-suites (${{ matrix.os }}${{
+      matrix.slice && format(', slice {0} of {1}', matrix.slice, matrix.slices) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - os: windows-latest
+            slice: 1
+            slices: 3
+          - os: windows-latest
+            slice: 2
+            slices: 3
+          - os: windows-latest
+            slice: 3
+            slices: 3
     runs-on: ${{ matrix.os }}
     # Set when Windows ran the helpers suite serially, at 22.7 min p90. The shard runner's first run took Windows
     # under ten minutes whole; the bound stays until more sharded runs say how much of it is headroom.
@@ -142,12 +161,14 @@ jobs:
       - name: Test the review helpers
         if: matrix.os == 'ubuntu-latest' || steps.reach.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
-        # The runner's line of how long each class took, outside the rendered tree, for the step below to keep.
+        # The runner's line of how long each class took, outside the rendered tree, for the step below to keep. A
+        # Windows leg runs its slice, the others the whole.
         env:
           HARNESS_TIMINGS: ${{ runner.temp }}/harness-timings.jsonl
+          SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}
         run: |
           bash --version | head -n 1
-          python .claude/scripts/shard-harness-suite.py
+          python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}
 
       # Red runs too, since a slow class is most worth reading where it timed out or failed; `harness_timings.py
       # report` reads the downloaded file.
@@ -155,7 +176,7 @@ jobs:
         if: always() && (matrix.os == 'ubuntu-latest' || steps.reach.outputs.test != 'false')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: harness-timings-${{ matrix.os }}
+          name: harness-timings-${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
           path: ${{ runner.temp }}/harness-timings.jsonl
           if-no-files-found: ignore
 
@@ -181,11 +202,29 @@ jobs:
           exit "$failed"
 
       # Windows alone, for its fixture rather than its subject: a cleanup meeting git's read-only objects fails
-      # nowhere else, and the suite builds its own tree rather than reading `review_helpers.temp_root`'s.
+      # nowhere else, and the suite builds its own tree rather than reading `review_helpers.temp_root`'s. Its first
+      # slice alone, since it is no part of the runner's list.
       - name: Test the comment gate's fixture
-        if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
+        if: matrix.os == 'windows-latest' && matrix.slice == 1 && steps.reach.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
         run: python -m unittest discover -s .github/comment-gate -p "test_comment_gate.py" -v
+
+  # The `main` ruleset requires `payload-suites (windows-latest)`, which no slice reports, so this job does: green only
+  # when `payload-suites` passed. `needs` reads that matrix as one result, so a red Ubuntu or macOS leg turns this red
+  # beside its own, which costs a second red and never a pass; a leg skipped or cancelled is not a pass either.
+  payload-windows:
+    name: payload-suites (windows-latest)
+    needs: payload-suites
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every slice passed
+        env:
+          RESULT: ${{ needs.payload-suites.result }}
+        run: |
+          echo "payload-suites: $RESULT"
+          [ "$RESULT" = success ]
 
   # A red push run is an issue, which outlives the run and is what `/ship` step 6 reads through `main-red-open.sh`.
   # A job that hits its timeout or that no runner picks up reports `cancelled`, and `failure()` is false for that.
@@ -193,7 +232,7 @@ jobs:
   # answers a leg cancelled from the runner queue; a later red attempt files, and that workflow files an unstarted rerun.
   # `harness_sync/tests/test_main_red_job.py` holds `needs` to every other job here.
   main-red:
-    needs: [sync-tool, payload-suites]
+    needs: [sync-tool, payload-suites, payload-windows]
     if: >-
       always() && github.event_name == 'push' && github.run_attempt != '1' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
