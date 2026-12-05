@@ -118,10 +118,10 @@ on one line. A widened token takes its reason after its closing backtick, as
 reason's grammar is `docs/harness-boundaries.md`'s, *Pull request reads and
 the locality verdict*. A reason that does not fit that grammar or one line
 goes on a line under the table, never in the row, which `pr-locality.sh`
-refuses. A file in the diff outside the set is a finding for the review, and
-the answer is a narrower diff, a row widened with its reason beside it, or a
-different class — never a row widened silently. Once the PR is open both rows
-are final, as nothing edits its body: a fix outside them is filed, not made.
+refuses. Before the PR opens, a file outside the set widens the row, its
+reason beside it, or changes the class — never silently. Once it is open both
+rows are final, as no helper or grant edits its body: a file outside them is
+a review finding, answered by a narrower diff or its fix filed, not made.
 
 ### What the branch closes
 
