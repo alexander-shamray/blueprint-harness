@@ -63,6 +63,15 @@ class ConfigTests(unittest.TestCase):
                     self.load(data)
                 self.assertIn(key, str(ctx.exception))
 
+    def test_deps_hold_is_a_list_of_one_word_names(self) -> None:
+        self.assertEqual(self.load(MINIMAL).deps_hold, ())
+        self.assertEqual(self.load({**MINIMAL, "deps_hold": ["MassTransit*"]}).deps_hold, ("MassTransit*",))
+        for value in ("MassTransit", [1], [""], ["left pad"], ["x", "\t"]):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "deps_hold": value})
+                self.assertIn("deps_hold", str(ctx.exception))
+
     def test_non_object_top_level(self) -> None:
         with self.assertRaises(ConfigError):
             self.load([])
