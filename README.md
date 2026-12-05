@@ -145,12 +145,15 @@ The steps run under `set -e` in a subshell, so a failed clone or apply ends
 the recipe red rather than running the suites over a half-made tree, an
 interactive shell survives it, and the clone is removed either way.
 
-The job's three legs run that suite through
+The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
-its `--selective` runs only the classes the branch reaches, and each leg uploads
-the times its run recorded as the `harness-timings-<os>` artefact, which
-`harness_timings.py report` reads (`docs/harness-boundaries.md`, *The suite's
-shard runner*).
+its `--selective` runs only the classes the branch reaches. Ubuntu and macOS
+run it whole; Windows runs it as three legs, each `--slice <i>/3` of it, and
+the `payload-windows` job reports the required `payload-suites
+(windows-latest)` over them. Each leg uploads the times its run recorded as
+the `harness-timings-<os>` artefact, a Windows slice's suffixed
+`-slice-<i>-of-3`, which `harness_timings.py report` reads
+(`docs/harness-boundaries.md`, *The suite's shard runner*).
 
 Two things the jobs do not cover or cannot promise:
 
