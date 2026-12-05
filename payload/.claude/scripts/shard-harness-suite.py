@@ -251,26 +251,54 @@ def owner(test_id):
     return test_id.rsplit(".", 1)[0]
 
 
+def costed(found):
+    """Each unit's ids and seconds, keyed by unit: one class, or every class one `TOGETHER` group names.
+
+    A `SERIAL` class is a unit of its own, which `plan()` sets aside before it calls this.
+    """
+    members, cost = {}, {}
+    for name in dict.fromkeys(owner(test_id) for test_id in found):
+        group = [test_id for test_id in found if owner(test_id) == name]
+        unit = name if name in SERIAL else TOGETHER.get(name, name)
+        members.setdefault(unit, []).extend(group)
+        cost[unit] = cost.get(unit, 0.0) + WEIGHT.get(name, UNMEASURED * len(group))
+    return members, cost
+
+
 def plan(found):
     """Cut every id into the units the queue deals, longest first, and the serial tail.
 
-    A unit is one class, or every class one `TOGETHER` group names. Between them the units and the tail hold `found`
-    exactly once, which `test_harness_shards.py` checks rather than takes.
+    Between them the units and the tail hold `found` exactly once, which `test_harness_shards.py` checks rather than
+    takes.
     """
     tail = [test_id for test_id in found if owner(test_id) in SERIAL]
-
-    members, cost = {}, {}
-    for name in dict.fromkeys(owner(test_id) for test_id in found):
-        if name in SERIAL:
-            continue
-        group = [test_id for test_id in found if owner(test_id) == name]
-        unit = TOGETHER.get(name, name)
-        members.setdefault(unit, []).extend(group)
-        cost[unit] = cost.get(unit, 0.0) + WEIGHT.get(name,
-                                                      UNMEASURED * len(group))
-
+    members, cost = costed([test_id for test_id in found if owner(test_id) not in SERIAL])
     order = sorted(members, key=lambda u: (-cost[u], u))
     return [members[unit] for unit in order], tail
+
+
+def partition(found, count):
+    """`found` cut into `count` slices of whole units, each slice's ids in discovery order.
+
+    Longest first, each unit goes to the slice holding the fewest seconds so far, the lower number on a tie. It reads
+    only the set of ids, so every host handed one commit cuts it alike.
+    """
+    members, cost = costed(found)
+    loads, chosen = [0.0] * count, [set() for _ in range(count)]
+    for unit in sorted(members, key=lambda u: (-cost[u], u)):
+        lightest = min(range(count), key=lambda n: (loads[n], n))
+        loads[lightest] += cost[unit]
+        chosen[lightest].update(members[unit])
+    return [[test_id for test_id in found if test_id in ids] for ids in chosen]
+
+
+def slice_of(text):
+    """`(index, count)` from `i/N`, one-based, or None for anything else."""
+    index, sep, count = text.partition("/")
+    if not (sep and index.isdigit() and count.isdigit() and index.isascii() and count.isascii()):
+        return None
+    index, count = int(index), int(count)
+    return (index, count) if 1 <= index <= count else None
 
 
 def unplaced(found, phases):
@@ -507,19 +535,23 @@ def main(argv):
         return run_listed(Path(argv[2]).read_text(encoding="utf-8").split())
     if len(argv) == 3 and argv[1] == "--queue":
         return run_queue(Path(argv[2]))
-    if argv[1:] not in ([], ["--selective"]):
-        print("usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)",
+    part = slice_of(argv[2]) if len(argv) == 3 and argv[1] == "--slice" else None
+    if argv[1:] not in ([], ["--selective"]) and part is None:
+        print("usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)\n"
+              "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)",
               file=sys.stderr)
         return 2
 
     # The lock before discovery, not after it: a run that waits out another
     # one may wait a whole suite, and a plan made before the wait would deal
     # the tree as it was, leaving a test added meanwhile in no unit at all.
-    facts = {"script": HERE.name, "mode": "selective" if argv[1:] else "whole"}
+    selective = argv[1:] == ["--selective"]
+    mode = "selective" if selective else f"slice {part[0]}/{part[1]}" if part else "whole"
+    facts = {"script": HERE.name, "mode": mode}
     try:
         with host_lock() as waited:
             began = time.monotonic()
-            code = discover_and_run(selective=bool(argv[1:]), facts=facts)
+            code = discover_and_run(selective=selective, facts=facts, part=part)
             # Inside the lock, so two runs' lines never interleave.
             harness_timings.record({**facts, **harness_timings.checkout(ROOT), "lock_wait": waited,
                                     "wall": round(time.monotonic() - began, 1), "exit": code})
@@ -552,8 +584,32 @@ def selection(found):
     return kept
 
 
-def discover_and_run(selective=False, facts=None):
-    """Discover, select under `--selective`, plan, check the plan covers what was kept, then run it."""
+def sliced(found, part):
+    """The ids slice `part` runs of `found`, or None, said, when the slices do not cover `found` or this one is empty.
+
+    Every slice checks that all of them hold `found` exactly once, since a slice can see only its own ids run, and an
+    empty slice refuses rather than reporting a pass over nothing.
+    """
+    index, count = part
+    slices = partition(found, count)
+    missing, extra = unplaced(found, [("slice", ids) for ids in slices])
+    if missing or extra:
+        print(f"shard-harness-suite.py: the {count} slices do not cover discovery — {len(missing)} test(s) in none "
+              f"{missing[:5]}, {len(extra)} in more than one {extra[:5]}", file=sys.stderr)
+        return None
+    mine = slices[index - 1]
+    if not mine:
+        print(f"shard-harness-suite.py: slice {index}/{count} holds no test, since the suite has fewer units than "
+              f"{count}. Refusing the run rather than reporting a pass over nothing.", file=sys.stderr)
+        return None
+    print(f"shard-harness-suite.py: slice {index}/{count}: {len(mine)} of {len(found)} tests; the other "
+          f"{count - 1} slice(s) run the rest", flush=True)
+    return mine
+
+
+def discover_and_run(selective=False, facts=None, part=None):
+    """Discover, select under `--selective` or slice under `--slice`, plan, check the plan covers what was kept, then
+    run it."""
     facts = {} if facts is None else facts
     try:
         found = discovered()
@@ -568,6 +624,10 @@ def discover_and_run(selective=False, facts=None):
             print("shard-harness-suite.py: no changed path reaches a test, so nothing ran", flush=True)
             facts["tests"] = 0
             return 0
+    if part:
+        found = sliced(found, part)
+        if found is None:
+            return 2
     facts["tests"] = len(found)
 
     units, tail = plan(found)

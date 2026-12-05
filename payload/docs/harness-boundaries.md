@@ -31,7 +31,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
-| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run and the time each run records. |
+| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -3373,8 +3373,8 @@ worktree would refuse that result.
 ## The suite's shard runner
 
 **`py -3.12 .claude/scripts/shard-harness-suite.py` is the `.claude/scripts`
-suite, run in parallel.** It takes no arguments but `--selective`, below, and
-exits 0 only when every
+suite, run in parallel.** It takes no arguments but `--selective` and
+`--slice`, below, and exits 0 only when every
 discovered test ran and passed or skipped itself, as a case does on a host
 without what it needs. `.claude/scripts` is its one root, the tree
 every target holds; a gate's suite or a stack's root is the target's to run
@@ -3458,6 +3458,24 @@ where it runs the whole suite (`blueprint-harness`'s runs every class on three
 hosts), is what pays it; a target whose CI runs less pays less. A selection
 still goes through the plan's check against what it kept, and a module that
 fails to import runs in every selection.
+
+**`--slice i/N` runs one of N parts of the whole suite, for a CI leg split
+across N hosts.** Process spawn, not any algorithm, is what makes a Windows
+leg slow, and one host's cores cap what its workers can share, so the split is
+across machines. The parts are cut from whole units, a `TOGETHER` group
+included, longest first by `WEIGHT`, each to the part holding the fewest
+seconds so far; the cut reads only the set of discovered ids, so every host
+handed one commit cuts it alike, whatever order its file system lists the
+suites in. A `SERIAL` class still runs alone, after its part's queue. A slice
+sees only its own part run, so the claim that the parts are the suite is
+checked on every host before anything runs: each test in exactly one part,
+or the run refuses. A part left empty, with N above the suite's unit count,
+refuses too, rather than reporting a pass over nothing, and `--slice` takes
+no `--selective` beside it. `test_harness_shards.py` holds the union of what
+the N parts hand their workers to discovery, and a workflow that splits a leg
+lists the slices 1 to N of one N, which `blueprint-harness` holds its own CI
+to by a test of the workflow. A part's line in the timings
+records its mode as `slice i/N`, apart from a whole run's.
 
 **Each run leaves one line of how long it took.** `harness_timings.py` appends
 it to `%LOCALAPPDATA%/blueprint-harness/timings.jsonl`, or
