@@ -2313,8 +2313,8 @@ since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
 A. These refusals mirror the strictest target gate, blueprint-backend's,
 with two differences, each a body that gate refuses and this helper passes:
 an autolink opening a line, which blueprint-admin's gate reads as no start,
-and a decoy label spelled only by character references or Unicode
-look-alikes, since the label is read here as ASCII. A target whose gate
+and a decoy label spelled only by character references or by non-ASCII
+letters, invisible or look-alike, since the label is read here as ASCII. A target whose gate
 predates a refusal passes a body this helper refuses until the gate is
 ported. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
