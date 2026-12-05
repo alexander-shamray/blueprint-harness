@@ -83,6 +83,11 @@ is_rowish() {
   done
   [ "$end" -ge 0 ] || return 1
   label=${rest:0:end}
+  # A comment goes to its first closer first, so a `>` inside one does not end it.
+  while [[ "$label" == *'<!--'*'-->'* ]]; do
+    rest=${label#*'<!--'}
+    case "$rest" in *'-->'*) label=${label%%'<!--'*}${rest#*'-->'} ;; *) break ;; esac
+  done
   while [[ "$label" =~ $label_markup ]]; do label=${label/"${BASH_REMATCH[0]}"/}; done
   label=${label//[[:punct:][:space:][:cntrl:]]/}
   to_lower "$label"
