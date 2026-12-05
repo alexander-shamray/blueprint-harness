@@ -152,7 +152,7 @@ class OneIssueACause(Repairing):
         rows[1]["headRefName"] = f"dependabot/npm_and_yarn/{name}-9f8e7d6c5b"
         self.assertEqual(2, len(deps.causes(rows)))
 
-    def test_the_issue_claims_only_that_the_checks_did_not_fail_on_main(self):
+    def test_the_issue_claims_only_that_not_every_failed_check_failed_on_main(self):
         text = deps.issue_text(CAUSE, [red()])
         self.assertNotIn("green on", text)
         self.assertIn("not every one of them failed on `main`, where some never run", text)
