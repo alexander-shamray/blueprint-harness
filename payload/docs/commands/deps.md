@@ -114,8 +114,8 @@ A head still red after its rerun is the bump's own failure only where
 is red` issue is open, the pull request is reported under *Needs a human*
 and nothing is repaired. One of its failed checks still running on
 `main`, as after a merge, waits for the next pass, since it may yet fail
-there. Otherwise it is red, each failed check passing on `main` or never
-run there, as a gate that runs on a pull request alone never is. Red
+there. Otherwise it is red, one failed check or more passing on `main` or
+never run there, as a gate that runs on a pull request alone never is. Red
 pull requests that bump one dependency to one version are one cause:
 `cause_of` reduces a title to that, without its commit prefix or its
 directory, so eight directories of one digest bump are one repair and
