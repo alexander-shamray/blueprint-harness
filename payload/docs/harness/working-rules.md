@@ -82,6 +82,9 @@ cited from here, never restated.
   a push to its branch, which can wait tens of minutes for its run, so the
   night asks once per head and reads again on a later pass, and a session
   asks, does other work and reads the head again, rather than polling.
+  One whose dependency the target holds the night only reports: the
+  owner lands it by that route, once they have read what no check reads
+  (`docs/commands/deps.md`, *A held dependency is a person's*).
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.
@@ -90,7 +93,9 @@ cited from here, never restated.
 
 - **Every pull request runs the review loop before it merges**, bar one
   wholly Dependabot's, every commit its own, which the night lands on its
-  settled checks (`docs/commands/deps.md`, *Green is settled green*), and
+  settled checks (`docs/commands/deps.md`, *Green is settled green*), or
+  the owner by hand where the target holds it (*A held dependency is a
+  person's* there), and
   an inline self-review does not replace a round
   (`.harness/agent-rules.md`, *Subagents, review rounds and plans*). A
   zero-review merge of any other pull request is never allowed.
