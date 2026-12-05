@@ -60,7 +60,8 @@ TABLE_ROW = re.compile(
 
 # A reference in the row's cell, with the repository it names when it names one: an `owner/repo` prefix or an issue
 # URL names another repository's issue unless the repository is this one, never this repository's of that number. A
-# short `repo#n`, a `#` after a word character, `-` or `.`, is another repository's too: GitHub links nothing for it.
+# short `repo#n`, a `#` after a word character, `-` or `.`, is another repository's too unless `repo` is this one's
+# name: GitHub links nothing for it, so its number is not this repository's issue.
 CELL_REFERENCE = re.compile(
     r"(?:(?P<repo>[\w.-]+(?:/[\w.-]+)?)?#|(?<![^\W_])gh-)(?P<number>\d+)\b"
     r"|https?://github\.com/(?P<url_repo>[\w.-]+/[\w.-]+)/issues/(?P<url_number>\d+)\b",
@@ -184,10 +185,11 @@ def table_references(body: str, repository: str = "") -> tuple[set[int], list[st
     """This repository's issue numbers the `| Closes |` row names, and each reference it makes to another's."""
     numbers: set[int] = set()
     foreign: list[str] = []
+    local = {repository.lower(), repository.rpartition("/")[2].lower()}
     for row in TABLE_ROW.finditer(body):
         for reference in CELL_REFERENCE.finditer(row.group("cell")):
             named = reference.group("repo") or reference.group("url_repo")
-            if named is not None and named.lower() != repository.lower():
+            if named is not None and named.lower() not in local:
                 foreign.append(reference.group(0))
                 continue
             numbers.add(int(reference.group("number") or reference.group("url_number")))
