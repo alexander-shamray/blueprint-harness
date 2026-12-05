@@ -132,7 +132,7 @@ reading no check makes is the one their landing stands for.
 
 The hold matches the title alone, and the list helper's fields reach no
 body. A grouped bump's title names its group, not its members, and its
-branch names only the group and a digest, so a held dependency is kept
+branch names no member either, so a held dependency is kept
 out of every group in `dependabot.yml`, its own entry or an
 `exclude-patterns` line, or else the group is held by its name. A match
 on a word over-holds rather than under-holds: a version that happens to
