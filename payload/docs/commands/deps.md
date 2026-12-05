@@ -112,14 +112,17 @@ one before the rerun.
 A head still red after its rerun is the bump's own failure only where
 `main` is green: when the same checks fail on `main`'s head, or a `main
 is red` issue is open, the pull request is reported under *Needs a human*
-and nothing is repaired. Otherwise it is red, and red pull requests that
-bump one dependency to one version are one cause: `cause_of` reduces a
-title to that, without its commit prefix or its directory, so eight
-directories of one digest bump are one repair and not eight. A group's
-title names no dependency and no version, only its count of updates, so
-its cause also takes its branch's last segment, whose digest Dependabot
-changes with the group's update set: a later red set of the same size is
-a new cause, not one repaired already.
+and nothing is repaired. One of its failed checks still running on
+`main`, as after a merge, waits for the next pass, since it may yet fail
+there. Otherwise it is red, each failed check passing on `main` or never
+run there, as a gate that runs on a pull request alone never is. Red
+pull requests that bump one dependency to one version are one cause:
+`cause_of` reduces a title to that, without its commit prefix or its
+directory, so eight directories of one digest bump are one repair and
+not eight. A group's title names no dependency and no version, only its
+count of updates, so its cause also takes its branch's last segment,
+whose digest Dependabot changes with the group's update set: a later red
+set of the same size is a new cause, not one repaired already.
 
 The repair is an issue a cause and a `/ship --dispatched` executor an
 issue. The issue is filed through `gh-issue-hand.sh` under the title

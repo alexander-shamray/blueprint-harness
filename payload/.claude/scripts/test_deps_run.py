@@ -51,6 +51,13 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
             with self.subTest(main=main):
                 self.assertEqual("red", sort(row, main, [OID]))
 
+    def test_a_rerun_head_whose_failure_is_unsettled_on_main_waits(self):
+        # Not failed on `main` is not green there: a check still running after a merge may yet fail.
+        row = pr(checks=(("build", "failure"), ("lint", "failure")))
+        for main in ({"build": "pending", "lint": "failure"}, {"build": "pending"}, {"build": "surprise"}):
+            with self.subTest(main=main):
+                self.assertEqual("pending", sort(row, main, [OID]))
+
     def test_a_rerun_of_another_head_does_not_count(self):
         self.assertEqual("red-first", sort(pr(checks=(("build", "failure"),)), rerun=[OTHER]))
 
@@ -526,6 +533,17 @@ class OnePass(unittest.TestCase):
         event = state["deps"]["events"][-1]
         self.assertEqual(("red-main", "report"), (event["state"], event["action"]))
         self.assertIn("build", event["outcome"])
+
+    def test_red_beside_a_check_still_running_on_main_waits_not_repaired(self):
+        repaired = []
+        tools = FakeTools([red()], main={"build": "pending"})
+        state = night_state()
+        state["deps"]["rerun"].append(OID)
+        deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+        self.assertEqual([], repaired)
+        event = state["deps"]["events"][-1]
+        self.assertEqual(("pending", "wait", "red, and its failed checks are not settled on main"),
+                         (event["state"], event["action"], event["outcome"]))
 
     def test_an_open_main_is_red_issue_stops_every_merge(self):
         tools = FakeTools([pr(7), stale(8)], red=["main is red: #90 build"])
