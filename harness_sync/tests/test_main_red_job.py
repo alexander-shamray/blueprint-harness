@@ -241,11 +241,14 @@ class TheHelperReadsWhatTheJobFiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             stub = Path(directory) / "gh"
             # The helper confirms each listed number's own state, which `issue view` answers and the listing does not.
-            stub.write_text('#!/usr/bin/env bash\n[ "$2" != view ] || { echo OPEN; exit 0; }\nprintf "%s" "$STUB_ROWS"\n',
+            # It counts only an issue the owner or the workflow's bot filed, and the job files as the bot.
+            stub.write_text('#!/usr/bin/env bash\n[ "$1" != repo ] || { echo own; exit 0; }\n'
+                            '[ "$2" != view ] || { echo OPEN; exit 0; }\nprintf "%s" "$STUB_ROWS"\n',
                             encoding="utf-8", newline="\n")
             stub.chmod(0o755)
             env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
-                   "STUB_ROWS": json.dumps([{"number": 7, "title": title, "url": "u"}])}
+                   "STUB_ROWS": json.dumps([{"number": 7, "title": title, "url": "u",
+                                             "author": {"login": "app/github-actions", "is_bot": True}}])}
             result = subprocess.run([bash, str(HELPER)], capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertEqual("main is red: #7 u\n", result.stdout)
