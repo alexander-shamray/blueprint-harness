@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -968,6 +969,24 @@ class BesideDispatchAndResuming(Repairing):
         notes = dr.load_state(self.directory)["deps"]
         self.assertEqual(([OID], [OTHER]), (notes["asked"], notes["rerun"]))
         self.assertEqual([7], notes["repairs"][CAUSE]["prs"])
+
+
+class TheSoleWriterClaimNamesTheRepair(unittest.TestCase):
+    """A repair running when /dispatch opens still ends its row, so each claim that the dispatcher writes the task
+    list alone must name that write where it makes the claim."""
+
+    DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md")
+
+    def test_each_claim_names_the_repair_s_done_or_back(self):
+        root = Path(__file__).resolve().parents[2]
+        for name in self.DOCS:
+            paragraphs = [" ".join(p.split()) for p in (root / name).read_text(encoding="utf-8").split("\n\n")]
+            claims = [p for p in paragraphs if re.search(r"\bis the (?:task )?list's (?:only|one) writer", p)]
+            with self.subTest(doc=name):
+                self.assertTrue(claims, "the claim moved, so this case no longer reads it")
+                for claim in claims:
+                    self.assertIn("repair already running", claim)
+                    self.assertIn("`tasks done` or `back`", claim)
 
 
 if __name__ == "__main__":

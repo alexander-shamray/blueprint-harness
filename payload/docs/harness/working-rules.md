@@ -258,7 +258,10 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `/dispatch` is the list's one writer from its step 0 to its report, and
   sends a hand-back or a stop back to its wave marked `OWNER`
   (`docs/commands/dispatch.md`, *One writer of the task list* and
-  *Waking*); its executors write nothing.
+  *Waking*); its executors write nothing. The one other writer then is a
+  `/deps` night's repair already running when the run opened, whose
+  `tasks done` or `back` the night still makes (`docs/commands/deps.md`,
+  *Beside /dispatch*).
 
   Work that ends with its issue still open (a claim abandoned, a pull
   request closed unmerged, or one merged without closing its issue) stays

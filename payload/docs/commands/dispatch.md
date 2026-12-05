@@ -48,12 +48,15 @@ reported and keeps the branch.
 ## One writer of the task list
 
 From step 0 to the report the dispatcher is the list's only writer (spec
-§4). That every write goes through `dispatch_board.py tasks`, never `Edit`,
-is this design's own rule, taken when the plan was reviewed: the list lives
-outside the checkout, so a file grant on it would be the one write this
-command holds that no helper checks. Each `tasks` action re-reads
-the file at the moment it writes, so another session's edit since the last
-read is kept, not overwritten.
+§4), but for a `/deps` night's repair already running when the run opened,
+whose `tasks done` or `back` the night still writes
+(`docs/commands/deps.md`, *Beside /dispatch*). That every write goes
+through `dispatch_board.py tasks`, never `Edit`, is this design's own
+rule, taken when the plan was reviewed: the list lives outside the
+checkout, so a file grant on it would be the one write this command holds
+that no helper checks. Each `tasks` action re-reads the file at the moment
+it writes, so another session's edit since the last read is kept, not
+overwritten.
 
 **What GitHub decides is a helper's; only the grouping is judgement.** Step
 0 once rebuilt the whole list by the rules in a note at its top, deleting,
