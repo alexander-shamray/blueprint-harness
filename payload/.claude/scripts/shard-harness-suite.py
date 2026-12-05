@@ -9,6 +9,7 @@ import getpass
 import importlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -461,24 +462,59 @@ def slowest(work):
 
 
 def lock_path():
-    """Where the lock lives: the user's temp directory, under the user's name.
+    """Where the lock lives: a directory of the user's own in the temp directory, under the user's name.
 
-    The temp directory, because two checkouts contend for one host's cores. The user's name, because opening another
-    user's file in a shared `/tmp` would fail rather than wait.
+    The temp directory, because two checkouts contend for one host's cores. A directory of the user's, 0700, because in
+    a shared `/tmp` another user could otherwise hold the name first, or plant a link where the open would create a
+    file of their choosing.
     """
     try:
         user = getpass.getuser()
     except Exception:
         user = "unknown"
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in user)
-    return Path(tempfile.gettempdir()) / f"blueprint-harness-suite-{safe}.lock"
+    return Path(tempfile.gettempdir()) / f"blueprint-harness-{safe}" / "suite.lock"
 
 
 LOCK = lock_path()
+# How long a run waits on another before refusing: past it the holder is taken as stalled, not merely long.
+LOCK_WAIT = 3600
 
 
 class LockUnavailable(RuntimeError):
-    """The lock file cannot be opened, so the run cannot know it is alone."""
+    """The lock cannot be taken safely or in time, so the run cannot know it is alone."""
+
+
+def private_directory(directory):
+    """Make <directory> the user's own: created 0700, and refused when it is a link, another user's or open to others.
+
+    Windows keeps a temp directory per user, and its modes and owners are not POSIX ones, so there it is only created.
+    """
+    try:
+        os.mkdir(directory, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as refused:
+        raise LockUnavailable(f"cannot make the lock directory {directory}: {refused}")
+    if not hasattr(os, "getuid"):
+        return
+    found = os.lstat(directory)
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        raise LockUnavailable(f"{directory} is not a directory only you own and can open")
+
+
+def open_lock(path):
+    """The lock file, opened without following a link and refused unless it is a regular file of the user's."""
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError as refused:
+        raise LockUnavailable(f"cannot open the run lock {path}: {refused}")
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode) or (hasattr(os, "getuid") and found.st_uid != os.getuid()):
+        os.close(descriptor)
+        raise LockUnavailable(f"the run lock {path} is not a file of yours")
+    return os.fdopen(descriptor, "r+b")
 
 
 def try_lock(handle):
@@ -507,12 +543,15 @@ def unlock(handle):
 
 
 @contextlib.contextmanager
-def host_lock(path=LOCK, poll=5.0):
-    """Hold the user's harness lock, waiting for another run to finish first; yields the seconds it waited."""
-    try:
-        handle = open(path, "a+b")
-    except OSError as refused:
-        raise LockUnavailable(f"cannot open the run lock {path}: {refused}")
+def host_lock(path=None, poll=5.0, bound=LOCK_WAIT):
+    """Hold the user's harness lock, waiting up to <bound> seconds for another run first; yields the seconds it waited.
+
+    No <path> is the user's own lock, whose directory is made private first; a case names a file of its own.
+    """
+    if path is None:
+        path = LOCK
+        private_directory(path.parent)
+    handle = open_lock(path)
     with handle:
         began = time.monotonic()
         if not try_lock(handle):
@@ -520,6 +559,8 @@ def host_lock(path=LOCK, poll=5.0):
                   f"holds {path}; waiting for it rather than running beside "
                   f"it", flush=True)
             while not try_lock(handle):
+                if time.monotonic() - began >= bound:
+                    raise LockUnavailable(f"another run still holds {path} after {bound:.0f}s")
                 time.sleep(poll)
             print(f"shard-harness-suite.py: the lock came free after "
                   f"{time.monotonic() - began:.0f}s, which no time below "

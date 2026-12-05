@@ -3418,15 +3418,25 @@ from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
 that does not resolve fails in every other target.
 
-**One run at a time, per user.** A run takes a lock named for the user in their
-temp directory before it discovers anything, and a second run, from another
-session, worktree or target, waits and says so. Two at once ran twice the
-workers the host holds and each took about three times as long. The lock spans
-what one user runs, which on a developer's machine is every session that could
-collide; another user's runs, or one under a different `TMPDIR`, are not held by
-it. The operating system drops the lock with the process that held it, so there
-is nothing stale to clear. A run that waited says how long once the lock comes
-free, since no time it prints after that includes the wait.
+**One run at a time, per user.** A run takes a lock in a directory named for
+the user in their temp directory before it discovers anything, and a second
+run, from another session, worktree or target, waits and says so. Two at once
+ran twice the workers the host holds and each took about three times as long.
+The lock spans what one user runs, which on a developer's machine is every
+session that could collide; another user's runs, or one under a different
+`TMPDIR`, are not held by it. The operating system drops the lock with the
+process that held it, so there is nothing stale to clear. A run that waited
+says how long once the lock comes free, since no time it prints after that
+includes the wait.
+
+**The lock is the user's own, and the wait is bounded.** In a shared `/tmp`
+another user could take a fixed name first, stalling every run, or put a link
+there for the open to create a file where they choose. So the directory is
+made 0700 and refused when it is a link, another user's or open to others; the
+file is opened without following a link and refused unless it is a regular file
+of the user's; and a run that has waited an hour refuses with exit 2 rather
+than waiting on. Windows keeps a temp directory per user, so there the
+directory is only made.
 
 **`--selective` runs what the change reaches, and CI, where it runs the whole
 suite, runs the rest.** The

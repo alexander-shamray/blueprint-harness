@@ -9,7 +9,9 @@ import importlib.util
 import io
 import json
 import random
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -655,12 +657,93 @@ class OneRunAtATime(unittest.TestCase):
 
     def test_the_lock_lives_in_the_temp_directory_under_the_users_name(self):
         # Not the checkout: two worktrees are two checkouts and one host. And
-        # the user's own file, because opening another user's in a shared
-        # `/tmp` would fail rather than wait.
-        self.assertEqual(Path(tempfile.gettempdir()), SHARD.LOCK.parent)
+        # a directory of the user's own, which another user cannot hold first.
+        self.assertEqual(Path(tempfile.gettempdir()), SHARD.LOCK.parent.parent)
         with mock.patch.object(SHARD.getpass, "getuser", return_value="a b/c"):
-            self.assertEqual("blueprint-harness-suite-a_b_c.lock",
-                             SHARD.lock_path().name)
+            found = SHARD.lock_path()
+        self.assertEqual(("blueprint-harness-a_b_c", "suite.lock"), (found.parent.name, found.name))
+
+    def test_the_users_lock_directory_is_made_private(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "mine" / "suite.lock"
+            with mock.patch.object(SHARD, "LOCK", lock), SHARD.host_lock():
+                self.assertTrue(lock.is_file())
+            if hasattr(os, "getuid"):
+                self.assertEqual(0o700, stat.S_IMODE(os.stat(lock.parent).st_mode))
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners and modes")
+    def test_a_lock_directory_open_to_others_or_a_link_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            linked = Path(tmp) / "linked"
+            linked.symlink_to(Path(tmp) / "elsewhere", target_is_directory=True)
+            (Path(tmp) / "elsewhere").mkdir(mode=0o700)
+            for directory in (shared, linked):
+                with self.subTest(directory=directory.name), \
+                        mock.patch.object(SHARD, "LOCK", directory / "suite.lock"):
+                    with self.assertRaisesRegex(SHARD.LockUnavailable, "only you own"):
+                        with SHARD.host_lock():
+                            pass
+                    self.assertFalse((directory / "suite.lock").exists())
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners and modes")
+    def test_a_lock_directory_another_user_owns_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "theirs" / "suite.lock"
+            lock.parent.mkdir(mode=0o700)
+            with mock.patch.object(SHARD, "LOCK", lock), \
+                    mock.patch.object(SHARD.os, "getuid", return_value=os.getuid() + 1):
+                with self.assertRaisesRegex(SHARD.LockUnavailable, "only you own"):
+                    with SHARD.host_lock():
+                        pass
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "an open that can refuse a link")
+    def test_a_lock_file_that_is_a_link_is_never_followed(self):
+        # Followed, the open would create the file the link names, wherever another user pointed it.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "chosen"
+            path = Path(tmp) / "lock"
+            path.symlink_to(target)
+            with self.assertRaises(SHARD.LockUnavailable):
+                with SHARD.host_lock(path):
+                    pass
+            self.assertFalse(target.exists())
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owners")
+    def test_a_lock_file_another_user_owns_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(SHARD.os, "getuid", return_value=os.getuid() + 1):
+                with self.assertRaisesRegex(SHARD.LockUnavailable, "not a file of yours"):
+                    with SHARD.host_lock(Path(tmp) / "lock"):
+                        pass
+
+    def test_a_wait_past_the_bound_refuses_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lock"
+            with open(path, "a+b") as first:
+                self.assertTrue(SHARD.try_lock(first))
+                try:
+                    began = time.monotonic()
+                    with mock.patch("builtins.print"), \
+                            self.assertRaisesRegex(SHARD.LockUnavailable, "still holds"):
+                        with SHARD.host_lock(path, poll=0.05, bound=0.3):
+                            pass
+                    self.assertGreaterEqual(time.monotonic() - began, 0.3)
+                finally:
+                    SHARD.unlock(first)
+
+    def test_main_refuses_a_lock_it_cannot_take_with_exit_2(self):
+        def refused(*_args, **_kwargs):
+            raise SHARD.LockUnavailable("another run still holds x after 3600s")
+
+        with mock.patch.object(SHARD, "host_lock", refused), \
+                mock.patch.object(SHARD, "discover_and_run") as ran, \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(2, SHARD.main(["shard-harness-suite.py"]))
+        ran.assert_not_called()
+        self.assertIn("still holds", said.getvalue())
 
     def test_a_lock_that_cannot_be_opened_refuses_the_run(self):
         # A run that cannot take the lock cannot know it is alone; carrying on
