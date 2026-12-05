@@ -111,18 +111,19 @@ def _shell_script(run, index):
     position = 1
     while position < len(run):
         word = run[position]
-        if word == "--":
+        # A lone `-` ends the options as `--` does.
+        if word in ("-", "--"):
             position += 1
             break
         if word in SHELL_VALUE_FLAGS:
             position += 2
         elif word.startswith("--"):
             position += 1
-        elif word[:1] in "-+" and len(word) > 1:
+        elif word[:1] in "-+":
             if "c" in word[1:]:
                 return ""
-            # `-o` and `-O`, alone or ending a cluster, take the next word as their value.
-            position += 2 if word[-1] in "oO" else 1
+            # Each `o` and `O` in a cluster takes the next unused word as its value, as bash parses them.
+            position += 1 + sum(letter in "oO" for letter in word[1:])
         else:
             break
     return run[position].replace("\\", "/") if position < len(run) else ""
