@@ -209,12 +209,16 @@ as a run of its own, and `start` beside one opens a new run.
 While a `/dispatch` run is open in the checkout, the night still merges,
 asks and reruns, repairs nothing, and names each red cause in its report
 with the run that was open. The dispatcher is the task list's only
-writer, and repair is the only part of a night that writes it or spends
-usage; so the night reads no issue, files none and resumes no earlier
-repair either. Where it cannot tell whether a run is open, it repairs
-nothing for the same reason. It asks again before each launch, since a
-run can open after the night began; a repair already running then is
-still read and ended, as its row is the night's. A merge that moves
+writer but for one exception, and repair is the only part of a night
+that writes it or spends usage; so the night reads no issue, files none
+and resumes no earlier repair either. Where it cannot tell whether a run
+is open, it repairs nothing for the same reason. It asks again before
+each launch, since a run can open after the night began. A repair
+already running then is the exception: it is still read and ended, as
+its row is the night's, so its `tasks done` or `back` writes the list
+beside the dispatcher. Each `tasks` action re-reads the file as it
+writes, so neither undoes the other's earlier writes; only two actions
+in the same moment can race. A merge that moves
 `main` under dispatch's executors is what the owner's hand merges did,
 and an executor whose branch the merge leaves conflicting rebases at
 `/ship` step 6.
