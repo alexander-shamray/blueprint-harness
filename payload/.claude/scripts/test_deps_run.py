@@ -699,6 +699,16 @@ class TheNight(InRoot):
                          (last["action"], last["outcome"]))
         self.assertEqual("Needs a human", deps.section_of([last]))
 
+    def test_a_head_dependabot_never_rebases_stops_holding_the_night(self):
+        tools = FakeTools([stale()])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
+        self.assertEqual([300] * (deps.ASKED_PASSES + 1), self.slept)
+        last = self.state()["deps"]["events"][-1]
+        self.assertEqual(("report", f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes"),
+                         (last["action"], last["outcome"]))
+        self.assertEqual("Needs a human", deps.section_of([last]))
+
     def test_a_head_whose_mergeability_is_unknown_is_not_counted_as_bare(self):
         tools = FakeTools([pr(7, checks=(), state="UNKNOWN")])
         self.assertEqual("the cutoff", self.loop(tools, NOW + timedelta(minutes=32)))

@@ -94,11 +94,20 @@ the machine, to the cutoff.
 
 A stale pull request, conflicting or behind where the ruleset wants it
 current, is brought up to date by the comment `@dependabot rebase`, posted
-once per head by `gh-pr-dependabot-rebase.sh`, whose body no caller can
-change. A push would do it sooner and cost more: a commit by anyone else
-ends the commit gate's stand-down, and then every commit in the range owes
-the trailer and the form, Dependabot's included
+once per head each night by `gh-pr-dependabot-rebase.sh`, whose body no
+caller can change. A push would do it sooner and cost more: a commit by
+anyone else ends the commit gate's stand-down, and then every commit in
+the range owes the trailer and the form, Dependabot's included
 (`docs/harness/working-rules.md`, *Pull requests*).
+
+A night that resumes an earlier run keeps the heads it asked about; a
+new night asks once more about a head still stale, since a rebase
+Dependabot did not do one night it may do the next. A head asked about
+waits for its rebase, and after six passes on which it is still the
+listed head it is reported under *Needs a human* and stops counting as
+waiting: a pull request Dependabot cannot rebase, such as one whose
+`dependabot.yml` entry was deleted, would otherwise hold the night, and
+the machine, to the cutoff.
 
 A red head is rerun once, by `gh-pr-dependabot-rerun.sh`, before anything
 else is concluded from it: a flaky check or a runner fault should cost a
@@ -164,7 +173,8 @@ the next pass asks Dependabot to rebase it, and Dependabot closes its own
 when the rebase finds the bump already there. That needs no close helper.
 It asks once a pull request: one red again on the head that rebase gave
 is reported as repaired once and still red, since asking again would
-cycle a rebase and a rerun to the cutoff.
+cycle a rebase and a rerun to the cutoff, and one whose head the rebase
+never moves is reported after six passes, as a stale head is.
 
 **A cause is repaired once.** The key is the cause, not the head, since
 the night's own rebase requests give a pull request a new head most
