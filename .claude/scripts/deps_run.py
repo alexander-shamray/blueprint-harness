@@ -25,6 +25,7 @@ FAILED_STATES = {"failure", "cancelled", "timed_out", "action_required", "startu
 ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait"}
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
+GROUP_TITLE = re.compile(r"bump the \S+ group\b")
 
 
 def failed_checks(pr: dict) -> list[str]:
@@ -45,6 +46,9 @@ def classify_pr(pr: dict, main_checks: dict[str, str], rerun_heads: set[str], as
             return "red-first"
         if main_red or all(main_checks.get(name) in FAILED_STATES for name in failed):
             return "red-main"
+        # Not failed on `main` is green there only once settled: one still running after a merge may yet fail.
+        if any(main_checks.get(name, "success") not in GREEN_STATES | FAILED_STATES for name in failed):
+            return "pending"
         return "red"
     states = [check["state"] for check in pr["checks"]]
     # Anything but a settled word waits, `pending` and a word this table has never seen alike.
@@ -70,9 +74,14 @@ def action_for(state: str, pr: dict, asked_heads: set[str]) -> str:
     return ACTIONS.get(state, "report")
 
 
-def cause_of(title: str) -> str:
-    """A bump's dependency and versions, without its commit prefix and directory: what two pull requests share."""
-    return " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
+def cause_of(title: str, branch: str = "") -> str:
+    """A bump's dependency and versions, without its commit prefix and directory: what two pull requests share.
+
+    A group's title names no version, so its cause also takes the digest ending its branch, which Dependabot changes
+    with the group's update set: next to the name, so only a name of some ninety characters reaches the line cut."""
+    cause = " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
+    group, digest = GROUP_TITLE.match(cause), branch.rsplit("/", 1)[-1].rsplit("-", 1)[-1].lower()
+    return f"{cause[:group.end()]} set {digest}{cause[group.end():]}" if group and digest else cause
 
 
 # A run, the preflight, the power request and the chain.
@@ -86,13 +95,9 @@ PREFLIGHT = ((("gh", "auth", "status"), "gh is not signed in"), (("claude", "--v
 
 def start_night(root, pairs: int, now: datetime) -> str:
     """Open a run of kind `deps` under artifacts/dispatch/, which `/dispatch` never takes for one of its own."""
-    name = runs.new_run(root, pairs, "en", now, False)
-    directory = runs.run_dir(root, name)
-    state = runs.load_state(directory)
-    state["kind"] = "deps"
-    state["deps"] = {"asked": [], "rerun": [], "seen": {}, "events": []}
-    runs.save_state(directory, state)
-    return name
+    # One save: a state without `kind` is one `open_run` would take for /dispatch's, a crash before a second or not.
+    return runs.new_run(root, pairs, "en", now, False, kind="deps",
+                        deps={"asked": [], "rerun": [], "seen": {}, "events": []})
 
 
 def open_deps_run(root) -> str | None:
@@ -192,11 +197,14 @@ CHILD_SECONDS = 30
 REPAIR_TIMEOUT = 600
 # How many passes a head GitHub calls clean may show no check at all before it stops counting as waiting.
 BARE_PASSES = 3
+# How many passes a head Dependabot was asked to rebase may stay the listed one before it stops counting as waiting.
+ASKED_PASSES = 6
 # How long past its end a night waits for an executor: one that hangs must not hold the machine awake for good.
 LINGER_SECONDS = 7200
 OID = re.compile(r"[0-9a-f]{40}")
 ROW_TEXTS = ("title", "headRefName", "mergeable", "mergeStateStatus")
 NOT_YET = "red: this pass repairs nothing"
+UNANSWERED = f"Dependabot has not rebased this head in {ASKED_PASSES} passes"
 ENDED = "the night ended before this write"
 
 
@@ -506,6 +514,8 @@ class _Pass:
                     self.write(pr, state, action, self.tools.rerun, "reran the failed jobs", self.deps["rerun"])
             elif state == "pending" and self.bare(pr):
                 self.record(pr, state, "report", f"no check has started on this head in {BARE_PASSES} passes")
+            elif state == "stale" and self.unanswered(pr):
+                self.record(pr, state, "report", UNANSWERED)
             else:
                 self.record(pr, state, action, self.why(pr, state))
         if reds:
@@ -516,9 +526,18 @@ class _Pass:
         otherwise hold the night, and the machine, to the cutoff."""
         if pr["checks"] or pr["mergeStateStatus"] != "CLEAN":
             return False
-        seen = self.deps.setdefault("bare", {})
+        return self.passes("bare", pr) > BARE_PASSES
+
+    def unanswered(self, pr):
+        """Whether a head Dependabot was asked to rebase is still listed too many passes on: one it never rebases,
+        such as a pull request whose config entry is gone, would otherwise hold the night to the cutoff."""
+        return self.passes("unanswered", pr) > ASKED_PASSES
+
+    def passes(self, key, pr):
+        """One more pass seen for this head under `key`, kept in the night's state so a resumed night counts on."""
+        seen = self.deps.setdefault(key, {})
         seen[pr["headRefOid"]] = seen.get(pr["headRefOid"], 0) + 1
-        return seen[pr["headRefOid"]] > BARE_PASSES
+        return seen[pr["headRefOid"]]
 
     def why(self, pr, state):
         if state == "foreign":
@@ -527,6 +546,8 @@ class _Pass:
             return "red on main too: " + ("; ".join(self.red_lines) or ", ".join(failed_checks(pr)))
         if state == "stale":
             return "waiting for the rebase Dependabot was asked for"
+        if state == "pending" and failed_checks(pr):
+            return "red, and one of its failed checks is not settled on main"
         if state == "pending":
             return "its checks or its mergeability are not settled"
         if state == "green":
@@ -643,7 +664,7 @@ def causes(red: list[dict]) -> dict[str, list[dict]]:
     """The red pull requests by `cause_of`, in plain characters, in the order the list gave them."""
     found = {}
     for pr in red:
-        found.setdefault(_plain(cause_of(pr["title"])), []).append(pr)
+        found.setdefault(_plain(cause_of(pr["title"], pr.get("headRefName") or "")), []).append(pr)
     return found
 
 
@@ -664,7 +685,8 @@ def issue_text(cause: str, prs: list[dict]) -> str:
     rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(_plain(name) for name in failed_checks(pr))}"
             for pr in prs]
     return "\n".join([ISSUE_TITLE.format(cause=cause), "",
-                      "Still red after one rerun of the failed jobs, with the same checks green on `main`:", "",
+                      "Still red after one rerun of the failed jobs, and not every one of them failed on `main`, where "
+                      "some never run:", "",
                       *rows, "", HOW, "",
                       "Found by the `/deps` night, which read each pull request's check rollup.", "", ROUTE, ""])
 
@@ -800,6 +822,8 @@ class Repairs:
                 run_pass.record(pr, "red", "wait", f"repair running: #{issue}")
             elif state != "repaired":
                 run_pass.record(pr, "red", *told.get(state, ("report", why)))
+            elif pr["headRefOid"] in self.notes["asked"] and run_pass.unanswered(pr):
+                run_pass.record(pr, "red", "report", f"{UNANSWERED} since #{issue} repaired its cause")
             elif pr["headRefOid"] in self.notes["asked"]:
                 run_pass.record(pr, "red", "wait", f"{REPAIRED}waiting for the rebase Dependabot was asked for")
             elif pr["number"] in record.setdefault("rebased", []):
