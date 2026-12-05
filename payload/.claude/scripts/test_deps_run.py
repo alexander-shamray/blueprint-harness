@@ -209,6 +209,15 @@ class ANightIsItsOwnKindOfRun(InRoot):
         self.assertEqual(("deps", 2, "en", False), (state["kind"], state["pairs"], state["lang"], state["berserk"]))
         self.assertEqual({"asked": [], "rerun": [], "seen": {}, "events": []}, state["deps"])
 
+    def test_no_save_leaves_a_night_without_its_kind(self):
+        # A state saved without `kind` is one `open_run` takes as /dispatch's, crash or not before the next save.
+        with mock.patch.object(dr, "save_state", wraps=dr.save_state) as save:
+            deps.start_night(self.root, 2, NOW)
+        self.assertTrue(save.call_args_list)
+        for call in save.call_args_list:
+            self.assertEqual(("deps", {"asked": [], "rerun": [], "seen": {}, "events": []}),
+                             (call.args[1].get("kind"), call.args[1].get("deps")))
+
     def test_an_unreported_deps_run_is_found_and_a_reported_one_is_not(self):
         self.assertIsNone(deps.open_deps_run(self.root))
         deps.start_night(self.root, 2, NOW)
