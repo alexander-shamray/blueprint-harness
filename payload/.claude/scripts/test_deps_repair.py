@@ -972,8 +972,9 @@ class BesideDispatchAndResuming(Repairing):
 
 
 class TheSoleWriterClaimNamesTheRepair(unittest.TestCase):
-    """A repair running when /dispatch opens still ends its row, so each claim that the dispatcher writes the task
-    list alone must name that write where it makes the claim."""
+    """A repair running when /dispatch opens still ends its row, so each document that states the dispatcher's
+    sole write as the rule names that write where it states it. A runbook line telling an executor to skip its own
+    write restates the claim for that executor only, and is not read here."""
 
     DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md")
 
