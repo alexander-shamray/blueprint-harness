@@ -1839,7 +1839,7 @@ def _parser():
 
 
 def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
-         red_source=None, issues_source=None, merged_source=None):
+         red_source=None, issues_source=None, merged_source=None, resumes_source=None):
     import dispatch_run
     args = _parser().parse_args(argv)
     if args.command == "tasks" and args.action in ("done", "back") and args.run is None:
@@ -1852,6 +1852,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     red_from = red_source or (lambda: main_red(root))
     issues_from_ = issues_source or (lambda: all_issues(root))
     merged_from = merged_source or (lambda branch: pr_merged(root, branch))
+    resumes_from = resumes_source or (lambda candidates: dispatch_run.resumes(root, candidates))
     try:
         if args.command == "tasks" and args.action == "place":
             _run_less_place(args)
@@ -1883,7 +1884,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             tasks = parse_tasks(text)
             listed = OpenIssues.of(open_from())
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
-            found, holds = dispatch_run.resumes(root, groups(tasks))
+            found, holds = resumes_from(groups(tasks))
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             print("\n".join(board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(),
                                   resumed=lines, restored=dispatch_run.restored(found),

@@ -21,6 +21,8 @@ from review_helpers import BASH
 TODAY = date(2026, 11, 1)
 RUN = "20261101-220000"
 NO_BRANCH = lambda _branch: frozenset()  # noqa: E731
+# `board` without --root scans the working directory's hand-backs, which a pending one in the checkout would answer.
+NO_RESUMES = lambda _candidates: ({}, [])  # noqa: E731
 
 
 class EveryIssue:
@@ -827,7 +829,8 @@ class WriteTests(unittest.TestCase):
             return "a.cs"
         with contextlib.redirect_stdout(io.StringIO()):
             db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01"],
-                    body_source=fetch, open_source=set, branch_source=NO_BRANCH, owned_source=OWNED)
+                    body_source=fetch, open_source=set, branch_source=NO_BRANCH, owned_source=OWNED,
+                    resumes_source=NO_RESUMES)
         events = []
         real_read, real_write = db._read, db._write
         with mock.patch.object(db, "_read", lambda p: events.append(("read", Path(p).name)) or real_read(p)), \
@@ -1994,7 +1997,7 @@ class BoardTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", *extra],
                            body_source=fetch, open_source=lambda: {1440}, branch_source=NO_BRANCH,
-                           owned_source=OWNED)
+                           owned_source=OWNED, resumes_source=NO_RESUMES)
         return code, out.getvalue().splitlines()
 
     def test_board_prints_one_line_per_group(self):
@@ -2020,6 +2023,29 @@ class BoardTests(unittest.TestCase):
         self.assertIn("J1 | wave 2 | not ready: waits until 2026-11-09", lines[-1])
         self.assertEqual(before, self.path.read_bytes(), "a dry run writes nothing")
 
+    def test_a_hand_back_pending_in_the_checkout_leaves_the_board_unchanged(self):
+        # The owner's checkout holds a recorded hand-back whose receipt is not `applied` between nights. The
+        # temporary directory stands in for it as the working directory a board without --root scans.
+        expected = self.run_board([])
+        here = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, here)
+        tree, branch, script = ".claude/worktrees/stray", "fix/stray", "artifacts/handoff/stray.py"
+        record = {"group": "Z1", "issues": [1700], "branch": branch, "head": "a" * 40, "script": script,
+                  "receipt": f"{script}.receipt", "paths": ["docs/x.md"]}
+        (Path(tree) / "artifacts" / "handoff").mkdir(parents=True)
+        (Path(tree) / "artifacts" / "handoff" / "resume.json").write_text(json.dumps(record), encoding="utf-8")
+        (Path(tree) / record["receipt"]).write_text("dry-run\n", encoding="utf-8")
+        dr.save_state(Path("artifacts") / "dispatch" / RUN, {"run": RUN, "pairs": 2, "lang": "en", "groups": {
+            "Z1": {"status": "returned", "worktree": tree, "branch": branch, "issues": [1700]}}})
+        Path(dr.HANDBACKS).write_text(json.dumps({tree: {**record, "run": RUN, "sha256": "0" * 64,
+                                                         "rows": {"Z1": {"before": "none", "marked": "OWNER"}}}}),
+                                      encoding="utf-8")
+        # The real scan sees the stray, so the board below is unchanged because run_board does not ask for it.
+        self.assertEqual([f"resume held {tree}: {script}.receipt's last line is 'dry-run', not applied"],
+                         dr.resumes(".", db.groups(db.parse_tasks(FIXTURE)))[1])
+        self.assertEqual(expected, self.run_board([]))
+
     def test_a_question_added_on_github_after_the_row_was_placed_holds_its_group(self):
         # S3's row says `security, code`; the owner then labels its issue `question`, and no reconcile rewrites the cell.
         def listed(labels):
@@ -2034,7 +2060,7 @@ class BoardTests(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01"],
                                    body_source=lambda n: "", open_source=lambda: listed(labels),
-                                   branch_source=NO_BRANCH, owned_source=OWNED)
+                                   branch_source=NO_BRANCH, owned_source=OWNED, resumes_source=NO_RESUMES)
                 self.assertEqual(0, code)
                 s3 = next(ln for ln in out.getvalue().splitlines() if ln.startswith("S3"))
                 self.assertTrue(s3.startswith(f"S3 | wave 1 | {readiness} | "), s3)
