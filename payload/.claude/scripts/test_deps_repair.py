@@ -138,6 +138,12 @@ class OneIssueACause(Repairing):
         rows = [red(1), red(2, title="Bump y from 1 to 2")]
         self.assertEqual([CAUSE, "bump y from 1 to 2"], list(deps.causes(rows)))
 
+    def test_two_update_sets_of_one_group_are_two_causes(self):
+        rows = [red(1, title="Bump the npm group with 2 updates"), red(2, title="Bump the npm group with 2 updates")]
+        rows[0]["headRefName"], rows[1]["headRefName"] = "dependabot/npm/npm-0a1b2c", "dependabot/npm/npm-3d4e5f"
+        self.assertEqual(["bump the npm group with 2 updates as npm-0a1b2c",
+                          "bump the npm group with 2 updates as npm-3d4e5f"], list(deps.causes(rows)))
+
     def test_a_cause_with_an_open_issue_is_skipped_and_reported(self):
         tools = RepairTools([red()], issues=[issue(31)])
         self.assertEqual((7, "report", "repair already attempted: #31"), facts(self.go(tools))[-1])

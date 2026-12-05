@@ -25,6 +25,7 @@ FAILED_STATES = {"failure", "cancelled", "timed_out", "action_required", "startu
 ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait"}
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
+GROUP_TITLE = re.compile(r"bump the \S+ group\b")
 
 
 def failed_checks(pr: dict) -> list[str]:
@@ -70,9 +71,15 @@ def action_for(state: str, pr: dict, asked_heads: set[str]) -> str:
     return ACTIONS.get(state, "report")
 
 
-def cause_of(title: str) -> str:
-    """A bump's dependency and versions, without its commit prefix and directory: what two pull requests share."""
-    return " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
+def cause_of(title: str, branch: str = "") -> str:
+    """A bump's dependency and versions, without its commit prefix and directory: what two pull requests share.
+
+    A group's title names no dependency and no version, so its cause also takes its branch's last segment, whose
+    digest Dependabot changes with the group's update set.
+    """
+    cause = " ".join(DIRECTORY.sub("", PREFIX.sub("", title.strip())).lower().split())
+    tail = branch.rsplit("/", 1)[-1].lower()
+    return f"{cause} as {tail}" if GROUP_TITLE.match(cause) and tail else cause
 
 
 # A run, the preflight, the power request and the chain.
@@ -643,7 +650,7 @@ def causes(red: list[dict]) -> dict[str, list[dict]]:
     """The red pull requests by `cause_of`, in plain characters, in the order the list gave them."""
     found = {}
     for pr in red:
-        found.setdefault(_plain(cause_of(pr["title"])), []).append(pr)
+        found.setdefault(_plain(cause_of(pr["title"], pr.get("headRefName") or "")), []).append(pr)
     return found
 
 
