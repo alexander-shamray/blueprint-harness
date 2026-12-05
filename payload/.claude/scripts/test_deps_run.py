@@ -511,7 +511,8 @@ class OnePass(unittest.TestCase):
     def test_a_held_pull_request_is_reported_and_never_written_to(self):
         # Green, red, red after its rerun and stale alike: each would otherwise merge, rerun, repair or rebase.
         rows = [pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
-                red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10)]
+                red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10),
+                red(11, oid=OTHER, title="Bump MassTransit.Abstractions from 8 to 9")]
         rows[2]["title"] = "Bump the nuget group with 3 updates"
         tools = FakeTools(rows, hold=("MassTransit*", "nuget"))
         repaired = []
@@ -525,7 +526,9 @@ class OnePass(unittest.TestCase):
         self.assertEqual([(7, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
                           (8, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
                           (9, "report", "held: nuget is on this repository's deps_hold, so a person lands it"),
-                          (10, "merge", "merged")], sorted(facts(events)))
+                          (10, "merge", "merged"),
+                          (11, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it")],
+                         sorted(facts(events)))
 
     def test_a_held_pull_request_is_held_in_a_dry_run_too(self):
         self.go(FakeTools([pr(7, title="Bump left-pad from 1 to 2")], hold=("left-pad",)), dry=True)
