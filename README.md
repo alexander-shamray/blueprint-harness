@@ -30,8 +30,9 @@ tool renders them into each target through an ordinary pull request.
   went to the payload and which stayed in backend, with the reason for each.
 - `.github/workflows/ci.yml` — the `sync-tool` job; and `payload-suites`,
   which applies the payload to a worktree of the commit and runs the
-  payload's suites there. Both are required on `main` (*Changes*). Each of
-  its three legs runs the whole `.claude/scripts` suite; the gates run on
+  payload's suites there. Both are required on `main` (*Changes*). Every host
+  runs the whole `.claude/scripts` suite, Ubuntu and macOS in one leg each
+  and Windows across three `--slice` legs; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check; `harness_sync/legs.py` owns what
@@ -307,8 +308,9 @@ it before its first sync.
 
 `main` takes changes only through pull requests: deletion, force pushes and
 direct pushes are refused, and nobody bypasses it. Eight checks must pass:
-`sync-tool` and `payload-suites` on its three runners (`ubuntu-latest`,
-`windows-latest`, `macos-latest`) from `ci.yml`, and `commit-gate`,
+`sync-tool` and `payload-suites` on its three hosts (`ubuntu-latest`,
+`windows-latest`, `macos-latest`) from `ci.yml`, the Windows one reported
+over its slices by `payload-windows`, and `commit-gate`,
 `closure-gate` and `harness-drift` from the workflows the root renders, and
 `rulesets` from `rulesets.yml`.
 
