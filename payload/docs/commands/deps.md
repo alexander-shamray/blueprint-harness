@@ -120,8 +120,8 @@ pull requests that bump one dependency to one version are one cause:
 `cause_of` reduces a title to that, without its commit prefix or its
 directory, so eight directories of one digest bump are one repair and
 not eight. A group's title names no dependency and no version, only its
-count of updates, so its cause also takes its branch's last segment,
-whose digest Dependabot changes with the group's update set: a later red
+count of updates, so its cause also takes the digest ending its branch,
+which Dependabot changes with the group's update set: a later red
 set of the same size is a new cause, not one repaired already.
 
 The repair is an issue a cause and a `/ship --dispatched` executor an
