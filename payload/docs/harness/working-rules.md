@@ -134,7 +134,9 @@ produces (`docs/harness-local.md` *Review examples*):
    contract `docs/harness-local.md` *Documents* names says — a file
    outside the class's own trees by a narrower diff or a different class,
    any other by the contract's own route — never by a row widened
-   silently. Where the
+   silently. Both rows are final once the pull request is open, so a
+   fix that needs a file outside them is filed, not made
+   (`.claude/commands/pr.md`, *The class and the touch set*). Where the
    target has no contract, or its locality check prints nothing or cannot
    run, say so and skip; never infer a class.
 
