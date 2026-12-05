@@ -74,6 +74,8 @@
     "alexander-shamray/blueprint-admin": [
       "host (ubuntu-latest)",
       "host (windows-latest)",
+      "pin-gate (ubuntu-latest)",
+      "pin-gate (windows-latest)",
       "drift",
       "web",
       "smoke",
