@@ -677,8 +677,8 @@ def issue_text(cause: str, prs: list[dict]) -> str:
     rows = [f"- #{pr['number']} at {pr['headRefOid']}: {', '.join(_plain(name) for name in failed_checks(pr))}"
             for pr in prs]
     return "\n".join([ISSUE_TITLE.format(cause=cause), "",
-                      "Still red after one rerun of the failed jobs, and none of them failed on `main`, where some may "
-                      "never run:", "",
+                      "Still red after one rerun of the failed jobs, and not every one of them failed on `main`, where "
+                      "some never run:", "",
                       *rows, "", HOW, "",
                       "Found by the `/deps` night, which read each pull request's check rollup.", "", ROUTE, ""])
 
