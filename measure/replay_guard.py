@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 
-# Run as the script the usage names, `measure/` is on the path and its parent is not.
+# Run as `py -3.12 measure/replay_guard.py`, `measure/` is on the path and its parent is not.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from measure.stops import _lines, _parts, _transcripts, require_project  # noqa: E402

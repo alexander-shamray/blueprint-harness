@@ -451,7 +451,7 @@ class CbxWrapper(unittest.TestCase):
             self.uncommented(CBX_PS1), re.S)
         self.assertIsNotNone(ps)
         ps_set = frozenset(re.findall(r'"([^"]+)"', ps.group(1)))
-        skill =(SCRIPTS.parent / "skills" / "codebase-index" / "SKILL.md"
+        skill = (SCRIPTS.parent / "skills" / "codebase-index" / "SKILL.md"
                  ).read_text(encoding="utf-8")
         grants = frozenset(re.findall(
             r"Bash\(bash \.claude/skills/codebase-index/scripts/cbx "
