@@ -186,6 +186,19 @@ class Replay(unittest.TestCase):
                 self.assertIn("CLAUDE_PROJECT_DIR", lines[0]["unjudged"])
                 self.assertEqual(lines[-2:], [{"unjudged": 1}, {"commands": 2, "refused": 1}])
 
+    def test_the_callers_session_variables_reach_no_guard(self):
+        # Run from a `/dispatch` executor, the replay judged every recorded write under a main checkout's
+        # `artifacts/dispatch/` as that executor's: 2026-12-06's first replay for #843 counted 116 such refusals.
+        self.guard.write_text(
+            "import os, sys\n"
+            "sys.exit(2 if {'HARNESS_DISPATCHED', 'CLAUDE_PROJECT_DIR'} & set(os.environ) else 0)\n",
+            encoding="utf-8")
+        self.transcript("s1", bash("git status"))
+        with unittest.mock.patch.dict(os.environ, {"HARNESS_DISPATCHED": "1", "CLAUDE_PROJECT_DIR": HERE}):
+            code, lines = self.replay()
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, [{"commands": 1, "refused": 0}])
+
     def test_a_repeated_command_is_judged_once_and_every_use_counted(self):
         self.guard.write_text(
             'import pathlib, sys\n'

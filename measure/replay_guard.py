@@ -27,6 +27,7 @@ _CRASHED_DENY = "crashed the guard"
 _UNJUDGED_STDERR = ("Traceback (most recent call last)", "not judging")
 _CLIMB = re.compile(r"(?<![\w.])\.\.(?![\w.])")
 _PROJECT_DIR = "CLAUDE_PROJECT_DIR"
+_SESSION_VARIABLES = frozenset({_PROJECT_DIR, "HARNESS_DISPATCHED"})
 _WORKTREE = re.compile(r"(?i)^(.+?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.*))?$")
 
 
@@ -109,8 +110,8 @@ def read_verdict(returncode, stdout, stderr):
 
 
 def run_guard(guard, command, cwd, session):
-    # The caller's CLAUDE_PROJECT_DIR is this run's, not the recorded session's.
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    # The caller's CLAUDE_PROJECT_DIR and HARNESS_DISPATCHED are this run's, not the recorded session's.
+    env = {k: v for k, v in os.environ.items() if k not in _SESSION_VARIABLES}
     try:
         done = subprocess.run(
             [sys.executable, str(guard)],
