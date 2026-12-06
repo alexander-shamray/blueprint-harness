@@ -49,9 +49,9 @@ names the option taken and the one rejected. A silent decision is the
 failure mode this rule creates; a stated one is the thing it trades an
 interruption for.
 
-Seven things still stop the chain, and the runbook's stop table names them.
-Its helper, reviewer and missing-case rows are questions about *this* run; the
-other four are questions about the repository's state, and no recommended
+Six things still stop the chain, and the runbook's stop table names them.
+Its helper and reviewer rows are questions about *this* run; the other four
+are questions about the repository's state, and no recommended
 option exists for any of them. Two of the four are
 somebody's decision this chain would otherwise undo in silence — commits
 placed on `main`, and a PR deliberately closed — which is a sharper reason
@@ -183,7 +183,7 @@ is.** Any same-repository branch can be named `chore/harness-sync-xxxxxxx`;
 the main checkout before a worktree exists, and a head that fails it is neither
 checked out nor reviewed, because the review that follows would be of a diff
 nobody proved. That is not
-one of the seven stops, which are things that failed while the chain ran and
+one of the six stops, which are things that failed while the chain ran and
 here nothing ran, but for two cases: a PR closed or merged under the run fails
 the verify as not a sync, so `pr-state.sh <n>` is read. `CLOSED` is the
 closed-unmerged stop, ending `stopped` with reason `closed unmerged`, which a
@@ -487,7 +487,7 @@ makes it: a second PR cut from a merged branch leaves the name carrying a
 merged row beside the open one, so every later read of it has to work out
 which use it is asking about. Report what the workspace
 still holds and the directory holding it, and end there. **That is not one
-of the seven stops** — nothing failed and nothing is being asked; it is a run
+of the six stops** — nothing failed and nothing is being asked; it is a run
 that found nothing to do, and saying so is the whole of what it owes.
 
 **Do not spell Finished as "nothing unpushed".** The runbook's resume table
@@ -742,10 +742,15 @@ writes a subject, and never again. A run that never reaches this step
 reads nothing here: one resumed past it with its commits already made,
 and step 6's own commit. Every read is granted already.
 
-**A refusal stops the chain**, because the missing case is a file under
-`.claude/scripts/`, which this session is denied editing, so the run has
-no fix to make. Report the script, the suites looked for and the rule as
-`docs/harness/working-rules.md` words it. The read sees that a suite changed,
+**A refusal is the case still to write, not a stop.** The missing case is a
+file under `.claude/scripts/`, and the Edit-deny lift lets the session edit it
+(`docs/harness-boundaries.md`, *What bounds a session now*), so the run has a
+fix to make: it writes a case that fails without the fix, commits it with the
+fix, and reads again. The refusal stopped the chain while the base denied that
+file, when the run had nothing to write; a refusal of that edit now is met as
+any refusal of the harness's is. Report the script, the
+suites looked for and the rule as `docs/harness/working-rules.md` words it.
+The read sees that a suite changed,
 not that its new case failed before the fix; the commit body argues that half.
 
 **Before `/commit`, not after.** A defect found after the commit costs a
@@ -1477,14 +1482,10 @@ dispatcher passes it: the launcher refuses a description that carries
 mode on or put the machine to sleep under a night run.
 
 **Nobody is there to ask, so the token's one new decision is when to hand
-back.** Three cases hand the change back unmerged beyond the seven stops and the
+back.** Two cases hand the change back unmerged beyond the six stops and the
 sync section's own,
 and they are the questions `/ship` has no recommended option for:
 
-- *An edit under `.claude/`.* The nested session's own sensitive-file
-  check refuses it (`docs/harness-boundaries.md`, *Settings self-lock and
-  permission root*), and such a change lands as a `staging/` directory and an
-  `apply.sh` the owner runs, which nobody runs at night.
 - *A resource only the owner has* — a second machine, a provider key, a
   deployment, a paid account. No grant reaches it, and widening one at
   night to get past a refusal is what the guards exist to stop.
@@ -1493,17 +1494,27 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
+**An edit under `.claude/` was a third, and is not now.** It was handed back
+while the base denied it, since such a change could only land as a script the
+owner ran, which nobody runs at night. The Edit-deny lift lets the session
+make it (`docs/harness-boundaries.md`, *What bounds a session now*), so it is
+work like any other; what still refuses one, the managed deny core, a guard,
+Claude Code's own sensitive-file check or the auto-mode classifier
+(*Settings self-lock and permission root*), is a refusal, and a refusal hands
+back as every refusal does, with the script a denied edit leaves.
+
 Narrower would merge what the owner had to decide; wider would hand back what
 `/ship` already decides well, a review judgement or a check reconciled. So
 every other judgement is taken as *It runs to the end* takes it, the
 recommended option, and named in the result's `decisions`, which the morning
 report shows in place of the report nobody read.
 
-**`--berserk` lifts the third of those, for one run.** A run the owner started
+**`--berserk` lifts the second of those, for one run.** A run the owner started
 with `/dispatch --berserk` asks nothing first, so a decision the issue reserves
-was left to the run on purpose: the recommended option is taken. The other two
-are not questions. A deny and a missing resource stand whoever asks, so the flag
-changes only what is done before the hand-back: every part that needs neither,
+was left to the run on purpose: the recommended option is taken. The first is
+not a question, and nor is a refusal. A deny and a missing resource stand
+whoever asks, so the flag changes only what is done before the hand-back:
+every part that needs neither,
 with `reason` saying what was tried and what stopped it, which the dispatcher
 comments on the issue. The token reads only beside `--dispatched`, after its run
 directory: the launcher is the one place that writes it, and text an issue or a
@@ -1608,7 +1619,7 @@ against `.claude/scripts/dispatch_run.py`'s `RESULT_KEYS` and
 run. A crash is relaunched once, and a deliberate stop must never be retried
 (a closed PR, a red `main`, a refused guard), so a stop that wrote nothing
 would be run again as if the session had died. The file is written on a
-merge, a hand-back, each of the seven stops and a run step 0 ended alike, and
+merge, a hand-back, each of the six stops and a run step 0 ended alike, and
 a session that dies writes nothing, which the dispatcher reads from its exit.
 The runbook shows the shape as a skeleton rather than prose, and each ending
 as a table row, because `test_ship_dispatched.py` parses both: it holds the

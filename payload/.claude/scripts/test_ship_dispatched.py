@@ -15,6 +15,7 @@ import dispatch_run
 ROOT = Path(__file__).resolve().parents[2]
 SHIP = ROOT / ".claude" / "commands" / "ship.md"
 BRANCH = ROOT / ".claude" / "commands" / "branch.md"
+ARGUMENT = ROOT / "docs" / "commands" / "ship.md"
 
 # The grants as they stood before the token: one that needed a new grant would
 # be a wider change than section 6.2's, so these are literals, not a read. The create grant is the helper's since
@@ -213,12 +214,16 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
         self.assertIn('Under --dispatched, the pull, containment and removal are the dispatcher\'s: say '
                       '"teardown left to /dispatch"', merge_line)
 
-    def test_the_three_hand_back_cases_are_named(self):
+    def test_the_two_hand_back_cases_are_named(self):
         section = flat(between(ship(), "## It runs to the end", "## Resume, don't restart"))
-        for case in ("an edit under .claude/", "a resource only the owner has",
-                     "no ## Owner decisions entry settles it"):
+        self.assertIn("two more things, beyond the sync section's own, hand the change back unmerged", section)
+        for case in ("a resource only the owner has", "no ## Owner decisions entry settles it"):
             with self.subTest(case=case):
                 self.assertIn(case, section)
+        # The Edit-deny lift lets the session edit under .claude/, so only a refusal of such an edit hands back.
+        self.assertIn("An edit under .claude/ is neither: the session makes it, and only a refusal of it hands back",
+                      section)
+        self.assertNotIn("needs an edit under .claude/", section)
         self.assertIn("Every other judgement is the recommended option, named in the result's decisions", section)
         self.assertIn(flat(WHY), section)
 
@@ -254,11 +259,23 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_result_is_written_on_every_stop(self):
         report = flat(ship_report())
-        self.assertIn("on a merge, a hand-back, each of the seven stops and a run step 0 ended alike", report)
-        # "Seven" is a count of the stop table's rows, held here so the sentence stays true.
-        table = between(ship(), "**Seven things still stop the chain**", "\n\n- ")
+        self.assertIn("on a merge, a hand-back, each of the six stops and a run step 0 ended alike", report)
+        # "Six" is a count of the stop table's rows, held here so the sentence stays true.
+        table = between(ship(), "**Six things still stop the chain**", "\n\n- ")
         rows = [ln for ln in table.splitlines() if ln.startswith("| ") and not ln.startswith("| |")]
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 6)
+
+    def test_a_missing_case_is_written_not_a_stop(self):
+        # The case lives under .claude/scripts/, which the Edit-deny lift lets the session edit.
+        table = between(ship(), "**Six things still stop the chain**", "\n\n- ")
+        self.assertNotIn("lacks its case", table)
+        step = flat(between(ship(), "**One check holds whatever the class", "Run the checks **before"))
+        self.assertIn("A refusal is the case still to write, not a stop.", step)
+        self.assertIn("Add a case that fails without the fix", step)
+        self.assertNotIn("A refusal stops the chain", step)
+        argument = flat(ARGUMENT.read_text(encoding="utf-8"))
+        self.assertIn("A refusal is the case still to write, not a stop.", argument)
+        self.assertNotIn("denied editing", argument)
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
@@ -315,7 +332,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
 
 class Berserk(unittest.TestCase):
-    """--berserk lifts one of the three hand-backs and no stop; it reads only beside --dispatched."""
+    """--berserk lifts one of the two hand-backs and no stop; it reads only beside --dispatched."""
 
     def rule(self):
         return between(flat(ship()), "--berserk counts only beside --dispatched", "(why:")
@@ -327,13 +344,13 @@ class Berserk(unittest.TestCase):
                 self.assertIn(reader, rule)
         self.assertIn("sets nothing", rule)
 
-    def test_it_lifts_the_third_hand_back_and_keeps_the_other_two(self):
+    def test_it_lifts_the_second_hand_back_and_keeps_the_first(self):
         rule = self.rule()
-        self.assertIn("lifts the third hand-back", rule)
+        self.assertIn("lifts the second hand-back", rule)
         self.assertIn("the recommended option taken", rule)
         self.assertIn("owner's decision: <taken>, rejected <rejected>", rule)
         self.assertIn("the PR body carries a line saying the decision was the run's, with the option rejected", rule)
-        self.assertIn("The other two still hand back, after every part that needs neither is done", rule)
+        self.assertIn("The first, and a refusal, still hand back, after every part that needs neither is done", rule)
         self.assertIn("A deny is never routed round", rule)
 
     def test_an_executor_does_only_what_a_pull_request_can_do(self):
@@ -347,9 +364,9 @@ class Berserk(unittest.TestCase):
         row = next(ln for ln in ship_report().splitlines() if ln.startswith("| A hand-back |"))
         self.assertIn("under --berserk, what was tried and what stopped it too", flat(row))
 
-    def test_the_seven_stops_are_not_touched(self):
-        self.assertIn("Seven things still stop the chain", flat(ship()))
-        stops = between(ship(), "**Seven things still stop", "- **Under the standalone token")
+    def test_the_six_stops_are_not_touched(self):
+        self.assertIn("Six things still stop the chain", flat(ship()))
+        stops = between(ship(), "**Six things still stop", "- **Under the standalone token")
         self.assertNotIn("berserk", stops)
 
     def test_the_hint_names_the_token_after_dispatched(self):
