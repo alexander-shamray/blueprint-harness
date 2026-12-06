@@ -643,7 +643,7 @@ def write_resume_record(tree, group, script, issues, paths):
     if built:
         line = text.count("\n", 0, built.start()) + 1
         raise Refusal(f"{script} builds a receipt name in code, line {line}: "
-                      f"{one_line(text.splitlines()[line - 1].strip(), 80)!r}; spell out {receipt} instead")
+                      f"{one_line(text.split(chr(10))[line - 1].strip(), 80)!r}; spell out {receipt} instead")
     changed = _changed_paths(tree)
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
