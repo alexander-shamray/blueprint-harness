@@ -4068,8 +4068,9 @@ def output_offence(words, cwd, command):
     for index in range(position, len(words)):
         word, literal = words[index], literals[index]
         option = literal if literal is not None else word
-        if short and option.startswith("-o"):
-            option = "--output=" + option[2:] if len(option) > 2 else "--output"
+        if short and short_flag(option, literals[position], "o") == "o":
+            rest = option[option.index("o") + 1:]
+            option = "--output=" + rest if rest else "--output"
         name, joined, value = option.partition("=")
         if len(name) < 4 or not "--output-directory".startswith(name):
             continue
