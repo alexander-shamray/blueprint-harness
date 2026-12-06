@@ -5,6 +5,8 @@ covers both halves; the task list's half is imported from it. Only the dispatche
 """
 
 import argparse
+import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -26,6 +28,12 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
                             parse_tasks, path_which, pick, released, row_branch, runnable, strangers)
 from sync_pr import SYNC_HEAD
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+    import fcntl
 
 RUN_NAME = re.compile(r"\d{8}-\d{6}")
 LANG = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?")
@@ -85,52 +93,137 @@ def reused(state, gid, keys=None):
     return None
 
 
+# state.json has more than one writer at once: a night's own loop, and the board commands and `run` and `wait`
+# children it starts. Each load-modify-save holds this file's lock, so no writer's update lands on a copy read before
+# another's and erases it. A holder reads GitHub at most, so the wait is bounded well past any one of those.
+STATE_LOCK = "state.lock"
+STATE_LOCK_SECONDS = 120
+STATE_LOCK_PAUSE = 0.05
+_STATE_HELD = {}
+
+
+def _try_lock(fd):
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fd):
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def state_lock(directory):
+    """Hold the run's state.json for one load-modify-save, against every other process that writes it.
+
+    Reentrant within a process, so a locked step may call another. A run directory not made yet holds no state to
+    lose, and `load_state` gives the refusal a missing run deserves. The operating system drops the lock with the
+    process, so a writer that dies holding it leaves nothing for the next to clear."""
+    key = os.path.normcase(os.path.abspath(directory))
+    if key in _STATE_HELD:
+        _STATE_HELD[key] += 1
+        try:
+            yield
+        finally:
+            _STATE_HELD[key] -= 1
+        return
+    if not os.path.isdir(directory):
+        yield
+        return
+    path = Path(directory) / STATE_LOCK
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    except OSError as error:
+        raise Refusal(f"could not open {path}: {error}") from None
+    try:
+        deadline = time.monotonic() + STATE_LOCK_SECONDS
+        while True:
+            try:
+                _try_lock(fd)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise Refusal(f"{path} was held by another writer of state.json for {STATE_LOCK_SECONDS} s; "
+                                  "nothing was written") from None
+                time.sleep(STATE_LOCK_PAUSE)
+        _STATE_HELD[key] = 1
+        try:
+            yield
+        finally:
+            del _STATE_HELD[key]
+            with contextlib.suppress(OSError):
+                # Closing the handle below releases it as well.
+                _unlock(fd)
+    finally:
+        os.close(fd)
+
+
+def _holding_state(step):
+    """`step(root, run, ...)` run whole under its run's state lock: it reads state.json, decides, and writes it."""
+    @functools.wraps(step)
+    def held(root, run, *args, **kwargs):
+        with state_lock(run_dir(root, run)):
+            return step(root, run, *args, **kwargs)
+    return held
+
+
 def _record_move(directory, gid, moved):
     """Record a move before the list is written, and return how to undo the record if that write is refused."""
     path = Path(directory) / "state.json"
-    state = load_state(directory)
-    reason = reused(state, gid, moved["keys"])
-    if reason is not None:
-        raise Refusal(reason)
-    before = _read(path)
-    # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
-    # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
-    old = state.get("groups", {}).get(gid)
-    if isinstance(old, dict) and old.get("status") == "returned":
-        sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
-        if isinstance(sent, dict):
-            moved = {**moved, "sent_back": sent}
-    state.setdefault("groups", {})[gid] = moved
-    save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        reason = reused(state, gid, moved["keys"])
+        if reason is not None:
+            raise Refusal(reason)
+        before = _read(path)
+        # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
+        # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
+        old = state.get("groups", {}).get(gid)
+        if isinstance(old, dict) and old.get("status") == "returned":
+            sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
+            if isinstance(sent, dict):
+                moved = {**moved, "sent_back": sent}
+        state.setdefault("groups", {})[gid] = moved
+        save_state(directory, state)
 
     def undo():
         # A failure is the caller's to report beside the list's, never swallowed here.
-        _write(path, before)
+        with state_lock(directory):
+            _write(path, before)
     return undo
 
 
 def _close(directory, gid, status):
-    state = load_state(directory)
-    entry = state.get("groups", {}).get(gid)
-    if entry is not None:
-        # The report names how a group ended, which `done` and `back` would otherwise overwrite.
-        entry.update(closed_from=entry.get("status"), status=status)
-        save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = state.get("groups", {}).get(gid)
+        if entry is not None:
+            # The report names how a group ended, which `done` and `back` would otherwise overwrite.
+            entry.update(closed_from=entry.get("status"), status=status)
+            save_state(directory, state)
 
 
 def _note_placed(directory, issue):
-    state = load_state(directory)
-    placed = state.setdefault("placed", [])
-    if issue not in placed:
-        placed.append(issue)
-        save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        placed = state.setdefault("placed", [])
+        if issue not in placed:
+            placed.append(issue)
+            save_state(directory, state)
 
 
 def _note_released(directory, lifted):
     if lifted:
-        state = load_state(directory)
-        state.setdefault("released", {}).update(lifted)
-        save_state(directory, state)
+        with state_lock(directory):
+            state = load_state(directory)
+            state.setdefault("released", {}).update(lifted)
+            save_state(directory, state)
 
 
 def berserk(state):
@@ -778,6 +871,7 @@ def answers_red(group, red):
     return len(found) == 1 and found[0] is not None and _own_issues(group) == {int(found[0].group(1))}
 
 
+@_holding_state
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -886,6 +980,7 @@ def _sync_may_launch(directory, entries, gid, red_source):
         raise Refusal(f"{'; '.join(red)}; a sync waits for a green main")
 
 
+@_holding_state
 def sync_launch(root, run, pr, branch, worktree, oid, red_source):
     """Record a proved sync as its group, first and alone: it holds no task-list row, so no list is read or written."""
     directory = run_dir(root, run)
@@ -1689,6 +1784,7 @@ def _merged_unreported(root, gid, entry, worktree, issues):
                   {"worktree": worktree, "removed": False}, (NO_RESULT_MERGED,))
 
 
+@_holding_state
 def absorb(root, run, gid, run_refused=None):
     """Copy, validate and classify one executor's result and session, record them, and say what happened.
 
@@ -1832,6 +1928,7 @@ def _merge_problem(root, pr, oid, branch):
     return None
 
 
+@_holding_state
 def verify(root, run, gid):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -1893,6 +1990,7 @@ def sync_drop(root):
         yield "no sync branch"
 
 
+@_holding_state
 def sync_close(root, run, gid):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -2004,19 +2102,20 @@ def take_reading(directory, source):
         reading = read_weekly(source)
     except ReadingFailed as error:
         failure = str(error)
-    state = load_state(directory)
-    usage = state.setdefault("usage", {})
-    stamp = now().isoformat()
-    if failure is not None:
-        # A count and the latest reason, so a source broken all night does not grow state.json at every wake.
-        earlier = usage.get("failed") if isinstance(usage.get("failed"), dict) else {}
-        count = earlier.get("count") if _count(earlier.get("count")) else 0
-        usage["failed"] = {"count": count + 1, "at": stamp, "why": failure}
-    elif reading is not None:
-        # Only a real reading is a point, so a first wake with no source leaves the start for a later reading.
-        point = {"at": stamp, "percent_left": reading.percent_left, "resets_at": reading.resets_at.isoformat()}
-        usage["end" if "start" in usage else "start"] = point
-    save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        usage = state.setdefault("usage", {})
+        stamp = now().isoformat()
+        if failure is not None:
+            # A count and the latest reason, so a source broken all night does not grow state.json at every wake.
+            earlier = usage.get("failed") if isinstance(usage.get("failed"), dict) else {}
+            count = earlier.get("count") if _count(earlier.get("count")) else 0
+            usage["failed"] = {"count": count + 1, "at": stamp, "why": failure}
+        elif reading is not None:
+            # Only a real reading is a point, so a first wake with no source leaves the start for a later reading.
+            point = {"at": stamp, "percent_left": reading.percent_left, "resets_at": reading.resets_at.isoformat()}
+            usage["end" if "start" in usage else "start"] = point
+        save_state(directory, state)
     return reading, failure
 
 
@@ -2104,6 +2203,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
 
 
+@_holding_state
 def resume(root, run):
     """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own."""
     directory = run_dir(root, run)
