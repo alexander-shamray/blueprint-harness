@@ -260,6 +260,13 @@ class TheRefClasses(Fixture):
             ("git branch --move feature renamed", "branch-move", [self.tip]),
             ("git branch --force other HEAD", "branch-force", [self.base]),
             ("git branch -f other main", "branch-force", [self.base]),
+            ("git branch -C feature other", "branch-copy", [self.base]),
+            ("git branch --copy --force feature other", "branch-copy", [self.base]),
+            ("git branch -c -f feature other", "branch-copy", [self.base]),
+            ("git branch --list --no-list -C feature other", "branch-copy", [self.base]),
+            ("git branch -C other", "branch-copy", [self.base]),
+            # A copy that does not force refuses a target that exists, so it loses nothing.
+            ("git branch -c feature other", "branch-copy", []),
         ):
             with self.subTest(command=command):
                 stdout, stderr = self.fire(command)

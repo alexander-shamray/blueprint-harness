@@ -187,13 +187,22 @@ def subcommand_jobs(guard, words, literals, cwd, command):
             klass = "branch-delete"
         elif "--move" in options or short_letter(options, "mM"):
             klass = "branch-move"
+        elif "--copy" in options or short_letter(options, "cC"):
+            # Only a forced copy overwrites its target; `-c` alone refuses one that exists.
+            if not ("--force" in options or short_letter(options, "Cf")):
+                return []
+            klass = "branch-copy"
         elif "--force" in options or short_letter(options, "f"):
             klass = "branch-force"
         else:
             return []
         names = [literal for _, literal in operands + after]
-        # A forced branch's second operand is its start point, which stays where it is.
-        names = names[:1] if klass == "branch-force" else names
+        # A forced branch's second operand is its start point, which stays where it is; a copy's source stays too,
+        # and its last operand is the target it overwrites.
+        if klass == "branch-force":
+            names = names[:1]
+        elif klass == "branch-copy":
+            names = names[-1:]
         return [("revision", klass, f"refs/heads/{name}") for name in names if name]
     if sub == "push":
         options, operands, after = split_arguments(words, literals, PUSH_VALUED)
