@@ -883,14 +883,15 @@ report, since the person reading it needs the words, not a paraphrase.
 **A fix in a tree a deny covers cannot be made here, and it is filed at
 once.** Outside `--dispatched` nothing else routes it, so the finding would
 stay open to the ceiling, spend rounds carrying itself, and reach step 6 as
-open work nobody could do. The settings deny edits under `.claude/`, so such a
-finding is filed as the ceiling files it, the report says so, and the run
-continues. A fix that needs a file outside the touch set is filed the same
-way, under `--dispatched` too: no helper or grant edits an open pull
-request's body, so its class and touch set rows cannot be widened to admit
-the file, and a fix made anyway is a locality finding of its own. #806 found
-it, from blueprint-admin#902, whose first round asked for a `README.md` fix
-outside its declared class.
+open work nobody could do. So it is filed as the ceiling files it, the report
+says so, and the run continues. The base no longer denies an edit under
+`.claude/` (`docs/harness-boundaries.md`, *What bounds a session now*), so a
+finding there is fixed here like any other. A fix that needs a file outside
+the touch set is filed the same way, under `--dispatched` too: no helper or
+grant edits an open pull request's body, so its class and touch set rows
+cannot be widened to admit the file, and a fix made anyway is a locality
+finding of its own. #806 found it, from blueprint-admin#902, whose first round
+asked for a `README.md` fix outside its declared class.
 
 **Why a full pass rather than a recheck** when a fix closed a `bug`-severity
 finding or the fixes since the last full pass change more than 400 lines: a
