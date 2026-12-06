@@ -1883,8 +1883,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     red_from = red_source or (lambda: main_red(root))
     issues_from_ = issues_source or (lambda: all_issues(root))
     merged_from = merged_source or (lambda branch: pr_merged(root, branch))
-    # A board with no --run is a dry run, which writes nothing, so only a night's drops a record.
-    resumes_from = resumes_source or (lambda candidates: dispatch_run.resumes(root, candidates, args.run is not None))
+    resumes_from = resumes_source or (lambda candidates: dispatch_run.resumes(root, candidates))
     try:
         if args.command == "tasks" and args.action == "place":
             _run_less_place(args)
@@ -1918,9 +1917,13 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = resumes_from(groups(tasks))
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
-            print("\n".join(board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(),
-                                  resumed=lines, restored=dispatch_run.restored(found),
-                                  held_bodies=_every_text(directory, bodies)) + holds))
+            out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
+                        restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies)) + holds
+            if resumes_source is None:
+                # Last, so nothing above can refuse once a record is dropped and leave its one line unprinted. A board
+                # with no --run is a dry run, which writes nothing.
+                out += dispatch_run.gone_records(root, directory is not None)
+            print("\n".join(out))
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":
