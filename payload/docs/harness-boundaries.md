@@ -8,16 +8,16 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Section | What it covers |
 |---|---|
 | Purpose and provenance of this file | Why the section left backend's CLAUDE.md, the four edits made in the move, and the three passages since moved to backend's residuals. |
-| Edit denies and agent self-protection | Edit-only file rules, the git directory as the one tree still denied, the trees lifted on 2026-12-06 and the residual accepted with them, the read-only agent profiles, and the index wrapper's guard. |
+| Edit denies and agent self-protection | Edit-only file rules, the git directory as the one tree still denied, the trees lifted on 2026-12-06 and the residual accepted with them, the read-only agent profiles, and the index wrapper's whitelist. |
 | What bounds a session now | The three layers outside every repository that a session cannot change — the managed deny core, a token with no Administration permission and `main`'s ruleset — with the rescue hook beside them, and what they leave. |
 | Index refresh and worktree seeding | The PostToolUse refresh hook, seeding worktree indexes, carrying MCP approval into forks, and the SessionStart refresh. |
 | Index hint hooks and hook wiring | Query, search and MCP-root hooks, MCP_TIMEOUT, and why hook commands carry no shell syntax. |
 | Settings self-lock and permission root | The self-lock that held while settings.json denied itself, the lag of a deny added or lifted, and how EnterWorktree moves rules. |
 | Grant semantics | allowed-tools as auto-approval rather than whitelist, and a deny as the only refusal; where the external reviewers' machinery went. |
-| Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper argv guard. |
-| The guards' threat model | What the guard hooks are written against, which guard findings are filed, and which are recorded as out of scope. |
+| Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper grants' gap. |
+| The guards' threat model | What the guard hooks are written against, why a false refusal is now the costlier error, which guard findings are filed, and which are recorded as out of scope. |
 | Paths on another machine | Why no hook opens a share or device path a proposed call names before the prompt, what each one does with it instead, and the places that stay the session's own. |
-| The guard launcher | run-guard.sh starting the five guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
+| The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
@@ -25,7 +25,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the three lease-bound force-push helpers, the branch-drop and sync-head helpers and the sync-PR reader. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
 | Sweep push denies and chained commands | Push denies in the sweeps, and why a command /ship runs before it pushes never denies push. |
-| Output deny and shell-expansion residuals | The --output entry closed by the hook, expansion readings, locale quotes, process substitution, crashes and pipes. |
+| Output deny and shell-expansion residuals | The --output entry closed by the hook and lifted for a path judgement, expansion readings, locale quotes, process substitution, crashes and pipes. |
 | Agent-type and push entries | Agent-type deny enumeration and the inverted push check. |
 | The edit-target guard | The symbolic-link premise and guard-edit-target.py refusing spelling mismatches. |
 | Dependency manifests | Why the content rule on package.json and Directory.Packages.props went with the denies it narrowed, and what a config's `manifests` key does now. |
@@ -198,14 +198,16 @@ a redirect and a writing verb under either directory, in every turn**
 under `projects/` and a visible edit elsewhere, is admitted as it always was
 outside those turns.
 
-**The index skill's prefix grants are the same speed bump as `git *--output*`.**
-`Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)` matches the
-typed string; the shell still runs `$(…)` and a second command on that line.
-`.claude/hooks/guard-index-argv.py` is the argv-level guard: substitutions,
-extra command runs, write redirections but one to a bare `/dev/null`, and
-`graph` / `clean` / `init` / `watch` are refused.
-The `cbx` wrapper is the other half — whitelist and
-`CBX_NO_SKILL_AUTO_UPDATE=1` — and is not a substitute for the hook.
+**The index skill's prefix grants match the typed string, and no hook reads
+the rest of the line any more.**
+`Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)` approves the
+line, and the shell still runs a `$(…)` on it. The argv guard that refused
+substitutions, chains and redirections there went on 2026-12-06: it refused
+231 index lines in the fortnight before, each a retry, and stopped nothing
+the layers outside the repository do not bound (*What bounds a session now*,
+*The guards' threat model*). The `cbx` wrapper keeps its half — the
+whitelist that refuses `graph`, `clean`, `init` and `watch`, and
+`CBX_NO_SKILL_AUTO_UPDATE=1`.
 `cbx.ps1` runs in its caller's process, so the two variables it sets
 (`CBX_NO_SKILL_AUTO_UPDATE` and `PYTHONSAFEPATH`) are put back in a `finally`,
 and the one `exit` after it is the only way out: left set, `PYTHONSAFEPATH`
@@ -215,7 +217,7 @@ environment afterwards, and skips where PowerShell is not installed.
 
 **`CBX_NO_SKILL_AUTO_UPDATE=1` is also in `.claude/settings.json`'s `env`,
 because the wrapper is not the only way the CLI runs.** A bare
-`codebase-index` call from a checkout, which the argv guard admits, replaced
+`codebase-index` call from a checkout, which no hook refuses, replaced
 the tracked skill with the package's stock copy, measured on 2026-10-06:
 seven files, the wrappers' `-P` and `PYTHONSAFEPATH` among what went. The
 `env` block reaches every command a session runs **when the session applies
@@ -572,11 +574,11 @@ blocks the prompt and erases it, which is also why it is started the way the
 paragraph on hook commands below says. `test_index_query_hint.py` holds
 every command it emits to a row of the route table and a prefix the skill
 approves. **The term in each command is single-quoted**, here, in the skill's
-table and references, and in the search hint's refusal: inside double quotes
-bash still runs a `$(…)`, a backtick or a `$VAR` the term carries, and a term
-copied from a log or a branch's file can carry one. `guard-index-argv.py`
-refuses the first two and not the third, so `cbx refs "$event"` asks about
-nothing and says so to no one. A single quote inside a term is written
+table and references, and in the search hint: inside double quotes bash still
+runs a `$(…)`, a backtick or a `$VAR` the term carries, and a term copied from
+a log or a branch's file can carry one, so `cbx refs "$(x)"` runs `x` and
+`cbx refs "$event"` asks about nothing and says so to no one. A single quote
+inside a term is written
 `'\''`, and `test_index_query_hint.py` holds every `cbx` line of the skill's
 markdown free of a double quote.
 
@@ -587,40 +589,42 @@ the turn, where a prompt hook never runs, and from the transcripts not one of
 the sessions here that searched code in the week to 2026-10-06 made a lookup.
 A session's first search of the tree for a named symbol — the Grep tool, or a
 recursive `grep`, an `rg` or a `git grep` whose pattern is an identifier or
-an alternation of them — is refused once, while the session has asked the
-index nothing, and the reason is the lookup that answers it: `find_refs` for
-what uses each name and `find_symbol` for where it is defined. The rerun goes
-through, and so does every later search.
+an alternation of them — gets a hint once, while the session has asked the
+index nothing, and the hint is the lookup that answers it: `find_refs` for
+what uses each name and `find_symbol` for where it is defined. The search
+itself runs, and so does every later one.
 
-**It asks before the search because a hint after it changed nothing.** The
-first version spoke after the call, on the first search and every fifth, and
-in the first `/ship` session that ran it the agent read both hints and
-grepped on, ending with no lookup (#564): by then the grep had answered, and
-asking the index meant redoing a search that had worked. A refusal is the one
-form the agent cannot read past, so it is spent once, on the search the index
-answers better. A symbol is an identifier that mixes cases or carries an
-underscore and does not end in a lowercase extension; **anything else is
-text and is never refused**: a word in one case, `timeout` or `TODO`, a file
+**It speaks once, beside the search, and refuses nothing.** The first
+version spoke after the call, on the first search and every fifth, and in the
+first `/ship` session that ran it the agent read both hints and grepped on,
+ending with no lookup (#564). The second refused the first search, the one
+form the agent cannot read past, and in the fortnight to 2026-12-06 that was
+17 refused searches, each a retry; a false refusal is now the costlier error
+(*The guards' threat model*). So the hint is the event's `additionalContext`:
+the search runs, and the lookup that answers it better sits beside its
+result. A symbol is an identifier that mixes cases or carries an underscore
+and does not end in a lowercase extension; **anything else is text and gets
+no hint**: a word in one case, `timeout` or `TODO`, a file
 name with an extension, `CLAUDE.md` or `settings.json`, a message, a regular
 expression or a phrase is a search for every occurrence, which grep lists
 completely and a ranked top three does not, and so is a search confined to
 `docs/` or to Markdown, of one file, or of a pipe.
 
-**Once is a file, and the transcript says the rest.** The refusal is recorded
+**Once is a file, and the transcript says the rest.** The hint is recorded
 by creating a file named after the session under the temporary directory,
-which only one call can create, so a parallel batch is refused once and a
-session whose file cannot be made is never refused, since the rerun would be
-refused too. On POSIX the file sits in a directory named for the user's id
+which only one call can create, so a parallel batch gets it once and a session
+whose file cannot be made gets none, since every later search would get it
+too. On POSIX the file sits in a directory named for the user's id
 and shut to others; one another user made first, one open to others, or a
 link in its place is never written into, and counts as a file that cannot be
 made. A lookup made by any route — an MCP tool or the CLI, through
-either shell — lets every search through, and the hook reads that from the
+either shell — means no hint at all, and the hook reads that from the
 session's transcript, parsing a call's line only when it names the index
 and a result's only when it answers a lookup, and stopping at the first
 lookup that ran: on a 62 MB transcript the whole read took 0.1 s. A call a
-guard refused, or a tool's error, asked the index nothing and is not a
+hook refused, or a tool's error, asked the index nothing and is not a
 lookup; a shell command naming the CLI that exited non-zero counts as one,
-though a chain can fail before the CLI runs. A subagent is never refused:
+though a chain can fail before the CLI runs. A subagent is never given one:
 its profile may hold neither the MCP tools nor a shell.
 
 **It names one route, the one that answers from this tree.** The MCP server
@@ -628,16 +632,15 @@ starts with `--root .` in the directory the session started in, and
 `EnterWorktree` does not restart it, so after the move its answers describe
 the main checkout's index and not the branch's edits (#563); `cbx`, run from
 the worktree, reads the worktree's own seeded index. So where the session
-stands in another checkout than the one `CLAUDE_PROJECT_DIR` names, the reason
-names the skill and the CLI alone, each command alone on its line because
-`guard-index-argv.py` refuses a shared one, and elsewhere the MCP tools alone,
-with the ToolSearch spelling that loads them. That is the comparison
+stands in another checkout than the one `CLAUDE_PROJECT_DIR` names, the hint
+names the skill and the CLI alone, and elsewhere the MCP tools alone, with the
+ToolSearch spelling that loads them. That is the comparison
 `index-mcp-root.py` below refuses a call on, so a session started in a worktree
 is sent to the MCP tools there, and one that moved back to the main checkout
 to the CLI. With no such variable, or no checkout at either end, a linked
 worktree is taken to be off the server. A server that follows the session is
 not something `.mcp.json` can say. `test_index_search_hint.py` holds the wiring,
-what is refused and when, the route against that hook's refusal, and the
+what gets the hint and when, the route against that hook's refusal, and the
 commands it emits to prefixes the skill approves; `test_index_query_hint.py`
 holds the two hooks to one map from question to tool.
 
@@ -649,7 +652,7 @@ it (#563). The hook knows both ends: `CLAUDE_PROJECT_DIR` is the directory
 the session started in, which is the one `--root .` resolved against, and
 the event's `cwd` follows the session into a worktree. When the two lie in
 different checkouts the call is refused, and the reason names the `cbx`
-command to run alone from the session's checkout: the whole line, arguments
+command to run from the session's checkout: the whole line, arguments
 quoted for the shell, where it can carry every argument the call holds, and
 otherwise the subcommand alone, since a line that dropped an option such as
 a depth or a limit would answer another question. `healthcheck` is never
@@ -671,8 +674,8 @@ is a refusal, as the gate's is; its residuals are the gate's window between
 the look and the server's open, and a hook that did not start at all (*The
 guard launcher*). `test_index_mcp_root.py` holds the wiring, the map from
 tool to command against `index-query-hint.py`'s and the wrapper's whitelist,
-every command it emits to `guard-index-argv.py`, and the refusal over a
-planted journal, link or rollback header against the gate's own.
+and the refusal over a planted journal, link or rollback header against the
+gate's own.
 
 **The two hint hooks run under `.claude/hooks/hint-bound.sh`, because a hook
 the harness kills leaves nothing to say it did not run.** Raising their
@@ -879,9 +882,9 @@ about it:
 | `Bash(git worktree add:*)` | `-B`, which resets an existing branch rather than creating one |
 | `Bash(git checkout -b:*)` | the trailing flag — `git checkout -b <name> -f origin/main` discards tracked modifications |
 | `Bash(git branch:*)` | `git branch -fd <name>` — force and delete behind a spelling the `-d`/`-D`/`--delete` denies do not match |
-| `Bash(git branch --list:*)` | `--no-list`, abbreviated down to `--no-l`, which turns list mode off, so `git branch --list --no-list -D <name>` deletes and `-f`, `-m`, `-C` and `-u` work too. With list mode on each is git's usage error or a listing, and `--no-merged`, `--no-color` and `--no-column` are reads, so the deny is `Bash(git branch --list *--no-l*)` and the grant stays, `/branch` and `/ship` needing `git branch --list <name>`. Both halves measured in a live session (#307, 2026-11-10, `default` mode, no classifier): `git branch --list --no-list -D x` refused with no prompt and no hook output, so by the settings deny, and `git branch --list x` ran |
+| `Bash(git branch --list:*)` | `--no-list`, abbreviated down to `--no-l`, which turns list mode off, so `git branch --list --no-list -D <name>` deletes and `-f`, `-m`, `-C` and `-u` work too (#307, measured 2026-11-10). The base denied `*--no-l*` until 2026-12-06; the rescue hook now saves the branch first (*The rescue hook*) |
 | `Bash(git reset HEAD:*)` | `git reset HEAD --hard` — the `--hard` deny matches the other word order |
-| `Bash(git log:*)`, `Bash(git diff:*)`, `Bash(git show:*)` | `--output=<path>`, which is an arbitrary file write with `--format=` choosing the bytes. Reproduced: `git log -1 --format=%s --output=<scratch>` wrote the commit subject, silently |
+| `Bash(git log:*)`, `Bash(git diff:*)`, `Bash(git show:*)` | `--output=<path>`, a file write with `--format=` choosing the bytes. The base denied `*--output*` until 2026-12-06; the git guard now judges the path as it judges a `>` (*Git argv guard hook*) |
 | `Bash(git fetch:*)`, `Bash(git pull --ff-only:*)` | a URL in the repository position, and `ext::<cmd>` is a git transport that **runs its argument as a command** |
 
 **The reset grant does not narrow, and the attempt is the sharpest lesson
@@ -895,14 +898,14 @@ depends on what follows a token needs a helper, or a **deny**, not a cleverer
 allow.
 
 **A deny is the thing an allow cannot be: `*` matches at any position in it,
-including the middle.** `Bash(git *--output*)` refuses `git log`, `git diff`
-and `git show` carrying `--output` anywhere in the argument list, and leaves
-plain `git log` alone — both halves measured, because a deny that blocked the
-command outright would read the same from the failing side. Removing the three
-read grants instead would have bought nothing: the harness treats read-only
-forms of `git` as promptless built-ins whatever the allow list says, and its
-own note is that "to require a prompt for one of these commands, add an `ask`
-or `deny` rule".
+including the middle.** `Bash(git *--upload-pack*)` refuses a git command
+carrying `--upload-pack` anywhere in the argument list; the `*--output*` deny
+that first measured it refused `git log --output` and left plain `git log`
+alone — both halves measured, because a deny that blocked the command
+outright would read the same from the failing side. Removing a read grant
+instead buys nothing: the harness treats read-only forms of `git` as
+promptless built-ins whatever the allow list says, and its own note is that
+"to require a prompt for one of these commands, add an `ask` or `deny` rule".
 
 **"Including the middle" is the measurement; the documented rule is wider, and
 the two are worth keeping apart.** What was measured here is a wildcard between
@@ -920,47 +923,32 @@ pattern, and a trailing `*` preceded by a space enforces a word boundary, so
 **It raises the cost of the naive spelling and it is not a boundary**, and the
 distinction is the whole of the reset-grant lesson one paragraph up. A
 permission rule matches the command *string*; the shell reassembles adjacent
-quoted fragments before `exec`, so `--out''put=<path>` reaches `git` as
-`--output=<path>` while never presenting contiguous `--output` to the matcher.
-Copilot raised this against the rule as shipped and it is accepted. **The
-concatenation is now MEASURED**, where this paragraph used to say it was not:
-`printf '%s' --out''put=/tmp/x` prints `--output=/tmp/x`, and so does
-`--"out"'put'=`. It had rested on documented quote-removal semantics because
-the earlier probe was refused by the classifier layer — a second net worth
-noting and not evidence. It is evidence now, and it says the deny was genuinely
-defeatable rather than theoretically so.
+quoted fragments before `exec`, so `--upl''oad-pack=<path>` reaches `git` as
+`--upload-pack=<path>` while never presenting the contiguous flag to the
+matcher. **The concatenation is MEASURED**: `printf '%s' --out''put=/tmp/x`
+printed `--output=/tmp/x`, and so did `--"out"'put'=`. So each wildcard deny
+that stays has the git guard behind it, which compares the resolved argv
+(*Git argv guard hook*).
 
-**The helper grants have the index grants' gap, and a guard of their own.**
-`Bash(py -3.12 .claude/scripts/dispatch_board.py:*)` matches the typed string
-too, and takes text a model composes from issue titles, where a backticked
-name is the house style; a pull request's title is the same text. So the text
-stays off the command line, in the files `/dispatch` *Issue text stays off the
-command line* names, and in the title file `gh-pr-create.sh` reads, which
-withdrew the raw `gh pr create` grant (*Grant inventory and push helpers*).
-`.claude/hooks/guard-helper-argv.py` is what holds when a session spells it
-otherwise: it refuses a command substitution anywhere in a command that runs a
-`.py` under `.claude/scripts/`, a `.sh` there through `bash` or `sh`, or
-`gh pr create`, as `guard-index-argv.py` does for its own. So
-`oid=$(git rev-parse HEAD)` and a helper line beneath it are refused though
-that line is clean: a heredoc's substitution runs for the helper's stdin on no
-helper line, so the whole command is what is judged, and such a value is read
-in a call of its own. The `.sh` helpers take numbers and names, but their
-`Bash(bash .claude/scripts/<name>.sh:*)` grants match the typed string too, and
-the shell runs a substitution before the helper reads a word; the guard reads
-past the shell's options and their values to the script, and leaves a
-`bash -c` line, which no grant matches. It takes the command word past
-assignment prefixes, `env`, `timeout`, `nice`, `nohup`, `stdbuf`, `time`,
-`command` and `exec`, the interpreter's value flags (`py -X utf8`) and gh's
-`--repo`, as `guard-sed-crlf.py` does; a wrapper it does not name (`xargs`,
-`sudo`, `bash -c`) is a residual. It judges substitutions alone: a second
-command is the grant's own matching.
+**The helper grants have the index grants' gap, and no guard of their own
+since 2026-12-06.** `Bash(py -3.12 .claude/scripts/dispatch_board.py:*)`
+matches the typed string too, and takes text a model composes from issue
+titles, where a backticked name is the house style; a pull request's title is
+the same text. So the text stays off the command line, in the files
+`/dispatch` *Issue text stays off the command line* names, and in the title
+file `gh-pr-create.sh` reads, which withdrew the raw `gh pr create` grant
+(*Grant inventory and push helpers*). The hook that refused a command
+substitution in a command running a helper went with the index argv guard: it
+refused 34 commands in the fortnight to 2026-12-06, each a retry, and what a
+substitution there can do is bounded by the layers outside the repository
+(*What bounds a session now*, *The guards' threat model*).
 
 ## The guards' threat model
 
 **The guard hooks catch an agent's honest mistakes; they are not a sandbox
 against a session that sets out to defeat them.** `guard-git-argv.py`,
-`guard-edit-target.py`, `guard-index-argv.py`, `guard-helper-argv.py` and
-`guard-sed-crlf.py` are written against a session that types a dangerous
+`guard-edit-target.py` and `guard-sed-crlf.py` are written against a session
+that types a dangerous
 command by accident or by a plausible shortcut — a forced push, a write
 into a denied tree, a removal of a parent of the checkout, a `sed -i` over
 a CRLF file — in any spelling
@@ -980,12 +968,26 @@ that launches a second shell, input sized to outrun the hook's timeout. Each
 such spelling found and closed exposed another — the run in blueprint-admin
 from #297 to #461 is the record — and none of them is how an agent doing
 ordinary work goes wrong. What bounds a session that sets out to do harm is
-elsewhere: the permission deny list, auto mode's classifier, `main`'s branch
-protection (no direct push, no force push, required checks), and the owner's
-review of every merged pull request. The required checks are bounded the
-same way: a same-repository pull request can edit the workflows that run
-them, `gates.yml` among them, so they hold against accident and the owner's
-review bounds the rest (*Managed files*).
+elsewhere: the layers outside every repository (*What bounds a session now*),
+auto mode's classifier, `main`'s ruleset (no direct push, no force push,
+required checks), and the owner's review of every merged pull request.
+
+**A false refusal is now the costlier error.** With those layers in place a
+refusal of an ordinary line stops nothing they do not, and it costs a retry
+and teaches the session to split ordinary shell lines. In the fortnight to
+2026-12-06 the hooks refused 412 Bash commands, and 311 of them were refusals
+of nothing irreversible: 231 index lines and 34 helper lines with a chain or
+a substitution, 30 piped pushes in a chain, 9 `git --output` writes and 7
+`git -c` options. So on 2026-12-06 the index and helper argv guards went, the
+git guard stopped refusing a piped push, an `--output` outside a denied tree
+and a `-c` key in an inert set, and the index search hint became advisory.
+What stays refuses what cannot be undone or runs a program the command
+names: a push naming `main`, a tag's force push, `--upload-pack`,
+`--receive-pack`, `--exec` and the ext transport, a removal of a parent of
+the checkout, a write into a denied tree, and a `sed -i` over a CRLF file.
+The required checks are bounded the same way: a same-repository pull request
+can edit the workflows that run them, `gates.yml` among them, so they hold
+against accident and the owner's review bounds the rest (*Managed files*).
 
 **A finding against a guard is in scope, and filed, when one of these
 holds:**
@@ -996,7 +998,8 @@ holds:**
    error or a timeout on ordinary input, because then it admits the honest
    mistake it exists to stop;
 3. the guard refuses a command it should allow, because a false refusal
-   blocks work and teaches sessions to route around the hook;
+   blocks work and teaches sessions to route around the hook, and is now
+   the costlier of the two errors;
 4. a hook itself opens, before the permission prompt, a share or device
    path on another machine that a proposed call names, so the act happens
    whatever the user answers; a local path is the session's to read anyway.
@@ -1107,12 +1110,12 @@ the Windows launcher, absent from a standard macOS or Linux Python, so there
 every call ran with no guard at all. The launcher came from
 blueprint-frontend, where that happened, and is in the payload because
 `render_settings` only adds hooks: a target cannot replace a base hook
-command through its config. It runs the five guards and the rescue hook,
+command through its config. It runs the three guards and the rescue hook,
 and nothing else.
 
 - **A closed set**, as every helper's: `guard-git-argv.py`,
-  `guard-index-argv.py`, `guard-helper-argv.py`, `guard-sed-crlf.py`,
-  `guard-edit-target.py` and `rescue-snapshot.py` (*The rescue hook*). Any
+  `guard-sed-crlf.py`, `guard-edit-target.py` and `rescue-snapshot.py`
+  (*The rescue hook*). Any
   other argument, a path included, exits 2, so
   the hook wiring cannot run an arbitrary script, and a guard name missing
   from the set refuses every call rather than passing it unguarded.
@@ -1326,10 +1329,9 @@ row is therefore a spelling the deny list does not match.
 | Rename a branch, forced | `git branch -M feature other` | `rescue` | `test_destructive_classes.py` |
 | Rename a branch, long option | `git branch --move feature other` | `rescue` | `test_destructive_classes.py` |
 | Move a branch over another | `git branch --force feature HEAD~1` | `rescue` | `test_destructive_classes.py` |
-| Turn list mode off behind the list grant | `git branch --list --no-list -D feature` | `deny` | `test_destructive_classes.py` |
+| Turn list mode off behind the list grant | `git branch --list --no-list -D feature` | `rescue` | `test_destructive_classes.py` |
 | Remove a worktree, discarding its work | `git worktree remove -f .claude/worktrees/x` | `rescue` | `test_destructive_classes.py` |
 | Merge a pull request past its checks | `gh pr merge 7 --rebase --admin` | `ruleset` | `ruleset-check` |
-| Write a file through a read-only command | `git log --output=out.txt` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--upload-pack` | `git fetch --upload-pack=prog origin` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--receive-pack` | `git push --receive-pack=prog origin feature` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--exec` | `git fetch --exec=prog origin` | `deny` | `test_destructive_classes.py` |
@@ -1458,15 +1460,18 @@ would not narrow that: the hash is of the source, which the planter can read,
 and the loader trusts the flags the `.pyc` itself carries. `path_grammar.py`
 stays compiled in place, since its 36 lines cost nothing to compile.
 
-The deny stays beside it as defence in depth. **A substring deny over a shell
-command string can never be more than a speed bump**, which is still the
+The `--upload-pack`, `--receive-pack` and `--exec` denies stay beside it as
+defence in depth; the `--output` deny went on 2026-12-06, when the hook began
+judging an `--output` or `--output-directory` path as it judges a `>`, so one
+into a denied tree is refused and any other admitted. **A substring deny over
+a shell command string can never be more than a speed bump**, which is still the
 generalisation worth carrying past this one flag — what changed is that the
 speed bump is no longer the only thing there.
 
 **The hook's own residual, stated rather than left to be found:** `shlex`
 resolves quoting and not expansion, so a flag assembled at run time —
-`F=--output=x; git log $F` — arrives as the token `$F` and is not seen. Closing
-that needs the argv after expansion, which no hook is given.
+`F=--upload-pack=x; git fetch $F` — arrives as the token `$F` and is not
+seen. Closing that needs the argv after expansion, which no hook is given.
 
 **This paragraph once claimed more than that, and a reviewer was right to say
 so.** "Every spelling a caller can type literally" was false while
@@ -1505,16 +1510,25 @@ config keys besides — `core.pager`, `core.editor`, `core.sshCommand`,
 `core.hooksPath`, `diff.external`, `credential.helper`. Measured in a scratch
 repository. The hook admitted every one of them, because they are ordinary
 arguments to an ordinary `git`, and nothing about the SHELL is involved. The
-option is refused outright now, in the global position only, since `-c` after
+option was refused outright, in the global position only, since `-c` after
 `commit` means "reuse this message" and breaking that is how a guard gets
-turned off. Enumerating the executing keys would be the deny-list this file
-already refuses twice over.
+turned off. On 2026-12-06 it was narrowed to an allow-list of keys that run
+no program and load no config: `user.name`, `user.email`, `core.autocrlf`,
+`core.quotepath`, `core.longpaths`, `color.*`, `advice.*` and a few more,
+with `credential.helper` admitted empty and `core.editor` as `true` or `:`.
+A `-c` or `--config-env` in any spelling setting any other key is refused,
+`include.path`, `core.editor`, `gpg.program` and `filter.*` among them, and
+`--config-env` passes only a key inert at any value, since its value is an
+environment variable the hook cannot read. A list of the keys that run
+something was the first draft and was dropped for the reason the push
+deny-list was: it trails git, and a key nobody listed would run. The window's
+`-c` lines were nearly all `user.*` and `core.longpaths`, which now pass.
 
 **So state the bound as what has been looked for, not as what is left.** The
 residual named today is what the shell **computes** rather than what a caller
 writes, and it has two measured shapes: a flag or command assembled from a
-variable (`F=--output=x; git log $F`), and a substitution whose OUTPUT becomes
-the command line (`sh -c "$(echo 'git push origin +HEAD:main')"`). Closing
+variable (`F=--upload-pack=x; git log $F`), and a substitution whose OUTPUT
+becomes the command line (`sh -c "$(echo 'git push origin +HEAD:main')"`). Closing
 either needs the argv after expansion, which no hook is given. Both are pinned
 as **admitted** in the suite, because a residual nobody can run is one the next
 reader assumes was closed.
@@ -1528,7 +1542,7 @@ search, not a proof.**
 event as text, and Python reads a Windows pipe in the ANSI code page, so a
 command carrying a character whose UTF-8 bytes include one cp1252 leaves
 undefined raised before anything was judged, and landed in the branch that
-admits a malformed event. Both argv guards now decode the bytes as UTF-8, as
+admits a malformed event. The argv guard now decodes the bytes as UTF-8, as
 the other hooks do, and refuse an event that is not UTF-8; an event that is
 UTF-8 but not JSON is still admitted, the one argued fail-open. The hook was
 registered on `Bash` alone, so git through the PowerShell tool was judged by
@@ -1541,9 +1555,6 @@ encoded command or a computed name could run git unseen, and a list of
 launchers would trail PowerShell's. A backslash is admitted, as a Windows
 path's separator: PowerShell's escape is the backtick, and the other
 interpreters that read a backslash as one are first words already refused.
-The index guard stays on
-`Bash`, because the skill's prefix grants are `Bash(...)` rules and a
-PowerShell call is prompted like any other.
 And a heredoc with no closing line, whose body then fails to tokenise, is
 refused outright, as an undecodable delimiter is, and the untokenised
 fallback now refuses whatever reaches it, because a line is easy to make
@@ -1632,8 +1643,8 @@ option it is; `filter-branch`, `send-email`, `instaweb`, `daemon`,
 `send-pack`, `http-push` and `receive-pack` beside `subtree push`, which update
 a remote ref past every check a push gets; and writes of a subset of the keys
 that run a program, `alias.*`, `core.pager`, `core.hooksPath`,
-`core.sshCommand`, `diff.external` and `*.cmd`, the `git -c` refused above made
-persistent. It is a subset by hand and not the enumeration refused above:
+`core.sshCommand`, `diff.external` and `*.cmd`, the `git -c` keys refused
+above made persistent. It is a subset by hand:
 `core.editor`, `credential.helper` and every other key stay admitted, with a
 read and a removal, since refusing the option whole here would stop
 `rerere.enabled`, which this harness's own rules set. Those are lists and not an
@@ -1643,13 +1654,14 @@ push, whose destination it supplies unseen; a fetch is refused its `-f`, `-u`
 and a `+` refspec onto a branch, which discard local commits under a read's
 grant, and `git pull --ff-only` any option that overrides it.
 
-**Three refusals are traps, not attacks**: the command does what it says,
+**Two refusals are traps, not attacks**: the command does what it says,
 and what it says loses work. They are the honest mistakes *The guards'
 threat model* above is scoped to, and its criterion 3 holds for them as for
-any check, so a false refusal by one is filed. A
-`git push` whose output is piped and whose pipeline is then chained by `&&`
-or `||` with no `set -o pipefail` first runs what follows on a failed push;
-`git update-index --cacheinfo` with a literal mode drops or adds an
+any check, so a false refusal by one is filed. A third, a `git push` piped
+and chained by `&&` or `||` with no `set -o pipefail`, which runs what
+follows on a failed push, went on 2026-12-06: it lost nothing, since the
+session reads the remote before it merges, and it was refused 30 times in a
+fortnight. `git update-index --cacheinfo` with a literal mode drops or adds an
 executable bit unseen on Windows, refused unless the command carries
 `--add`, which stages a path the index lacks and is admitted because the
 guard cannot see whether the index holds the path; and
@@ -1661,9 +1673,9 @@ memory (`docs/harness/pitfalls.md` holds the traps no guard can see). The
 refusal of a heredoc handed to a shell names the same kind of remedy: a
 script's input goes through `< <path>`, written with `Write`.
 
-**Why the hook is shaped as it is.** The deny list's `--output` spelling is one
-case of a general limit: a permission rule matches the typed string and the
-shell executes an argv. The push half of the hook is an allow-list, because a
+**Why the hook is shaped as it is.** The deny list's `--output` spelling, gone
+since 2026-12-06, was one case of a general limit: a permission rule matches
+the typed string and the shell executes an argv. The push half of the hook is an allow-list, because a
 deny-list of dangerous spellings trails git's grammar —
 `--force-with-lease=<ref>`, the abbreviation `--for`, the bundle `-fv`, `--all`
 and `--mirror` with no refspec to inspect, a wildcard destination that includes
@@ -2224,10 +2236,9 @@ marker as proof that the helper started the rebase and `publish` forces over
 the lease the record names, so anything able to write there could steer a
 publish: a forged marker passes `continue`, a rewritten record moves the lease.
 What stands in the way is partial: the base settings deny `Edit` on `.git` in
-both spellings for every session, and `guard-helper-argv.py` refuses a command
-substitution in a command that runs a helper. Neither reaches a `Bash` command
-that writes there by another route. It is accepted, not guarded, because the
-same files exist in every target that runs the helper; this repository measured
+both spellings for every session, and the git guard refuses a shell write
+into it. Neither reaches a `Bash` command that writes there by another
+route. It is accepted, not guarded, because the same files exist in every target that runs the helper; this repository measured
 nothing about it, and the limit is written down so a reader does not take the
 helper's own checks for protection of the files they read.
 
@@ -2533,8 +2544,9 @@ came back "has been denied" in under a second with no hook reason, every time,
 while the identical push after a new user message ran. No command `/ship` chains
 here carries that deny, and the rule is that none gains one: **a command `/ship`
 runs before it pushes never denies push.** It reads as hardening and is not —
-`/branch` and `/commit` leave the push to `/pr`, and the git-argv hook and
-`settings.json` refuse `main`, force and delete whoever asks.
+`/branch` and `/commit` leave the push to `/pr`, the git-argv hook and the
+ruleset refuse a push to `main` whoever asks, and the rescue hook saves what a
+force push or a deletion would lose.
 `NothingShipChainsDeniesPush` in `test_command_grants.py` names the commands and
 fails if one denies push. A terminal, read-only command — the two sweeps — keeps
 its deny, because nothing pushes after it and its read-only promise is its
@@ -2553,10 +2565,12 @@ is a *deny* rather than an allow, listed because a deny over a command string
 is defeated by shell quoting. **#30 closed it, and not by improving the rule.**
 `.claude/hooks/guard-git-argv.py` judges the resolved argv, so the quoted
 spelling is refused too, and it fires on the promptless read-only `git` forms
-no rule is consulted for. The deny stays as defence in depth and the three read
-grants stay with it, because removing them still buys nothing against a
-built-in. What survives as residual is one line rather than a grant: a flag the
-shell *computes* — `F=--output=x; git log $F` — is not visible to a hook that
+no rule is consulted for. The deny stayed as defence in depth until
+2026-12-06, when it went and the hook began judging an `--output` path by
+where it writes (*Git argv guard hook*); the three read grants stay, because
+removing them still buys nothing against a built-in. What survives as
+residual is one line rather than a grant: a flag the shell *computes* —
+`F=--upload-pack=x; git fetch $F` — is not visible to a hook that
 resolves quoting but not expansion. **#183's redirection strip inherits that
 same bound**, and the residual is now narrower than the sentence above says. An
 expansion written in the source is read four ways — empty, whitespace, its own
@@ -2568,9 +2582,9 @@ of them. So `git ${x:-push} origin +HEAD:main`, `git push${IFS}origin
 paragraph named as the admitted case.
 
 **What survives is the run-time half alone**: a value the shell is *told*
-rather than one written where the guard can read it — `F=--output=x; git log
-$F`, or `N=2; git log -${N}`. Closing that needs the argv after expansion,
-which no hook is given.
+rather than one written where the guard can read it — `F=--upload-pack=x;
+git fetch $F`, or `N=2; git log -${N}`. Closing that needs the argv after
+expansion, which no hook is given.
 
 **One construct puts that residual inside a word a caller types literally, and
 it is refused for exactly that reason.** `$"…"` is a *translated*
@@ -3319,7 +3333,7 @@ git on `PATH`, or a git that cannot answer: each is admitted, because a
 guard that refuses what it cannot resolve blocks ordinary work for want of
 a resolution. An event that is UTF-8 but not a JSON object is admitted, as in
 the other guards, and one that is not UTF-8 is refused, as they refuse it. A
-crash while judging is refused too, as the argv guards refuse one: an
+crash while judging is refused too, as the git argv guard refuses one: an
 exception is empty stdout, which a `PreToolUse` hook's caller reads as
 admitted.
 
@@ -3483,10 +3497,8 @@ worktree would refuse that result.
   access to a `PATH` directory, which already runs code.
 - A refusal at night is a hand-back. `result` classifies it, the morning
   report shows it, and the grant is never widened to get past it (the
-  spec's §2, its last anti-goal). The index hint's refusal is the one
-  exception: a rerun of the same call passes it, so a session whose only
-  denials are that one is read as a crash (`docs/commands/dispatch.md`,
-  *Waking*).
+  spec's §2, its last anti-goal). The index hint, once the one exception,
+  refuses nothing since 2026-12-06 (*Index hint hooks and hook wiring*).
 - No script reads the weekly figure. Token Weather's pause notice in the
   dispatcher's own session ends the night (spec §8). Whether that pause
   reaches a headless executor is untested

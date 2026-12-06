@@ -26,10 +26,9 @@ when a step behaves unexpectedly.
 - **A pipe reports its last command's exit.** `<gate> | tail -1; git push`
   pushed past a gate that had printed a finding, since `tail` exited 0,
   and `git push … | tail -1 && …` went on after a failed push to mark
-  review threads done. `guard-git-argv.py` refuses a piped push chained
-  with `&&` or `||`, not a piped gate before a push. Safe: run a gate
-  unpiped, as its own command, and read its exit before the push; open a
-  chain with `set -o pipefail`; and compare
+  review threads done. No guard refuses either since 2026-12-06. Safe:
+  run a gate unpiped, as its own command, and read its exit before the
+  push; open a chain with `set -o pipefail`; and compare
   `git ls-remote origin refs/heads/<branch>` with `git rev-parse HEAD`
   before acting on a push.
 - **A quoted heredoc body is read as a command, unless an issue helper
@@ -39,8 +38,9 @@ when a step behaves unexpectedly.
   push. The five issue helpers (`gh-issue-create.sh`, `gh-issue-hand.sh`,
   `gh-issue-harness.sh`, `gh-issue-mutation.sh`, `gh-issue-sweep.sh`) take it
   as data, but only as
-  the command's first run, `bash .claude/scripts/<helper> <args> <<'DELIM'`:
-  an assignment, a wrapper or a `cd` before it and it is a script again.
+  the command's first run, `bash .claude/scripts/<helper> <args> <<'DELIM'`
+  or `cat <<'DELIM' | bash .claude/scripts/<helper> <args>`: an
+  assignment, a wrapper or a `cd` before it and it is a script again.
   A 2026-10-18 sweep also had bodies refused for an exclamation mark, a
   parenthesised group such as a SQL `TOP (10)`, a bare asterisk or a
   `${NAME}`, by a check outside these guards, which refuse none of the
@@ -107,8 +107,8 @@ when a step behaves unexpectedly.
 - **A `python -` heredoc that writes a tracked file is a redirection round
   the edit tools.** `py -3.12 - <<'EOF'` with `open(path, "w")` in it
   changes a file no `Edit` deny saw, and the guards admit it: replayed
-  against `guard-git-argv.py`, `guard-helper-argv.py` and
-  `guard-edit-target.py`, it passes all three. Safe: change a tracked file
+  against `guard-git-argv.py` and `guard-edit-target.py`, it passes both.
+  Safe: change a tracked file
   with `Edit`, and hand one an outside layer refuses over as a script
   (`.harness/agent-rules.md`, *Deciding and handing over*).
 - **A test shim for `git` on a Windows runner goes in a `BASH_ENV`
