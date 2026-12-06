@@ -4296,6 +4296,44 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             handle.write("3.9\n")
         self.assertIn("picks the Python", self.assertRefused(f"py -3.12 x.py && cp -r stage {place}/", hook=hook))
 
+    def test_a_variable_the_line_assigns_a_literal_is_judged_as_that_value(self):
+        # The 2026-11-22..12-06 replay's scratch copies spelled their destination `$S/`, a variable the line sets itself, so the
+        # guard read no destination and refused the staged copy it admits with the same path spelled out.
+        place = Path(temp_root(self), "s").as_posix()
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        with open(os.path.join(self.root, "stage", "a.md"), "w", encoding="utf-8"):
+            pass
+        hook = self.hook_denying()
+        self.admitted(f"S={place}; rm -rf $S && mkdir -p $S && cp -r . $S/ && cd $S && py -3.12 t.py",
+                      f'S="{place}" && git clone r stage && cp -r stage "$S/"',
+                      f"S={place}\nM={place}/m; py -3.12 x.py && cp stage/* ${{S}}/ && mv stage/sub $M",
+                      # A source named so is read as the regular file it names, as one spelled out is.
+                      'OLD=stage/a.md && py -3.12 x.py && mv "$OLD" notes/b.md', hook=hook)
+        # Any other assignment stays unreadable, so its staged copy is refused as before: a substitution's value, one
+        # behind `&&`, before a use, in a subshell, a branch, a pipeline or a command's prefix, a second one or a
+        # `read`, a name bash keeps itself, a line that sources a file, a value that expands, and a quoted `$`.
+        for command in (f"S=$(mktemp -d); py -3.12 x.py && cp -r . $S/",
+                        f'S="$(py -c "import tempfile; print(tempfile.gettempdir())")/s"; py -3.12 x.py && cp -r . $S/',
+                        f"cd stage && S={place}; py -3.12 x.py && cp -r . $S/",
+                        f"py -3.12 x.py && cp -r . $S/; S={place}", f"(S={place}); py -3.12 x.py && cp -r . $S/",
+                        f"if true; then S={place}; fi; py -3.12 x.py && cp -r . $S/",
+                        f"if false; then\nS={place}\nfi; py -3.12 x.py && cp -r . $S/",
+                        f"(true; S={place}); py -3.12 x.py && cp -r . $S/", "S=`mktemp -d`; py -3.12 x.py && cp -r . $S/",
+                        f"S={place} | cat; py -3.12 x.py && cp -r . $S/", f"S={place} py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; S={place}/2; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; read S; py -3.12 x.py && cp -r . $S/",
+                        f"PWD={place}; py -3.12 x.py && cp -r . $PWD/", f"S={place}; . ./x.sh && cp -r . $S/",
+                        "S=$TMP/s; py -3.12 x.py && cp -r . $S/", f"S='{place}/*'; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; py -3.12 x.py && cp -r . '$S'/",
+                        'OLD=stage/sub && py -3.12 x.py && mv "$OLD" notes/b'):
+            with self.subTest(command=command):
+                refusal = self.assertRefused(command, hook=hook)
+                self.assertIn("fill it first", refusal)
+                self.assertIn("`mktemp -d` or `gettempdir()`", refusal)
+        # A value naming a denied path is judged as that path, where it was admitted unread.
+        self.refused("F=.claude/settings.json; ls > $F", 'D=.claude && cp a "$D/settings.json"',
+                     "F=.claude/settings.json\ntee $F")
+
     def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
         for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
@@ -4940,9 +4978,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted('ls > "$TMPDIR/out"', "ls > ${TMPDIR}/out", "ls > '~/.claude/settings.json'",
                       env=env)
         # `> "$var…"` was typed 523 times, and a value set here is not this
-        # process's, so neither is judged.
+        # process's, so neither is judged; one the line sets a literal is
+        # judged as that literal, and `/x` is no checkout's.
         self.admitted('ls > "$out"', "ls > $1", 'ls > "$dir/.claude/settings.json"',
-                      "ls > $(make-scratch)/out", "F=.claude/settings.json; ls > $F",
+                      "ls > $(make-scratch)/out", "F=$(make-scratch); ls > $F/.claude/settings.json",
                       "HOME=/x; ls > $HOME/.claude/settings.json",
                       "ls > ~other/.claude/settings.json",
                       'cp "$a" "$b"', 'mv "$a" "$b"', 'rm -f "$out"', 'tee "$log"',

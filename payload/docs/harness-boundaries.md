@@ -1585,7 +1585,12 @@ a copy or a move puts into a directory is judged by the name it lands under, so
 glob or brace source has no known name, and `-T` lands on the directory itself,
 so each is judged as the whole directory.
 `~` and the variables this process shares with the session are expanded and
-judged, and a literal `cd` is followed, through a subshell's end as well. A
+judged, and so is a variable the line assigns a literal path itself: once, in
+a run of assignments alone at the line's top level, starting a list, in no
+pipeline or background job and before any use, with the name spelled nowhere
+else on a line that sources and evaluates nothing, in a word holding no single
+quote or backslash, so `S=/tmp/x; cp -r . $S/` is judged as `/tmp/x/` (#849).
+A literal `cd` is followed, through a subshell's end as well. A
 `cd` bash may not make, one that can fail before a `;`, one `||`, a branch or a
 loop can skip, one in a pipeline stage or backgrounded, `pushd -n`, or one under
 `!`, leaves the directory before it possible too, and a relative write is judged
@@ -2881,10 +2886,14 @@ lone one is. A guard starts there only once the session stands in that place,
 so a version file the line stages there is an accepted residual, and one
 already on disk there is still refused; the 2026-11-22..12-06 replay's copies
 of `.claude` or `.` into a scratchpad beside an `rm -rf` were refused for
-nothing else. A source named whole that
-is a regular file when the hook runs is moved or copied as before too, so `git
-mv a.cs b.cs && git mv c.cs d.cs` is admitted: it becomes a tree only once a
-run on the line removes it and fills a directory in its place (#843).
+nothing else. A place spelled through a variable the line assigns a literal
+path is read as that path, so `S=<scratch>; cp -r . $S/` lands there as the
+spelled-out copy does; a value from `mktemp -d` or `gettempdir()` cannot be
+read, and the refusal says to spell the directory out (#849). A source named
+whole, or through such a variable, that is a regular file when the hook runs
+is moved or copied as before too, so `git mv a.cs b.cs && git mv c.cs d.cs`
+is admitted: it becomes a tree only once a run on the line removes it and
+fills a directory in its place (#843).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever a
