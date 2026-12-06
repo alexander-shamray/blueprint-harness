@@ -2296,9 +2296,9 @@ mid-line counts as a start from the next line on when its `>` is not on the
 line outside quotes, since a quoted attribute value may run past it, or when
 it is an element GitHub folds, drops or hides the content of, or carries a
 `hidden` or `style` attribute, with no `</name>` of its own after it on the
-line, and none with a backtick, backslash or `](` between the two, which a
-code span, an escape or a link destination may make text, since it may
-stay open past the paragraph; an element that shows what
+line, and none with a backtick, backslash or square bracket between the
+two, which a code span, an escape or a link's label or destination may make
+text, since it may stay open past the paragraph; an element that shows what
 it holds, `<b>` or `IOptions<T>`, does not (#825). Either counts inside a
 fence opened after a list item, block quote or HTML block too, which GitHub
 may have ended already (#817). A row after a line holding a link reference
@@ -2309,12 +2309,12 @@ holds from the mid-line tag and `]:` reads, never from the comment-opener
 one, so a body quoting `<template>` or `{ [id: string]: T }` in the prose
 before the table is judged (#833). A span is a backtick run closed by the
 next run of its length on the same line. The line is read raw, as before,
-from the first `<` or `](` outside a span on, since a tag, an autolink or
-an inline link's destination or title may hold a backtick; on a line
-holding an escaped backtick, or a `|`, since a table row splits its cells
-before reading a span; and, until a blank line, after a `](`, a run with no
-closer on its line, any run in the part read raw or any on a line holding a
-`|`, since a span or a link's title may cross a line break. The `]:` mark
+from the first `<`, `[`, `]`, `://` or `www.` outside a span on, since a
+tag, a link's label, destination or title, or an autolink may hold a
+backtick; on a line holding an escaped backtick, or a `|`, since a table
+row splits its cells before reading a span; and, until a blank line, after
+any of those, a run with no closer on its line or any run on a line holding
+a `|`, since a span or a link may cross a line break. The `]:` mark
 counts inside a span too in a paragraph a line opening with `[` began,
 quoted or listed, since a definition's label is no span's.
 A row the row patterns do not read — indented, quoted or listed, with no
