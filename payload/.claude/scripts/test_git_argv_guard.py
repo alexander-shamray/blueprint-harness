@@ -4313,13 +4313,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         # Any other assignment stays unreadable, so its staged copy is refused as before: a substitution's value, one
         # behind `&&`, before a use, in a subshell, a branch, a pipeline or a command's prefix, a second one or a
         # `read`, a name bash keeps itself, a line that sources a file, a value that expands, and a quoted `$`.
-        for command in (f"S=$(mktemp -d); py -3.12 x.py && cp -r . $S/",
+        for command in (f"S=$(mktemp --directory); py -3.12 x.py && cp -r . $S/",
                         f'S="$(py -c "import tempfile; print(tempfile.gettempdir())")/s"; py -3.12 x.py && cp -r . $S/',
                         f"cd stage && S={place}; py -3.12 x.py && cp -r . $S/",
                         f"py -3.12 x.py && cp -r . $S/; S={place}", f"(S={place}); py -3.12 x.py && cp -r . $S/",
                         f"if true; then S={place}; fi; py -3.12 x.py && cp -r . $S/",
                         f"if false; then\nS={place}\nfi; py -3.12 x.py && cp -r . $S/",
-                        f"(true; S={place}); py -3.12 x.py && cp -r . $S/", "S=`mktemp -d`; py -3.12 x.py && cp -r . $S/",
+                        f"(true; S={place}); py -3.12 x.py && cp -r . $S/",
+                        "S=`mktemp --directory`; py -3.12 x.py && cp -r . $S/",
                         f"S={place} | cat; py -3.12 x.py && cp -r . $S/", f"S={place} py -3.12 x.py && cp -r . $S/",
                         f"S={place}; S={place}/2; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; read S; py -3.12 x.py && cp -r . $S/",
@@ -4355,7 +4356,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command):
                 refusal = self.assertRefused(command, hook=hook)
                 self.assertIn("fill it first", refusal)
-                self.assertIn("`mktemp -d` or `gettempdir()`", refusal)
+                self.assertIn("`mktemp --directory` or `gettempdir()`", refusal)
         # The hook's own lines arrive joined; `rescue-snapshot.py` hands a raw one, where a continuation splits `IFS`.
         spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
         guard = importlib.util.module_from_spec(spec)
