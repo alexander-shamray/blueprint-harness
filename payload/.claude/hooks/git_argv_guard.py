@@ -3430,7 +3430,7 @@ def line_values(command):
     ahead of any subshell or compound command, starting a list, in no pipeline or background job, before any use, and
     spelled nowhere else, so no `read`, `export` or `${S:=x}` changes it; its value holds no substitution, blank,
     glob, brace or leading `~`. A line that may assign a name unseen (`NAME_ASSIGNERS`, `UNSEEN_ASSIGNMENT`, a
-    computed command) expands none, and a name bash keeps itself never qualifies."""
+    computed command, a function) expands none, and a name bash keeps itself never qualifies."""
     if command not in LINE_VALUES:
         LINE_VALUES[command] = _line_values(command)
     return LINE_VALUES[command]
@@ -3452,8 +3452,10 @@ def _line_values(command):
             continue
         words, written = item
         literals = [target_literal(word) or "" for word in words]
-        if may_assign_unseen(literals):
+        if may_assign_unseen(literals) or literals[:1] == ["function"] or any(word.endswith("()") for word in literals):
             return {}
+        # Bash performs an assignment's own redirections before it assigns, so a name they spell is used first.
+        used.update(match.group(1) or match.group(2) for text in written for match in VARIABLE_REFERENCE.finditer(text))
         after = items[position + 1] if position + 1 < len(items) else None
         assignments = [PLAIN_ASSIGNMENT.match(word) for word in words]
         if words and all(assignments) and not opened and before in (None, ";", "\n", "&") and (
@@ -3467,15 +3469,15 @@ def _line_values(command):
                         rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", spelled)) != 1:
                     continue
                 values[name] = value
-        used.update(match.group(1) or match.group(2) for text in (*words, *written)
-                    for match in VARIABLE_REFERENCE.finditer(text))
+        used.update(match.group(1) or match.group(2) for text in words for match in VARIABLE_REFERENCE.finditer(text))
         opened = opened or bool(literals) and literals[0] in COMPOUND_OPENERS
     return values
 
 
 def may_assign_unseen(literals):
     """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
-    of `NAME_ASSIGNERS` or by a word not read, behind any assignment, reserved word and `SHELL_WRAPPERS` word."""
+    of `NAME_ASSIGNERS`, by a word not read or by one an expansion or glob computes, behind any assignment, reserved
+    word and `SHELL_WRAPPERS` word."""
     words = list(literals)
     while words and (ASSIGNMENT.match(words[0]) or words[0] in COMMAND_PREFIX_WORDS or words[0] in SHELL_WRAPPERS):
         wrapper = words.pop(0) in SHELL_WRAPPERS
@@ -3484,7 +3486,7 @@ def may_assign_unseen(literals):
     if not words:
         return False
     lead = program_name(words[0]) if words[0] else ""
-    return not lead or lead in NAME_ASSIGNERS
+    return not lead or lead in NAME_ASSIGNERS or any(mark in words[0] for mark in "$*?[")
 
 
 def expanded_target(literal, command, word=None):

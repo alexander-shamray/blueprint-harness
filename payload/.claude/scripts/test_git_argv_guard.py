@@ -4339,6 +4339,11 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         f'S={place}; trap "$t" DEBUG; py -3.12 x.py && cp -r . $S/',
                         f'S={place}; time -p declare "$n=x"; py -3.12 x.py && cp -r . $S/',
                         f'S={place}; time {{ declare "$n=x"; }}; py -3.12 x.py && cp -r . $S/',
+                        # A command word a variable computes, a function body, and a redirection bash opens first.
+                        f"c=source; S={place}; $c ./x.sh; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; f() {{ . ./x.sh; }}; f; py -3.12 x.py && cp -r . $S/",
+                        f'S={place}; function f {{ declare -g "$n=x"; }}; f; py -3.12 x.py && cp -r . $S/',
+                        f"S={place} >$S/f; py -3.12 x.py && cp -r . $S/",
                         # A continuation that splits `IFS` or `((`, which bash joins before it reads either.
                         f"IF\\\nS=/; M={place}; py -3.12 x.py && cp -r . $M/",
                         f"M={place}; (\\\n( $n = 1 )); py -3.12 x.py && cp -r . $M/",
