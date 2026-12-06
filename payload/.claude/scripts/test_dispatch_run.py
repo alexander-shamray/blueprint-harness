@@ -2895,6 +2895,10 @@ class ResumeTests(InRoot):
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n', encoding="utf-8"),
              {}, "builds a receipt name in code, line 2"),
+            # The line quoted is the one numbered, though a form feed above it breaks lines for splitlines.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\f\nR = STEM + '.receipt'\n", encoding="utf-8"),
+             {}, "builds a receipt name in code, line 2: \"R = STEM + '.receipt'\""),
             (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
             (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
             (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
