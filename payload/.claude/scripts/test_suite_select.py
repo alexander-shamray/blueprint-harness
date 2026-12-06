@@ -81,7 +81,9 @@ def unplaced_listings(held, readers):
 
 # What every path selects: the suites that read the whole tracked tree.
 ANYWHERE = {"test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
-            "test_harness_denies.TheRepositoryTracksNoSymbolicLink", "test_harness_legs.WhatTheDecisionLooksAtTests", "test_sweep_slices.TheCheckout",
+            "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
+            "test_harness_legs.WhatTheDecisionLooksAtTests",
+            "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce"}
 
 

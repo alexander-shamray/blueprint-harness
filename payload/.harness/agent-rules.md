@@ -88,11 +88,12 @@ loads*).
   two equivalent fixes, whether a finding is in scope, how to resolve a
   rebase conflict: decide, record the choice and its reason in the PR
   body, and do not stop to ask.
-- **Work goes to the owner only when an outside layer refuses it** —
-  the managed deny core, the token or `main`'s ruleset
-  (`docs/harness-boundaries.md`, *What bounds a session now*) — or
-  when it would publish a secret, create a repository or act outside
-  the workspace.
+- **Work goes to the owner only when something outside the session
+  refuses it** — the managed deny core, the token or `main`'s ruleset
+  (`docs/harness-boundaries.md`, *What bounds a session now*), Claude
+  Code's own checks or the auto-mode classifier — when a command's
+  runbook names it a hand-back, or when it would publish a secret,
+  create a repository or act outside the workspace.
 - **A refusal is surfaced, never routed round**: no other tool or
   spelling in place of the refused one, and no note in a PR body
   standing in for the ask.

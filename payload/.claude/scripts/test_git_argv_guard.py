@@ -4423,7 +4423,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
 
     def test_the_hosts_bytecode_settings_do_not_move_the_kept_bytecode(self):
-        # A prefix would put the body's bytecode outside every deny on `.claude/hooks/`, where the next call reads it,
+        # A prefix would put the body's bytecode outside the checkout, where the next call reads it,
         # and the other would compile the body on every call; neither is the hook wiring's to inherit.
         hook = self.hook_denying()
         prefix = temp_root(self)
