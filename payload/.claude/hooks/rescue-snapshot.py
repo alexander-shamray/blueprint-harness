@@ -2,8 +2,7 @@
 """Save what a destructive git command is about to lose, then let it run: PreToolUse on `Bash`.
 
 It writes `refs/rescue/<stamp>-<class>`, names it on stderr and exits 0 with no decision, refusing only when that
-ref cannot be written; argv is read as `git_argv_guard.py` reads it (`docs/harness-boundaries.md`, *The rescue hook*).
-"""
+ref cannot be written; argv is read as `git_argv_guard.py` reads it (docs/harness-boundaries.md, *The rescue hook*)."""
 
 import datetime
 import importlib.util
