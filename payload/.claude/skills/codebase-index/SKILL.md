@@ -28,10 +28,10 @@ The operating principle is **Find → Trace → Verify → Predict**:
 Run every command as
 `bash .claude/skills/codebase-index/scripts/cbx <subcommand> …`.
 That wrapper exports `CBX_NO_SKILL_AUTO_UPDATE=1` and refuses `graph`,
-`clean`, `init` and `watch`. Prefix grants still match the typed string, so
-do not put `$(…)`, a second command, or a write redirection on the same
-line — `.claude/hooks/guard-index-argv.py` refuses those. The package is
-named `codebase-index`; do not invoke that console script directly.
+`clean`, `init` and `watch`. Single-quote each term: the shell runs a
+`$(…)` or a backtick pair inside double quotes before the wrapper reads a
+word. The package is named `codebase-index`; do not invoke that console
+script directly.
 
 | Intent | Command |
 |---|---|
