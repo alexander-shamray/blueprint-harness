@@ -147,9 +147,8 @@ def start_night(root, pairs: int, now: datetime) -> str:
 
 
 def save_notes(directory, notes):
-    """The night's own notes written into state.json as it stands now, under the run's lock: the board's commands and
-    the `run` and `wait` children a repair starts write the groups of this same file, which a save of the night's
-    earlier copy would erase."""
+    """The night's own notes written into state.json as it stands now, under the run's lock: the board commands a
+    repair runs write the groups of this same file, which a save of the night's earlier copy would erase."""
     with runs.state_lock(directory):
         fresh = runs.load_state(directory)
         fresh["deps"] = notes
