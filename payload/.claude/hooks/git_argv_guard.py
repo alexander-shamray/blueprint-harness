@@ -892,9 +892,8 @@ def unexpandable_source(source, path):
 def source_trees(source, cwd, command, staging=True):
     """The directories shell word `source` names from `cwd`, with a brace and a glob expanded as bash would.
 
-    `None` past `EXPANDED_NAMES` names, and `STAGED` as `expanded_places` gives it, but where `staging` is false.
-    Quoted whole, it is the one name it spells; else each word's literal name, and the whole source's, is read beside
-    its glob, as bash passes them as is.
+    `None` past `EXPANDED_NAMES` names, `STAGED` as `expanded_places` gives it unless `staging` is false. Quoted whole,
+    the one name it spells; else each word's literal name, and the whole source's, is read beside its glob.
     """
     path = written_path(source, cwd, command)
     if path is None or elsewhere(path):
@@ -2320,7 +2319,7 @@ def stdin_shells(group, first):
     """The positions in pipeline `group` of the runs that execute their stdin.
 
     An issue helper's reads it as data where `group` is the line's `first` pipeline, as a heredoc it is handed there
-    is (#843)."""
+    is."""
     return [position for position, run in enumerate(group)
             if reads_stdin_as_script(run) and not (first and helper_run(run))]
 
@@ -2463,15 +2462,13 @@ def forwards_to_evaluator(command, position, ordinary):
 def _helper_reads_stdin_as_data(command, start):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
-    A shell handed a file reads stdin as data. Only this literal shape, after
-    what `helper_prefix_inert` admits: an assignment, a wrapper or another `cd`
-    before it runs the text or moves the path.
-    """
+    A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
+    assignment, a wrapper or another `cd` before it runs the text or moves the path."""
     return ISSUE_HELPER_RUN.match(command, start) is not None and helper_prefix_inert(command[:start])
 
 
 # Beside `READING_COMMANDS` and `DATA_ONLY_COMMANDS`, the runs that may come before an issue helper's, each setting
-# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands (#843).
+# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands.
 HELPER_PREFIX_COMMANDS = frozenset({"gh", "for", "done"})
 ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
 
@@ -2480,9 +2477,7 @@ def helper_prefix_inert(prefix):
     """Whether the text `prefix`, before an issue helper's run, leaves its stdin data.
 
     Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is a `cd` to one
-    absolute directory
-    holding `.git`; anything else, an assignment, `export`, `source`, `alias` or a function among them, is not.
-    """
+    absolute directory holding `.git`; not an assignment, `export`, `source`, `alias` or a function."""
     if not prefix.strip():
         return True
     try:
@@ -3086,7 +3081,7 @@ ORIGIN_OWN_REF = re.compile(
     r"^\+?refs/(?:heads/(?P<branch>[^:]+):refs/remotes/origin/(?P=branch)"
     r"|tags/(?P<tag>[^:]+):refs/tags/(?P=tag))$")
 # A pull request's head or merge from origin onto `refs/remotes/pr<n>` of its own number: a name no remote fetches into
-# and no sweep or review reads (#843).
+# and no sweep or review reads.
 PULL_REQUEST_REF = re.compile(r"^\+?(?:refs/)?pull/(?P<number>[0-9]+)/(?:head|merge):refs/remotes/pr(?P=number)$")
 
 
@@ -3511,7 +3506,7 @@ def scratch_landing(path):
     """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
 
     No guard starts below the temp root outside the session's checkout, so a version file another run on the line
-    lands there picks no guard's Python; what is on disk when the hook runs is still read (#843).
+    lands there picks no guard's Python; what is on disk when the hook runs is still read.
     """
     return path is not None and not elsewhere(path) and scratch_checkout(os.path.realpath(path))
 

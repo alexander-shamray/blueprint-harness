@@ -2563,7 +2563,7 @@ class TheGitArgvGuard(unittest.TestCase):
     def test_a_helper_heredoc_after_inert_runs_or_a_cd_onto_a_checkout_is_data(self):
         # The 2026-11-22..12-06 replay's helper bodies refused for a `$(` or a backtick, each because a `cd` onto
         # another checkout's root, a `git` or `gh` read, a loop of nothing or a `timeout` came first: none sets what
-        # `bash` or the helper's path resolves to, and a checkout's own helper is the managed one (#843).
+        # `bash` or the helper's path resolves to, and a checkout's own helper is the managed one.
         checkout = temp_root(self)
         os.makedirs(os.path.join(checkout, ".git"))
         spot = Path(checkout).as_posix()
@@ -2602,7 +2602,7 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_a_printer_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
         # The 2026-11-22..12-06 replay's `printf '%s\n' <title> "" <body> | bash <helper>`: the helper reads the
-        # bytes as a title and a body, as it reads `cat <<'EOF' |`'s (#843).
+        # bytes as a title and a body, as it reads `cat <<'EOF' |`'s.
         helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
         for command in (f"printf '%s\\n' 'Title' '' 'see `x` and $(id)' | {helper}",
                         f"echo 'then git push origin +HEAD:main ran' | {helper}",
@@ -3866,7 +3866,7 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_a_pull_requests_head_fetched_onto_its_own_pr_ref_is_admitted(self):
         # The 2026-11-22..12-06 replay's `git fetch origin pull/805/head:refs/remotes/pr805`: a name under
-        # `refs/remotes/` no remote fetches into and no sweep or review reads, holding the head GitHub serves (#843).
+        # `refs/remotes/` no remote fetches into and no sweep or review reads, holding the head GitHub serves.
         for command in ("git fetch origin pull/780/head:refs/remotes/pr780",
                         "git fetch -q origin +pull/780/head:refs/remotes/pr780",
                         "git fetch origin refs/pull/12/merge:refs/remotes/pr12",
@@ -4262,7 +4262,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_a_staged_glob_or_tree_landing_in_scratch_is_listed_as_before(self):
         # The 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad beside an `rm -rf`, and its
         # `sed -i` over a scratch glob beside a `cd`: below the temp root, outside the session's checkout, a version
-        # file lands below no directory a guard starts in, so the line is listed from disk as a lone copy is (#843).
+        # file lands below no directory a guard starts in, so the line is listed from disk as a lone copy is.
         place = Path(temp_root(self), "s").as_posix()
         os.makedirs(os.path.join(self.root, "stage", "sub"))
         hook = self.hook_denying()
@@ -5308,7 +5308,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_memory_file_may_be_written_and_removed_and_nothing_wider(self):
         # The 2026-11-22..12-06 replay's `>>` and `sed -i` on a memory file, and its 3 `rm` of a stale one: the
-        # editing tools write the same file, so the shell writing one named whole opens nothing they do not (#843).
+        # editing tools write the same file, so the shell writing one named whole opens nothing they do not.
         _, env = self.real_home()
         self.admitted("rm ~/.claude/projects/p/memory/a.md", 'rm -f "$HOME/.claude/projects/p/memory/a.md"',
                       "unlink ~/.claude/projects/p/memory/a.md", "echo x >> ~/.claude/projects/p/memory/a.md",
