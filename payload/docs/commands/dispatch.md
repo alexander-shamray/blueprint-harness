@@ -803,6 +803,11 @@ left it, which a kept record would resume on every wake. Nothing loops:
 a review finding that lands in a denied path again is a fresh hand-back
 with a fresh record, sent back as any other.
 
+A record whose worktree is gone, its pull request merged outside the night,
+say, can be neither resumed nor spent by a launch, so `board --run` drops
+it and prints `resume dropped <worktree>: …` once. A board without `--run`
+is a dry run's and writes nothing, so it prints `resume held` for it.
+
 ## Grants
 
 The command grants no agent type and denies every profile under
