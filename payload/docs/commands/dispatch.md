@@ -815,10 +815,10 @@ every command's but the sweeps'.
 The git grants that write are the fork, sync worktree, removal and
 branch-drop helpers and `git pull --ff-only`. `sync_pr.py` is granted for
 `list` and `verify`, and nothing in it writes to GitHub. `git log:*` reaches
-`--output=`, an arbitrary file
-write, which the guard hook refuses in every spelling but one the shell
-computes at run time, as `docs/harness-boundaries.md`'s *Output deny and
-shell-expansion residuals* states; the dispatcher's reads never pass it.
+`--output=`, a file write, which the guard hook refuses into a denied
+tree, in every spelling but one the shell computes at run time, and admits
+elsewhere, as `docs/harness-boundaries.md`'s *Git argv guard hook* states;
+the dispatcher's reads never pass it.
 `Edit(artifacts/dispatch/**)` is for the question, answer, rebuild, task,
 placement and report files; it also reaches the helper-owned `state.json` and
 `tasks.read.md`, which the session never edits, a gap outside the guards'
