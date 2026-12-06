@@ -3515,8 +3515,8 @@ def file_now(word, cwd, command):
 def scratch_landing(path):
     """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
 
-    No guard starts below the temp root outside the session's checkout, so a version file another run on the line
-    lands there picks no guard's Python; what is on disk when the hook runs is still read.
+    A guard starts below the temp root outside the session's checkout only once the session stands there, so a version
+    file another run on the line lands there is an accepted residual; what is on disk when the hook runs is still read.
     """
     return path is not None and not elsewhere(path) and scratch_checkout(os.path.realpath(path))
 
