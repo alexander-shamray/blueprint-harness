@@ -23,8 +23,8 @@ from test_command_grants import bash_deny_matches
 class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
     """Every other tracked file reaches `main` only through a pull request with required checks, and a revert undoes it.
 
-    The managed deny core, the token and `main`'s ruleset bound what any session can do
-    (`docs/harness-boundaries.md`, *What bounds a session now*).
+    The managed deny core, the token and `main`'s ruleset bound what lands on `main`, not what a rewritten
+    script runs (`docs/harness-boundaries.md`, *What bounds a session now*).
     """
 
     BASE = SCRIPTS.parent.parent / ".harness" / "settings.base.json"

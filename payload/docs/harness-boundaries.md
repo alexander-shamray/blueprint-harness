@@ -133,10 +133,11 @@ The commands grant the helpers under `.claude/scripts/` by name, so a session
 that rewrites one and then invokes it runs whatever it wrote under that
 helper's prefix grant; a session can rewrite a hook, whose script runs at its
 next call, or a command's frontmatter, or `.claude/settings.json`, whose
-change applies at the next launch. What any of that can reach is bounded by the
-layers outside the repository, which no session can change, and the change
-itself is in the pull request's diff for the review and CI to read
-(*What bounds a session now*).
+change applies at the next launch. What that program does runs with the
+user's own rights, on this machine as well as in the checkout: the layers
+outside the repository bound only what lands on `main` and the commands the
+session itself issues, and the change is in the pull request's diff for the
+review and CI to read (*What bounds a session now*).
 
 **The read-only agents rest on their tool lists, not on any deny.**
 `security-auditor`'s read-only guarantee is precisely its `Read, Grep, Glob`
@@ -226,9 +227,9 @@ run outside the wrapper and the hooks sets the variable itself.
 ## What bounds a session now
 
 **Three layers sit outside every repository, and no session can change any of
-them.** They are what the `Edit` denies were lifted against
-(*Edit denies and agent self-protection*), and they were put in place by the
-owner before the lift:
+them**, though none of them binds a program the session wrote and then ran. They
+are what the `Edit` denies were lifted against (*Edit denies and agent
+self-protection*), and they were put in place by the owner before the lift:
 
 - **The managed deny core.** Claude Code's managed settings file
   (`managed-settings.json` in the machine-wide directory Claude Code reads it
@@ -253,9 +254,14 @@ repository and its issues is kept off the machine.
 **What they leave is the session's own workspace and the pull request.** A
 session can still rewrite a helper, a hook or its settings and act through
 them inside its checkout, and can still open a pull request whose diff does
-that to every later session once it merges. The first is bounded by the layers
-above and undone by the rescue refs or a fresh checkout; the second is read by
-the review loop and CI before it merges, and undone by a revert. Whether the
+that to every later session once it merges. The first runs with the user's
+own rights: the managed deny core binds the commands the session issues, not
+what a script it rewrote does once a granted command runs it, so its reach
+beyond the checkout, the home directory, the machine and `gh` under the token,
+is bounded only by the token and the ruleset on the server, and only the
+checkout's half is undone by the rescue refs or a fresh checkout. That is the
+lift's residual, accepted on 2026-12-06. The second is read by the review loop
+and CI before it merges, and undone by a revert. Whether the
 review catches a change built to pass it is the residual *Edit denies and agent
 self-protection* states for the in-house review.
 
@@ -266,8 +272,9 @@ names the check, not what it runs. And a file a granted check script reads on
 this machine, a target's package registry setting, a build import or a test
 config, runs the session's own edit at its next local run, before any pull
 request exists. Both are the owner's decision of 2026-12-06 and are accepted:
-the first is read in the diff the review loop is handed, and the second stays
-inside the workspace the rescue hook and a fresh checkout restore.
+the first is read in the diff the review loop is handed, and the second is
+the residual above: it runs with the user's own rights, and what it does
+outside the checkout no rescue ref restores.
 
 ## Index refresh and worktree seeding
 

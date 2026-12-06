@@ -724,8 +724,9 @@ not the brief's word: the passes read the branch under review, so a pass
 holding `Edit` or `Bash` under a dispatched run's auto mode would be one
 planted paragraph from editing the tree itself, and the audit command's own
 denies never load when it is dispatched (blueprint-backend#1786). `/ship`
-denied `general-purpose` too until 2026-12-06, when the built-in denies left
-every command but the sweeps (`docs/harness-boundaries.md`, *Agent-type and
+denied `general-purpose` too until 2026-12-06, when the denies of
+`general-purpose`, `Explore`, `Plan`, `claude` and `fork` left every command
+but the sweeps (`docs/harness-boundaries.md`, *Agent-type and
 push entries*); the step names `check-auditor`, and the profile is what makes
 the pass read-only. What is left is the parent's: it holds the edit the
 auditor was denied, so a finding written to steer one is caught by step

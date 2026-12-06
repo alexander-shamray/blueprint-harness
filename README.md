@@ -124,9 +124,8 @@ suites included, and applies the payload to a worktree of the commit. Its
 first steps, locally (Git Bash; `bash`, `grep`, `git` and `jq` on PATH), take
 a scratch clone instead, because a clone needs no `git worktree remove`,
 whose `-f` discards work, to clear it away. The clone
-goes under the temp root, which the git argv guard exempts: beside this
-checkout, a literal `../rendered/.harness/config.json` is a copy it refuses
-under the `.harness/**` Edit deny.
+goes under the temp root, which the git argv guard exempts as scratch,
+so a copy into it is never judged against a checkout's denies.
 
 ```bash
 rendered="$(mktemp -d)"
