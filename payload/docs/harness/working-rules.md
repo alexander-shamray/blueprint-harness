@@ -284,10 +284,11 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 
 ## Hand-back scripts
 
-Work an outside layer refuses — the managed deny core, the token or
-`main`'s ruleset — or that would publish a secret, create a repository or
-act outside the workspace, is handed to the owner as a script, and nothing
-else is (`.harness/agent-rules.md`, *Deciding and handing over*). A
+Work something outside the session refuses — the managed deny core, the
+token or `main`'s ruleset, Claude Code's own checks or the auto-mode
+classifier — work a command's runbook names a hand-back, and work that would
+publish a secret, create a repository or act outside the workspace, is
+handed to the owner as a script, and nothing else is (`.harness/agent-rules.md`, *Deciding and handing over*). A
 tactical choice is the session's to make and to record, with its reason,
 in the pull request body. A script's receipt has one shape everywhere, so a
 helper can read it rather than a person:

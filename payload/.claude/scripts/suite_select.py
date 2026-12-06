@@ -33,7 +33,9 @@ WHOLE = frozenset({
 PAYLOAD_TREE_READERS = (
     ("*", ("test_git_argv_guard.TheListsTheGuardReads",)),
     ("**", ("test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
-            "test_harness_denies.TheRepositoryTracksNoSymbolicLink", "test_harness_legs.WhatTheDecisionLooksAtTests", "test_sweep_slices.TheCheckout",
+            "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
+            "test_harness_legs.WhatTheDecisionLooksAtTests",
+            "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce")),
     (".claude/scripts/test_*.py", ("test_suite_select.TheTablesNameWhatTheSuitesHold",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),

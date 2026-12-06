@@ -510,11 +510,12 @@ copies no `.mcp.json`: where a target gitignores it, the session finds the
 main checkout's by walking up, because the helper forks only under
 `.claude/worktrees/` and the worktree has none of its own; where a target
 tracks it, so that every clone shares one server map, the worktree checks out
-the branch's own. Two residuals stand. The helper writes a file
-the session's `Edit` is denied, and what it writes is one key read from a
-file the session is denied too, or, under an approve-all, from `.mcp.json`,
-which the session's `Edit` is denied as well and whose servers the main
-checkout's approve-all already approves. And the approval names servers
+the branch's own. Two residuals stand. The helper writes
+`settings.local.json`, which the session may edit itself since 2026-12-06,
+and what it writes is one key read from the main checkout's, or, under an
+approve-all, from `.mcp.json`, which the session may edit as well: a server
+it defines there runs at the next session start, before any hook, which
+*What bounds a session now* accepts as a residual of the lift. And the approval names servers
 rather than definitions, so a `.mcp.json` that reaches a worktree through
 git is found before the main checkout's and approved under the same name
 without a prompt: whatever `command`, `args` or `env` the branch gave a server
@@ -1434,8 +1435,9 @@ compiled once, its bytecode kept in a `__pycache__` directory beside it, so
 importing the body took the compile of its 4300 lines out of every Bash call:
 about 30 ms of 135, measured locally. The launcher clears the host's
 `PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` for that import, since the
-first would keep the bytecode outside every deny below and the second would
-compile the body on every call again. A body that will not import refuses the
+first would keep the bytecode in a host-chosen directory outside the
+checkout, which no review reads, and the second would compile the body on
+every call again. A body that will not import refuses the
 call, as a crash inside it does. The kept bytecode is no wider an opening than
 the source: an editing tool reaches both alike since the `.claude/hooks/**`
 deny was lifted (*Edit denies and agent self-protection*), and an interpreter's
@@ -3349,7 +3351,7 @@ writes the task list, not even for an issue it files or closes, which goes
 only in its result's `filed`: `dispatch_run.py` sets `HARNESS_DISPATCHED` in
 its environment, under which every `tasks` write refuses, `--run` too, and the
 filing helper places no row. The dispatcher grants no agent type and
-denies every one, because it spawns sessions.
+denies every profile under `.claude/agents/`, because it spawns sessions.
 
 **No grant was added for this.** Both spikes, one on docs and one on code,
 ran with `permission_denials` empty

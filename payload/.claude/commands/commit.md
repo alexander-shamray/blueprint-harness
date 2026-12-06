@@ -13,8 +13,8 @@ and untracked.
 `/branch` first — nothing lands on `main` directly. Carry on only once the
 work is on its own branch.
 
-**Never touch `.remember/`.** It is session state, denied in
-`.claude/settings.json`, and must not appear in a commit.
+**Never touch `.remember/`.** It is session state, ignored by git, and
+must not appear in a commit.
 
 ## Split before you write
 
