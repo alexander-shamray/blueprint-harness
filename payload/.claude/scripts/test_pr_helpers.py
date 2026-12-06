@@ -910,7 +910,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body + table))
                 self.assertEqual((3, "", html), (r.returncode, r.stdout, r.stderr))
-        # A definition's label is no span's, so the mark counts in a span in a paragraph a `[` line began.
+        # A definition's label is no span's, but it opens with a `[`, which sends the line and its paragraph raw.
         reference = ("a Class or Touch set row sits after a link reference definition, whose title GitHub may carry "
                      "past its line\n")
         for name, body in (
