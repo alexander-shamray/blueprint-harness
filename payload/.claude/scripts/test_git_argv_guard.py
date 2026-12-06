@@ -4646,11 +4646,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             "git log -1 --format=%B --output=.git/hooks/pre-commit", "git log -1 --output .git/hooks/pre-commit",
             "git diff --out=.git/config", "git log -1 --out''put=.git/hooks/pre-commit",
             'git log -1 --"out"put=.git/config', "git format-patch -1 --output-directory .git/hooks",
-            "git -C .git log --output=config", "cd docs && git diff --output=../.git/config")
+            "git -C .git log --output=config", "cd docs && git diff --output=../.git/config",
+            "git format-patch -1 -o .git/hooks", "git format-patch -1 -o.git/hooks",
+            "git archive -o .git/config HEAD", "git archive -o.git/hooks/pre-commit HEAD")
         self.admitted(
             "git diff --output=out.diff", "git log -1 --format=%B --output /tmp/probe",
             "git format-patch -1 --output-directory staging", "git diff --output-indicator-new=+ HEAD",
-            "git diff --output=docs/review.diff", "git log --oneline --output")
+            "git diff --output=docs/review.diff", "git log --oneline --output",
+            "git format-patch -1 -o staging", "git archive -o out.zip HEAD", "git log -o .git/config")
 
     def test_a_linked_worktree_writes_a_denied_path_in_its_own_diff(self):
         # The replay's four: a sync's local files, a config moved, a review's

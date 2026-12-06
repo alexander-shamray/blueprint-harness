@@ -83,7 +83,7 @@ REPOSITORY_SUBCOMMANDS = {
 
 # The short spelling of a flag that runs a command, by subcommand, because a
 # letter means something else on another: `cherry-pick -x` records a trailer.
-# `archive -o` and `format-patch -o` only write a named file, so stay admitted.
+# `archive -o` and `format-patch -o` only write a named file, judged where by `output_offence`.
 EXECUTING_SHORT_FLAGS = {
     "rebase": "xs", "pull": "s", "clone": "u", "ls-remote": "u", "grep": "O",
 }
@@ -2892,8 +2892,9 @@ STDIN_DATA_ROUTE = (
     "guard reads a shell's stdin as a script, quoted delimiter or not, since "
     "it cannot see what the script does with it. An issue helper is read as "
     "taking data only as the first thing the command does, spelled "
-    "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'`, which is the "
-    "route where `Write` is denied, as in a sweep; "
+    "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'` or "
+    "`cat <<'DELIM' | bash .claude/scripts/gh-issue-sweep.sh <args>`, which "
+    "is the route where `Write` is denied, as in a sweep; "
     "`docs/harness/pitfalls.md`, *Shell and encoding*, lists the shapes "
     "another check refuses there too."
 )
@@ -4062,9 +4063,13 @@ def output_offence(words, cwd, command):
         position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
     if cwd is None:
         return None
+    # `-o` is `--output` on `archive` and `--output-directory` on `format-patch`, and something else elsewhere.
+    short = position < len(words) and literals[position] in ("archive", "format-patch")
     for index in range(position, len(words)):
         word, literal = words[index], literals[index]
         option = literal if literal is not None else word
+        if short and option.startswith("-o"):
+            option = "--output=" + option[2:] if len(option) > 2 else "--output"
         name, joined, value = option.partition("=")
         if len(name) < 4 or not "--output-directory".startswith(name):
             continue
@@ -4557,7 +4562,8 @@ def _offence(command, depth, judged, reading, starts):
             return (
                 f"`git -c {key}` sets a fetch refspec for this invocation, "
                 "which moves the refs no refspec operand names past the check "
-                "a fetch's own operands get; other keys stay admitted."
+                "a fetch's own operands get; keys in the inert set stay "
+                "admitted."
             )
         if key is not None:
             return (
