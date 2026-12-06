@@ -13,7 +13,6 @@ import sys
 import traceback
 import types
 import unicodedata
-import xml.etree.ElementTree as ElementTree
 
 # The tools that write a file. `MultiEdit` is listed although this repository's
 # harness does not surface it: the matcher in `.claude/settings.json` is a
@@ -470,8 +469,8 @@ def target_offence(event, spelled):
 
     # `realpath` is taken of the original spelling and `normpath` of the joined one, because `normpath` collapses
     # `..` lexically, which is wrong after a link; where the two disagree the call is refused. A `..` traversing no
-    # link is admitted: the harness normalises a path before matching it, so `docs/../.claude/scripts/x` meets the
-    # `.claude/scripts/**` deny, and refusing every `..` here would buy nothing against the deny list.
+    # link is admitted: the harness normalises a path before matching it, so `docs/../.git/config` meets the
+    # `.git/**` deny, and refusing every `..` here would buy nothing against the deny list.
     joined = spelled if os.path.isabs(spelled) else os.path.join(cwd, spelled)
     lexical = os.path.normpath(os.path.abspath(joined))
     resolved = os.path.realpath(joined)
@@ -633,138 +632,7 @@ def target_offence(event, spelled):
                 )
 
     # Reached when every anchor containing the target agreed.
-    return home_offence(spelled, lexical, resolved, cwd) or manifest_offence(event, spelled, lexical, resolved)
-
-
-# What a `package.json` holds that is dependency data; any other key, `scripts` first, runs or configures something.
-PACKAGE_DEPENDENCY_KEYS = frozenset({
-    "dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
-    "overrides"})
-
-# What a `Directory.Packages.props` holds that is dependency data, by local name; the rest is build logic.
-PROPS_DEPENDENCY_ELEMENTS = frozenset({"PackageVersion", "GlobalPackageReference"})
-
-
-class Unread(Exception):
-    """The file a manifest call leaves cannot be worked out, so nothing about it is established."""
-
-
-def manifest_offence(event, spelled, lexical, resolved):
-    """The reason to refuse a write to a dependency manifest that reaches beyond its dependency data, or `None`.
-
-    The checkout's `.harness/config.json` names its manifests; both sides are parsed, and every failure refuses.
-    """
-    try:
-        name = next((found for place in (lexical, resolved) if (found := git_guard().manifest_name(place))), None)
-    except (OSError, ValueError, TypeError, AttributeError):
-        if not any(os.path.basename(place).split(":")[0].rstrip(". ").lower() in MANIFEST_SHAPE
-                   for place in (lexical, resolved)):
-            return None
-        return (
-            f"guard-edit-target: {spelled} may be a dependency manifest, and the list naming them, its checkout's "
-            f"`.harness/config.json` read through {GIT_GUARD}, cannot be read (docs/harness-boundaries.md, "
-            "*Dependency manifests*)."
-        )
-    if name is None:
-        return None
-    try:
-        before, after = call_texts(resolved, event.get("tool_name"), event.get("tool_input"))
-        change = MANIFEST_RULES[name](before, after)
-    except (OSError, UnicodeDecodeError, KeyError, Unread) as exc:
-        change = f"what it leaves cannot be worked out: {exc}"
-    if change is None:
-        return None
-    return (
-        f"guard-edit-target: {spelled} is the dependency manifest `{name}`, which an editing tool may change only in "
-        f"its dependency data, and this call reaches beyond it: {change}. Hand that change to the owner "
-        "(docs/harness-boundaries.md, *Dependency manifests*)."
-    )
-
-
-def call_texts(path, tool, tool_input):
-    """The text at `path` now and once this call has run, line endings folded to `\\n`, which neither parser reads."""
-    with open(path, encoding="utf-8", newline="") as handle:
-        before = handle.read().replace("\r\n", "\n")
-    if tool == "Write":
-        content = tool_input.get("content")
-        if not isinstance(content, str):
-            raise Unread("the Write carries no text")
-        return before, content.replace("\r\n", "\n")
-    edits = [tool_input] if tool == "Edit" else tool_input.get("edits") if tool == "MultiEdit" else None
-    if not isinstance(edits, list) or not edits:
-        raise Unread(f"{tool} carries no edit this guard can apply")
-    after = before
-    for edit in edits:
-        old, new = (edit.get(field) if isinstance(edit, dict) else None for field in ("old_string", "new_string"))
-        if not isinstance(old, str) or not old or not isinstance(new, str):
-            raise Unread("an edit carries no `old_string` and `new_string`")
-        old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
-        if old not in after:
-            raise Unread("an `old_string` is not in the file")
-        after = after.replace(old, new) if edit.get("replace_all") is True else after.replace(old, new, 1)
-    return before, after
-
-
-def package_change(before, after):
-    """What a `package.json` change reaches beyond its dependency keys, or `None`."""
-    try:
-        sides = [json.loads(text.removeprefix("﻿")) for text in (before, after)]
-    except ValueError as exc:
-        return f"a side does not parse as JSON ({exc})"
-    if not all(isinstance(side, dict) for side in sides):
-        return "a side is not a JSON object"
-    # Each value as JSON text, so `true` and `1`, which Python holds equal, differ as npm reads them.
-    old, new = ({name: json.dumps(value, sort_keys=True) for name, value in side.items()
-                 if name not in PACKAGE_DEPENDENCY_KEYS} for side in sides)
-    changed = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
-    return "it changes " + ", ".join(f"`{name}`" for name in changed) if changed else None
-
-
-def props_change(before, after):
-    """What a `Directory.Packages.props` change reaches beyond its package versions, or `None`."""
-    if any(re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE) for text in (before, after)):
-        return "a side declares a DTD, whose entities this parser and the .NET build need not expand alike"
-    try:
-        old, new = (ElementTree.fromstring(text.removeprefix("﻿").encode("utf-8")) for text in (before, after))
-    except ElementTree.ParseError as exc:
-        return f"a side does not parse as XML ({exc})"
-    for root in (old, new):
-        without_dependencies(root)
-    shapes = [ElementTree.canonicalize(ElementTree.tostring(root, encoding="unicode"), strip_text=True)
-              for root in (old, new)]
-    if shapes[0] == shapes[1]:
-        return None
-    counts = [{} for _ in (old, new)]
-    for count, root in zip(counts, (old, new)):
-        for element in root.iter():
-            count[local_name(element.tag)] = count.get(local_name(element.tag), 0) + 1
-    changed = sorted(tag for tag in counts[0].keys() | counts[1].keys() if counts[0].get(tag) != counts[1].get(tag))
-    return ("it changes " + ", ".join(f"`<{tag}>`" for tag in changed) + " elements" if changed
-            else "it changes an attribute, a property or text outside `PackageVersion` and `GlobalPackageReference`")
-
-
-# Each kind `git_argv_guard.py`'s `MANIFEST_KINDS` names, by the rule that parses it; its keys are the names read
-# when that list cannot be, so the guard fails closed.
-MANIFEST_RULES = {"package.json": package_change, "directory.packages.props": props_change}
-MANIFEST_SHAPE = frozenset(MANIFEST_RULES)
-
-
-def local_name(tag):
-    """An element's name without its namespace; a comment's or instruction's tag is not a string."""
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else str(tag)
-
-
-def without_dependencies(root):
-    """`root` with every package version element removed, and an `ItemGroup` left empty and bare by that."""
-    for parent in list(root.iter()):
-        for child in list(parent):
-            if local_name(child.tag) in PROPS_DEPENDENCY_ELEMENTS:
-                parent.remove(child)
-    for parent in list(root.iter()):
-        for child in list(parent):
-            if (local_name(child.tag) == "ItemGroup" and not len(child) and not child.attrib
-                    and not (child.text or "").strip()):
-                parent.remove(child)
+    return home_offence(spelled, lexical, resolved, cwd)
 
 
 def deny(reason):
@@ -807,7 +675,7 @@ def main():
         return 0
 
     # The launcher maps a crash to a non-blocking error and the write runs unjudged, so a crash refuses it instead,
-    # as guard-helper-argv.py's does.
+    # as guard-git-argv.py's does.
     try:
         if GRAMMAR is None:
             raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")

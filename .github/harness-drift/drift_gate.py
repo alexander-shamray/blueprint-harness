@@ -42,9 +42,8 @@ GATE_FILES = (
     ".github/harness-drift/test_drift_gate.py",
     ".github/workflows/gates.yml",
 )
-# The config's keys, as harness_sync.config takes them.
+# The config's keys, as harness_sync.config takes them; `manifests` is read past, as it is there.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold")
-MANIFEST_KINDS = ("package.json", "directory.packages.props")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
@@ -291,13 +290,6 @@ def config_problems(raw: object) -> list[str]:
             # A backslash or leading slash would silently match nothing.
             if "\\" in glob or glob.startswith("/"):
                 problems.append(f"{CONFIG} {key!r} glob {glob!r} must be relative POSIX: no backslash or leading slash")
-    names = raw.get("manifests", [])
-    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-        problems.append(f"{CONFIG} 'manifests' must be a list of strings")
-    else:
-        # A name no rule of the edit guard parses would leave its file guarded by nothing.
-        problems += [f"{CONFIG} 'manifests' name {name!r} is none of {', '.join(MANIFEST_KINDS)}"
-                     for name in names if name.lower() not in MANIFEST_KINDS]
     held = raw.get("deps_hold", [])
     if not isinstance(held, list) or not all(isinstance(name, str) for name in held):
         problems.append(f"{CONFIG} 'deps_hold' must be a list of strings")

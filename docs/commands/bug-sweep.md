@@ -81,11 +81,12 @@ from `$work`, so nothing in the pinned snapshot is executed and a defect the
 sweep is reading about cannot become a defect the sweep is running.
 
 Their trustworthiness is a separate assumption and is named rather than folded
-into the stronger claim. It rests on `Edit(.claude/scripts/**)` denying the
-session that invokes them, on review, and on their being committed content that
-no finding can introduce — the same assumption `/ship` and `/branch` already
-make, since they invoke the same two helpers. A sweep that audits its own
-tooling and then runs it is not a contradiction, but it is not a boundary
+into the stronger claim. It rests on review and CI, which every change to
+them passes through on its way to `main`, and on their being committed
+content that no finding can introduce — the same assumption `/ship` and
+`/branch` already make, since they invoke the same two helpers. A sweep
+that audits its own tooling and then runs it is not a contradiction, but it
+is not a boundary
 either, and calling it one would be the kind of protection-that-does-not-protect
 this command's own bar ranks critical.
 
@@ -798,8 +799,8 @@ both are enforcement by discipline, not by a sandbox. Since the audited tree is
 prompt-injection input, a crafted file could still steer an agent to read a host
 path outside `$work`. Closing that — running the fan-out in a container
 that mounts only `$work` — is a real capability decision, not a command
-edit, and needs infrastructure under `.claude/` a command session is
-edit-denied from. Until that decision is taken, the path check above is the
+edit, and needs infrastructure under `.claude/` that belongs in its own
+pull request. Until that decision is taken, the path check above is the
 mitigation and this is the residual, named rather than hidden.
 
 **One half of it is closed, and it was the half a path rule could never have

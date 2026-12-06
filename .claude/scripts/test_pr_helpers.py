@@ -624,6 +624,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         )]
         bodies += [(f"row {row!r}", "- note\n\n  ```\n" + row + "\n```\n" + table)
                    for row in (" | Class | D |", "Class | D |", "\t|Touch set| docs/x.md |")]
+        bodies += [(f"html block {lead!r}", lead + "\n\n```\n" + example + "```\n" + table)
+                   for lead in ("<details>", "</div>", "<?xml version=\"1.0\"?>", "<!DOCTYPE html>")]
         for name, body in bodies:
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -635,6 +637,13 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("container after the table", table + "\n- item\n\n```\ncode\n```\n"),
             ("not a list item", "-note\n\n```\n" + example + "```\n" + table),
             ("indented four", "    - note\n\n```\n" + example + "```\n" + table),
+            # A line opening with `<` is a container only where it starts an HTML block, as `starts_html` reads one:
+            # an autolink, a lone angle bracket or a comment closed on its line starts none.
+            ("an autolink", "<https://example.com>\n\n```\n" + example + "```\n" + table),
+            ("an email autolink", "   <a@b.c> wrote this\n\n```\n" + example + "```\n" + table),
+            ("a lone angle bracket", "< 3 items\n\n```\n" + example + "```\n" + table),
+            ("a less-than", "<3 and x < y\n\n```\n" + example + "```\n" + table),
+            ("a comment closed on its line", "<!-- note -->\n\n```\n" + example + "```\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -707,7 +716,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                     "| Class<!-- x --> | E |", "| Class<!-- a > b --> | E |", "| Cl\\ass | E |", "> - | Class | E |",
                     "| Class: | E |", "| <a <!-- >Class --> | E |",
                     "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
-                    "| \\| Class | E |", "| Cl\\|ass | E |"):
+                    "| \\| Class | E |", "| Cl\\|ass | E |",
+                    # An autolink shows what it holds, so the label is judged with its markup kept as well.
+                    "| <Class:> | E |", "| <Touch:set> | src/y.py |", "| <Class:><br> | E |",
+                    "| <b></b><Touch:set> | src/y.py |"):
             for body in (table + row + "\n", row + "\n\n" + table):
                 with self.subTest(row=row, first=body.startswith(row)):
                     r = self._run_locality_with_gh(self._gh_printing(body))
@@ -757,8 +769,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("a tag whose end is on a later line", "note <span\n" + hidden + ">x</span>\n\n" + table),
             ("details mid-line", "text <details>\n\n" + hidden + table + "\n</details>\n"),
             ("script mid-line", "text <SCRIPT>\n\n" + table + "</script>\n"),
+            # A browser that supports ruby hides an `rp` element's content.
+            ("rp mid-line", "text <rp>\n\n" + table),
             ("a quote unclosed after a closed tag", "x <b>y</b> <i title=\"z\n" + table),
-            ("a quoted tag counts", "the `<details>` element\n\n" + table),
             ("mid-line in a fence after a list", "- note\n\n  ```\ntext <details>\n```\n" + table),
             ("an element left open, indented four", "    <details>\n\n" + table),
             ("an element hidden by an attribute", "text <span hidden>\n\n" + table),
@@ -768,6 +781,11 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("an end tag in an attribute", "x <details><a title=\"</details>\">z</a>\n\n" + table),
             ("an end tag in a comment", "x <details><!-- </details> -->\n\n" + table),
             ("a nested element's end tag", "x <details><details></details>\n\n" + table),
+            # A code span, an escape or a link's label or destination before the end tag may make it text.
+            ("an end tag in a code span", "text <details> `</details>`\n\n" + table),
+            ("an end tag after an escape", "text <details> \\</details>\n\n" + table),
+            ("an end tag in a link destination", "text <details> [a](</details>)\n\n" + table),
+            ("an end tag in a link label", "text <details> [a][</details>]\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -864,6 +882,60 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+    def test_a_code_span_hides_a_tag_or_reference_mark_and_no_comment_opener(self):
+        # `/pr` puts the table after *What changed*, so a body naming `<template>` or `{ [id: string]: T }` there
+        # exited 3 and the review skipped its touch-set check. A balanced span on its line hides what it holds
+        # from the mid-line tag and `]:` reads; the comment-opener read stays raw, as the comment cases above pin.
+        table = "| Class | D |\n| Touch set | docs/x.md |\n"
+        for name, body in (
+            ("quoted elements", "the `<template>`, `<svg>`, `<dialog>` and `<style>` elements\n\n"),
+            ("a quoted index signature", "a TypeScript `{ [id: string]: T }` map and the `]:` mark\n\n"),
+            ("a longer run holding a shorter one", "the `` a`<details>`b `` span\n\n"),
+            ("a quoted tag beside an autolink after it", "the `<details>` element, <https://x.y>\n\n"),
+            ("a reference mark in a span mid-line", "Prose `[a]: b` mid-line.\n\n"),
+            ("an unmatched run a blank line before", "a ` b\n\nthe `<details>` element\n\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+        # Where a line reader cannot tell a span from text, the line is read raw: from a `<` outside a span on, since
+        # a tag's attribute may hold the backtick; on a line with an escaped backtick; after a run with no closer on
+        # its line, which may close on the next; and in a fence opened after a container, which GitHub may have ended.
+        html = "a Class or Touch set row sits after an HTML block start, which GitHub may hide\n"
+        for name, body in (
+            ("a tag before the span", "a <b>x</b> then `<details>`\n\n"),
+            ("a backtick in an attribute", "x <span title=\"`\">` <details> `\n\n"),
+            ("an escaped backtick", "an escaped \\` then `<details>`\n\n"),
+            ("a span across a line break", "a `x\ny` <details> `z`\n\n"),
+            ("a span across a line break after a tag", "see <b>x</b> `a\nb` <details> `c`\n\n"),
+            ("a backtick in a link title", "see [a](/u \"x`y\") <details> `z`\n\n"),
+            ("a backtick in a link destination", "see [a](/u`y) <details> `z`\n\n"),
+            ("a link title on the next line", "see [a](\n/u \"x`y\") <details> `z`\n\n"),
+            ("a span split by a table's cells", "| a | b |\n|---|---|\n| `x | <template> | y` |\n\n"),
+            ("a link title past a line holding a pipe", "see [a | b](/u \"x\n`y\") <details> `z`\n\n"),
+            ("a backtick in a reference link's label","see [a][x`] <template> `z`\n\n"),
+            ("a backtick in an extended autolink", "see www.example.com/` <template> `z`\n\n"),
+            ("a backtick in a url autolink", "see https://example.com/` <template> `z`\n\n"),
+            ("an unmatched longer run", "a ``<details>` b\n\n"),
+            ("a span in a fence after a list", "- note\n\n  ```\ntext `<details>`\n```\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual((3, "", html), (r.returncode, r.stdout, r.stderr))
+        # A definition's label is no span's, but it opens with a `[`, which sends the line and its paragraph raw.
+        reference = ("a Class or Touch set row sits after a link reference definition, whose title GitHub may carry "
+                     "past its line\n")
+        for name, body in (
+            ("a label holding a backtick", "[x`]: /url \"t`\n"),
+            ("a quoted label", "> [x`]: /url \"t`\n"),
+            ("a label across lines", "[x\ny`]: /url \"t`\n"),
+            ("a span across a line break", "a `x\ny` ]: z `w`\n\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual((3, "", reference), (r.returncode, r.stdout, r.stderr))
 
     def test_a_lone_carriage_return_is_refused(self):
         # A lone CR ends a line for GitHub and not for this helper, so `note` + CR + an opener fences the table on

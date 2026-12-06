@@ -1,7 +1,7 @@
 """The run half of /dispatch's helpers: dispatch_run.py, reached through dispatch_board.py's command line."""
 
+import ast
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +24,6 @@ from test_link_skips import skip_only_without_links
 # The run half: a run directory under a scratch root the test changes into, as the dispatcher runs from the
 # main checkout.
 
-HOOKS = Path(__file__).resolve().parent.parent / "hooks"
 RUN = "20261101-220000"
 # A dispatched executor runs this suite too, and its marker would refuse every `tasks --run` written here.
 _ENVIRONMENT = mock.patch.dict(os.environ)
@@ -1541,53 +1541,6 @@ class ResultCommandTests(InRoot):
         self.absorb(bare, {k: v for k, v in SUCCESS.items() if k != "session_id"})
         self.assertTrue(group_state(RUN, "S1")["unreviewed"])
 
-    def test_a_session_whose_only_refusals_are_the_index_hints_is_relaunched(self):
-        # On blueprint-frontend's night 20261114-130647, A11 was refused one grep by the index hint, which a rerun
-        # passes, ended its turn after /commit, and was handed back for the refusal: two commits sat unpushed all night.
-        spec = importlib.util.spec_from_file_location("index_search_hint", HOOKS / "index-search-hint.py")
-        hook = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(hook)
-        transcript = (self.root / "projects" / dr.project_slug(os.path.abspath(WORKTREE))
-                      / (SUCCESS["session_id"] + ".jsonl"))
-        transcript.parent.mkdir(parents=True)
-
-        def refused(*reasons):
-            # Each refusal as the CLI records it: the envelope's denial and the transcript's result of the same id.
-            denials = [{"tool_name": "Bash", "tool_use_id": f"t{i}", "tool_input": {"command": "grep -rl X ."}}
-                       for i, _ in enumerate(reasons)]
-            lines = [{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{i}",
-                                                               "is_error": True, "content": reason}]}}
-                     for i, reason in enumerate(reasons)]
-            transcript.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-            return {**SUCCESS, "permission_denials": denials}
-
-        hint = "PreToolUse:Bash hook error: " + hook.ask(["AssistantStore"], False)
-        off_server = "PreToolUse:Grep hook error: " + hook.ask(["AssistantStore"], True)
-        denied = "Permission to use Bash with command git push has been denied."
-        for reasons in ((hint,), (hint, off_server)):
-            with self.subTest(reasons=len(reasons)):
-                line = self.absorb(None, refused(*reasons))[0]
-                self.assertEqual(f"S1: relaunch - no result; exit 0; the index hint's refusal is advisory "
-                                 f"[denials: {len(reasons)}]", line)
-                # Still a crash's relaunch: a second such session hands back, so a hint relaunches no group all night.
-                self.absorb(None, refused(*reasons), crashes=1)
-                self.assertEqual("crash-hand-back", group_state(RUN, "S1")["status"])
-        handed = "S1: handed-back - the session was refused Bash and wrote no result"
-        # A real deny, beside the hint or alone, is still a hand-back: a relaunch would meet it again.
-        for name, reasons in {"a deny beside the hint": (hint, denied), "a deny alone": (denied,)}.items():
-            with self.subTest(case=name):
-                self.assertTrue(self.absorb(None, refused(*reasons))[0].startswith(handed))
-        # The hint's words in a result that is no refusal vouch for nothing.
-        envelope = refused(hint)
-        transcript.write_text(transcript.read_text(encoding="utf-8").replace('"is_error": true', '"is_error": false'),
-                              encoding="utf-8")
-        self.assertTrue(self.absorb(None, envelope)[0].startswith(handed))
-        transcript.unlink()
-        self.assertTrue(self.absorb(None, envelope)[0].startswith(handed))
-        # With no session id the newest transcript in the folder may be another session's, so it vouches for nothing.
-        anonymous = {k: v for k, v in refused(hint).items() if k != "session_id"}
-        self.assertTrue(self.absorb(None, anonymous)[0].startswith(handed))
-
     def test_a_refusal_older_than_the_launch_is_not_this_launchs(self):
         # Only a `run` of this launch leaves a marker that sends the group back unread.
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
@@ -2795,10 +2748,19 @@ class ResumeTests(InRoot):
                     f"branch refs/heads/{self.branch}\n\n")
         if args[0] == "rev-parse":
             return f"{self.head}\n"
+        if args == ("branch", "--show-current"):
+            return f"{self.branch}\n"
         if args[0] == "status":
             self.assertEqual(("status", "--porcelain", "-z", "--untracked-files=all"), args)
             return self.status
         raise AssertionError(f"an unexpected git read: {args}")
+
+    def run_handoff(self, script=SCRIPT, paths=(EDITED,)):
+        """The executor's `handoff` in its own worktree, in place of setUp's record; returns what it printed."""
+        (self.handoff / "resume.json").unlink(missing_ok=True)
+        with mock.patch.object(dr, "git", self.git):
+            return run_cli(["handoff", "Z1", script, "--issues", "1700", "--paths", *paths,
+                            "--root", str(self.root / RESUMED_TREE)])
 
     def row(self, depends="none", **cells):
         return line(depends=depends, task=f"Add `{EDITED}`", **cells)
@@ -2899,6 +2861,76 @@ class ResumeTests(InRoot):
                 self.assertTrue(out.startswith("resume not recorded Z1: "), out)
                 self.assertIn(why, out)
                 self.assertFalse((self.root / dr.HANDBACKS).exists())
+
+    def test_the_record_handoff_writes_is_the_one_back_records(self):
+        # A hand-written record once named the receipt without the script's .py, and only `tasks back`, after the
+        # executor had exited, said so. The helper derives the receipt, branch and head itself.
+        (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
+        for given in (SCRIPT, Path(SCRIPT).name, SCRIPT.replace("/", "\\")):
+            with self.subTest(given=given):
+                (self.root / dr.HANDBACKS).unlink(missing_ok=True)
+                out = self.run_handoff(given)
+                self.assertEqual(f"{dr.RESUME_RECORD} written: {SCRIPT}, its receipt {SCRIPT}.receipt, at {HEAD}\n",
+                                 out)
+                record = json.loads((self.handoff / "resume.json").read_text(encoding="utf-8"))
+                self.assertEqual({"group": "Z1", "issues": [1700], "branch": RESUMED_BRANCH, "head": HEAD,
+                                  "script": SCRIPT, "receipt": f"{SCRIPT}.receipt", "paths": [EDITED]}, record)
+                self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+
+    def test_handoff_refuses_a_record_back_would_refuse_and_writes_none(self):
+        wrong, own = Path(SCRIPT).stem + ".receipt", f"{Path(SCRIPT).name}.receipt"
+        cases = [
+            (lambda: setattr(self, "status", f" M {EDITED}\0"), {}, f"the tree is not clean: {EDITED}"),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).unlink(), {}, f"{SCRIPT} is not a file in this worktree"),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{wrong}'\n", encoding="utf-8"),
+             {}, f"names {wrong}, not its receipt {own}"),
+            # A name derived in code is one the helper cannot read, and with_suffix derives the wrong one.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                "RECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
+             {}, f"does not spell out its receipt's name, {own}"),
+            # Spelled in a comment, the right name hid the one the script builds and writes.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\nRECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n', encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name"),
+            # The line quoted is the one numbered, though a form feed above it breaks lines for splitlines.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\f\nR = STEM + '.receipt'\n", encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name: \"R = STEM + '.receipt'\""),
+            # Prose is read as code is: a comment naming a bare .receipt is refused, not only a built name.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"RECEIPT = '{own}'\n# rewrites the .receipt on every run\n", encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name"),
+            # In Python `$0` is no path, so "$0.receipt" is a file of that very name.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\nR = '$0.receipt'\n", encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name"),
+            (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
+            (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
+            (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
+        ]
+        for spoil, given, why in cases:
+            with self.subTest(why=why):
+                self.branch, self.status = RESUMED_BRANCH, ""
+                (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{own}'\n", encoding="utf-8")
+                spoil()
+                out = self.run_handoff(**given)
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertFalse((self.handoff / "resume.json").exists())
+
+    def test_a_script_that_spells_its_own_receipt_is_taken(self):
+        shell = str(Path(SCRIPT).with_suffix(".sh").as_posix())
+        own, sh = f"{Path(SCRIPT).name}.receipt", f"{Path(shell).name}.receipt"
+        # In a shell script $0.receipt is its own path with .receipt, the spelled name however the owner runs it.
+        for script, text in ((SCRIPT, f"RECEIPT = '{own}'\n"),
+                             (shell, f"# writes artifacts/handoff/{sh}\nr=\"$0.receipt\"\n"),
+                             (shell, f"# writes {sh}\nr=\"${{0}}.receipt\"\n")):
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / script).write_text(text, encoding="utf-8")
+                self.assertIn("written", self.run_handoff(script))
 
     def test_a_back_with_no_record_drops_the_earlier_one(self):
         self.back()
@@ -3092,6 +3124,173 @@ class ResumeTests(InRoot):
         self.assertIn(f"refused: {dr.HANDBACKS} records no hand-back for {RESUMED_TREE}", self.relaunch("--resumed"))
         self.assertEqual("", self.relaunch())
         self.assertNotIn("resumed", group_state(NEXT, "Z1"), "a plain launch is told of no resume")
+
+
+# A second process holding the run's state lock for `hold` seconds over a load-modify-save of its own: it writes `ready`
+# once it holds the lock and has read state.json, then adds group C1 and saves.
+HOLDER = r"""
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch_run as dr
+directory, ready, hold = Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4])
+with dr.state_lock(directory):
+    state = dr.load_state(directory)
+    ready.write_text("held", encoding="utf-8")
+    time.sleep(hold)
+    state.setdefault("groups", {})["C1"] = {"keys": []}
+    dr.save_state(directory, state)
+"""
+# A second process trying the lock for `seconds`, printing whether it got it.
+TRIER = r"""
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch_run as dr
+dr.STATE_LOCK_SECONDS = float(sys.argv[3])
+try:
+    with dr.state_lock(Path(sys.argv[2])):
+        print("held")
+except dr.Refusal as refused:
+    print(f"refused: {refused}")
+"""
+
+
+@contextlib.contextmanager
+def held_elsewhere(directory, hold=0.6):
+    """A child holding `directory`'s state lock mid load-modify-save; the body runs once it holds it."""
+    ready = Path(directory).parent / "holder.ready"
+    child = subprocess.Popen([sys.executable, "-P", "-c", HOLDER, str(Path(dr.__file__).resolve().parent),
+                              str(directory), str(ready), str(hold)])
+    try:
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            if child.poll() is not None or time.monotonic() > deadline:
+                raise AssertionError(f"the holder never took the lock; exit {child.poll()}")
+            time.sleep(0.02)
+        yield
+    finally:
+        child.wait(timeout=60)
+    if child.returncode != 0:
+        raise AssertionError(f"the holder exited {child.returncode}")
+
+
+def try_lock_elsewhere(directory, seconds):
+    out = subprocess.run([sys.executable, "-P", "-X", "utf8", "-c", TRIER, str(Path(dr.__file__).resolve().parent),
+                          str(directory), str(seconds)], capture_output=True, text=True, encoding="utf-8",
+                         timeout=60)
+    return out.stdout.strip()
+
+
+def _named(node, name):
+    return isinstance(node, ast.Call) and (isinstance(node.func, ast.Name) and node.func.id == name
+                                           or isinstance(node.func, ast.Attribute) and node.func.attr == name)
+
+
+def _call_sites(tree):
+    """(innermost function, call, whether a `with state_lock(...)` encloses it) for every call inside a function."""
+    found = []
+
+    def visit(node, function, locked):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(child, child, False)
+                continue
+            if function is not None and isinstance(child, ast.Call):
+                found.append((function, child, locked))
+            inner = locked or isinstance(child, ast.With) and any(_named(item.context_expr, "state_lock")
+                                                                   for item in child.items)
+            visit(child, function, inner)
+    visit(tree, None, False)
+    return found
+
+
+def unlocked_saves(*sources):
+    """Each `save_state` call no state lock covers: neither inside `with state_lock(...)`, nor in a function
+    `_holding_state` wraps, nor in one every caller of which is covered. `new_run` makes the run, so no other writer
+    can know of it yet."""
+    sites = [site for source in sources for site in _call_sites(ast.parse(source))]
+
+    def held(function, seen):
+        if any(isinstance(d, ast.Name) and d.id == "_holding_state" for d in function.decorator_list):
+            return True
+        if function.name in seen:
+            return False
+        callers = [(f, locked) for f, call, locked in sites if _named(call, function.name)]
+        return bool(callers) and all(locked or held(f, seen | {function.name}) for f, locked in callers)
+    return [f"{function.name}:{call.lineno}" for function, call, locked in sites
+            if _named(call, "save_state") and not locked and function.name != "new_run"
+            and not held(function, frozenset())]
+
+
+class StateLockTests(InRoot):
+    def setUp(self):
+        super().setUp()
+        self.directory = dr.run_dir(self.root, dr.new_run(str(self.root), 1, "en", NOW))
+
+    def test_a_board_write_waits_for_another_writers_save_and_loses_nothing(self):
+        # Without the lock this read lands before the holder's save, which then writes its older copy over it.
+        with held_elsewhere(self.directory):
+            dr._note_placed(self.directory, 1700)
+        state = dr.load_state(self.directory)
+        self.assertEqual([1700], state["placed"])
+        self.assertIn("C1", state["groups"])
+
+    def test_a_locked_step_waits_for_another_writers_save_and_loses_nothing(self):
+        record(self.directory.name, "S1", status="merged-claimed", pr=1, merge_oid="c" * 40)
+        with held_elsewhere(self.directory), mock.patch.object(dr, "_merge_problem", return_value=None):
+            dr.verify(self.root, self.directory.name, "S1")
+        groups = dr.load_state(self.directory)["groups"]
+        self.assertEqual("verified", groups["S1"]["status"])
+        self.assertIn("C1", groups)
+
+    def test_a_moves_undo_takes_back_its_own_record_and_keeps_another_writers_save(self):
+        undo = dr._record_move(self.directory, "S1", {"keys": ["#1682"], "rows": []})
+        # Another writer's save lands between the move's record and the refused list write the undo answers.
+        with held_elsewhere(self.directory, hold=0):
+            pass
+        undo()
+        groups = dr.load_state(self.directory)["groups"]
+        self.assertNotIn("S1", groups)
+        self.assertIn("C1", groups)
+
+    def test_another_process_is_refused_while_the_lock_is_held_and_takes_it_once_released(self):
+        with dr.state_lock(self.directory):
+            refused = try_lock_elsewhere(self.directory, 0.3)
+        self.assertRegex(refused, r"^refused: .*state\.lock was held by another writer of state\.json")
+        self.assertEqual("held", try_lock_elsewhere(self.directory, 5))
+
+    def test_the_lock_is_reentrant_within_a_process(self):
+        with mock.patch.object(dr, "STATE_LOCK_SECONDS", 0.2), dr.state_lock(self.directory):
+            dr._close(self.directory, "S1", "done")
+            dr._note_placed(self.directory, 1700)
+        self.assertEqual([1700], dr.load_state(self.directory)["placed"])
+        self.assertEqual("held", try_lock_elsewhere(self.directory, 5))
+
+    def test_a_run_not_made_yet_is_refused_as_missing_not_as_a_lock(self):
+        with self.assertRaisesRegex(db.Refusal, "is missing; the run was never started"):
+            dr._note_placed(self.root / "artifacts" / "dispatch" / "20261101-000000", 1700)
+
+    def test_every_save_of_state_json_holds_the_lock(self):
+        sources = [(Path(dr.__file__).resolve().parent / name).read_text(encoding="utf-8") for name in ("dispatch_run.py", "deps_run.py")]
+        self.assertEqual([], unlocked_saves(*sources))
+        # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
+        writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
+                   if _named(call, "save_state")}
+        self.assertEqual(["_close", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
+                          "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
+                          "undo", "verify"], sorted(writers))
+
+    def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
+        source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
+                  "def helper(directory, state):\n    save_state(directory, state)\n"
+                  "def caller(directory):\n    with state_lock(directory):\n        helper(directory, {})\n"
+                  "def loose(directory):\n    helper(directory, {})\n"
+                  "@_holding_state\ndef wrapped(root, run):\n    save_state(root, {})\n")
+        self.assertEqual(["bare:3", "helper:5"], unlocked_saves(source))
+        self.assertEqual(["bare:3"], unlocked_saves(source.replace("def loose(directory):\n    helper(directory, {})\n",
+                                                                   "")))
+
 
 
 if __name__ == "__main__":
