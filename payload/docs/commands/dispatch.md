@@ -807,18 +807,21 @@ with a fresh record, sent back as any other.
 
 ## Grants
 
-The command grants no agent type and denies every one, the profiles under
-`.claude/agents/` and the built-ins alike, because it spawns sessions, not
-agents (spec §11); `test_command_grants.py` reads the profiles on every run,
-so one added tomorrow fails until it is denied here too. Leaving one out
+The command grants no agent type and denies every profile under
+`.claude/agents/`, because it spawns sessions, not agents (spec §11);
+`test_command_grants.py` reads the profiles on every run, so one added
+tomorrow fails until it is denied here too. The built-in types it denied went
+on 2026-12-06 with every command's but the sweeps'
+(`docs/harness-boundaries.md`, *Agent-type and push entries*). Leaving one out
 would refuse nothing: a grant only auto-approves, a tool the frontmatter
 does not list stays callable under the permission settings, and only a deny
 refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
-Raw `gh issue edit`, `close` and `create` are denied, because the issue
-writes are `issue_decisions.py`'s, which accepts only the decision entry's
-shape, and `gh-issue-hand.sh`'s.
+The issue writes are `issue_decisions.py`'s, which accepts only the decision
+entry's shape, and `gh-issue-hand.sh`'s; the raw `gh issue edit`, `close` and
+`create` denies that held the dispatcher to them went on 2026-12-06 with
+every command's but the sweeps'.
 
 The git grants that write are the fork, sync worktree, removal and
 branch-drop helpers and `git pull --ff-only`. `sync_pr.py` is granted for
