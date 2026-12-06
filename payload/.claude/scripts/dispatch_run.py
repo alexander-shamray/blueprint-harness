@@ -624,8 +624,8 @@ def write_resume_record(tree, group, script, issues, paths):
     target = Path(tree) / script
     if target.is_symlink() or not target.is_file():
         raise Refusal(f"{script} is not a file in this worktree: write the script first")
-    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good; one
-    # derived in code, as with_suffix would, cannot be read, so the name is spelled out.
+    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good. Only a
+    # spelled-out name can be read: one derived in code beside the spelled one is not caught.
     receipt = Path(data["receipt"]).name
     named = set(RECEIPT_NAME.findall(target.read_text(encoding="utf-8", errors="replace")))
     if named - {receipt}:

@@ -1634,9 +1634,10 @@ run of the script resumed nothing (blueprint-harness#829). The helper reads
 the branch and head, derives the receipt from the script's name, refuses a
 script that does not spell that name out, or spells out another, and a
 tree not yet clean, and holds the record to the shape and the clean tree
-`tasks back` asks for while the executor can still mend it. A name built
-in code, as `with_suffix` builds one, is refused because the helper cannot
-read it and `with_suffix` builds the wrong one. The helper is the one
+`tasks back` asks for while the executor can still mend it. Only a name
+the script spells out can be read, so a script whose only receipt is built
+in code, as `with_suffix` builds the wrong one, is refused; a name built
+in code beside a spelled one is not caught. The helper is the one
 grant the hand-back adds. The record is the executor's word and lifts
 nothing alone: `tasks back` keeps its own copy,
 checked against the run's state, and that is what a later night reads
