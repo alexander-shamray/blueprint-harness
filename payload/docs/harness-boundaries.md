@@ -2870,15 +2870,15 @@ redirected into a file. A copy counts, since a `config.toml` that is no
 version file where it lands is one once a glob copies it under `mise/`. `git
 clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
 `mv a b && mv c d` where `c` is a directory are refused, and are admitted as
-two commands; a removal
-lands nothing and is still listed, and a run's own writes follow its
-globbing, so `sed -i` alone is read as before, but for a loop's next pass
-(#768). Where the copy, move or glob lands below the temp root, outside the
-checkout the session stands in, it is listed from disk as a lone one is. A
-guard starts there only once the session stands in that place, so a version
-file the line stages there is an accepted residual, and one already on disk
-there is still refused; the 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad
-beside an `rm -rf` were refused for nothing else. A source named whole that
+two commands; a removal lands nothing and is still listed, and a run's own
+writes follow its globbing, so `sed -i` alone is read as before, but for a
+loop's next pass (#768). Where the copy, move or glob lands below the temp
+root, outside the checkout the session stands in, it is listed from disk as a
+lone one is. A guard starts there only once the session stands in that place,
+so a version file the line stages there is an accepted residual, and one
+already on disk there is still refused; the 2026-11-22..12-06 replay's copies
+of `.claude` or `.` into a scratchpad beside an `rm -rf` were refused for
+nothing else. A source named whole that
 is a regular file when the hook runs is moved or copied as before too, so `git
 mv a.cs b.cs && git mv c.cs d.cs` is admitted: it becomes a tree only once a
 run on the line removes it and fills a directory in its place (#843).
