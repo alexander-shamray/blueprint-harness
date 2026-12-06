@@ -215,9 +215,16 @@ def main(argv=None):
         except OSError as error:
             print(f"replay_guard: cannot read the guard: {error}", file=sys.stderr)
             return 2
+    temp_root = args.temp_root
+    if temp_root is not None:
+        # tempfile.gettempdir() skips a root that is missing or relative, so the guard would use the caller's.
+        temp_root = os.path.abspath(temp_root)
+        if not os.path.isdir(temp_root):
+            print(f"replay_guard: --temp-root is not an existing directory: {temp_root}", file=sys.stderr)
+            return 2
     since = datetime.datetime.combine(args.since, datetime.time.min, datetime.UTC)
     uses = (use for path in transcripts(args.project, since, args.root) for use in bash_uses(path, since))
-    commands, rows = replay(guards, uses, args.workers, args.temp_root)
+    commands, rows = replay(guards, uses, args.workers, temp_root)
     refused = crashed = gone = unjudged = 0
     for row in rows:
         kind, detail = row.pop("verdict")
