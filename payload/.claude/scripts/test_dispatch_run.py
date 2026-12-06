@@ -2795,12 +2795,12 @@ class ResumeTests(InRoot):
             return run_cli(["wake", NEXT, "--tasks", "todo.md", "--today", "2026-11-01"],
                            body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
 
-    def board(self, text=None):
+    def board(self, text=None, run=None):
         if text is not None:
             with open("todo.md", "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         with mock.patch.object(dr, "git", self.git):
-            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"],
+            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", *(("--run", run) if run else ())],
                            body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
 
     def held(self):
@@ -3096,6 +3096,26 @@ class ResumeTests(InRoot):
         self.receipt(f"head {HEAD}\ndry-run\n")
         self.assertIn("written", self.run_handoff(paths=(outside,)))
         self.assertIn("resume recorded Z1", self.back())
+
+    def test_a_record_whose_worktree_is_gone_is_dropped_by_the_nights_board_alone(self):
+        self.back()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        self.assertEqual(f"resume held {RESUMED_TREE}: its worktree is gone; board --run drops its record", self.held())
+        self.assertEqual("end: drained", self.wake()[-1])
+        self.assertIn(RESUMED_TREE, self.store(), "a dry run's board, or a wake, wrote the store")
+        self.assertIn(f"resume dropped {RESUMED_TREE}: its worktree is gone, so its record is too",
+                      self.board(run=NEXT))
+        self.assertEqual({}, self.store())
+        self.assertFalse([t for t in self.board(run=NEXT) if t.startswith("resume ")])
+
+    def test_a_record_the_store_could_not_drop_stays_held(self):
+        self.back()
+        self.wake()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        with mock.patch.object(dr, "_save_handbacks", side_effect=db.Refusal("could not write it")):
+            self.assertIn(f"resume held {RESUMED_TREE}: its worktree is gone and its record was not dropped: "
+                          "could not write it", self.board(run=NEXT))
+        self.assertIn(RESUMED_TREE, self.store())
 
     def test_a_crlf_receipt_and_an_unignored_handoff_still_resume(self):
         self.back()
