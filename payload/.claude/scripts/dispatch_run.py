@@ -555,7 +555,7 @@ RECEIPT_HEAD = re.compile(r"head ([0-9a-f]{40})")
 RECEIPT_NAME = re.compile(r"(?<![$\w{}.-])[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
 # A `.receipt` that ends no spelled name builds one in code: `with_suffix(".receipt")`, `f"{x}.receipt"`.
 RECEIPT_TAIL = re.compile(r"\.receipt\b")
-# The script's own path with `.receipt`, the spelled name however the owner runs the script.
+# A shell script's own path with `.receipt`, the spelled name however the owner runs it; elsewhere a literal `$0`.
 OWN_PATH_RECEIPT = re.compile(r"\$(?:0|\{0\})\.receipt\b")
 APPLIED = "applied"
 
@@ -638,7 +638,8 @@ def write_resume_record(tree, group, script, issues, paths):
         raise Refusal(f"{script} names {', '.join(sorted(named - {receipt}))}, not its receipt {receipt}")
     if receipt not in named:
         raise Refusal(f"{script} does not spell out its receipt's name, {receipt}")
-    ends = {m.end() for m in spelled} | {m.end() for m in OWN_PATH_RECEIPT.finditer(text)}
+    own = OWN_PATH_RECEIPT.finditer(text) if script.endswith(".sh") else ()
+    ends = {m.end() for m in spelled} | {m.end() for m in own}
     built = next((m for m in RECEIPT_TAIL.finditer(text) if m.end() not in ends), None)
     if built:
         line = text.count("\n", 0, built.start()) + 1
