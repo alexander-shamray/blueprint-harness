@@ -35,16 +35,12 @@ def bash_event(command):
 # where Git Bash's sed drops the CR, and only for a tracked file.
 ALLOWS = (
     ("guard-git-argv.py", bash_event("ls")),
-    ("guard-index-argv.py", bash_event("cbx search cart")),
-    ("guard-helper-argv.py", bash_event("gh pr create --title 'cart'")),
     ("guard-sed-crlf.py", bash_event("sed -i s/a/b/ notes.txt")),
     ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {"file_path": "notes.txt"}}),
     ("rescue-snapshot.py", bash_event("ls")),
 )
 REFUSES = (
     ("guard-git-argv.py", bash_event("git push --force origin main")),
-    ("guard-index-argv.py", bash_event("cbx search x; rm -rf /")),
-    ("guard-helper-argv.py", bash_event('gh pr create --title "$(id)"')),
     ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {}}),
 )
 
@@ -242,8 +238,8 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         # a guard that never runs.
         wired = {name for command in self.guard_commands() for name in GUARD.findall(command)}
         self.assertEqual(self.admitted(), wired)
-        self.assertEqual({"guard-git-argv.py", "guard-index-argv.py", "guard-helper-argv.py",
-                          "guard-sed-crlf.py", "guard-edit-target.py", "rescue-snapshot.py"}, wired)
+        self.assertEqual({"guard-git-argv.py", "guard-sed-crlf.py", "guard-edit-target.py", "rescue-snapshot.py"},
+                         wired)
         for command in self.commands():
             if "run-guard.sh" in command:
                 with self.subTest(command=command):
@@ -931,14 +927,10 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         ("guard-git-argv.py", bash_event("git push --force origin main")),
         ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {}}),
         ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {"file_path": "notes.txt"}}),
-        ("guard-index-argv.py", bash_event("cbx search cart")),
-        ("guard-index-argv.py", bash_event("cbx search x; rm -rf /")),
-        ("guard-helper-argv.py", bash_event('gh pr create --title "$(id)"')),
-        ("guard-helper-argv.py", "not json"),
     )
     # `guard-git-argv.py` among them: it imports its body, so that body's bytecode is kept.
-    SIBLING_LOADERS = ("guard-git-argv.py", "guard-edit-target.py", "guard-index-argv.py", "guard-helper-argv.py")
-    LOADED_BY_A_SIBLING = ("git_argv_guard.", "guard-index-argv.")
+    SIBLING_LOADERS = ("guard-git-argv.py", "guard-edit-target.py")
+    LOADED_BY_A_SIBLING = ("git_argv_guard.",)
 
     def both(self, box, guard="guard-git-argv.py", event="{}"):
         """One probed call and one remembered call, with their log lines."""

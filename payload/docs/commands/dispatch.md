@@ -565,9 +565,7 @@ argument, which also keeps a relaunch's task file the first launch's, with
 only `run`'s own relaunch clause after it (*Waking*), and `tasks
 place` reads `place-<n>.json`. The task is written before `tasks move`, so a
 resumed night finds it wherever the dispatcher stopped. `--refused` carries
-the helper's own line, in single quotes. `guard-helper-argv.py` is the
-backstop for a session that spells any of them otherwise
-(`docs/harness-boundaries.md`, *Prefix grants and wildcard denies*).
+the helper's own line, in single quotes.
 
 ## Sync pull requests
 
