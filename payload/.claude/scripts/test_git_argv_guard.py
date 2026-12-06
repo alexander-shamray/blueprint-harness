@@ -3818,6 +3818,24 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
+    def test_a_pull_requests_head_fetched_onto_its_own_pr_ref_is_admitted(self):
+        # The 2026-11-22..12-06 replay's `git fetch origin pull/805/head:refs/remotes/pr805`: a name under
+        # `refs/remotes/` no remote fetches into and no sweep or review reads, holding the head GitHub serves (#843).
+        for command in ("git fetch origin pull/780/head:refs/remotes/pr780",
+                        "git fetch -q origin +pull/780/head:refs/remotes/pr780",
+                        "git fetch origin refs/pull/12/merge:refs/remotes/pr12",
+                        "git fetch origin pull/805/head:refs/remotes/pr805 2>&1 | tail -1; git diff origin/main pr805"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        for command in ("git fetch origin pull/780/head:refs/remotes/pr781",
+                        "git fetch origin pull/780/head:refs/remotes/origin/main",
+                        "git fetch origin pull/780/head:refs/heads/pr780", "git fetch origin pull/780/head:pr780",
+                        "git fetch origin pull/780/head:refs/remotes/pr780/x",
+                        "git fetch other pull/780/head:refs/remotes/pr780",
+                        "git fetch origin refs/heads/main:refs/remotes/pr780"):
+            with self.subTest(command=command):
+                self.assertIn("a plain fetch would not", self.assertRefused(command))
+
     def test_the_fetch_the_teardown_names_is_admitted(self):
         # The guard and the command move together, or the teardown's line refuses.
         ship = (SCRIPTS.parent / "commands" / "ship.md").read_text(encoding="utf-8")
