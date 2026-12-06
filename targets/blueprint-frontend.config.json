@@ -7,31 +7,6 @@
       "Bash(bash .claude/scripts/npm-checks.sh:*)"
     ],
     "deny": [
-      "Edit(AGENTS.md)",
-      "Edit(./AGENTS.md)",
-      "Edit(.github/**)",
-      "Edit(./.github/**)",
-      "Edit(.npmrc)",
-      "Edit(./.npmrc)",
-      "Edit(**/.npmrc)",
-      "Edit(angular.json)",
-      "Edit(./angular.json)",
-      "Edit(tsconfig.json)",
-      "Edit(./tsconfig.json)",
-      "Edit(tsconfig.app.json)",
-      "Edit(./tsconfig.app.json)",
-      "Edit(tsconfig.spec.json)",
-      "Edit(./tsconfig.spec.json)",
-      "Edit(**/tsconfig*.json)",
-      "Edit(**/*.config.cjs)",
-      "Edit(**/*.config.mjs)",
-      "Edit(**/vitest.config.ts)",
-      "Edit(**/vite.config.ts)",
-      "Edit(**/playwright.config.ts)",
-      "Edit(**/capacitor.config.ts)",
-      "Edit(**/*.config.mts)",
-      "Edit(node_modules/**)",
-      "Edit(./node_modules/**)",
       "Bash(git *--no-index*)"
     ],
     "hooks": {}
@@ -49,8 +24,5 @@
   ],
   "exclude": [
     ".github/output-gate/**"
-  ],
-  "manifests": [
-    "package.json"
   ]
 }

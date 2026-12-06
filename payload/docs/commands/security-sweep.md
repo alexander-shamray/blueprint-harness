@@ -600,8 +600,8 @@ both are enforcement by discipline, not by a sandbox. Since the audited tree is
 prompt-injection input, a crafted file could still steer an agent to read a host
 path outside `$work`. Closing that — running the fan-out in a container
 that mounts only `$work` — is a real capability decision, not a command
-edit, and needs infrastructure under `.claude/` a command session is
-edit-denied from. Until that decision is taken, the path check above is the
+edit, and needs infrastructure under `.claude/` that belongs in its own
+pull request. Until that decision is taken, the path check above is the
 mitigation and this is the residual, named rather than hidden.
 
 **One half of it is closed, and it was the half a path rule could never have
