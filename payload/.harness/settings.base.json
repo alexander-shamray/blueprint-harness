@@ -74,16 +74,6 @@
           },
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-index-argv.py",
-            "statusMessage": "checking index argv"
-          },
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-helper-argv.py",
-            "statusMessage": "checking helper argv"
-          },
-          {
-            "type": "command",
             "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-sed-crlf.py",
             "statusMessage": "checking sed line endings"
           }

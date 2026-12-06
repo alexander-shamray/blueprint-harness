@@ -32,14 +32,6 @@ GUARD_SCENARIOS = {
         ({"command": "git filter-branch --tree-filter 'touch x' HEAD"},
          "a PowerShell command is admitted only as one read-only cmdlet"),
     ],
-    ("Bash", "guard-index-argv.py"): [
-        ({"command": "bash .claude/skills/codebase-index/scripts/cbx search x; touch y"},
-         "may not share the line with another command"),
-    ],
-    ("Bash", "guard-helper-argv.py"): [
-        ({"command": 'py -3.12 .claude/scripts/dispatch_board.py tasks start "$(whoami)"'},
-         "a command substitution in a command that runs a helper is refused"),
-    ],
     ("Bash", "guard-sed-crlf.py"): [
         ({"command": "sed -i 's/a/b/' crlf.txt"}, "CRLF"),
     ],
