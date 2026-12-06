@@ -150,6 +150,9 @@ closed_after() {
     if [[ "$rest" =~ $end_tag ]]; then
       to_lower "${BASH_REMATCH[1]}"
       if [ "$lowered" = "$want" ]; then
+        # A code span, an escape or a link destination may make the closer text, as the CI gate reads it.
+        sub=${s:close_from:at-close_from}
+        case "$sub" in *'`'* | *'\'* | *']('*) return 1 ;; esac
         depth=$((depth - 1))
         [ "$depth" -gt 0 ] || return 0
       fi
