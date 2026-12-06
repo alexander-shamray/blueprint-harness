@@ -3026,6 +3026,9 @@ MAIN_FAST_FORWARD = "refs/heads/main:main"
 ORIGIN_OWN_REF = re.compile(
     r"^\+?refs/(?:heads/(?P<branch>[^:]+):refs/remotes/origin/(?P=branch)"
     r"|tags/(?P<tag>[^:]+):refs/tags/(?P=tag))$")
+# A pull request's head or merge from origin onto `refs/remotes/pr<n>` of its own number: a name no remote fetches into
+# and no sweep or review reads (#843).
+PULL_REQUEST_REF = re.compile(r"^\+?(?:refs/)?pull/(?P<number>[0-9]+)/(?:head|merge):refs/remotes/pr(?P=number)$")
 
 
 def takes_next_word(word, kind):
@@ -3072,7 +3075,8 @@ def refspec_offence(segment):
         if destination and not destination.endswith("/") and not (
                 operands[0] == "origin" and (
                     refspec == MAIN_FAST_FORWARD
-                    or ORIGIN_OWN_REF.match(refspec))):
+                    or ORIGIN_OWN_REF.match(refspec)
+                    or PULL_REQUEST_REF.match(refspec))):
             return (
                 f"`{refspec}` writes a ref a plain fetch would not, which a "
                 "sweep or a review may then trust. Fetch without a destination "
