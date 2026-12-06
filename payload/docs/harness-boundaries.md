@@ -193,8 +193,9 @@ boundary an agent must keep across turns*), so it never covered `/ship` after a
 background wake or a later round of `/dispatch` or `/team`, and it stopped the
 session saving a memory of its own in that turn. **The git guard still refuses
 a redirect and a writing verb under either directory, in every turn**
-(*The edit-target guard*), and an editing tool's write there is the session's
-own save, admitted as it always was outside those turns.
+(*The edit-target guard*), and an editing tool's write there, a memory save
+under `projects/` and a visible edit elsewhere, is admitted as it always was
+outside those turns.
 
 **The index skill's prefix grants are the same speed bump as `git *--output*`.**
 `Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)` matches the
@@ -2868,12 +2869,12 @@ resolution, with `HOME` and the process's own home both read as the root, and
 whatever checkout holds the target, the one the session stands in included: a
 checkout at `~/.claude` or inside a place below excuses none of these names, as
 the edit guard's does not (#512, #537).
-The shell also may not write `~/.claude/projects/`,
-`~/.claude/output-styles/` or `~/.claude/CLAUDE.md`, which the edit guard
-admits: an editing tool's write there is the session's own memory save, and a
-shell write is what a planted line reaches for (#586). The commands' own
-denies of those three went on 2026-12-06 (*Edit denies and agent
-self-protection*).
+The shell also may not write `~/.claude/projects/`, `~/.claude/output-styles/`
+or `~/.claude/CLAUDE.md`, which the edit guard admits: an editing tool's write
+under `projects/` is the session's own memory save, and one to the output styles
+or `CLAUDE.md` is an edit the transcript shows; a shell write is what a planted
+line reaches for (#586). The commands' own denies of those three went on
+2026-12-06 (*Edit denies and agent self-protection*).
 
 **Under `HARNESS_DISPATCHED`, both guards also refuse a main checkout's
 `artifacts/dispatch/`**, the dispatcher's own state; *Headless dispatched
