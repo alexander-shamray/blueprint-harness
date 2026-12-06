@@ -3405,8 +3405,14 @@ SHELL_KEPT_VARIABLES = frozenset({
     "LINENO", "MAPFILE", "OLDPWD", "OPTARG", "OPTIND", "PIPESTATUS", "PPID", "PWD", "RANDOM", "REPLY", "SECONDS",
     "SRANDOM", "UID", "_",
 })
-# Runs that may assign a name the line never spells: a sourced file and an evaluated string.
-HIDDEN_ASSIGNERS = frozenset({".", "source", "eval"})
+# Commands that may assign a name the line never spells: a sourced file, an evaluated string, and a builtin handed
+# the name as a word an expansion may compute. `printf` only under `-v`.
+NAME_ASSIGNERS = frozenset({
+    ".", "source", "eval", "declare", "typeset", "local", "export", "readonly", "unset", "read", "readarray",
+    "mapfile", "getopts", "let",
+})
+# Words that run the command after them, with their options, in the shell itself.
+SHELL_WRAPPERS = frozenset({"builtin", "command", "exec"})
 # A run led by one of these opens a body whose assignments are not the line's top level.
 COMPOUND_OPENERS = frozenset({"if", "case", "for", "select", "while", "until", "function", "coproc", "{"})
 # A run that may hold its assignment from the shell: a pipeline stage or a background job runs in a subshell.
@@ -3418,8 +3424,8 @@ def line_values(command):
     """The variables line `command` assigns a literal path itself, by name: each once, in a run of assignments alone
     ahead of any subshell or compound command, starting a list, in no pipeline or background job, before any use, and
     spelled nowhere else, so no `read`, `export` or `${S:=x}` changes it; its value holds no substitution, blank,
-    glob, brace or leading `~`. A line that sources or evaluates may assign unseen, so it expands none, and a name
-    bash keeps itself never qualifies."""
+    glob, brace or leading `~`. A line that may assign a name unseen (`NAME_ASSIGNERS`, arithmetic, a computed
+    command) or that names `IFS` expands none, and a name bash keeps itself never qualifies."""
     if command not in LINE_VALUES:
         LINE_VALUES[command] = _line_values(command)
     return LINE_VALUES[command]
@@ -3428,7 +3434,11 @@ def line_values(command):
 def _line_values(command):
     """`line_values`' body, uncached."""
     spelled = VARIABLE_REFERENCE.sub("", command)
-    items = raw_runs(performed_text(command))
+    text = performed_text(command)
+    # Arithmetic assigns a name an expansion computes, and `IFS` splits an unquoted value where bash would not.
+    if "((" in text or re.search(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])", command):
+        return {}
+    items = raw_runs(text)
     values, used, opened, before = {}, set(), False, None
     for position, item in enumerate(items):
         if isinstance(item, str):
@@ -3437,7 +3447,7 @@ def _line_values(command):
             continue
         words, written = item
         literals = [target_literal(word) or "" for word in words]
-        if program_name(leading_command(literals)) in HIDDEN_ASSIGNERS:
+        if may_assign_unseen(literals):
             return {}
         after = items[position + 1] if position + 1 < len(items) else None
         assignments = [PLAIN_ASSIGNMENT.match(word) for word in words]
@@ -3456,6 +3466,21 @@ def _line_values(command):
                     for match in VARIABLE_REFERENCE.finditer(text))
         opened = opened or bool(literals) and literals[0] in COMPOUND_OPENERS
     return values
+
+
+def may_assign_unseen(literals):
+    """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
+    of `NAME_ASSIGNERS`, by `printf -v`, or by a word not read, behind any assignment and `SHELL_WRAPPERS` word."""
+    words = literals[next((index for index, literal in enumerate(literals) if not ASSIGNMENT.match(literal)
+                           and literal not in COMMAND_PREFIX_WORDS), len(literals)):]
+    while words and words[0] in SHELL_WRAPPERS:
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+    if not words:
+        return False
+    lead = program_name(words[0]) if words[0] else ""
+    return not lead or lead in NAME_ASSIGNERS or lead == "printf" and any(word.startswith("-v") for word in words)
 
 
 def expanded_target(literal, command, word=None):
