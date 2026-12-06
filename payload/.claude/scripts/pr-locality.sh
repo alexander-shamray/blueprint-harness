@@ -569,11 +569,12 @@ for re in "${class_patterns[@]}"; do
     [ -z "$n" ] || class_hits[n - 1]=1
   done < <(printf '%s\n' "$matched")
 done
-# The paths the diff leaves in the tree that its ignore rules match read case-folded, as a Windows checkout reads
-# them, asked of git once as the target gates ask it: `--no-index`, since a force-added file is tracked and git
-# otherwise never calls it ignored, and with no user excludes file, which is the developer's and not the tree's. An
-# owner's path is left out, as the gates leave it, since un-ignoring it does not lift its refusal. Exit 1 is git's
-# "none of them"; anything past it is git not answering, and a verdict read past that is no one's.
+# The paths the diff leaves in the tree that its .gitignore files match read case-folded, as a Windows checkout reads
+# them, asked of git once: `--no-index`, since a force-added file is tracked and git otherwise never calls it ignored.
+# A git dir of its own with no info/exclude and no user excludes file, since both are the developer's and a fresh CI
+# checkout has neither. An owner's path is left out, as the gates leave it. Exit 1 is git's "none of them"; anything
+# past it is git not answering, and a verdict read past that is no one's.
+unanswered() { echo "git could not say which changed paths the tree ignores" >&2; exit 1; }
 ignored=$'\n'
 asked=()
 for path in ${arriving[@]+"${arriving[@]}"}; do
@@ -582,13 +583,16 @@ for path in ${arriving[@]+"${arriving[@]}"}; do
   asked+=("$path")
 done
 if [ "${#asked[@]}" -gt 0 ]; then
-  top=$(git -C "$(dirname "$map")" rev-parse --show-toplevel) || {
-    echo "git could not say which changed paths the tree ignores" >&2; exit 1; }
+  top=$(git -C "$(dirname "$map")" rev-parse --show-toplevel) || unanswered
+  scratch=$(mktemp -d) || unanswered
+  trap 'rm -rf "$scratch"' EXIT
+  git init -q --bare "$scratch/git" >/dev/null || unanswered
+  rm -f "$scratch/git/info/exclude"
   rc=0
-  out=$(printf '%s\0' "${asked[@]}" |
-    git -C "$top" -c core.ignorecase=true -c core.excludesFile=/dev/null check-ignore --no-index --stdin -z |
-    tr '\0' '\n') || rc=$?
-  [ "$rc" -le 1 ] || { echo "git could not say which changed paths the tree ignores" >&2; exit 1; }
+  out=$(cd "$top" || exit 2; printf '%s\0' "${asked[@]}" |
+    git --git-dir="$scratch/git" --work-tree="$top" -c core.ignorecase=true -c core.excludesFile=/dev/null \
+      check-ignore --no-index --stdin -z | tr '\0' '\n') || rc=$?
+  [ "$rc" -le 1 ] || unanswered
   ignored+="$out"$'\n'
 fi
 # Printed once every grep has finished, so a run stopped above prints nothing that reads as a pull request with no paths.

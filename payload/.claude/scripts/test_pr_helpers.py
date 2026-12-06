@@ -561,6 +561,18 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         self.assertEqual(["class D", "outside-class docs/Gen/a.md", "inside docs/gen/old.md",
                           "inside docs/x.md", "inside docs/y.md", "inside docs/gen/y.md"], r.stdout.splitlines())
 
+    def test_the_developers_own_excludes_ignore_nothing(self):
+        # info/exclude is the developer's, as the user excludes file is, and a fresh CI checkout has neither, so a
+        # path only it matches is `inside` there and must read `inside` here.
+        body = "| Class | D |\n| Touch set | docs/** |\n"
+        scripts = self._scripts_with_map(CLASSES)
+        exclude = scripts.parents[1] / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("docs/local/\n", encoding="utf-8")
+        api = [{"filename": "docs/local/a.md", "status": "added"}]
+        r = self._run_locality_with_gh(self._gh_running_jq(body, api), scripts=scripts)
+        self.assertEqual((0, ["class D", "inside docs/local/a.md"]), (r.returncode, r.stdout.splitlines()), r.stderr)
+
     def test_a_crlf_body_is_read_as_its_rows(self):
         # A body saved on Windows or through the web form ends its lines in CR;
         # the CI gate reads it, so the review round's verdict has to as well.
