@@ -3108,6 +3108,18 @@ class ResumeTests(InRoot):
         self.assertEqual({}, self.store())
         self.assertFalse([t for t in self.board(run=NEXT) if t.startswith("resume ")])
 
+    def test_a_board_that_refuses_drops_no_record(self):
+        # The drop is said once, so one made before the board could print would be lost to the report.
+        self.back()
+        self.wake()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        with mock.patch.object(dr, "git", self.git):
+            out = run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", "--run", NEXT],
+                          body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH,
+                          owned_source=mock.Mock(side_effect=db.Refusal("gh-issue-owned.sh failed")))
+        self.assertEqual("refused: gh-issue-owned.sh failed\n", out)
+        self.assertIn(RESUMED_TREE, self.store())
+
     def test_a_record_the_store_could_not_drop_stays_held(self):
         self.back()
         self.wake()
