@@ -291,8 +291,8 @@ a person:
 
 - **`<script>.receipt`, beside the script**, rewritten on every run.
 - **A `head <oid>` line**: `git rev-parse HEAD` in the checkout the script
-  edits, read when it runs, so a receipt left over from another tip
-  cannot answer for this one.
+  edits, or in the one holding the script where it edits none, read when it
+  runs, so a receipt left over from another tip cannot answer for this one.
 - **A last line of exactly `applied`, `failed` or `dry-run`**, and
   anything else above it: the files written, each anchor that missed.
   Two night-time scripts wrote `APPLIED to <path>` and per-file `written`
