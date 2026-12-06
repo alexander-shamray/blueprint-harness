@@ -1594,8 +1594,8 @@ no single quote or backslash, so `S=/tmp/x; cp -r . $S/` is judged as
 one that sources, evaluates, sets a trap, defines a function, holds
 arithmetic (`((`, `$[`, `[[`, a subscript holding an expansion or any `${`
 but a plain `${NAME}`), runs a command word it cannot read or one an
-expansion or glob computes, or a builtin taking a name as a word, `declare`,
-`read` or `printf` among them, and one that names `IFS`.
+expansion, glob or brace computes, or a builtin taking a name as a word,
+`declare`, `read` or `printf` among them, and one that names `IFS`.
 A literal `cd` is followed, through a subshell's end as well. A
 `cd` bash may not make, one that can fail before a `;`, one `||`, a branch or a
 loop can skip, one in a pipeline stage or backgrounded, `pushd -n`, or one under

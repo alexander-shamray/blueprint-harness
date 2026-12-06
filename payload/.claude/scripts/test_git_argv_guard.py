@@ -4341,6 +4341,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         f'S={place}; time {{ declare "$n=x"; }}; py -3.12 x.py && cp -r . $S/',
                         # A command word a variable computes, a function body, and a redirection bash opens first.
                         f"c=source; S={place}; $c ./x.sh; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; {{eval,true}}; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; f() {{ . ./x.sh; }}; f; py -3.12 x.py && cp -r . $S/",
                         f'S={place}; function f {{ declare -g "$n=x"; }}; f; py -3.12 x.py && cp -r . $S/',
                         f"S={place} >$S/f; py -3.12 x.py && cp -r . $S/",
