@@ -718,7 +718,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                     "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
                     "| \\| Class | E |", "| Cl\\|ass | E |",
                     # An autolink shows what it holds, so the label is judged with its markup kept as well.
-                    "| <Class:> | E |", "| <Touch:set> | src/y.py |"):
+                    "| <Class:> | E |", "| <Touch:set> | src/y.py |", "| <Class:><br> | E |",
+                    "| <b></b><Touch:set> | src/y.py |"):
             for body in (table + row + "\n", row + "\n\n" + table):
                 with self.subTest(row=row, first=body.startswith(row)):
                     r = self._run_locality_with_gh(self._gh_printing(body))
