@@ -68,9 +68,10 @@ to_lower() {
 # Whether GitHub could render the line as a Class or Touch set row in any spelling: indented, quoted or listed, without
 # its leading pipe, in another case, marked up, or with `1`, `I` or `0` for a letter. The label runs to the first pipe
 # no backslash escapes, as GFM's cell scanner reads it, then its ASCII letters and digits alone, judged once less tags
-# and link destinations and once with them kept, since an autolink such as `<Class:>` shows what it holds. A gate that
-# also decodes references and folds Unicode look-alikes refuses a few labels this passes.
+# and link destinations, an autolink such as `<Class:>` keeping what it shows, and once with all of them kept. A gate
+# that also decodes references and folds Unicode look-alikes refuses a few labels this passes.
 row_lead='^[[:space:]]*((>|[-+*]|[0123456789]{1,9}[.)])[[:space:]]*)*\|?'
+label_autolink="^<([$letters][^[:space:]<>]*[:@][^[:space:]<>]*)>"
 # Whether the label `$1` reads, by its ASCII letters and digits alone, as a Class or Touch set label.
 is_label() {
   local label=${1//[[:punct:][:space:][:cntrl:]]/}
@@ -94,12 +95,17 @@ is_rowish() {
   label=${rest:0:end}
   ! is_label "$label" || return 0
   # Markup goes in one pass from the left, as the gate's alternation finds it: a comment through its first closer, a
-  # tag through its first `>`, and a link's `](...)` or `][...]`.
+  # tag through its first `>`, and a link's `](...)` or `][...]`. An autolink keeps what it shows, less its brackets.
   rest=$label label=""
   while [ -n "$rest" ]; do
     case "$rest" in
       '<!--'*'-->'*) case "${rest:4}" in *'-->'*) rest=${rest:4}; rest=${rest#*'-->'}; continue ;; esac ;;
     esac
+    if [[ "$rest" =~ $label_autolink ]]; then
+      label+=${BASH_REMATCH[1]}
+      rest=${rest:${#BASH_REMATCH[0]}}
+      continue
+    fi
     case "$rest" in
       '<'*'>'*) rest=${rest#*'>'}; continue ;;
       ']('*')'*) rest=${rest#*')'}; continue ;;
