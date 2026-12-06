@@ -146,6 +146,16 @@ def start_night(root, pairs: int, now: datetime) -> str:
                         deps={"asked": [], "rerun": [], "seen": {}, "events": []})
 
 
+def save_notes(directory, notes):
+    """The night's own notes written into state.json as it stands now, under the run's lock: the board's commands and
+    the `run` and `wait` children a repair starts write the groups of this same file, which a save of the night's
+    earlier copy would erase."""
+    with runs.state_lock(directory):
+        fresh = runs.load_state(directory)
+        fresh["deps"] = notes
+        runs.save_state(directory, fresh)
+
+
 def open_deps_run(root) -> str | None:
     """The newest night with no report, which the next night resumes; None when every night reported."""
     base = Path(root) / "artifacts" / "dispatch"
@@ -671,10 +681,7 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
         return "the stop file" if (directory / "STOP").exists() else None
 
     def saved():
-        # Only the night's own notes: the board's commands a repair runs write the groups of this same file.
-        fresh = runs.load_state(directory)
-        fresh["deps"] = state["deps"]
-        runs.save_state(directory, fresh)
+        save_notes(directory, state["deps"])
     repair.attend(state["deps"], saved, lambda: ended() is not None)
     while True:
         why = ended() or repair.ended
@@ -1445,7 +1452,7 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
             closed = "whether /dispatch is open here could not be read"
     # A resumed run keeps the heads it asked about and starts its count of unread passes again.
     notes.update(problems=problems, unread=0)
-    runs.save_state(directory, state)
+    save_notes(directory, notes)
     if not problems:
         # The dispatcher is the task list's one writer while its run is open, and a resumed repair writes it.
         earlier = [] if closed else unfinished_nights(root)

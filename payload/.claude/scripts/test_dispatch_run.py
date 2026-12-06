@@ -1,5 +1,6 @@
 """The run half of /dispatch's helpers: dispatch_run.py, reached through dispatch_board.py's command line."""
 
+import ast
 import contextlib
 import importlib.util
 import io
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -3092,6 +3094,160 @@ class ResumeTests(InRoot):
         self.assertIn(f"refused: {dr.HANDBACKS} records no hand-back for {RESUMED_TREE}", self.relaunch("--resumed"))
         self.assertEqual("", self.relaunch())
         self.assertNotIn("resumed", group_state(NEXT, "Z1"), "a plain launch is told of no resume")
+
+
+# A second process holding the run's state lock for `hold` seconds over a load-modify-save of its own: it writes `ready`
+# once it holds the lock and has read state.json, then adds group C1 and saves.
+HOLDER = r"""
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch_run as dr
+directory, ready, hold = Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4])
+with dr.state_lock(directory):
+    state = dr.load_state(directory)
+    ready.write_text("held", encoding="utf-8")
+    time.sleep(hold)
+    state.setdefault("groups", {})["C1"] = {"keys": []}
+    dr.save_state(directory, state)
+"""
+# A second process trying the lock for `seconds`, printing whether it got it.
+TRIER = r"""
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch_run as dr
+dr.STATE_LOCK_SECONDS = float(sys.argv[3])
+try:
+    with dr.state_lock(Path(sys.argv[2])):
+        print("held")
+except dr.Refusal as refused:
+    print(f"refused: {refused}")
+"""
+
+
+@contextlib.contextmanager
+def held_elsewhere(directory, hold=0.6):
+    """A child holding `directory`'s state lock mid load-modify-save; the body runs once it holds it."""
+    ready = Path(directory).parent / "holder.ready"
+    child = subprocess.Popen([sys.executable, "-P", "-c", HOLDER, str(Path(dr.__file__).resolve().parent),
+                              str(directory), str(ready), str(hold)])
+    try:
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            if child.poll() is not None or time.monotonic() > deadline:
+                raise AssertionError(f"the holder never took the lock; exit {child.poll()}")
+            time.sleep(0.02)
+        yield
+    finally:
+        child.wait(timeout=60)
+    if child.returncode != 0:
+        raise AssertionError(f"the holder exited {child.returncode}")
+
+
+def try_lock_elsewhere(directory, seconds):
+    out = subprocess.run([sys.executable, "-P", "-c", TRIER, str(Path(dr.__file__).resolve().parent),
+                          str(directory), str(seconds)], capture_output=True, text=True, timeout=60)
+    return out.stdout.strip()
+
+
+def _named(node, name):
+    return isinstance(node, ast.Call) and (isinstance(node.func, ast.Name) and node.func.id == name
+                                           or isinstance(node.func, ast.Attribute) and node.func.attr == name)
+
+
+def _call_sites(tree):
+    """(innermost function, call, whether a `with state_lock(...)` encloses it) for every call inside a function."""
+    found = []
+
+    def visit(node, function, locked):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(child, child, False)
+                continue
+            if function is not None and isinstance(child, ast.Call):
+                found.append((function, child, locked))
+            inner = locked or isinstance(child, ast.With) and any(_named(item.context_expr, "state_lock")
+                                                                   for item in child.items)
+            visit(child, function, inner)
+    visit(tree, None, False)
+    return found
+
+
+def unlocked_saves(*sources):
+    """Each `save_state` call no state lock covers: neither inside `with state_lock(...)`, nor in a function
+    `_holding_state` wraps, nor in one every caller of which is covered. `new_run` makes the run, so no other writer
+    can know of it yet."""
+    sites = [site for source in sources for site in _call_sites(ast.parse(source))]
+
+    def held(function, seen):
+        if any(isinstance(d, ast.Name) and d.id == "_holding_state" for d in function.decorator_list):
+            return True
+        if function.name in seen:
+            return False
+        callers = [(f, locked) for f, call, locked in sites if _named(call, function.name)]
+        return bool(callers) and all(locked or held(f, seen | {function.name}) for f, locked in callers)
+    return [f"{function.name}:{call.lineno}" for function, call, locked in sites
+            if _named(call, "save_state") and not locked and function.name != "new_run"
+            and not held(function, frozenset())]
+
+
+class StateLockTests(InRoot):
+    def setUp(self):
+        super().setUp()
+        self.directory = dr.run_dir(self.root, dr.new_run(str(self.root), 1, "en", NOW))
+
+    def test_a_board_write_waits_for_another_writers_save_and_loses_nothing(self):
+        # Without the lock this read lands before the holder's save, which then writes its older copy over it.
+        with held_elsewhere(self.directory):
+            dr._note_placed(self.directory, 1700)
+        state = dr.load_state(self.directory)
+        self.assertEqual([1700], state["placed"])
+        self.assertIn("C1", state["groups"])
+
+    def test_a_locked_step_waits_for_another_writers_save_and_loses_nothing(self):
+        record(self.directory.name, "S1", status="merged-claimed", pr=1, merge_oid="c" * 40)
+        with held_elsewhere(self.directory), mock.patch.object(dr, "_merge_problem", return_value=None):
+            dr.verify(self.root, self.directory.name, "S1")
+        groups = dr.load_state(self.directory)["groups"]
+        self.assertEqual("verified", groups["S1"]["status"])
+        self.assertIn("C1", groups)
+
+    def test_another_process_is_refused_while_the_lock_is_held_and_takes_it_once_released(self):
+        with dr.state_lock(self.directory):
+            refused = try_lock_elsewhere(self.directory, 0.3)
+        self.assertRegex(refused, r"^refused: .*state\.lock was held by another writer of state\.json")
+        self.assertEqual("held", try_lock_elsewhere(self.directory, 5))
+
+    def test_the_lock_is_reentrant_within_a_process(self):
+        with mock.patch.object(dr, "STATE_LOCK_SECONDS", 0.2), dr.state_lock(self.directory):
+            dr._close(self.directory, "S1", "done")
+            dr._note_placed(self.directory, 1700)
+        self.assertEqual([1700], dr.load_state(self.directory)["placed"])
+        self.assertEqual("held", try_lock_elsewhere(self.directory, 5))
+
+    def test_a_run_not_made_yet_is_refused_as_missing_not_as_a_lock(self):
+        with self.assertRaisesRegex(db.Refusal, "is missing; the run was never started"):
+            dr._note_placed(self.root / "artifacts" / "dispatch" / "20261101-000000", 1700)
+
+    def test_every_save_of_state_json_holds_the_lock(self):
+        sources = [(Path(dr.__file__).resolve().parent / name).read_text(encoding="utf-8") for name in ("dispatch_run.py", "deps_run.py")]
+        self.assertEqual([], unlocked_saves(*sources))
+        # The gate's subject: it sees every save, so a renamed helper cannot leave it reading none.
+        saves = [call for source in sources for _, call, _ in _call_sites(ast.parse(source))
+                 if _named(call, "save_state")]
+        self.assertGreaterEqual(len(saves), 15)
+
+    def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
+        source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
+                  "def helper(directory, state):\n    save_state(directory, state)\n"
+                  "def caller(directory):\n    with state_lock(directory):\n        helper(directory, {})\n"
+                  "def loose(directory):\n    helper(directory, {})\n"
+                  "@_holding_state\ndef wrapped(root, run):\n    save_state(root, {})\n")
+        self.assertEqual(["bare:3", "helper:5"], unlocked_saves(source))
+        self.assertEqual(["bare:3"], unlocked_saves(source.replace("def loose(directory):\n    helper(directory, {})\n",
+                                                                   "")))
+
 
 
 if __name__ == "__main__":

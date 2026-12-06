@@ -1267,5 +1267,20 @@ class ANightFromItsCommandLine(InRoot):
         self.assertEqual((3, "unread: gh did not answer\n"), (code, printed))
 
 
+class TheNightsSaveKeepsWhatAnotherWriterSaved(unittest.TestCase):
+    def test_a_save_waits_for_another_writers_load_modify_save_and_loses_nothing(self):
+        from test_dispatch_run import held_elsewhere
+        root = temp_root(self)
+        directory = dr.run_dir(root, deps.start_night(root, 2, NOW))
+        notes = dr.load_state(directory)["deps"]
+        notes["unread"] = 1
+        # Without the lock the night's read lands before the holder's save, which then writes its older copy over it.
+        with held_elsewhere(directory):
+            deps.save_notes(directory, notes)
+        state = dr.load_state(directory)
+        self.assertEqual(1, state["deps"]["unread"])
+        self.assertIn("C1", state["groups"])
+
+
 if __name__ == "__main__":
     unittest.main()
