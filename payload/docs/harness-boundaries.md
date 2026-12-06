@@ -227,8 +227,9 @@ run outside the wrapper and the hooks sets the variable itself.
 ## What bounds a session now
 
 **Three layers sit outside every repository, and no session can change any of
-them**, though none of them binds a program the session wrote and then ran. They
-are what the `Edit` denies were lifted against (*Edit denies and agent
+them**, though the managed deny core binds only the commands the session
+issues, and the token and the ruleset only what reaches the server. They are
+what the `Edit` denies were lifted against (*Edit denies and agent
 self-protection*), and they were put in place by the owner before the lift:
 
 - **The managed deny core.** Claude Code's managed settings file

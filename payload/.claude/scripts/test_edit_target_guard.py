@@ -200,9 +200,9 @@ class GuardCase(unittest.TestCase):
 
 class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
 
-    def test_a_link_into_a_denied_tree_is_refused(self):
-        # `settings.json` denies the machinery by spelling, so a link under `docs/` pointing into it is a path the
-        # deny never sees and a write the machinery receives.
+    def test_a_link_resolving_elsewhere_in_the_checkout_is_refused(self):
+        # A deny matches a spelling, so a link under `docs/` pointing into a tree a target denies is a path the deny
+        # never sees; the guard refuses the disagreement whatever the deny list holds.
         target = os.path.join(self.root, ".claude", "scripts", "helper.sh")
         for linker in linkers():
             with self.subTest(link=linker):
