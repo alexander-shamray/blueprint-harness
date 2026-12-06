@@ -528,8 +528,8 @@ second attempt, whose executor would meet the same red with the same tree.
 
 **The rest of the answers are the owner's.** `docs/harness/working-rules.md`,
 *CI*, says a rerun comes first and an issue closes on its green run. The
-dispatcher does none of it: it holds no grant for `gh run rerun`, raw `gh issue
-close` is denied, and nothing the night does widens a grant (*Grants*), while a
+dispatcher does none of it: it holds no grant for `gh run rerun` or for raw `gh issue
+close`, and nothing the night does widens a grant (*Grants*), while a
 revert is a landing only the fix's executor makes. So the owner
 reruns the failed jobs with `gh run rerun <run id> --failed`, comments on the
 flaky tests tracker and closes the issue on a green run, or reverts, and the
