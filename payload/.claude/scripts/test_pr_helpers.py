@@ -767,10 +767,11 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("an end tag in an attribute", "x <details><a title=\"</details>\">z</a>\n\n" + table),
             ("an end tag in a comment", "x <details><!-- </details> -->\n\n" + table),
             ("a nested element's end tag", "x <details><details></details>\n\n" + table),
-            # A code span, an escape or a link destination before the end tag may make it text.
+            # A code span, an escape or a link's label or destination before the end tag may make it text.
             ("an end tag in a code span", "text <details> `</details>`\n\n" + table),
             ("an end tag after an escape", "text <details> \\</details>\n\n" + table),
             ("an end tag in a link destination", "text <details> [a](</details>)\n\n" + table),
+            ("an end tag in a link label", "text <details> [a][</details>]\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -899,6 +900,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("a backtick in a link destination", "see [a](/u`y) <details> `z`\n\n"),
             ("a link title on the next line", "see [a](\n/u \"x`y\") <details> `z`\n\n"),
             ("a span split by a table's cells", "| a | b |\n|---|---|\n| `x | <template> | y` |\n\n"),
+            ("a backtick in a reference link's label", "see [a][x`] <template> `z`\n\n"),
+            ("a backtick in an extended autolink", "see www.example.com/` <template> `z`\n\n"),
+            ("a backtick in a url autolink", "see https://example.com/` <template> `z`\n\n"),
             ("an unmatched longer run", "a ``<details>` b\n\n"),
             ("a span in a fence after a list", "- note\n\n  ```\ntext `<details>`\n```\n"),
         ):

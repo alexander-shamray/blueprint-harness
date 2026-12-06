@@ -150,9 +150,9 @@ closed_after() {
     if [[ "$rest" =~ $end_tag ]]; then
       to_lower "${BASH_REMATCH[1]}"
       if [ "$lowered" = "$want" ]; then
-        # A code span, an escape or a link destination may make the closer text, as the CI gate reads it.
+        # A code span, an escape or a link's label or destination may make the closer text, as the CI gate reads it.
         sub=${s:close_from:at-close_from}
-        case "$sub" in *'`'* | *'\'* | *']('*) return 1 ;; esac
+        case "$sub" in *'`'* | *'\'* | *'['* | *']'*) return 1 ;; esac
         depth=$((depth - 1))
         [ "$depth" -gt 0 ] || return 0
       fi
@@ -228,9 +228,9 @@ opens_comment() {
 }
 # A code span hides what it holds from the `]:` and mid-line tag reads, never the comment-opener one, so a quoted
 # `<template>` or `{ [id: string]: T }` before the table refuses nothing. A span is a backtick run closed by the next
-# run of its length on the line, read as one blank into `unspanned`. Reads stay raw from the first `<` or `](` outside
-# a span on, as a tag, autolink or link's destination or title may hold a backtick, and on a line with an escaped one;
-# and until a blank line after a `](`, a run with no closer on its line or any run in a raw rest, as spans cross lines.
+# run of its length on the line, read as one blank into `unspanned`. Reads stay raw from the first `<`, `[`, `]`, `://`
+# or `www.` outside a span on, since a tag, a link's label, destination or title, or an autolink may hold a backtick,
+# and on a line with an escaped one; and, since each may cross a line, until a blank line after one or a lone run.
 bt='`' span_run='^(`+)' spanned=0
 unspan() {
   local s=$1 at=0 c n m close out=""
@@ -241,12 +241,9 @@ unspan() {
   case "$s" in *'|'*) case "$s" in *"$bt"*) spanned=1 ;; esac; return 0 ;; esac
   while [ "$at" -lt "${#s}" ]; do
     c=${s:at:1}
-    if [ "$c" = '<' ]; then
-      out+=${s:at}
-      case "${s:at}" in *"$bt"*) spanned=1 ;; esac
-      break
-    fi
-    if [ "${s:at:2}" = '](' ]; then out+=${s:at} spanned=1; break; fi
+    case "$c${s:at+1:3}" in
+      '<'* | '['* | ']'* | '://'* | [Ww][Ww][Ww].*) out+=${s:at} spanned=1; break ;;
+    esac
     if [ "$c" != "$bt" ]; then out+=$c; at=$((at + 1)); continue; fi
     [[ "${s:at}" =~ $span_run ]]
     n=${#BASH_REMATCH[1]} close=$((at + ${#BASH_REMATCH[1]}))
