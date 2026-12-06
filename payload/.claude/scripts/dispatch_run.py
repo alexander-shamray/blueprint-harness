@@ -93,8 +93,8 @@ def reused(state, gid, keys=None):
     return None
 
 
-# state.json has more than one writer at once: a night's own loop, and the board commands and `run` and `wait`
-# children it starts. Each load-modify-save holds this file's lock, so no writer's update lands on a copy read before
+# state.json has more than one writer at once: a night's own loop, and the board commands it starts, `tasks`,
+# `launch`, `result` and `verify` among them. Each load-modify-save holds this file's lock, so no writer's update lands on a copy read before
 # another's and erases it. A holder reads GitHub at most, so the wait is bounded well past any one of those.
 STATE_LOCK = "state.lock"
 STATE_LOCK_SECONDS = 120
