@@ -62,6 +62,9 @@ BRANCH_GRANTS_BEFORE = (
 # The run-less task-list moves: /branch starts a row, /pr marks it, /ship ends it; each skips under the token.
 TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {action}:*)"
                     for action in ("start", "state", "done", "back"))
+# A dispatched hand-back's resume.json is the helper's to write, so the receipt it names is derived, never typed:
+# the one grant the hand-back added.
+HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
 
 SKIP_WRITE = "Under --dispatched, skip this write"
 WHY = "(why: docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)"
@@ -259,9 +262,18 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
+
+    def test_a_hand_back_writes_resume_json_through_the_helper(self):
+        bullet = flat(between(ship(), "- **A dispatched hand-back on a denied edit", "\n- **"))
+        self.assertIn("artifacts/handoff/resume.json with py -3.12 .claude/scripts/dispatch_board.py handoff "
+                      "<group> <script> --issues <n>... --paths <path>...", bullet)
+        self.assertIn("never with Write", bullet)
+        # The helper is a subcommand the board's own parser holds, so the line the bullet gives parses.
+        parsed = dispatch_board._parser().parse_args(["handoff", "P2", "x.py", "--issues", "829", "--paths", "a"])
+        self.assertEqual(("P2", "x.py", [829], ["a"]), (parsed.group, parsed.script, parsed.issues, parsed.paths))
 
     def test_the_in_progress_row_carries_its_group(self):
         step = flat(branch_step_5())
