@@ -2748,10 +2748,19 @@ class ResumeTests(InRoot):
                     f"branch refs/heads/{self.branch}\n\n")
         if args[0] == "rev-parse":
             return f"{self.head}\n"
+        if args == ("branch", "--show-current"):
+            return f"{self.branch}\n"
         if args[0] == "status":
             self.assertEqual(("status", "--porcelain", "-z", "--untracked-files=all"), args)
             return self.status
         raise AssertionError(f"an unexpected git read: {args}")
+
+    def run_handoff(self, script=SCRIPT, paths=(EDITED,)):
+        """The executor's `handoff` in its own worktree, in place of setUp's record; returns what it printed."""
+        (self.handoff / "resume.json").unlink(missing_ok=True)
+        with mock.patch.object(dr, "git", self.git):
+            return run_cli(["handoff", "Z1", script, "--issues", "1700", "--paths", *paths,
+                            "--root", str(self.root / RESUMED_TREE)])
 
     def row(self, depends="none", **cells):
         return line(depends=depends, task=f"Add `{EDITED}`", **cells)
@@ -2852,6 +2861,47 @@ class ResumeTests(InRoot):
                 self.assertTrue(out.startswith("resume not recorded Z1: "), out)
                 self.assertIn(why, out)
                 self.assertFalse((self.root / dr.HANDBACKS).exists())
+
+    def test_the_record_handoff_writes_is_the_one_back_records(self):
+        # A hand-written record once named the receipt without the script's .py, and only `tasks back`, after the
+        # executor had exited, said so. The helper derives the receipt, branch and head itself.
+        for given in (SCRIPT, Path(SCRIPT).name, SCRIPT.replace("/", "\\")):
+            with self.subTest(given=given):
+                (self.root / dr.HANDBACKS).unlink(missing_ok=True)
+                out = self.run_handoff(given)
+                self.assertEqual(f"{dr.RESUME_RECORD} written: {SCRIPT}, its receipt {SCRIPT}.receipt, at {HEAD}\n",
+                                 out)
+                record = json.loads((self.handoff / "resume.json").read_text(encoding="utf-8"))
+                self.assertEqual({"group": "Z1", "issues": [1700], "branch": RESUMED_BRANCH, "head": HEAD,
+                                  "script": SCRIPT, "receipt": f"{SCRIPT}.receipt", "paths": [EDITED]}, record)
+                self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+
+    def test_handoff_refuses_a_record_back_would_refuse_and_writes_none(self):
+        wrong = Path(SCRIPT).stem + ".receipt"
+        cases = [
+            (lambda: setattr(self, "status", f" M {EDITED}\0"), {}, f"the tree is not clean: {EDITED}"),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).unlink(), {}, f"{SCRIPT} is not a file in this worktree"),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{wrong}'\n", encoding="utf-8"),
+             {}, f"names {wrong}, not its receipt {Path(SCRIPT).name}.receipt"),
+            (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
+            (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
+            (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
+        ]
+        for spoil, given, why in cases:
+            with self.subTest(why=why):
+                self.branch, self.status = RESUMED_BRANCH, ""
+                (self.root / RESUMED_TREE / SCRIPT).write_text(
+                    "RECEIPT = Path(__file__).name + '.receipt'\n", encoding="utf-8")
+                spoil()
+                out = self.run_handoff(**given)
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertFalse((self.handoff / "resume.json").exists())
+
+    def test_a_script_that_spells_its_own_receipt_is_taken(self):
+        (self.root / RESUMED_TREE / SCRIPT).write_text(
+            f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
+        self.assertIn("written", self.run_handoff())
 
     def test_a_back_with_no_record_drops_the_earlier_one(self):
         self.back()

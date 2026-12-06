@@ -551,6 +551,8 @@ SENT_FROM = ("worktree", "branch", "issues")
 HANDOFF_SCRIPT = re.compile(rf"{HANDOFF}/[A-Za-z0-9][A-Za-z0-9.-]*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 RECEIPT_HEAD = re.compile(r"head ([0-9a-f]{40})")
+# A receipt file name a script spells out; one built from the script's own name spells none.
+RECEIPT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
 APPLIED = "applied"
 
 
@@ -603,6 +605,35 @@ def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
     for ok, why in checks:
         if not ok:
             raise Refusal(f"{name}'s {why}")
+    return data
+
+
+def write_resume_record(tree, group, script, issues, paths):
+    """`handoff`: the executor's resume.json, its branch, head and receipt read or derived here, never typed.
+
+    A record `_resume_fields` refuses, a script that is not there or spells out another receipt, and a tree not
+    clean outside HANDOFF are refused while the executor can still mend them, not at `tasks back` after it exits.
+    """
+    script = script.replace("\\", "/")
+    if "/" not in script:
+        script = f"{HANDOFF}/{script}"
+    data = {"group": group, "issues": issues, "branch": git(tree, "branch", "--show-current").strip(),
+            "head": git(tree, "rev-parse", "HEAD").strip(), "script": script, "receipt": f"{script}.receipt",
+            "paths": paths}
+    _resume_fields(data, name="the record")
+    target = Path(tree) / script
+    if target.is_symlink() or not target.is_file():
+        raise Refusal(f"{script} is not a file in this worktree: write the script first")
+    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good.
+    receipt = Path(data["receipt"]).name
+    others = sorted(set(RECEIPT_NAME.findall(target.read_text(encoding="utf-8", errors="replace"))) - {receipt})
+    if others:
+        raise Refusal(f"{script} names {', '.join(others)}, not its receipt {receipt}")
+    changed = _changed_paths(tree)
+    if changed:
+        raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
+                      f"outside {HANDOFF}/ first")
+    _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     return data
 
 
@@ -2478,6 +2509,11 @@ def add_commands(sub):
     w.add_argument("--tasks", required=True)
     w.add_argument("--today")
     sub.add_parser("resume").add_argument("run")
+    h = sub.add_parser("handoff")
+    h.add_argument("group")
+    h.add_argument("script")
+    h.add_argument("--issues", type=int, nargs="+", required=True)
+    h.add_argument("--paths", nargs="+", required=True)
     f = sub.add_parser("filed")
     f.add_argument("run")
     f.add_argument("issue")
@@ -2534,6 +2570,9 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wake":
         print("\n".join(wake(root, args.run, args.tasks, today, bodies_from, open_from, branch_from, weekly_from,
                               owned_from, red_from)))
+    elif args.command == "handoff":
+        data = write_resume_record(root, args.group, args.script, args.issues, args.paths)
+        print(f"{RESUME_RECORD} written: {data['script']}, its receipt {data['receipt']}, at {data['head']}")
     elif args.command == "filed":
         # The interview's filings and closes reach no `tasks place`, so Filed overnight learns of them here.
         issue = int(args.issue) if args.issue.isdecimal() and args.issue.isascii() else 0
