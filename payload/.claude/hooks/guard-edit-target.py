@@ -675,7 +675,7 @@ def main():
         return 0
 
     # The launcher maps a crash to a non-blocking error and the write runs unjudged, so a crash refuses it instead,
-    # as guard-helper-argv.py's does.
+    # as guard-git-argv.py's does.
     try:
         if GRAMMAR is None:
             raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")

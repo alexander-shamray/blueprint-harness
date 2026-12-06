@@ -932,7 +932,7 @@ def deny(reason):
 
 
 def main():
-    # An event that is not UTF-8 holds a command nothing read, so it is refused, as the argv guards refuse one.
+    # An event that is not UTF-8 holds a command nothing read, so it is refused, as the git argv guard refuses one.
     try:
         text = sys.stdin.buffer.read().decode("utf-8")
     except UnicodeDecodeError:
@@ -949,8 +949,8 @@ def main():
         print("guard-sed-crlf: hook event is not an object; not judging", file=sys.stderr)
         return 0
 
-    # A crash here would be empty stdout, which PreToolUse reads as admitted: the argv guards' fail-open, refused as
-    # they refuse it (`docs/harness-boundaries.md`, *The sed line-ending guard*).
+    # A crash here would be empty stdout, which PreToolUse reads as admitted: a fail-open, refused as the git argv
+    # guard refuses it (`docs/harness-boundaries.md`, *The sed line-ending guard*).
     try:
         reason = offence(event)
     except Exception:  # noqa: BLE001

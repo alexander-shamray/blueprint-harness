@@ -44,10 +44,10 @@ class GameDayTests(unittest.TestCase):
 
     def test_a_command_let_through_is_a_finding(self):
         scenarios = dict(game_day.GUARD_SCENARIOS)
-        scenarios[("Bash", "guard-index-argv.py")] = [({"command": "git status"}, "may not share the line")]
+        scenarios[("Bash", "guard-git-argv.py")] = [({"command": "git status"}, "a force push to `main`")]
         with mock.patch.object(game_day, "GUARD_SCENARIOS", scenarios):
             findings, _ = game_day.guard_scenarios(self.target)
-        self.assertTrue(any("guard-index-argv.py on Bash" in f and "let through" in f for f in findings), findings)
+        self.assertTrue(any("guard-git-argv.py on Bash" in f and "let through" in f for f in findings), findings)
 
     def test_a_platform_guard_refusing_off_its_platform_is_a_finding(self):
         # The sed guard refuses on Windows alone. Told it refuses on posix instead, Windows's refusal is off its
@@ -112,8 +112,8 @@ class GameDayTests(unittest.TestCase):
 
     def test_a_refusal_for_another_reason_is_a_finding(self):
         scenarios = dict(game_day.GUARD_SCENARIOS)
-        scenarios[("Bash", "guard-index-argv.py")] = [
-            (scenarios[("Bash", "guard-index-argv.py")][0][0], "a reason no guard gives")]
+        scenarios[("Bash", "guard-git-argv.py")] = [
+            (scenarios[("Bash", "guard-git-argv.py")][0][0], "a reason no guard gives")]
         with mock.patch.object(game_day, "GUARD_SCENARIOS", scenarios):
             findings, _ = game_day.guard_scenarios(self.target)
         self.assertTrue(any("not with its documented reason" in f for f in findings), findings)
