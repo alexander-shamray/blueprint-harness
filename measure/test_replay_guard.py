@@ -203,19 +203,32 @@ class Replay(unittest.TestCase):
         # A guard judges a scratch place against TMPDIR, TEMP and TMP, so the caller's root would misjudge it.
         self.guard.write_text(
             "import os, sys\n"
-            "sys.exit(0 if all(os.environ.get(k) == 'recorded-root' for k in ('TMPDIR', 'TEMP', 'TMP')) else 2)\n",
+            "sys.exit(0 if all(os.environ.get(k) == sys.argv[1] for k in ('TMPDIR', 'TEMP', 'TMP')) else 2)\n",
             encoding="utf-8")
+        recorded = str(self.root.parent / "recorded-root")
+        os.mkdir(recorded)
+        self.guard.write_text(self.guard.read_text(encoding="utf-8").replace("sys.argv[1]", repr(recorded)),
+                              encoding="utf-8")
         self.transcript("s1", bash("git status"))
         out = io.StringIO()
         with unittest.mock.patch.dict(os.environ, {"TMPDIR": "caller", "TEMP": "caller", "TMP": "caller"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
-                                          "--root", str(self.root), "--temp-root", "recorded-root"])
+                                          "--root", str(self.root), "--temp-root", recorded])
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.getvalue().splitlines()[-1]), {"commands": 1, "refused": 0})
             # Without the option the caller's root stays, so the guard above refuses it.
             _, lines = self.replay()
         self.assertEqual(lines[-1], {"commands": 1, "refused": 1})
+
+    def test_a_temp_root_that_is_not_a_directory_is_refused(self):
+        self.transcript("s1", bash("git status"))
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
+                                      "--root", str(self.root), "--temp-root", str(self.root / "absent")])
+        self.assertEqual(code, 2)
+        self.assertIn("--temp-root", err.getvalue())
 
     def test_a_repeated_command_is_judged_once_and_every_use_counted(self):
         self.guard.write_text(
