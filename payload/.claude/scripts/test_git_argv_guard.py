@@ -2591,8 +2591,8 @@ class TheGitArgvGuard(unittest.TestCase):
                         f"cd {elsewhere} && {piped}", f"export BASH_ENV=/dev/stdin; {piped}"):
             with self.subTest(command=command):
                 self.assertRefused(command)
-        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9"}):
-            self.assertRefused(f"for http_proxy in http://x; do :; done; {helper} {body}")
+        with mock.patch.dict(os.environ, {"seen": "1"}):
+            self.assertRefused(f"for seen in a; do :; done; {helper} {body}")
 
     def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
         # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
@@ -4279,8 +4279,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_staged_glob_or_tree_landing_in_scratch_is_listed_as_before(self):
         # The 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad beside an `rm -rf`, and its
-        # `sed -i` over a scratch glob beside a `cd`: below the temp root, outside the session's checkout, a version
-        # file lands below no directory a guard starts in, so the line is listed from disk as a lone copy is.
+        # `sed -i` over a scratch glob beside a `cd`: below the temp root, outside the session's checkout, a guard
+        # starts only once the session stands there, so the line is listed from disk as a lone copy is.
         place = Path(temp_root(self), "s").as_posix()
         os.makedirs(os.path.join(self.root, "stage", "sub"))
         hook = self.hook_denying()
