@@ -890,6 +890,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("a backtick in an attribute", "x <span title=\"`\">` <details> `\n\n"),
             ("an escaped backtick", "an escaped \\` then `<details>`\n\n"),
             ("a span across a line break", "a `x\ny` <details> `z`\n\n"),
+            ("a span across a line break after a tag", "see <b>x</b> `a\nb` <details> `c`\n\n"),
             ("an unmatched longer run", "a ``<details>` b\n\n"),
             ("a span in a fence after a list", "- note\n\n  ```\ntext `<details>`\n```\n"),
         ):
