@@ -107,8 +107,8 @@ opens for a red one lands through `/ship`'s usual review (*One cause, one
 repair*). Settled green does not stand in for a dependency the target
 holds, where the question is one no check asks: there the owner's own
 reading stands where the round would, and the owner lands it by hand
-(*A held dependency is a person's*). Those are the two ways a pull
-request wholly Dependabot's lands, and the one exception covers both.
+(*A held dependency is a person's*). Those are the two landings the one
+exception names, and it covers both.
 
 A head GitHub calls `CLEAN` that shows no check at all waits, since its
 runs may not have started. After three passes of that it is reported
