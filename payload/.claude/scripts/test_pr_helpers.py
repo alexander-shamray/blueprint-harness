@@ -716,7 +716,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                     "| Class<!-- x --> | E |", "| Class<!-- a > b --> | E |", "| Cl\\ass | E |", "> - | Class | E |",
                     "| Class: | E |", "| <a <!-- >Class --> | E |",
                     "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
-                    "| \\| Class | E |", "| Cl\\|ass | E |"):
+                    "| \\| Class | E |", "| Cl\\|ass | E |",
+                    # An autolink shows what it holds, so the label is judged with its markup kept as well.
+                    "| <Class:> | E |", "| <Touch:set> | src/y.py |"):
             for body in (table + row + "\n", row + "\n\n" + table):
                 with self.subTest(row=row, first=body.startswith(row)):
                     r = self._run_locality_with_gh(self._gh_printing(body))
@@ -766,6 +768,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("a tag whose end is on a later line", "note <span\n" + hidden + ">x</span>\n\n" + table),
             ("details mid-line", "text <details>\n\n" + hidden + table + "\n</details>\n"),
             ("script mid-line", "text <SCRIPT>\n\n" + table + "</script>\n"),
+            # A browser that supports ruby hides an `rp` element's content.
+            ("rp mid-line", "text <rp>\n\n" + table),
             ("a quote unclosed after a closed tag", "x <b>y</b> <i title=\"z\n" + table),
             ("mid-line in a fence after a list", "- note\n\n  ```\ntext <details>\n```\n" + table),
             ("an element left open, indented four", "    <details>\n\n" + table),
