@@ -4338,6 +4338,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         f"S={place}; a[$n=1]=x; py -3.12 x.py && cp -r . $S/",
                         f'S={place}; trap "$t" DEBUG; py -3.12 x.py && cp -r . $S/',
                         f'S={place}; time -p declare "$n=x"; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; time {{ declare "$n=x"; }}; py -3.12 x.py && cp -r . $S/',
+                        # A continuation that splits `IFS` or `((`, which bash joins before it reads either.
+                        f"IF\\\nS=/; M={place}; py -3.12 x.py && cp -r . $M/",
+                        f"M={place}; (\\\n( $n = 1 )); py -3.12 x.py && cp -r . $M/",
                         "S=$TMP/s; py -3.12 x.py && cp -r . $S/", f"S='{place}/*'; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; py -3.12 x.py && cp -r . '$S'/",
                         'OLD=stage/sub && py -3.12 x.py && mv "$OLD" notes/b'):
@@ -4345,6 +4349,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                 refusal = self.assertRefused(command, hook=hook)
                 self.assertIn("fill it first", refusal)
                 self.assertIn("`mktemp -d` or `gettempdir()`", refusal)
+        # The hook's own lines arrive joined; `rescue-snapshot.py` hands a raw one, where a continuation splits `IFS`.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        self.assertEqual(guard.line_values(f"M={place}; cp -r . $M/"), {"M": place})
+        self.assertEqual(guard.line_values(f"IF\\\nS=/; M={place}; cp -r . $M/"), {})
         # A value naming a denied path is judged as that path, where it was admitted unread.
         self.refused("F=.claude/settings.json; ls > $F", 'D=.claude && cp a "$D/settings.json"',
                      "F=.claude/settings.json\ntee $F")

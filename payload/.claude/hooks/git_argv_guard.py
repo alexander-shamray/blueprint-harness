@@ -3440,7 +3440,8 @@ def _line_values(command):
     """`line_values`' body, uncached."""
     spelled = VARIABLE_REFERENCE.sub("", command)
     text = performed_text(command)
-    if UNSEEN_ASSIGNMENT.search(command):
+    # A continuation may split a name or `((` so that no pattern over the raw text sees it.
+    if UNSEEN_ASSIGNMENT.search(command) or re.search(r"\\\r?\n", command):
         return {}
     items = raw_runs(text)
     values, used, opened, before = {}, set(), False, None
@@ -3474,13 +3475,12 @@ def _line_values(command):
 
 def may_assign_unseen(literals):
     """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
-    of `NAME_ASSIGNERS` or by a word not read, behind any assignment and `SHELL_WRAPPERS` word."""
-    words = literals[next((index for index, literal in enumerate(literals) if not ASSIGNMENT.match(literal)
-                           and literal not in COMMAND_PREFIX_WORDS), len(literals)):]
-    while words and words[0] in SHELL_WRAPPERS:
-        words = words[1:]
-        while words and words[0].startswith("-"):
-            words = words[1:]
+    of `NAME_ASSIGNERS` or by a word not read, behind any assignment, reserved word and `SHELL_WRAPPERS` word."""
+    words = list(literals)
+    while words and (ASSIGNMENT.match(words[0]) or words[0] in COMMAND_PREFIX_WORDS or words[0] in SHELL_WRAPPERS):
+        wrapper = words.pop(0) in SHELL_WRAPPERS
+        while wrapper and words and words[0].startswith("-"):
+            words.pop(0)
     if not words:
         return False
     lead = program_name(words[0]) if words[0] else ""
