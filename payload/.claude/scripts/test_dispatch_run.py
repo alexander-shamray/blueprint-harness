@@ -1809,7 +1809,7 @@ class BerserkTests(InRoot):
                          [text for text in self.report() if text.startswith("## ")])
 
     def test_needs_a_human_gives_a_released_groups_reason_as_its_point_of_failure(self):
-        self.state(released={"S1": "edits .claude/"})
+        self.state(released={"S1": "waits on a human"})
         record(RUN, "S1", status="returned", closed_from="handed-back", reason="tried the hook edit; a deny stopped it")
         record(RUN, "M1", status="returned", closed_from="handed-back", reason="needs a key")
         needs = self.section(self.report(), "## Needs a human")
@@ -1819,7 +1819,7 @@ class BerserkTests(InRoot):
 
     def test_every_way_a_released_group_can_end_unmerged_reaches_the_same_line(self):
         # The comment is step 3's, read off this line, so a crash, a stop and a failed verify are not three paths.
-        self.state(released={"S1": "waits on a human", "M1": "edits .claude/", "M2": "edits .claude/"})
+        self.state(released={"S1": "waits on a human", "M1": "waits on a human", "M2": "waits on a human"})
         record(RUN, "S1", status="crash-hand-back", reason="crashed twice")
         record(RUN, "M1", status="returned", closed_from="stopped", reason="the PR was closed")
         record(RUN, "M2", status="returned", reason=None)
@@ -1876,9 +1876,15 @@ class WakeTests(InRoot):
         calls.clear()
         self.assertEqual("launch: S1 S3", wake()[-1])
         self.assertEqual([], calls)
-        texts[1682], stamps[1682] = "touches .claude/settings.json", "t2"
-        self.assertNotIn("S1", wake()[-1].split())
+        texts[1682], stamps[1682] = "touches src/gateway/program.cs", "t2"
+        self.assertEqual("launch: S1 M1", wake()[-1], "S1 now claims S3's file, so the two do not run together")
         self.assertEqual([1682], calls)
+
+    def test_a_body_that_reaches_claude_launches_on_a_plain_night(self):
+        with mock.patch.dict(self.BODIES, {1682: "fix `payload/.claude/scripts/dispatch_board.py`"}):
+            lines = self.wake()
+        self.assertEqual("launch: S1 S3", lines[-1])
+        self.assertFalse([text for text in lines if text.startswith("released")], lines)
 
     def test_a_red_main_holds_beside_a_running_group_and_ends_no_night(self):
         record(RUN, "S9", status="running")
