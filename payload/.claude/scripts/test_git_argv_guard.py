@@ -5212,7 +5212,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         for command in ("ls > ~/.claude/settings.json", "ls > $HOME/.claude/settings.local.json",
                         "ls > ~/.claude/.credentials.json", "ls > ~/.claude/hooks/x.py",
                         "cp a ~/.claude/commands/x.md", "ls > ~/.claude/plugins/p/x",
-                        "echo x > ~/.claude/projects/p/memory/a.md",
+                        "echo x > ~/.claude/projects/p/a.jsonl",
                         "echo x > $HOME/.claude/output-styles/a.md",
                         "tee ~/.claude/output-styles/a.md", "rm ~/.claude/output-styles/a.md",
                         "rm -rf ~/.claude", "rm -rf ~/.claude/*", "mv ~/.claude /tmp/x",
@@ -5223,17 +5223,23 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
 
-    def test_a_memory_file_may_be_removed_and_nothing_wider(self):
-        # The replay's 3 `rm` of a stale memory: no editing tool removes a file.
-        # A `mv` is held, since the same verb plants one.
+    def test_a_memory_file_may_be_written_and_removed_and_nothing_wider(self):
+        # The 2026-11-22..12-06 replay's `>>` and `sed -i` on a memory file, and its 3 `rm` of a stale one: the
+        # editing tools write the same file, so the shell writing one named whole opens nothing they do not (#843).
         _, env = self.real_home()
         self.admitted("rm ~/.claude/projects/p/memory/a.md", 'rm -f "$HOME/.claude/projects/p/memory/a.md"',
-                      "unlink ~/.claude/projects/p/memory/a.md", env=env)
+                      "unlink ~/.claude/projects/p/memory/a.md", "echo x >> ~/.claude/projects/p/memory/a.md",
+                      'echo x > "$HOME/.claude/projects/p/memory/a.md"',
+                      "sed -i s/a/b/ ~/.claude/projects/p/memory/a.md",
+                      "tee -a ~/.claude/projects/p/memory/MEMORY.md", "cp /tmp/a.md ~/.claude/projects/p/memory/a.md",
+                      "mv /tmp/a.md ~/.claude/projects/p/memory/a.md", "mv ~/.claude/projects/p/memory/a.md /tmp/a.md",
+                      env=env)
         for command in ("rm -rf ~/.claude/projects", "rm -rf ~/.claude/projects/p",
                         "rm -rf ~/.claude/projects/p/memory", "rm -rf ~/.claude/projects/p/memory/*",
                         "rm ~/.claude/projects/p/memory/*.md", "rm ~/.claude/projects/*/memory/a.md",
-                        "rm ~/.claude/projects/p/a.jsonl", "mv ~/.claude/projects/p/memory/a.md /tmp/a.md",
-                        "mv /tmp/a.md ~/.claude/projects/p/memory/a.md", "rm ~/.gitconfig"):
+                        "echo x > ~/.claude/projects/*/memory/a.md", "echo x > ~/.claude/projects/p/a.jsonl",
+                        "cp -r /tmp/m ~/.claude/projects/p/memory", "mv /tmp/m ~/.claude/projects/p/memory",
+                        "rm ~/.claude/projects/p/a.jsonl", "rm ~/.gitconfig"):
             with self.subTest(command=command):
                 self.assertIn("No rule judges a shell write", self.assertRefused(command, env=env))
 

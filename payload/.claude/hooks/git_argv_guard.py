@@ -3483,11 +3483,11 @@ def protected_target(path, whole=False):
     return None
 
 
-def home_target(path, cwd, command, whole=False, removing=False):
+def home_target(path, cwd, command, whole=False):
     """The name below the home that shell-written `path` reaches, or `None`.
 
     Judged as spelled and as resolved, whatever checkout holds it: containing is not owning. `whole`
-    counts `~/.claude` itself; `removing` frees a project's memory file, which no editing tool can remove.
+    counts `~/.claude` itself. A project's memory file named whole is free: the editing tools write it as well.
     """
     if whole and os.path.basename(path) == "*":
         path = os.path.dirname(path)
@@ -3503,7 +3503,7 @@ def home_target(path, cwd, command, whole=False, removing=False):
                 continue
             depth = len([part for part in re.split(r"[\\/]+", os.path.normpath(root)) if part])
             parts = [part.lower() for part in re.split(r"[\\/]+", os.path.normpath(place)) if part][depth:]
-            if removing and parts[:2] == [".claude", "projects"] and (
+            if parts[:2] == [".claude", "projects"] and (
                     len(parts) > 4 and parts[3] == "memory"
                     and not any(mark in part for part in parts for mark in "*?[{")):
                 continue
@@ -3516,11 +3516,11 @@ def home_target(path, cwd, command, whole=False, removing=False):
     return moved_config(path, cwd, whole) or registry_target(path, whole)
 
 
-def destination_offence(word, cwd, command, writer, whole=False, inside=None, removing=False, landing=True):
+def destination_offence(word, cwd, command, writer, whole=False, inside=None, landing=True):
     """The reason to refuse writing the file shell `word` names, or `None`.
 
     `inside` is the name a copy gives its source in the directory `word` names.
-    `removing` is `home_target`'s; `landing` is false for every removal, `rmdir`, `shred` and `find -delete` too.
+    `landing` is false for every removal, `rmdir`, `shred` and `find -delete` too.
     """
     path = written_path(word, cwd, command)
     if path is not None and inside is not None:
@@ -3560,7 +3560,7 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
         )
     named = protected_target(path, whole) if path is not None else None
     if named is None:
-        home = home_target(path, cwd, command, whole, removing) if path is not None else None
+        home = home_target(path, cwd, command, whole) if path is not None else None
         if home is None:
             return None
         return (
@@ -3908,7 +3908,7 @@ def verb_offence(verb, operands, cwd, command, writer):
                 return refusal
         for name in names:
             refusal = destination_offence(word, cwd, command, writer, verb in TREE_VERBS, name,
-                                          verb in ("rm", "unlink"), verb not in ("rm", "rmdir", "shred", "unlink"))
+                                          verb not in ("rm", "rmdir", "shred", "unlink"))
             if refusal is not None:
                 return refusal
     return None
