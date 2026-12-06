@@ -97,9 +97,10 @@ loads*).
   spelling in place of the refused one, and no note in a PR body
   standing in for the ask.
 - **For those cases alone, do everything else first, then hand the
-  work over as a script.** Write it to the scratchpad, or a dispatched executor to its
-  worktree's `artifacts/handoff/` (`docs/harness/working-rules.md`,
-  *Hand-back scripts*), as a script that replaces exact
+  work over as a script.** Write it to the scratchpad, or a dispatched
+  executor to its worktree's `artifacts/handoff/`
+  (`docs/harness/working-rules.md`, *Hand-back scripts*), as a script
+  that replaces exact
   anchored strings and checks every anchor before writing anything, so it
   applies all its edits or none and names the file on a miss; dry-run the
   anchors and say they matched. Name it without underscores.

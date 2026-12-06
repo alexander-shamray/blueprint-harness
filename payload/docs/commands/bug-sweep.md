@@ -82,10 +82,11 @@ sweep is reading about cannot become a defect the sweep is running.
 
 Their trustworthiness is a separate assumption and is named rather than folded
 into the stronger claim. It rests on review and CI, which every change to
-them passes through on its way to `main`, and on their being committed content
-that no finding can introduce — the same assumption `/ship` and `/branch` already
-make, since they invoke the same two helpers. A sweep that audits its own
-tooling and then runs it is not a contradiction, but it is not a boundary
+them passes through on its way to `main`, and on their being committed
+content that no finding can introduce — the same assumption `/ship` and
+`/branch` already make, since they invoke the same two helpers. A sweep
+that audits its own tooling and then runs it is not a contradiction, but it
+is not a boundary
 either, and calling it one would be the kind of protection-that-does-not-protect
 this command's own bar ranks critical.
 
