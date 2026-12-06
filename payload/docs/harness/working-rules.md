@@ -284,9 +284,13 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 
 ## Hand-back scripts
 
-A denied edit is handed to the owner as a script
-(`.harness/agent-rules.md`, *Handing over to the owner*), and its receipt
-has one shape everywhere, so a helper can read it rather than a person:
+Work an outside layer refuses — the managed deny core, the token or
+`main`'s ruleset — or that would publish a secret, create a repository or
+act outside the workspace, is handed to the owner as a script, and nothing
+else is (`.harness/agent-rules.md`, *Deciding and handing over*). A
+tactical choice is the session's to make and to record, with its reason,
+in the pull request body. A script's receipt has one shape everywhere, so a
+helper can read it rather than a person:
 
 - **`<script>.receipt`, beside the script**, rewritten on every run.
 - **A `head <oid>` line**: `git rev-parse HEAD` in the checkout the script

@@ -109,8 +109,8 @@ when a step behaves unexpectedly.
   changes a file no `Edit` deny saw, and the guards admit it: replayed
   against `guard-git-argv.py`, `guard-helper-argv.py` and
   `guard-edit-target.py`, it passes all three. Safe: change a tracked file
-  with `Edit`, and hand a denied one over as a script
-  (`.harness/agent-rules.md`, *Handing over to the owner*).
+  with `Edit`, and hand one an outside layer refuses over as a script
+  (`.harness/agent-rules.md`, *Deciding and handing over*).
 - **A test shim for `git` on a Windows runner goes in a `BASH_ENV`
   function.** An extensionless script earlier on `PATH` was ignored
   there. Safe: `git() { …; }` in a file `BASH_ENV` names, exported to the
@@ -224,6 +224,6 @@ when a step behaves unexpectedly.
   an `@dependabot ignore`, or a merge it reads as unreviewed can be
   refused where a comment is allowed. Safe: write the refused action into
   a script up front and hand it over (`.harness/agent-rules.md`,
-  *Handing over to the owner*). A Dependabot pull request whose config
+  *Deciding and handing over*). A Dependabot pull request whose config
   entry was deleted cannot be rebased: check whether `main` already
   carries the version, then close it.
