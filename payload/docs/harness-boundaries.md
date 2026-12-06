@@ -1363,8 +1363,10 @@ for good is uncommitted work and unpushed commits in a local checkout.
 guard launcher runs beside `guard-git-argv.py`, makes that recoverable, and
 the base no longer denies what it saves.
 
-**Nor does a target's config.** The fifteen `Bash` denies the base dropped
-are `RETIRED_DENIES` in `.harness/render.py`, and a config that still lists
+**Nor does a target's config.** The seventeen `Bash` denies the base dropped
+that day, these fifteen and the `*--no-l*` and `*--output*` ones *Prefix
+grants and wildcard denies* names, are `RETIRED_DENIES` in
+`.harness/render.py`, and a config that still lists
 one renders without it: blueprint-frontend's kept the raw merge and
 worktree-remove denies, its suite on `main` asked for them, the synced one
 for their absence, and the drift gate refuses a config edit the settings do

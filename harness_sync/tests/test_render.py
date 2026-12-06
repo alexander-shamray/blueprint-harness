@@ -63,7 +63,7 @@ class RenderTests(unittest.TestCase):
         from harness_sync.render import RETIRED_DENIES
         deny = json.loads(BASE.read_text(encoding="utf-8"))["permissions"]["deny"]
         self.assertEqual(set(), RETIRED_DENIES & {entry.strip() for entry in deny})
-        self.assertEqual(15, len(RETIRED_DENIES))
+        self.assertEqual(17, len(RETIRED_DENIES))
 
     def test_allow_entry_matching_base_deny_refused(self) -> None:
         with self.assertRaises(RenderError) as ctx:

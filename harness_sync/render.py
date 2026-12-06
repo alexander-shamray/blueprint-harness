@@ -110,16 +110,16 @@ def _reach(path: str, root: bool = False) -> str:
     return "**/" + path
 
 
-# The denies the base dropped when the rescue hook took their place, which the owner decided hold in every target
-# (docs/harness-boundaries.md, *The rescue hook*). A config written while the base held them may still carry a copy,
-# and the target cannot drop it on its own: its suite on main asks for the deny, and the sync's for its absence. So
-# the copy renders as nothing, and the target's config drops it at leisure.
+# The Bash denies the base dropped on 2026-12-06, the rescue hook or the git guard taking their place, which the owner
+# decided hold in every target (docs/harness-boundaries.md, *The rescue hook*). A config written while the base held
+# them may keep a copy the target cannot drop alone: its suite on main asks for the deny and the sync's for its
+# absence. So the copy renders as nothing, and the target's config drops it at leisure.
 RETIRED_DENIES = frozenset({
     "Bash(git push --force:*)", "Bash(git push --force-with-lease:*)", "Bash(git push -f:*)",
     "Bash(git push --delete:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
     "Bash(git branch -d:*)", "Bash(git branch -D:*)", "Bash(git branch -m:*)", "Bash(git branch -M:*)",
     "Bash(git branch --delete:*)", "Bash(git branch --move:*)", "Bash(git branch --force:*)",
-    "Bash(git worktree remove:*)", "Bash(gh pr merge:*)",
+    "Bash(git worktree remove:*)", "Bash(gh pr merge:*)", "Bash(git branch --list *--no-l*)", "Bash(git *--output*)",
 })
 
 
