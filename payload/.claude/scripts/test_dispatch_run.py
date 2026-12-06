@@ -3054,6 +3054,49 @@ class ResumeTests(InRoot):
                 self.assertIn(why, self.held())
                 self.assertEqual("end: drained", self.wake(listed)[-1])
 
+    def outside(self, *inside):
+        """Z1 handed back with a script that edits a file beside every checkout, and `inside` in its worktree."""
+        self.write_record(paths=[str(self.root / "run-locally.md"), *inside])
+
+    def test_a_script_that_edits_only_outside_the_worktree_resumes_on_its_receipt_and_a_clean_tree(self):
+        self.outside()
+        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.status = f" M {EDITED}\0"
+        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
+        self.status = ""
+        self.assertEqual("launch: Z1", self.wake()[-1])
+        self.assertEqual("", self.relaunch("--resumed"))
+        (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
+        prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits only files outside it", prompt)
+        self.assertNotIn("uncommitted", prompt)
+
+    def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
+        # An absolute path inside the worktree is the worktree's, however the executor spelled it.
+        self.outside(str(self.root / RESUMED_TREE / EDITED))
+        self.back()
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.assertIn(f"changes nothing, not exactly the script's {EDITED}", self.held())
+        self.owner_runs_the_script()
+        self.assertEqual("launch: Z1", self.wake()[-1])
+
+    def test_a_receipt_applied_before_the_back_resumes_no_script_that_edits_only_outside(self):
+        # With no edit in the tree to come after the executor's exit, the receipt's own arrival is the one sign.
+        self.outside()
+        self.receipt(f"head {HEAD}\napplied\n\n")
+        out = self.back()
+        self.assertIn(f"resume not recorded Z1: {SCRIPT}.receipt already reads applied", out)
+        self.assertFalse((self.root / dr.HANDBACKS).exists())
+        self.assertEqual("end: drained", self.wake()[-1])
+        (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
+        outside = str(self.root / "run-locally.md")
+        self.assertIn(f"refused: {SCRIPT}.receipt already reads applied", self.run_handoff(paths=(outside,)))
+        self.receipt(f"head {HEAD}\ndry-run\n")
+        self.assertIn("written", self.run_handoff(paths=(outside,)))
+        self.assertIn("resume recorded Z1", self.back())
+
     def test_a_crlf_receipt_and_an_unignored_handoff_still_resume(self):
         self.back()
         self.owner_runs_the_script()

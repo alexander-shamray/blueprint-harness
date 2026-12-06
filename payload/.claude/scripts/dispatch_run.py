@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 import zoneinfo
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -490,8 +490,13 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
         return sync_prompt(_field(entry, gid, "pr", _number), run)
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
-        left = (f" (resumed: the owner ran {script} in this worktree and its edits are uncommitted here; commit them, "
-                f"the body saying the owner applied them from that script, and carry on to the merge){left}")
+        if entry.get("resumed_outside") is True:
+            did = (f"the owner ran {script} in this worktree, and it edits only files outside it, so it left nothing "
+                   "here to commit; carry on to the merge, the pull request's body saying the owner applied it")
+        else:
+            did = (f"the owner ran {script} in this worktree and its edits are uncommitted here; commit them, the body "
+                   "saying the owner applied them from that script, and carry on to the merge")
+        left = f" (resumed: {did}){left}"
     return prompt(_entry_group(gid, entry), _task_text(directory, gid) + left, run, flag)
 
 
@@ -604,6 +609,8 @@ class Resumed:
     issues: frozenset
     # Each row's key, with *Depends on* as `tasks back` wrote it and as it read before.
     rows: dict
+    # Whether the script edits nothing in the worktree, so the resumed session has none of its edits to commit.
+    outside: bool = False
     # Each row's key, with *Depends on* as the lift leaves it, once `resumes` has matched the record to its group.
     cells: dict = field(default_factory=dict)
 
@@ -622,6 +629,45 @@ def _changed_paths(tree):
             i += 1
     # The record, the script and its receipt live there; a target that does not ignore artifacts/ still resumes.
     return {path for path in paths if not path.startswith(f"{HANDOFF}/")}
+
+
+def _tree_paths(tree, paths):
+    """Those of `paths` inside `tree`, as `git status` names them: a script may edit a file no checkout holds."""
+    top, found = os.path.realpath(tree), set()
+    for path in paths:
+        # A relative path is read from the tree as it is spelled; only an absolute one can reach it through a link.
+        full = (os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) if os.path.isabs(path)
+                else os.path.join(top, path))
+        try:
+            relative = os.path.relpath(full, top).replace(os.sep, "/")
+        except ValueError:
+            # Another drive, on Windows.
+            continue
+        if relative.split("/")[0] != os.pardir:
+            found.add(relative)
+    return found
+
+
+def _receipt_lines(tree, receipt):
+    return _bounded_text(Path(tree) / receipt).rstrip("\r\n").splitlines()
+
+
+def _applied_early(tree, data):
+    """Refuse a receipt that reads applied before the hand-back is recorded, where the script edits nothing in `tree`:
+    an edit there comes after the executor's exit by itself, but for such a script the receipt is the only sign, and
+    one the executor wrote, or an earlier hand-back left, would resume the group with nobody having run anything."""
+    receipt = data["receipt"]
+    if _tree_paths(tree, data["paths"]):
+        return
+    try:
+        lines = _receipt_lines(tree, receipt)
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as error:
+        raise Refusal(f"{receipt} could not be read: {one_line(error, 200)}") from None
+    if lines and lines[-1] == APPLIED:
+        raise Refusal(f"{receipt} already reads {APPLIED}, so it cannot show the owner ran {data['script']}, which "
+                      "edits nothing in this worktree; remove it")
 
 
 def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
@@ -684,6 +730,7 @@ def write_resume_record(tree, group, script, issues, paths):
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
                       f"outside {HANDOFF}/ first")
+    _applied_early(tree, data)
     _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     return data
 
@@ -786,6 +833,7 @@ def record_handback(root, run, gid, entry, text):
         changed = _changed_paths(tree)
         if changed:
             raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}")
+        _applied_early(tree, data)
         # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
         carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
         before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
@@ -829,7 +877,8 @@ def _returned_by(root, worktree, data):
 
 
 def read_resume(root, worktree, record):
-    """The recorded hand-back of `worktree`, once its receipt reads applied and the tree holds exactly its edits.
+    """The recorded hand-back of `worktree`, once its receipt reads applied and the tree holds exactly its edits there,
+    none for a script whose every path is outside it.
 
     Every miss is a Refusal naming it, which keeps the group held: the receipt's word is the owner's, the record's
     head and paths are what the script was written against, and the tree must still be what both describe.
@@ -841,7 +890,7 @@ def read_resume(root, worktree, record):
     tree = Path(root) / worktree
     head, script, receipt = data["head"], data["script"], data["receipt"]
     try:
-        lines = _bounded_text(tree / receipt).rstrip("\r\n").splitlines()
+        lines = _receipt_lines(tree, receipt)
     except (OSError, ValueError):
         raise Refusal(f"no {receipt}: the owner has not run {script}") from None
     verdict = lines[-1] if lines else ""
@@ -856,11 +905,13 @@ def read_resume(root, worktree, record):
     at = git(tree, "rev-parse", "HEAD").strip()
     if at != head:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {head}")
-    changed, paths = _changed_paths(tree), set(data["paths"])
+    changed, paths = _changed_paths(tree), _tree_paths(tree, data["paths"])
+    if changed and not paths:
+        raise Refusal(f"{worktree} changes {', '.join(sorted(changed))}, though {script} edits nothing in it")
     if changed != paths:
         raise Refusal(f"{worktree} changes {', '.join(sorted(changed)) or 'nothing'}, not exactly the script's "
                       f"{', '.join(sorted(paths))}")
-    return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"])
+    return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not paths)
 
 
 def resumes(root, candidates):
@@ -885,8 +936,7 @@ def resumes(root, candidates):
             holds.append(f"resume held {worktree}: {found[group.id].worktree} already resumes {group.id}")
         else:
             cells = {row.key: _lifted(resumed.rows.get(row.key, {}), row.cells[DEPENDS]) for row in group.rows}
-            found[group.id] = Resumed(*(getattr(resumed, name) for name in ("worktree", "branch", "script",
-                                                                             "issues", "rows")), cells)
+            found[group.id] = replace(resumed, cells=cells)
     return found, holds
 
 
@@ -1014,6 +1064,8 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
         # The cell the lift left on each moved row, an answer given since the back included, for a later back.
         entry.update(resumed=found.script,
                      restored={r.key: _lifted(found.rows.get(r.key, {}), r.cells[DEPENDS]) for r in group.rows})
+        if found.outside:
+            entry.update(resumed_outside=True)
     save_state(directory, state)
 
 
