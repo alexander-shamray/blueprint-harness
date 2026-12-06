@@ -15,7 +15,8 @@ is* hold their reasons and detail and cite this file for the rule.
 - **File permission rules take `Edit(...)`, never `Write(...)`**: a
   `Write(path)` rule matches nothing and stops Claude Code from starting
   (`docs/harness-boundaries.md`, *Edit denies and agent self-protection*).
-- **A permission change applies at relaunch, not at the write**: a deny
+- **A permission change applies on Claude Code's schedule, at relaunch
+  at the latest, never at the write**: a deny
   added to or lifted from `.claude/settings.json` is verified by reading
   the file, never by trying what it forbids
   (`docs/harness-boundaries.md`, *Settings self-lock and permission

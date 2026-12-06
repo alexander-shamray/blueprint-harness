@@ -330,7 +330,7 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
 
     def test_each_sweep_refuses_a_push(self):
         # A sweep's read-only promise is its product, so it keeps the push denies every other command dropped on
-        # 2026-12-06 (*Agent-type and push entries*).
+        # 2026-12-06 (*Sweep push denies and chained commands*).
         for name in self.SWEEPS:
             for command in ("git push origin fix/a-branch", "git push -u origin fix/a-branch",
                             "bash .claude/scripts/git-push-force.sh"):
