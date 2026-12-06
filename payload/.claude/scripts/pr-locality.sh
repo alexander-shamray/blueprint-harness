@@ -225,9 +225,9 @@ opens_comment() {
 }
 # A code span hides what it holds from the `]:` and mid-line tag reads, never the comment-opener one, so a quoted
 # `<template>` or `{ [id: string]: T }` before the table refuses nothing. A span is a backtick run closed by the next
-# run of its length on the line, read as one blank into `unspanned`. The reads stay raw, failing closed, from the first
-# `<` outside a span on, since a tag or autolink may hold a backtick; on a line with an escaped backtick; and, since a
-# span may cross a line break, after a run with no closer on its line or any run in a raw rest, until a blank line.
+# run of its length on the line, read as one blank into `unspanned`. Reads stay raw from the first `<` or `](` outside
+# a span on, as a tag, autolink or link's destination or title may hold a backtick, and on a line with an escaped one;
+# and until a blank line after a `](`, a run with no closer on its line or any run in a raw rest, as spans cross lines.
 bt='`' span_run='^(`+)' spanned=0
 unspan() {
   local s=$1 at=0 c n m close out=""
@@ -241,6 +241,7 @@ unspan() {
       case "${s:at}" in *"$bt"*) spanned=1 ;; esac
       break
     fi
+    if [ "${s:at:2}" = '](' ]; then out+=${s:at} spanned=1; break; fi
     if [ "$c" != "$bt" ]; then out+=$c; at=$((at + 1)); continue; fi
     [[ "${s:at}" =~ $span_run ]]
     n=${#BASH_REMATCH[1]} close=$((at + ${#BASH_REMATCH[1]}))
