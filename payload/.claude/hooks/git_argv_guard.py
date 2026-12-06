@@ -2282,8 +2282,9 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 # A shell given a helper that reads stdin as a title and a body, in the spelling
 # the grants use: nothing here is a quote, an expansion or a `..`, and a
 # redirection before the helper is what `bash < a.sh <<EOF` runs the text with.
+# `timeout` execs the shell it names as the run would.
 ISSUE_HELPER_RUN = re.compile(
-    r"\s*(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
+    r"\s*(?:timeout[ \t]+[0-9.]+[smhd]?[ \t]+)?(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
     r"gh-issue-(?:create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
 
 # Reserved words the next word of a run is a command word after. `done`, `fi`
@@ -2302,6 +2303,26 @@ def leading_command(run):
         if not ASSIGNMENT.match(token) and token not in COMMAND_PREFIX_WORDS:
             return token
     return ""
+
+
+ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:create|hand|harness|mutation|sweep)\.sh")
+TIMEOUT_DURATION = re.compile(r"[0-9.]+[smhd]?")
+
+
+def helper_run(run):
+    """Whether the run `run`, as words, is a shell handed an issue helper as its script file, as `ISSUE_HELPER_RUN`
+    spells one: no assignment, wrapper or option but a leading `timeout`."""
+    words = run[2:] if len(run) > 2 and run[0] == "timeout" and TIMEOUT_DURATION.fullmatch(run[1]) else run
+    return len(words) > 1 and words[0] in ("bash", "sh") and ISSUE_HELPER_PATH.fullmatch(words[1]) is not None
+
+
+def stdin_shells(group, first):
+    """The positions in pipeline `group` of the runs that execute their stdin.
+
+    An issue helper's reads it as data where `group` is the line's `first` pipeline, as a heredoc it is handed there
+    is (#843)."""
+    return [position for position, run in enumerate(group)
+            if reads_stdin_as_script(run) and not (first and helper_run(run))]
 
 
 def reads_stdin_as_script(words):
@@ -2418,9 +2439,9 @@ def forwards_to_evaluator(command, position, ordinary):
     """Whether the run at `position` writes into a shell later in its pipeline.
     A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
     ends the walk and a `)` is stepped over. An issue helper's shell reads them
-    as data where the pipeline opens the command, as its own heredoc does."""
+    as data after what `helper_prefix_inert` admits, as its own heredoc does."""
     first, index = _run_bounds(command, position, ordinary)
-    first = not command[:first].strip()
+    prefix = command[:first]
     while index < len(command):
         while index < len(command) and (
                 command[index] in " 	"
@@ -2434,7 +2455,7 @@ def forwards_to_evaluator(command, position, ordinary):
         while index < len(command) and not _ends_run(command, index, ordinary):
             index += 1
         if (reads_stdin_as_script(_run_words(command, start, index, ordinary))
-                and not (first and ISSUE_HELPER_RUN.match(command, start))):
+                and not (ISSUE_HELPER_RUN.match(command, start) and helper_prefix_inert(prefix))):
             return True
     return False
 
@@ -2442,10 +2463,49 @@ def forwards_to_evaluator(command, position, ordinary):
 def _helper_reads_stdin_as_data(command, start):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
-    A shell handed a file reads stdin as data. Only this literal shape: an
-    assignment, a wrapper or a `cd` before it runs the text or moves the path.
+    A shell handed a file reads stdin as data. Only this literal shape, after
+    what `helper_prefix_inert` admits: an assignment, a wrapper or another `cd`
+    before it runs the text or moves the path.
     """
-    return not command[:start].strip() and ISSUE_HELPER_RUN.match(command, start) is not None
+    return ISSUE_HELPER_RUN.match(command, start) is not None and helper_prefix_inert(command[:start])
+
+
+# Beside `READING_COMMANDS` and `DATA_ONLY_COMMANDS`, the runs that may come before an issue helper's, each setting
+# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands (#843).
+HELPER_PREFIX_COMMANDS = frozenset({"gh", "for", "done"})
+ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
+
+
+def helper_prefix_inert(prefix):
+    """Whether the text `prefix`, before an issue helper's run, leaves its stdin data.
+
+    Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is a `cd` to one
+    absolute directory
+    holding `.git`; anything else, an assignment, `export`, `source`, `alias` or a function among them, is not.
+    """
+    if not prefix.strip():
+        return True
+    try:
+        lexer = shlex.shlex(strip_dollar_quotes(strip_redirections(performed_text(prefix))), posix=True,
+                            punctuation_chars=True)
+        lexer.commenters = ""
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    for run in command_runs(tokens):
+        lead = leading_command(run)
+        if lead != run[0] and run[0] != "do" or not lead:
+            return False
+        if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS:
+            continue
+        operands = run[1:]
+        if lead != "cd" or len(operands) != 1 or not ABSOLUTE_WORD.match(operands[0]):
+            return False
+        place = written_path(operands[0], EVENT_CWD or os.getcwd(), prefix)
+        if place is None or elsewhere(place) or not os.path.exists(os.path.join(place, ".git")):
+            return False
+    return True
 
 
 def _consumes_as_script(command, position, ordinary):
@@ -2487,9 +2547,8 @@ def unmodelled_printer(tokens):
     Its joined argv is not the bytes it writes, and the join is the safe-looking
     one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
     reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
-    for group in pipeline_groups(tokens):
-        shells = [position for position, run in enumerate(group)
-                  if reads_stdin_as_script(run)]
+    for index, group in enumerate(pipeline_groups(tokens)):
+        shells = stdin_shells(group, index == 0)
         if not shells:
             continue
         for run in group[:max(shells)]:
@@ -2632,9 +2691,8 @@ def evaluated_scripts(tokens):
     # before it is where that text is written: `echo 'git push origin
     # +HEAD:main' | bash` runs the push. A printer's arguments are text under
     # `DATA_ONLY_COMMANDS` until a shell is on the other end of the pipe.
-    for group in pipeline_groups(tokens):
-        shells = [position for position, run in enumerate(group)
-                  if reads_stdin_as_script(run)]
+    for index, group in enumerate(pipeline_groups(tokens)):
+        shells = stdin_shells(group, index == 0)
         if not shells:
             continue
         for before in group[:max(shells)]:
@@ -2892,7 +2950,8 @@ STDIN_DATA_ROUTE = (
     "write the text to a file with `Write` and pass it as `< <path>`: this "
     "guard reads a shell's stdin as a script, quoted delimiter or not, since "
     "it cannot see what the script does with it. An issue helper is read as "
-    "taking data only as the first thing the command does, spelled "
+    "taking data only where nothing before it on the line but a read, a "
+    "printer or a `cd` onto a checkout's root runs, spelled "
     "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'` or "
     "`cat <<'DELIM' | bash .claude/scripts/gh-issue-sweep.sh <args>`, which "
     "is the route where `Write` is denied, as in a sweep; "

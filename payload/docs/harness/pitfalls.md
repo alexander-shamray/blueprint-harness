@@ -37,10 +37,13 @@ when a step behaves unexpectedly.
   count of apostrophes outside double quotes (a possessive) or a spelled-out
   push. The five issue helpers (`gh-issue-create.sh`, `gh-issue-hand.sh`,
   `gh-issue-harness.sh`, `gh-issue-mutation.sh`, `gh-issue-sweep.sh`) take it
-  as data, but only as
-  the command's first run, `bash .claude/scripts/<helper> <args> <<'DELIM'`
-  or `cat <<'DELIM' | bash .claude/scripts/<helper> <args>`: an
-  assignment, a wrapper or a `cd` before it and it is a script again.
+  as data, but only spelled
+  `bash .claude/scripts/<helper> <args> <<'DELIM'`,
+  `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or, opening the
+  line, `printf ... | bash .claude/scripts/<helper> <args>`, with nothing
+  before it but a read, a printer, `gh`, a loop of those or a `cd` to a
+  checkout's root by absolute path (#843): an assignment, a wrapper but
+  `timeout` or another `cd` before it and it is a script again.
   A 2026-10-18 sweep also had bodies refused for an exclamation mark, a
   parenthesised group such as a SQL `TOP (10)`, a bare asterisk or a
   `${NAME}`, by a check outside these guards, which refuse none of the
