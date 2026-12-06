@@ -4259,6 +4259,19 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
         self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
 
+    def test_a_file_named_whole_beside_a_staging_run_is_moved_as_before(self):
+        # The 2026-11-22..12-06 replay's `git mv a.cs b.cs && git mv c.cs d.cs` and `mv x.tmp y && ...`: a regular
+        # file there now is a tree only once a run on the line removes it and fills a directory in its place.
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        with open(os.path.join(self.root, "stage", "a.md"), "w", encoding="utf-8"):
+            pass
+        hook = self.hook_denying()
+        self.admitted("py -3.12 x.py && mv stage/a.md notes/b.md", "git mv stage/a.md notes/b.md && git status --short",
+                      "py -3.12 gen.py; mv stage/a.md notes/", "rm -rf x && cp -r stage/a.md notes/", hook=hook)
+        self.refused("py -3.12 x.py && mv stage/sub notes/", "py -3.12 x.py && mv stage/missing.md notes/",
+                     "py -3.12 x.py && mv stage/*.md notes/", 'py -3.12 x.py && mv "$F" notes/',
+                     "py -3.12 x.py && mv stage/a.md stage/sub notes/", hook=hook)
+
     def test_a_staged_glob_or_tree_landing_in_scratch_is_listed_as_before(self):
         # The 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad beside an `rm -rf`, and its
         # `sed -i` over a scratch glob beside a `cd`: below the temp root, outside the session's checkout, a version
