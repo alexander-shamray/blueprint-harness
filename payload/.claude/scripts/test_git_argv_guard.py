@@ -282,6 +282,23 @@ class TheGitArgvGuard(unittest.TestCase):
         # A deletion names one branch, never a refspec.
         self.assertIn("not a refspec", self.assertRefused("git push --delete origin a:b"))
 
+    def test_a_forced_or_deleting_push_onto_anything_but_a_branch_is_refused(self):
+        # The rescue hook keeps a remote-tracking branch tip and nothing else, so a tag or another namespace forced
+        # or deleted would go unsaved; the plain forms stay what they were.
+        for command in (
+            "git push --force origin refs/tags/v1",
+            "git push origin +v1:refs/tags/v1",
+            "git push origin :refs/tags/v1",
+            "git push --delete origin tags/v1",
+            "git push -f origin HEAD:refs/notes/x",
+        ):
+            with self.subTest(command=command):
+                self.assertIn("is not a branch", self.assertRefused(command))
+        for command in ("git push origin v1:refs/tags/v1", "git push --force origin HEAD:refs/heads/feature",
+                        "git push --force origin heads/feature"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
     def test_a_spelling_the_issue_did_not_list_is_refused_too(self):
         # The point of parsing: none of these appears in the settings deny
         # list, and each is the same act under a different grammar.
