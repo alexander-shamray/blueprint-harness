@@ -1390,7 +1390,10 @@ the base no longer denies what it saves.
 - **Where it fails closed.** On the snapshot alone: a class it recognised
   whose ref cannot be written refuses the command, with git's reason, and so
   does a forced or deleting push with no remote-tracking ref to save, whose
-  remedy is a fetch. A command it cannot read is not its business, as
+  remedy is a fetch, or, for a branch the remote does not hold yet, a push
+  without force. Each git call shares one 45-second budget, under the hook's
+  sixty, and a snapshot that overruns it is refused rather than left to the
+  timeout, which admits. A command it cannot read is not its business, as
   *The guards' threat model* says of every guard, so a crash while reading
   admits the command and leaves its traceback on stderr.
 - **Whose repository.** It runs git in the project's own repository alone,
@@ -1398,8 +1401,10 @@ the base no longer denies what it saves.
   with its linked worktrees, and in that with `core.fsmonitor` off. Another
   repository's config or attributes can name a program `git add` starts,
   and the hook runs before the permission prompt, so a command aimed at
-  another repository is admitted unsaved, as criterion 4 of *The guards'
-  threat model* requires.
+  another repository is admitted unsaved: running that program would be
+  the hook acting before the owner answers. A path on another machine, in
+  `-C`, `--git-dir`, `--work-tree` or the worktree removed, is never
+  opened at all, as criterion 4 of *The guards' threat model* requires.
 - **Retention.** The newest 200 `refs/rescue/*` of a repository are kept,
   and older ones are deleted in the same run. The weekly bundle of every
   repository takes `--all`, so they reach the off-machine copy.

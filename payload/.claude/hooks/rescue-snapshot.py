@@ -14,13 +14,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 
 BODY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.py")
 PREFIX = "refs/rescue/"
 KEEP = 200
-# Inside a hook's sixty seconds, with room for the argv reader and the retention pass.
-GIT_TIMEOUT = 40
+# The whole run's budget for git, inside the hook's sixty seconds: past it the snapshot is refused, not cut short,
+# since a hook that times out admits the command unsaved.
+BUDGET = 45
 MAX_DEPTH = 8
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
 # searches. Loose on purpose: a false hit costs the reader, never a snapshot.
@@ -41,6 +43,9 @@ CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-f
 
 class SnapshotError(Exception):
     """A class was recognised and its snapshot could not be written."""
+
+
+DEADLINE = [None]
 
 
 def guard_body():
@@ -232,8 +237,12 @@ def read_jobs(guard, command, starts, depth=0):
                 if here is None or not rest or rest[0] is None:
                     continue
                 for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, performed):
-                    jobs.append((kind, klass, what, here, () if kind == "tree" and klass == "worktree-remove"
-                                 else extra))
+                    options = () if kind == "tree" and klass == "worktree-remove" else extra
+                    # A path on another machine is never opened before the prompt, not even to stat it.
+                    paths = [here, *(option.partition("=")[2] for option in options), *([what] if kind == "tree"
+                                                                                       else [])]
+                    if not any(guard.elsewhere(path) for path in paths):
+                        jobs.append((kind, klass, what, here, options))
     if depth < MAX_DEPTH:
         scripts = list(guard.evaluated_scripts(tokens_of(guard, performed)))
         if scripts:
@@ -247,8 +256,11 @@ def git(place, extra, *arguments, env=None, stdin=None, check=True):
     """`git -C <place> <extra> <arguments>`'s stdout stripped, or `None` where it fails and `check` is off."""
     # Bytes in: a text pipe on Windows writes each newline as CRLF, which `update-ref --stdin` reads into the oid.
     # No fsmonitor: a configured one is a program `git add` would start before the permission prompt.
+    left = DEADLINE[0] - time.monotonic() if DEADLINE[0] is not None else BUDGET
+    if left <= 0:
+        raise SnapshotError(f"the snapshot ran past its {BUDGET} seconds")
     done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
-                          capture_output=True, timeout=GIT_TIMEOUT,
+                          capture_output=True, timeout=left,
                           input=stdin.encode("utf-8") if stdin is not None else None,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     if done.returncode != 0:
@@ -315,7 +327,8 @@ def targets(kind, what, place, extra, command, klass, project):
     oid = git(place, extra, "rev-parse", "--verify", "-q", f"{what}^{{commit}}", check=False)
     # A push replaces the server's tip, which only a fetched remote-tracking ref holds here: none, nothing saved.
     if not oid and klass.startswith("push-"):
-        raise SnapshotError(f"there is no `{what}` to save the tip this push replaces; fetch it first")
+        raise SnapshotError(f"there is no `{what}` to save the tip this push replaces; fetch it first, or push "
+                            "a branch the remote does not hold yet without forcing it")
     return [(place, extra, oid, what)] if oid else []
 
 
@@ -376,6 +389,7 @@ def main():
         return 0
     if not jobs:
         return 0
+    DEADLINE[0] = time.monotonic() + BUDGET
     try:
         project = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, ())
         lines = save(jobs, command, project)

@@ -195,6 +195,28 @@ class TheWorkingTreeClasses(Fixture):
         self.assertEqual(("", 0), (done.stdout, done.returncode), done.stderr)
         self.only_rescue("reset-hard")
 
+    def test_a_path_on_another_machine_is_never_opened(self):
+        # Opening it would reach that machine before the prompt; the guard's own test of a share decides.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for command in ("git -C //host/share/r reset --hard", "git --git-dir=//host/s/.git reset --hard",
+                        "git --work-tree=//host/s reset --hard", "git worktree remove //host/s/w",
+                        "cd //host/share/r && git clean -fd"):
+            with self.subTest(command=command), mock.patch.object(guard.GRAMMAR, "WINDOWS", True):
+                self.assertEqual([], hook.read_jobs(guard, command, (str(self.root),)))
+        # The same reader finds the job when the path is this machine's, so the empty lists above are the share's.
+        local = f"git -C {self.root.as_posix()} reset --hard"
+        self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, local, (str(self.root),))])
+
+    def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
+        self.dirty()
+        hook = load_hook()
+        hook.DEADLINE[0] = 0.0
+        with self.assertRaises(hook.SnapshotError) as raised:
+            hook.git(str(self.root), (), "status")
+        self.assertIn(f"{hook.BUDGET} seconds", str(raised.exception))
+
     def test_a_powershell_call_is_not_read(self):
         self.dirty()
         stdout, _ = self.fire("git reset --hard", tool="PowerShell")
