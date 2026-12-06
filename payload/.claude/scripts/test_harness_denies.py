@@ -110,7 +110,7 @@ class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
         # whose deny list this method could not find at all, if the lookup
         # silently yielded an empty list.
         self.assertGreater(len(self.deny()), 10)
-        self.assertIn("Bash(git *--output*)", self.deny())
+        self.assertIn("Bash(git *--upload-pack*)", self.deny())
 
 
 class TheRepositoryTracksNoSymbolicLink(unittest.TestCase):

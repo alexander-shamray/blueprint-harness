@@ -128,10 +128,10 @@ class _TallyingView:
 
 
 class TheGitArgvGuard(unittest.TestCase):
-    """Two holes a permission rule cannot close, closed at argv: the
-    `--output=<path>` write primitive of `git log`, `diff` and `show`, and
-    force pushes no deny entry spells (`docs/harness-boundaries.md`, *Git
-    argv guard hook*).
+    """Two holes a permission rule cannot close, closed at argv: the flags
+    that run a program, in spellings no deny entry matches, and pushes to
+    `main` no deny entry spells (`docs/harness-boundaries.md`, *Git argv
+    guard hook*).
     """
 
     def judge(self, command, tool="Bash", cwd=None):
@@ -181,9 +181,10 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertAdmitted(command)
 
-    # ---- the write primitive -----------------------------------------------
+    # ---- the flags that run a program ---------------------------------------
 
-    def test_the_output_flag_is_refused_in_every_spelling(self):
+    def test_an_output_file_outside_a_denied_tree_is_admitted(self):
+        # `--output` writes a file, judged by where (`AWriteIntoWhatTheTargetDenies`), so a plain one is a read's.
         for command in (
             "git log -1 --format=%B --output=/tmp/probe",
             "git log -1 --format=%B --output /tmp/probe",
@@ -191,16 +192,16 @@ class TheGitArgvGuard(unittest.TestCase):
             "git show --output=/tmp/probe",
         ):
             with self.subTest(command=command):
-                self.assertIn("--output", self.assertRefused(command))
+                self.assertAdmitted(command)
 
     def test_the_quoted_spelling_the_settings_deny_cannot_see(self):
-        # The reason this hook exists rather than a fourth deny rule:
-        # `Bash(git *--output*)` matches the command string, and none of these
-        # contains a contiguous `--output` while all three reach git as one.
+        # The reason this hook exists rather than a deny rule alone:
+        # `Bash(git *--upload-pack*)` matches the command string, and none of
+        # these holds a contiguous `--upload-pack` while all three reach git as one.
         for command in (
-            "git log -1 --out''put=/tmp/probe",
-            'git log -1 --"out"put=/tmp/probe',
-            "git log -1 --ou''tp''ut=/tmp/probe",
+            "git fetch --upl''oad-pack=/tmp/probe origin",
+            'git fetch --"upload"-pack=/tmp/probe origin',
+            "git fetch --up''lo''ad-pack=/tmp/probe origin",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -401,7 +402,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # The converse: scoping to the git segment must not become a way out of
         # the guard by putting something harmless first.
         for command in (
-            "echo hi && git log --output=/tmp/probe",
+            "echo hi && git log --upload-pack=/tmp/probe",
             "ls; git push origin +HEAD:main",
             "true || git fetch ext::sh -c id",
         ):
@@ -543,7 +544,7 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (
             "git -C /tmp/x push origin +HEAD:main",
             "git -C /tmp/x push origin main",
-            "git -c user.name=x push origin :branch",
+            "git -c user.name=x push origin :main",
             "git --git-dir /x push origin main --force",
             "git --work-tree /x push origin HEAD:refs/heads/main",
         ):
@@ -619,7 +620,7 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_an_unparseable_command_is_refused(self):
         # A parse failure is refused outright, never a silent pass.
-        self.assertRefused('git log --output="/tmp/unbalanced')
+        self.assertRefused('git log --upload-pack="/tmp/unbalanced')
 
     def test_a_heredoc_body_is_data_even_when_it_names_a_command(self):
         # Heredoc bodies are stripped before anything is parsed: a body is what
@@ -627,7 +628,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # writes its commit bodies that way. A body that tokenises cleanly
         # would otherwise be read as an argument list whatever it says.
         for body in (
-            "don't --output=/tmp/x",
+            "don't --upload-pack=/tmp/x",
             "see git push origin +HEAD:main for context",
             "the guard's own body, with apostrophes and a don't",
             "ext:: is a transport worth explaining",
@@ -667,7 +668,7 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (
             'git log "$(git push origin +HEAD:main)"',
             "git log `git push origin +HEAD:main`",
-            'echo "$(git log -1 --output=/tmp/x)"',
+            'echo "$(git log -1 --upload-pack=/tmp/x)"',
             'git log "$(git fetch ext::sh -c id)"',
             # A paren counter reading raw characters lets a quoted `)` close
             # the extraction early, leaving the push in the outer token.
@@ -696,7 +697,7 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (
             "x=$(( $(git push origin +HEAD:main) + 1 ))",
             "x=$(( `git push origin +HEAD:main` + 1 ))",
-            "git log -n $(( $(git log -1 --output=/tmp/x) + 1 ))",
+            "git log -n $(( $(git log -1 --upload-pack=/tmp/x) + 1 ))",
         ):
             with self.subTest(command=command):
                 self.assertIn("substitution", self.assertRefused(command))
@@ -1165,7 +1166,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "bash -c 'git push origin +HEAD:main'",
             "sh -c 'git push origin +HEAD:main'",
             "bash -xc 'git push origin +HEAD:main'",
-            "/bin/bash -c 'git log --output=/tmp/x'",
+            "/bin/bash -c 'git log --upload-pack=/tmp/x'",
             "eval git push origin +HEAD:main",
             'git log "$(bash -c \'git push origin +HEAD:main\')"',
         ):
@@ -1197,7 +1198,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git.exe push origin +HEAD:main",
             "GIT.EXE push origin +HEAD:main",
             "C:/Git/bin/git.exe push origin +HEAD:main",
-            "git.exe log -1 --output=/tmp/x",
+            "git.exe log -1 --upload-pack=/tmp/x",
             "bash.exe -c 'git push origin +HEAD:main'",
         ):
             with self.subTest(command=command):
@@ -1245,12 +1246,10 @@ class TheGitArgvGuard(unittest.TestCase):
             f"{NEWLINE}{tab}A"
         )
 
-    def test_git_config_options_are_refused(self):
-        # `git -c` is arbitrary command execution through keys git
-        # runs (`alias.*`, `core.pager`, `core.sshCommand`,
-        # `core.hooksPath`, `credential.helper`). A key deny-list
-        # would grow on git's schedule, so the option is refused
-        # outright; nothing here passes one.
+    def test_a_git_config_option_outside_the_inert_set_is_refused(self):
+        # An allow-list: the keys git runs a program from, or loads more
+        # config from, outgrow any list of them, so a key nobody named is
+        # refused rather than admitted.
         for command in (
             "git -c core.pager=id log",
             "git -c core.sshCommand=id fetch origin",
@@ -1258,14 +1257,38 @@ class TheGitArgvGuard(unittest.TestCase):
             "git -c diff.external=id diff",
             "git -c alias.x='!id' x",
             "git -c credential.helper='!id' fetch origin",
+            "git -c credential.helper=/tmp/evil fetch origin",
             "git -c uploadpack.packObjectsHook=id log",
+            "git -c core.fsmonitor=id status",
+            "git -c include.path=/tmp/evil.cfg status",
+            "git -c includeIf.onbranch:x.path=/tmp/evil.cfg status",
+            "git -c core.editor=vim commit",
+            "git -c gpg.program=id commit -S -m x",
+            "git -c filter.x.clean=id add .",
+            "git -c protocol.ext.allow=always fetch origin",
+            "git -c safe.directory=* status",
             "git --config-env=alias.x=EVIL x",
-            # A harmless key, because the option is what is refused — judging
-            # the value is the enumeration this avoids.
-            "git -c user.name=Someone commit -m x",
+            "git --config-env core.pager=EVIL log",
+            "git --config-env=core.editor=EDITOR commit",
+            "git -ccore.pager=id log",
         ):
             with self.subTest(command=command):
-                self.assertIn("config", self.assertRefused(command))
+                self.assertIn("run no program and load no config", self.assertRefused(command))
+
+    def test_a_git_config_option_in_the_inert_set_is_admitted(self):
+        for command in (
+            "git -c user.name=Someone commit -m x",
+            "git -c user.name=sim -c user.email= commit -m x",
+            "git -c core.autocrlf=false status",
+            "git -ccore.quotepath=off status",
+            "git -c core.longpaths=true status",
+            "git -c credential.helper= push origin feat/x",
+            "git -c core.editor=true rebase --continue",
+            "git --config-env=user.email=EMAIL commit -m x",
+            "git -c color.ui=never log -1",
+        ):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
 
     def test_a_dash_c_after_the_subcommand_is_not_a_config_option(self):
         # Position is how git tells them apart, so it is how this does: `-c`
@@ -1379,7 +1402,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git fetch origin --upl=/tmp/evil",
             "git push origin fix/x --receive-p=/tmp/evil",
             "git log --exe=/tmp/evil",
-            "git log --out=/tmp/x",
+            "git log --upl=/tmp/x",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -1633,7 +1656,7 @@ class TheGitArgvGuard(unittest.TestCase):
             f"echo hi{NEWLINE}git push origin +HEAD:main",
             f"true{NEWLINE}git push origin +HEAD:main",
             f"echo ok # x{NEWLINE}git push origin +HEAD:main",
-            f"printf '%s' a{NEWLINE}git log --output=/tmp/x",
+            f"printf '%s' a{NEWLINE}git log --upload-pack=/tmp/x",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -1772,13 +1795,12 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertRefused(
             f"echo ${{ echo ok # }}{NEWLINE}git push origin +HEAD:main; }}")
 
-    def test_a_compact_config_option_is_refused_as_hardening(self):
+    def test_a_compact_config_option_is_judged_as_the_spaced_one(self):
         # Hardening rather than a live escape: git spells the option
-        # `-c <name>=<value>` and rejects the compact form. Refused because the
-        # global option set is small and fixed, this loop only sees tokens
-        # before the subcommand, and a git that started accepting the compact
-        # form would open the hole silently.
-        self.assertIn("config", self.assertRefused("git -cdiff.external=id diff"))
+        # `-c <name>=<value>` and rejects the compact form. Its key is judged
+        # all the same, so a git that started accepting the compact form
+        # would open no hole.
+        self.assertIn("run no program", self.assertRefused("git -cdiff.external=id diff"))
 
         # `-C` is a different option and stays admitted — the comparison is
         # case-sensitive for exactly that reason.
@@ -1786,9 +1808,9 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git -C /some/path status --short")
 
     def test_the_degraded_check_reads_through_quotes(self):
-        # A quoted `--output` in an unparseable command is refused, because the
-        # fallback removes quotes as bash does before it looks.
-        self.assertRefused('git log --out""put=/tmp/x "unbalanced')
+        # A quoted `--upload-pack` in an unparseable command is refused, because
+        # the fallback removes quotes as bash does before it looks.
+        self.assertRefused('git fetch --upl""oad-pack=/tmp/x "unbalanced')
 
     def test_what_the_shell_computes_is_the_residual(self):
         # The bound, asserted rather than described: the hook
@@ -1797,7 +1819,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # command line are out of reach. When one starts being
         # refused, `docs/harness-boundaries.md` moves.
         self.assertAdmitted("F='git push origin +HEAD:main'; $F")
-        self.assertAdmitted("F=--output=/tmp/x; git log $F")
+        self.assertAdmitted("F=--upload-pack=/tmp/x; git log $F")
         self.assertAdmitted(
             'sh -c "$(echo \'git push origin +HEAD:main\')"')
 
@@ -1850,12 +1872,12 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_a_redirection_before_the_subcommand_hides_no_command(self):
         # The same root cause at the run splitter: `git 2>&1 log
-        # --output=/tmp/probe` splits into `['git','2']` and
+        # --upload-pack=/tmp/probe` splits into `['git','2']` and
         # `['1','log',...]`, so `git_segments` yields nothing and
         # `subcommand_of` finds `2` in no subcommand, skipping the
         # `ext::` check too.
         for command in (
-            "git 2>&1 log --output=/tmp/probe",
+            "git 2>&1 log --upload-pack=/tmp/probe",
             "git 2>&1 push origin +HEAD:main",
             "git 2>/dev/null fetch ext::sh -c touch% /tmp/pwned",
         ):
@@ -1870,7 +1892,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # from its own subcommand.
         for command in (
             "git >/tmp/$(echo x) push origin +HEAD:main",
-            "git >/tmp/$(echo x) log --output=/tmp/probe",
+            "git >/tmp/$(echo x) log --upload-pack=/tmp/probe",
             "git 2>/tmp/$((1+1)) push origin +HEAD:main",
             "git >$(echo /tmp/x) push origin --mirror",
             "git >/tmp/`echo x` push origin +HEAD:main",
@@ -2013,7 +2035,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git 2\\\n>&1 push origin +HEAD:main",
             "git \\\npush origin +HEAD:main",
             "git push \\\norigin +HEAD:main",
-            "git \\\nlog --output=/tmp/probe",
+            "git \\\nlog --upload-pack=/tmp/probe",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -2035,7 +2057,7 @@ class TheGitArgvGuard(unittest.TestCase):
             '$"git" push origin +HEAD:main',
             "$'g'it push origin +HEAD:main",
             "git p$'ush' origin +HEAD:main",
-            "$'git' log --output=/tmp/x",
+            "$'git' log --upload-pack=/tmp/x",
             "$'git' fetch ext::sh -c id",
         ):
             with self.subTest(command=command):
@@ -2081,7 +2103,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # there to refuse on the raw string, while the strip — running after
         # the join — finds the quote and un-sigils it.
         self.assertRefused("git $\\\n'\\x70ush' origin +HEAD:main")
-        self.assertRefused("git log --out$\\\n'\\x70ut'=/tmp/probe")
+        self.assertRefused("git log --upload$\\\n'\\x2dpack'=/tmp/probe")
 
     def test_a_dollar_quote_closer_is_escape_aware(self):
         # A plain `find` closes `$"\\"'"` on the escaped quote, resumes inside
@@ -2110,7 +2132,7 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (
             "${x}git push origin +HEAD:main",
             "git ${x}push origin +HEAD:main",
-            "git log --out${x}put=/tmp/probe",
+            "git log --upl${x}oad-pack=/tmp/probe",
             "git fetch ext${x}::sh -c id",
             "git ${x}push origin main",
         ):
@@ -2147,13 +2169,13 @@ class TheGitArgvGuard(unittest.TestCase):
         # joined, which is quote removal, not run-time content: the
         # string is in the source. `shlex` emits `(` and `)` as
         # tokens, so `command_runs` ends the run and the next holds
-        # no `git`; `--out$( )put=` and `ext$( )::` go the same way.
+        # no `git`; `--upl$( )oad-pack=` and `ext$( )::` go the same way.
         for command in (
             "git $( )push origin +HEAD:main",
             "git $(:)push origin +HEAD:main",
             "git ``push origin +HEAD:main",
             "git pu$( )sh origin +HEAD:main",
-            "git log --out$( )put=/tmp/x",
+            "git log --upl$( )oad-pack=/tmp/x",
             "git fetch ext$( )::sh -c id",
         ):
             with self.subTest(command=command):
@@ -2202,7 +2224,7 @@ class TheGitArgvGuard(unittest.TestCase):
             'git $"$(echo push)" origin +HEAD:main',
             'git $"`echo push`" origin +HEAD:main',
             'git $"${x}"push origin +HEAD:main',
-            'git log $"$(echo --output=/tmp/probe)"',
+            'git log $"$(echo --upload-pack=/tmp/probe)"',
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -2222,7 +2244,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git p$'\\0'ush origin +HEAD:main",
             "git $'push\\0IGNORED' origin +HEAD:main",
             "git p$'\\400'ush origin +HEAD:main",
-            "git log --out$'\\0'put=/tmp/probe",
+            "git log --upl$'\\0'oad-pack=/tmp/probe",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -2237,7 +2259,7 @@ class TheGitArgvGuard(unittest.TestCase):
             'git $x"push" origin +HEAD:main',
             "git 'pu'$x'sh' origin +HEAD:main",
             "git ${x}'push' origin +HEAD:main",
-            "git log $x'--output=/tmp/probe'",
+            "git log $x'--upload-pack=/tmp/probe'",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -2288,7 +2310,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git $!push origin +HEAD:main",
             'git p"$@"ush origin +HEAD:main',
             "$@git push origin +HEAD:main",
-            "git log --out$@put=/tmp/probe",
+            "git log --upl$@oad-pack=/tmp/probe",
             "git fetch ext$@::sh -c id",
         ):
             with self.subTest(command=command):
@@ -2304,8 +2326,8 @@ class TheGitArgvGuard(unittest.TestCase):
             "git ${x:-push} origin +HEAD:main",
             "git ${x-push} ${y-origin} ${z-+HEAD:main}",
             "git ${x:=push} origin +HEAD:main",
-            "git log ${x:---output=/tmp/probe}",
-            "git log --${x:-output}=/tmp/probe",
+            "git log ${x:---upload-pack=/tmp/probe}",
+            "git log --${x:-upload-pack}=/tmp/probe",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -2315,7 +2337,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # one opaque token past every check.
         self.assertRefused("git p{u..u}sh origin +HEAD:main")
         self.assertRefused("git {p..p}ush origin +HEAD:main")
-        self.assertRefused("git log --out{p..p}ut=/tmp/probe")
+        self.assertRefused("git log --upl{o..o}ad-pack=/tmp/probe")
 
         # The controls that decide whether the readings are worth their cost:
         # ordinary traffic passes every one of them.
@@ -2341,7 +2363,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "bash <<'EOF'\ngit push origin +HEAD:main\nEOF",
             "bash <<EOF\ngit push origin +HEAD:main\nEOF",
             "zsh <<-EOF\ngit push origin +HEAD:main\nEOF",
-            "sh -s <<<'git log --output=/tmp/x'",
+            "sh -s <<<'git log --upload-pack=/tmp/x'",
             "bash <<<'git fetch ext::sh -c id'",
             "echo 'git push origin +HEAD:main' | bash",
             "printf 'git push origin --mirror' | sh",
@@ -2380,7 +2402,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # redirection strip then removes the whole here-string, so nothing
         # downstream sees the push either.
         self.assertRefused("bash <<<git\\ push\\ origin\\ +HEAD:main")
-        self.assertRefused("sh <<<git\\ log\\ --output=/tmp/x")
+        self.assertRefused("sh <<<git\\ log\\ --upload-pack=/tmp/x")
 
     def test_the_octal_escape_counts_from_the_right_place(self):
         # `\\0nnn` takes its three digits after the zero, so reading the zero
@@ -2423,7 +2445,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # refusal reason carries one clause per layer.
         self.assertRefused("git ${x:-${y:-push}} origin +HEAD:main")
         self.assertRefused("git ${a:-${b:-${c:-push}}} origin +HEAD:main")
-        self.assertRefused("git log ${x:-${y:---output=/tmp/probe}}")
+        self.assertRefused("git log ${x:-${y:---upload-pack=/tmp/probe}}")
 
         reason = self.judge("git ${x:-${y:-push}} origin +HEAD:main")
         self.assertEqual(2, reason.count("taken as its default"))
@@ -2538,6 +2560,17 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
+    def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+        # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
+        helper = "bash .claude/scripts/gh-issue-harness.sh test-gap low harness,test"
+        body = f"{NEWLINE}Low findings{NEWLINE}{NEWLINE}- [ ] `x` from $(id){NEWLINE}EOF"
+        self.assertAdmitted(f"cat <<'EOF' | {helper}{body}")
+        for command in (f"cd /tmp && cat <<'EOF' | {helper}{body}", f"cat <<'EOF' | {helper} | bash{body}",
+                        f"cat <<'EOF' | bash .claude/scripts/gh-pr-create.sh{body}",
+                        f"cat <<'EOF' | bash{body}"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
     def test_a_helper_heredoc_still_has_its_substitutions_judged(self):
         # An unquoted body expands before the helper starts, in this shell.
         self.assertRefused("bash .claude/scripts/gh-issue-hand.sh bug low code <<D\n"
@@ -2568,7 +2601,7 @@ class TheGitArgvGuard(unittest.TestCase):
             'bash <<<"$(printf git) push origin +HEAD:main"',
             "bash <<<'$(printf git) push origin +HEAD:main'",
             'bash <<EOF\n$(printf git) push origin +HEAD:main\nEOF',
-            'sh <<<"`printf git` log --output=/tmp/x"',
+            'sh <<<"`printf git` log --upload-pack=/tmp/x"',
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -3144,7 +3177,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # `push_offence` takes that word for the subcommand and stops looking.
         for command in (
             "git {fd}>&1 push origin +HEAD:main",
-            "git {fd}>&1 log --output=/tmp/probe",
+            "git {fd}>&1 log --upload-pack=/tmp/probe",
             "git push origin {fd}>&1 +HEAD:main",
             "git {n}>/dev/null push origin --mirror",
         ):
@@ -3259,37 +3292,23 @@ class TheGitArgvGuard(unittest.TestCase):
 
     # ---- refusals that teach: a trap the command's text shows ----------------
 
-    def test_a_piped_push_chained_without_pipefail_is_refused(self):
+    def test_a_piped_push_in_a_chain_is_admitted_and_judged_by_its_destination(self):
+        # The pipeline refusal went on 2026-12-06: a push the chain misreads as
+        # landed loses nothing, and the session reads the remote before it merges.
         for command in (
             "git push origin feat/x 2>&1 | tail -1 && gh pr comment 1 -b done",
             "git push origin feat/x | tee push.log | tail -1 || echo failed",
-            # `|&` is a pipe, and a subshell's exit is its pipeline's last command's.
             "git push origin feat/x |& tail -1 && gh pr comment 1 -b done",
             "(git push origin feat/x | tail -1) && echo pushed",
-            "(git push origin feat/x 2>&1 | tail -1)&& echo pushed",
-            "(git push origin feat/x |& tail -1) || echo failed",
-            # The lexer glues a pipe to a grouping token.
             "git push origin feat/x |(tail -1) && echo pushed",
-            "(git push origin feat/x | tail -1)| cat && echo ok",
-        ):
-            with self.subTest(command=command):
-                reason = self.assertRefused(command)
-                self.assertIn("set -o pipefail", reason)
-                self.assertIn("git ls-remote origin", reason)
-
-    def test_a_push_pipeline_with_pipefail_or_no_chain_is_admitted(self):
-        for command in (
-            "set -o pipefail; git push origin feat/x 2>&1 | tail -1 && gh pr comment 1 -b done",
-            "set -euo pipefail\ngit push origin feat/x 2>&1 | tail -1 && echo pushed",
-            "git push origin feat/x 2>&1 | tail -1",
-            "git push origin feat/x && gh pr comment 1 -b done",
-            "git log --oneline | head -1 && echo ok",
-            "(set -o pipefail; git push origin feat/x | tail -1) && echo pushed",
-            "(git push origin feat/x | tail -1); echo done && echo ok",
-            "git push origin feat/x |& tail -1",
+            "set -o pipefail; git push origin feat/x 2>&1 | tail -1 && echo pushed",
         ):
             with self.subTest(command=command):
                 self.assertAdmitted(command)
+        for command in ("git push origin main 2>&1 | tail -1 && echo pushed",
+                        "(git push origin +HEAD:main | tail -1) && echo pushed"):
+            with self.subTest(command=command):
+                self.assertIn("main", self.assertRefused(command))
 
     def test_a_literal_cacheinfo_mode_is_refused(self):
         for command in (
@@ -3570,7 +3589,7 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertAdmitted(command)
 
     def test_a_persistent_key_that_runs_a_program_is_refused(self):
-        # The `git -c` this guard refuses, written where it outlives the command.
+        # The key a `git -c` is refused for, written where it outlives the command.
         for command in (
             "git config alias.p push",
             "git config --global alias.p push",
@@ -3718,8 +3737,10 @@ class TheGitArgvGuard(unittest.TestCase):
         # Two more routes to the same refs, each refused by a check of its own.
         self.assertIn("can move a local branch",
                       self.assertRefused("git fetch -u origin +main:refs/heads/victim"))
-        self.assertIn("sets configuration", self.assertRefused(
-            "git -c remote.origin.fetch=+refs/heads/main:refs/sweeps/security fetch origin"))
+        for command in ("git -c remote.origin.fetch=+refs/heads/main:refs/sweeps/security fetch origin",
+                        "git --config-env=remote.origin.fetch=SPEC fetch origin"):
+            with self.subTest(command=command):
+                self.assertIn("a fetch refspec", self.assertRefused(command))
         # Only what origin holds there, and a colon that is not a refspec's.
         for command in (
             "git fetch origin refs/heads/main:main",
@@ -3862,7 +3883,7 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
             handle.write("def (\n")
         cases = [
             (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -5"}}, None, None),
-            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --output=/tmp/x"}}, None, None),
+            (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git log --upload-pack=/tmp/x"}}, None, None),
             (HOOK, {"tool_name": "Bash", "tool_input": {"command": "git push --force origin x"}}, self.root, None),
             (HOOK, {"tool_name": "PowerShell", "tool_input": {"command": "git push -f origin x"}}, None, None),
             (hook, {"tool_name": "Bash", "tool_input": {"command": "ls > .claude/settings.json"},
@@ -4414,20 +4435,20 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         hook = self.hook_denying()
         cache = os.path.join(os.path.dirname(hook), "__pycache__")
         self.assertFalse(os.path.exists(cache))
-        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x")
+        status, stdout, stderr = self.launched(hook, "git log --upload-pack=/tmp/x")
         self.assertEqual(0, status, stderr)
         self.assertIn("deny", stdout, "the control: the body judged the call")
         kept = sorted(os.listdir(cache))
         self.assertTrue(any(name.startswith("git_argv_guard.") for name in kept), kept)
         # And the next call answers from that bytecode as the first did.
-        self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --output=/tmp/x"))
+        self.assertEqual((status, stdout, stderr), self.launched(hook, "git log --upload-pack=/tmp/x"))
 
     def test_the_hosts_bytecode_settings_do_not_move_the_kept_bytecode(self):
         # A prefix would put the body's bytecode outside the checkout, where the next call reads it,
         # and the other would compile the body on every call; neither is the hook wiring's to inherit.
         hook = self.hook_denying()
         prefix = temp_root(self)
-        status, stdout, stderr = self.launched(hook, "git log --output=/tmp/x", PYTHONPYCACHEPREFIX=prefix,
+        status, stdout, stderr = self.launched(hook, "git log --upload-pack=/tmp/x", PYTHONPYCACHEPREFIX=prefix,
                                                PYTHONDONTWRITEBYTECODE="1")
         self.assertEqual(0, status, stderr)
         self.assertIn("deny", stdout, "the control: the body judged the call")
@@ -4618,6 +4639,18 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             "git checkout $(pick) -- docs/a.md", 'git restore -s "$ref" docs/a.md',
             "git restore --source=$(pick) docs/a.md",
         )
+
+    def test_a_git_output_file_is_judged_where_it_writes(self):
+        # `--output` writes a file as `>` does: refused into a denied tree, in any spelling git reads, and else admitted.
+        self.refused(
+            "git log -1 --format=%B --output=.git/hooks/pre-commit", "git log -1 --output .git/hooks/pre-commit",
+            "git diff --out=.git/config", "git log -1 --out''put=.git/hooks/pre-commit",
+            'git log -1 --"out"put=.git/config', "git format-patch -1 --output-directory .git/hooks",
+            "git -C .git log --output=config", "cd docs && git diff --output=../.git/config")
+        self.admitted(
+            "git diff --output=out.diff", "git log -1 --format=%B --output /tmp/probe",
+            "git format-patch -1 --output-directory staging", "git diff --output-indicator-new=+ HEAD",
+            "git diff --output=docs/review.diff", "git log --oneline --output")
 
     def test_a_linked_worktree_writes_a_denied_path_in_its_own_diff(self):
         # The replay's four: a sync's local files, a config moved, a review's

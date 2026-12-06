@@ -50,8 +50,6 @@
       "Bash(git push -u origin main:*)",
       "Bash(git push origin HEAD:main:*)",
       "Bash(git push -u origin HEAD:main:*)",
-      "Bash(git branch --list *--no-l*)",
-      "Bash(git *--output*)",
       "Bash(git *--upload-pack*)",
       "Bash(git *--receive-pack*)",
       "Bash(git *--exec*)"

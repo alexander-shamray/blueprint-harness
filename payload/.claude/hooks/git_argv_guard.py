@@ -38,10 +38,11 @@ def _loaded_grammar():
 
 GRAMMAR, GRAMMAR_FAILURE = _loaded_grammar()
 
-# Flags that write or execute rather than inspect. Matched on a prefix, so
+# Flags that execute rather than inspect. Matched on a prefix, so
 # `--exec-path=<dir>` — a directory of binaries for git to run — is the same act
-# as `--exec`.
-FORBIDDEN_FLAGS = ("--output", "--upload-pack", "--receive-pack", "--exec",
+# as `--exec`. `--output` writes a file, and is judged by where, as a
+# redirection is (`output_offence`).
+FORBIDDEN_FLAGS = ("--upload-pack", "--receive-pack", "--exec",
                    "--ext-diff", "--textconv", "--extcmd",
                    "--open-files-in-pager")
 
@@ -54,10 +55,10 @@ WHOLE_OPTIONS = {"--text"}
 # without using it as a transport.
 FORBIDDEN_SUBSTRINGS = ("ext::",)
 
-# `git -c <key>=<value>` can run a command (`alias.x=!cmd`) and the executing
-# keys grow on git's schedule, so the option is refused whole in the global
-# position rather than its values judged (`docs/harness-boundaries.md`, *Git
-# argv guard hook*).
+# `git -c <key>=<value>` sets a key for one invocation; a key in the inert set
+# (`user.name`, `core.longpaths`) is admitted and every other refused
+# (`running_config_option`; `docs/harness-boundaries.md`, *Git argv guard
+# hook*).
 CONFIG_OPTIONS = ("-c", "--config-env")
 
 # Subcommands that exist to run something: the flag lists trail git, so these
@@ -2416,9 +2417,12 @@ def forwards_to_evaluator(command, position, ordinary):
     """Whether the run at `position` writes into a shell later in its pipeline.
     A heredoc or here-string belongs to the run that opens it and its bytes to
     whatever is downstream: `cat <<'EOF' | bash` runs the body. Only `|` carries
-    stdout on, so `||` ends the walk, and a `)` is stepped over.
+    stdout on, so `||` ends the walk, and a `)` is stepped over. A stage that is
+    a shell handed an issue helper reads the bytes as data, as its own heredoc
+    does, where the pipeline is the first thing the command does.
     """
-    _, index = _run_bounds(command, position, ordinary)
+    first, index = _run_bounds(command, position, ordinary)
+    first = not command[:first].strip()
     while index < len(command):
         while index < len(command) and (
                 command[index] in " 	"
@@ -2431,7 +2435,8 @@ def forwards_to_evaluator(command, position, ordinary):
         start = index
         while index < len(command) and not _ends_run(command, index, ordinary):
             index += 1
-        if reads_stdin_as_script(_run_words(command, start, index, ordinary)):
+        if (reads_stdin_as_script(_run_words(command, start, index, ordinary))
+                and not (first and ISSUE_HELPER_RUN.match(command, start))):
             return True
     return False
 
@@ -2869,14 +2874,6 @@ def push_offence(segment):
 # says, and what it says loses work. Each message names the form that works, so
 # the remedy arrives at the refusal (`docs/harness-boundaries.md`, *Git argv
 # guard hook*).
-UNCHECKED_PUSH = (
-    "`git push` here pipes its output into another command and the pipeline "
-    "is chained with `&&` or `||`, so the chain reads the last command's exit "
-    "status, not the push's: a push that failed runs what follows as though it "
-    "landed. Put `set -o pipefail;` before the pipeline, or push unpiped and "
-    "compare `git ls-remote origin refs/heads/<branch>` with `git rev-parse "
-    "HEAD` before acting on it."
-)
 LITERAL_CACHEINFO = (
     "`git update-index --cacheinfo` with a literal mode stages that mode "
     "whatever the file had, so a hard-coded one drops or adds an executable "
@@ -2911,6 +2908,19 @@ REMOTE_TRACKING = re.compile(r"^(?:refs/remotes/)?origin/")
 # admitted, with a read and a removal, or `rerere.enabled` is refused with them.
 RUNNING_CONFIG_KEY = re.compile(
     r"(?i)^(?:alias\..+|core\.pager|core\.hookspath|core\.sshcommand|diff\.external|.+\.cmd)$")
+# The keys a global `-c` may set at any value: each runs no program and loads no other config. Everything else is
+# refused, `include.path`, `core.editor`, `gpg.program` and `filter.*` among them, since a list of the keys that run
+# something trails git's grammar as the push deny-list did.
+INERT_OPTION_KEY = re.compile(
+    r"(?i)^(?:user\.(?:name|email)|core\.(?:autocrlf|quotepath|longpaths|safecrlf|filemode|ignorecase|abbrev)"
+    r"|color\..+|advice\..+|apply\.whitespace|diff\.(?:suppressblankempty|renames|noprefix)|push\.default"
+    r"|rebase\.backend|init\.defaultbranch|merge\.conflictstyle|pull\.(?:rebase|ff)|gc\.auto"
+    r"|i18n\.(?:commitencoding|logoutputencoding))$")
+# Keys inert only at one literal value: an empty helper turns credentials off, an editor of `true` or `:` exits at once.
+INERT_OPTION_SETTINGS = frozenset({("credential.helper", ""), ("core.editor", "true"), ("core.editor", ":"),
+                                   ("sequence.editor", "true"), ("sequence.editor", ":")})
+# A remote's fetch refspec, which runs nothing but moves the refs `refspec_offence` holds a fetch's operands to.
+FETCH_REFSPEC_KEY = re.compile(r"(?i)^remote\..+\.fetch$")
 CONFIG_VALUE_OPTIONS = frozenset({"-f", "--file", "--blob", "--type", "--default",
                                   "--comment", "--value"})
 CONFIG_WRITE_OPTIONS = frozenset({"--add", "--replace-all"})
@@ -2920,48 +2930,6 @@ CONFIG_OTHER_OPTIONS = frozenset({
     "--rename-section", "--unset", "--unset-all"})
 CONFIG_OTHER_ACTIONS = frozenset({"edit", "get", "list", "remove-section",
                                   "rename-section", "unset"})
-
-
-def _is_push(segment):
-    """Whether `segment` is a `git push`, located as `push_offence` locates it."""
-    return push_position(segment) is not None
-
-
-def _sets_pipefail(words):
-    """Whether a `set` run's arguments turn `pipefail` on: `-o pipefail`, or a cluster such as `-euo pipefail`."""
-    return any(word.startswith("-") and "o" in word[1:] and following == "pipefail"
-               for word, following in zip(words, words[1:]))
-
-
-def unchecked_push_pipeline(tokens):
-    """Whether a `git push` is piped and its pipeline chained by `&&` or `||` with no `set -o pipefail` first."""
-    runs, current = [], []
-    for token in list(tokens) + [";"]:
-        if is_boundary(token):
-            runs.append((current, token))
-            current = []
-        else:
-            current.append(token)
-    # `|&` is a pipe too, as `pipeline_groups` reads it. A grouping token ends no
-    # pipeline's status: `(git push | tail) && x` chains on `tail`'s exit. The
-    # lexer glues punctuation (`)&&`, `|(`), so both are read inside a token.
-    def piped(separator):
-        return "|" in separator and "||" not in separator and set(separator) <= set("|&(){}")
-
-    pipefail = piped_push = False
-    for run, separator in runs:
-        if run and program_name(run[0]) == "set":
-            pipefail = pipefail or _sets_pipefail(run[1:])
-        elif run and program_name(run[0]) not in DATA_ONLY_COMMANDS and any(
-                program_name(token) == "git" and _is_push(run[index + 1:])
-                for index, token in enumerate(run)):
-            piped_push = not pipefail and piped(separator)
-            continue
-        if piped_push and ("&&" in separator or "||" in separator):
-            return True
-        if not piped(separator) and not set(separator) <= set("(){}"):
-            piped_push = False
-    return False
 
 
 def short_flag(element, subcommand, letters):
@@ -3158,9 +3126,36 @@ def config_offence(segment):
         return None
     return (
         f"`git config {operands[0]}` writes a key git runs a program from, the "
-        "`git -c` this guard refuses, in a file that outlives this command. "
+        "key a `git -c` is refused for, in a file that outlives this command. "
         "Hand it to the owner if it is wanted; other keys stay admitted."
     )
+
+
+def running_config_option(options):
+    """The key a global `-c` / `--config-env` in `options` sets outside the inert set, or None.
+
+    Every spelling git reads: `-c k=v`, compact `-ck=v`, `--config-env k=V` and `--config-env=k=V`. Only global
+    options reach here, so `-c` after `commit` is its own flag. Case-sensitive, so `-C` is left alone. An allow-list,
+    since the keys git runs a program from, or loads more config from, outgrow any list of them.
+    """
+    for index, element in enumerate(options):
+        from_environment = element == "--config-env" or element.startswith("--config-env=")
+        if element in CONFIG_OPTIONS:
+            value = options[index + 1] if index + 1 < len(options) else ""
+        elif element.startswith("--config-env="):
+            value = element.split("=", 1)[1]
+        elif element.startswith("-c") and not element.startswith("--"):
+            value = element[2:]
+        else:
+            continue
+        key, _, setting = value.partition("=")
+        if INERT_OPTION_KEY.match(key):
+            continue
+        # A value read from the environment is unseen, so only a key inert at any value passes that spelling.
+        if not from_environment and (key.lower(), setting) in INERT_OPTION_SETTINGS:
+            continue
+        return key
+    return None
 
 
 def trap_offence(segment):
@@ -4055,6 +4050,41 @@ def _restore_source(options):
     return None
 
 
+def output_offence(words, cwd, command):
+    """The reason to refuse a git `--output` or `--output-directory` naming a denied path, or `None`.
+
+    Judged as a `>` redirection is, by where it writes; git takes any unambiguous abbreviation, so a long option from
+    `--ou` up that begins either name counts. An unreadable value is left to the same `None` a redirection's gets.
+    """
+    literals = [target_literal(word) for word in words]
+    lead = leading_command([word or "" for word in literals])
+    if program_name(lead) != "git":
+        return None
+    position = literals.index(lead) + 1
+    while position < len(words) and (literals[position] or "").startswith("-"):
+        if literals[position] == "-C" and position + 1 < len(words):
+            cwd = written_path(words[position + 1], cwd, command)
+        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+    if cwd is None:
+        return None
+    for index in range(position, len(words)):
+        word, literal = words[index], literals[index]
+        option = literal if literal is not None else word
+        name, joined, value = option.partition("=")
+        if len(name) < 4 or not "--output-directory".startswith(name):
+            continue
+        if joined:
+            target = shlex.quote(value) if literal is not None else value
+        elif index + 1 < len(words):
+            target = words[index + 1]
+        else:
+            continue
+        refusal = destination_offence(target, cwd, command, f"`git {name}`")
+        if refusal is not None:
+            return refusal
+    return None
+
+
 def git_path_offence(words, cwd, command):
     """The reason to refuse a git verb writing a denied path, or `None`.
 
@@ -4277,6 +4307,7 @@ def _write_offence(command, starts):
                 if refusal is not None:
                     return refusal
             refusal = (git_path_offence(words, cwd, command)
+                       or output_offence(words, cwd, command)
                        or writing_verb_offence(words, cwd, command))
             if refusal is not None:
                 return refusal
@@ -4512,9 +4543,6 @@ def _offence(command, depth, judged, reading, starts):
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"
 
-    if unchecked_push_pipeline(tokens):
-        return UNCHECKED_PUSH
-
     if xargs_supplies_push(tokens):
         return (
             "`xargs` supplies this `git push` with arguments read from stdin, "
@@ -4529,21 +4557,20 @@ def _offence(command, depth, judged, reading, starts):
         if refusal is not None:
             return refusal
 
-        for element in global_options(segment):
-            # A compact `-c<name>=<value>` is refused as hardening: git's usage
-            # spells the option `-c <name>=<value>`. It is cheap because this
-            # loop sees only the tokens before the subcommand, where no
-            # subcommand flag can reach. The comparison is case-sensitive so
-            # `-C` is left alone.
-            if element in CONFIG_OPTIONS or element.startswith("-c") or any(
-                    element.startswith(option + "=") for option in CONFIG_OPTIONS):
-                return (
-                    "`git -c` / `--config-env` sets configuration for one "
-                    "invocation, and git EXECUTES several config keys — "
-                    "`alias.*`, `core.pager`, `core.sshCommand`, "
-                    "`core.hooksPath` and more. Nothing here passes one, so "
-                    "the option is refused rather than its value guessed at."
-                )
+        key = running_config_option(global_options(segment))
+        if key is not None and FETCH_REFSPEC_KEY.match(key):
+            return (
+                f"`git -c {key}` sets a fetch refspec for this invocation, "
+                "which moves the refs no refspec operand names past the check "
+                "a fetch's own operands get; other keys stay admitted."
+            )
+        if key is not None:
+            return (
+                f"`git -c {key}` sets, for this invocation, a key outside the "
+                "set this guard knows to run no program and load no config; "
+                "`user.*`, `color.*`, `core.autocrlf`, `core.longpaths` and the "
+                "like stay admitted."
+            )
 
         subcommand = subcommand_of(segment)
         if subcommand in REFUSED_SUBCOMMANDS:
