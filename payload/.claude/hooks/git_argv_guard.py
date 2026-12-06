@@ -1066,7 +1066,13 @@ PUSH_ALLOWED_FLAGS = {
     "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose",
     "--porcelain", "--progress", "--no-progress", "--atomic", "--no-verify",
     "-n", "--dry-run",
+} | {
+    # A forced or deleting push of any branch but `main`: the rescue hook keeps
+    # the tip it replaces (`docs/harness-boundaries.md`, *The rescue hook*).
+    "-f", "--force", "--force-with-lease", "--force-if-includes", "-d", "--delete",
 }
+PUSH_FORCING_FLAGS = frozenset({"-f", "--force", "--force-with-lease"})
+PUSH_DELETING_FLAGS = frozenset({"-d", "--delete"})
 
 # A ref this guard is willing to read: no `*`, no `+`, no `:` beyond the one
 # separator, nothing that could be a pattern or an option. Parentheses form
@@ -2842,6 +2848,8 @@ def push_offence(segment):
     rest = segment[start + 1:]
 
     for element in rest:
+        if element.startswith("--force-with-lease="):
+            continue
         if element.startswith("-") and element not in PUSH_ALLOWED_FLAGS:
             return (
                 f"`git push {element}` is not one of the options this guard "
@@ -2864,12 +2872,18 @@ def push_offence(segment):
     if not SAFE_REMOTE.match(remote):
         return f"`{remote}` is not a plain remote name"
 
-    if refspec.startswith("+"):
-        return "a `+` refspec is a force push — the spelling that carries no `--force`"
-    if ":" in refspec:
+    forced = refspec.startswith("+") or bool(PUSH_FORCING_FLAGS.intersection(rest)) or any(
+        element.startswith("--force-with-lease=") for element in rest)
+    deleting = bool(PUSH_DELETING_FLAGS.intersection(rest))
+    plus = refspec.startswith("+")
+    refspec = refspec.removeprefix("+")
+    if deleting:
+        if ":" in refspec or refspec.startswith("+"):
+            return "`git push --delete` takes the name of the branch it deletes, not a refspec"
+        source, destination = "", refspec
+    elif ":" in refspec:
         source, _, destination = refspec.partition(":")
-        if not source:
-            return "a `:branch` refspec deletes the remote branch"
+        deleting = not source
     else:
         source, destination = refspec, refspec
     # Before the strip below, or `refs/heads/refs/tags/main`, a branch, reads as
@@ -2902,6 +2916,11 @@ def push_offence(segment):
             "allow-list."
         )
     if destination in PROTECTED_BRANCHES:
+        if deleting:
+            return f"deleting `{destination}` on the remote is refused in every spelling of the push"
+        if forced:
+            spelled = "a `+` refspec is a force push, and " if plus else ""
+            return f"{spelled}a force push to `{destination}` is refused in every spelling of the push"
         return (
             f"pushing to `{destination}` is a decision, not a step, in every "
             "spelling of the refspec"
