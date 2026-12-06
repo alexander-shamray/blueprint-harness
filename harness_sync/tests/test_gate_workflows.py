@@ -339,6 +339,48 @@ class TheDecision(unittest.TestCase):
         self.assertIn("${{ steps.decide.outputs.locality }}", step_of("verdicts"))
 
 
+class TheLocalityTake(unittest.TestCase):
+    """The step copying the locality gate, its map and its policy out of the base commit, run as written."""
+
+    GATE = ".github/locality-gate/"
+
+    def take(self, files: dict[str, str]) -> tuple[int, str, dict[str, str]]:
+        """The step's exit and output, and what it left in the gate's directory under RUNNER_TEMP."""
+        with tempfile.TemporaryDirectory() as directory:
+            repo, temp = Path(directory) / "repo", Path(directory) / "temp"
+            repo.mkdir()
+            temp.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            for name, content in files.items():
+                (repo / self.GATE / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / self.GATE / name).write_text(content, encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+            rc, out, _ = run_step(step_script("locality_take"),
+                                  {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
+                                   "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
+            taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "locality-gate").glob("*")}
+        return rc, out, taken
+
+    def test_a_base_carrying_a_policy_hands_it_to_the_gate(self) -> None:
+        rc, out, taken = self.take({"locality_gate.py": "# reads policy.yml\n", "classes.yml": "A:\n",
+                                    "policy.yml": "admit_ade: false\n"})
+        self.assertEqual(0, rc, out)
+        self.assertEqual("admit_ade: false\n", taken.get("policy.yml"))
+
+    def test_a_base_without_a_policy_passes_while_its_gate_reads_none(self) -> None:
+        # Each target adds the file in its own pull request after the sync, so the base of that pull request has none.
+        rc, out, taken = self.take({"locality_gate.py": "print()\n", "classes.yml": "A:\n"})
+        self.assertEqual(0, rc, out)
+        self.assertEqual({"locality_gate.py", "classes.yml"}, set(taken))
+
+    def test_a_base_whose_gate_reads_a_policy_it_lacks_is_refused(self) -> None:
+        # Run from RUNNER_TEMP, a gate reading policy.yml beside it would find nothing there and judge without it.
+        rc, out, _ = self.take({"locality_gate.py": "POLICY = 'policy.yml'\n", "classes.yml": "A:\n"})
+        self.assertEqual(1, rc, out)
+        self.assertIn("reads policy.yml, which its base does not carry", out)
+
+
 class TheVerdicts(unittest.TestCase):
     """The step fixing each gate's line as the judging job's outputs, run as written."""
 

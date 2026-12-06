@@ -233,7 +233,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 """body=$(gh_read pr view "$pr" --json body --jq '.body + "."')""",
                 'changed=$(gh_read pr view "$pr" --json changedFiles --jq .changedFiles)',
                 'files=$(gh_read api "repos/{owner}/{repo}/pulls/$pr/files" '
-                """--paginate --jq '.[] | (.filename | @json), (.previous_filename // empty | "from " + @json)')""",
+                """--paginate --jq '.[] | (if .status == "removed" then "gone " else "" end) + (.filename | @json), """
+                """(.previous_filename // empty | "from " + @json)')""",
             ],
             gh_calls,
         )
@@ -257,10 +258,13 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         scripts = scripts or self._scripts_with_map(CLASSES)
         return self._run_helper_with_gh("pr-locality.sh", "187", script, scripts=scripts)
 
-    def _scripts_with_map(self, text):
-        # A copy of the helper in a tree of its own, whose class map is `text`, or absent when that is None.
+    def _scripts_with_map(self, text, policy=None, ignore=None):
+        # A copy of the helper in a repository of its own, whose class map is `text`, or absent when that is None,
+        # whose locality policy is `policy` and whose .gitignore is `ignore`, each absent when None. A repository,
+        # since the helper asks its git which changed paths the tree ignores.
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
         scripts = d / ".claude" / "scripts"
         scripts.mkdir(parents=True)
         for helper in ("pr-locality.sh", "gh-read-bound.sh"):
@@ -268,6 +272,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         if text is not None:
             (d / ".github" / "locality-gate").mkdir(parents=True)
             (d / ".github" / "locality-gate" / "classes.yml").write_text(text, encoding="utf-8")
+        if policy is not None:
+            (d / ".github" / "locality-gate" / "policy.yml").write_text(policy, encoding="utf-8")
+        if ignore is not None:
+            (d / ".gitignore").write_text(ignore, encoding="utf-8")
         return scripts
 
     def test_a_comment_ending_in_a_backslash_swallows_no_call(self):
@@ -482,6 +490,79 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         self.assertEqual(
             ["class D", "inside docs/foo.md", "outside-class src/Foo.cs", "inside docs/x.md"],
             r.stdout.splitlines())
+
+    @staticmethod
+    def _gh_running_jq(body, api):
+        # The files endpoint answered by the helper's own --jq over `api`, as the rename case runs it.
+        return (
+            f'case "$*" in *changedFiles*) echo {len(api)} ;;\n'
+            '*"/files"*)\n'
+            '  while [ $# -gt 0 ]; do if [ "$1" = --jq ]; then q=$2; fi; shift; done\n'
+            "  jq -r \"$q\" <<'FILES' | tr -d '\\r'\n" + json.dumps(api) + "\nFILES\n"
+            ";; *) cat <<'STUB'\n" + body + "STUB\n;; esac\n"
+        )
+
+    # blueprint-admin's policy, in the shape its gate and this helper read.
+    POLICY = (
+        "# The facts this gate holds beyond its class map.\n"
+        "admit_ade: false\n"
+        "owner_only:\n"
+        "  '.mcp.json': 'Claude Code approves its MCP servers by name (#797)'\n"
+        "  '.claude/settings.local.json': 'it is never tracked, and it''s loaded as the checkout''s own (#799)'\n"
+    )
+
+    def test_an_owners_path_is_outside_its_class_in_any_case_and_whatever_the_rows_say(self):
+        # The gate refuses `.mcp.json` and `.claude/settings.local.json` whatever the rows declare, compared
+        # case-folded because a Windows checkout opens `.MCP.json` as `.mcp.json`; the helper printed `inside`.
+        body = "| Class | D |\n| Touch set | .claude/**, .MCP.json, docs/x.md |\n"
+        map_ = CLASSES.replace("  - '.claude/**'\n", "  - '.claude/**'\n  - '.MCP.json'\n")
+        files = ".MCP.json\n.claude/Settings.Local.json\ndocs/x.md\n"
+        for policy, owners in ((self.POLICY, "outside-class"), (None, "inside")):
+            with self.subTest(policy=policy is not None):
+                r = self._run_locality_with_gh(self._gh_printing(body, files),
+                                               scripts=self._scripts_with_map(map_, policy))
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual(["class D", f"{owners} .MCP.json", f"{owners} .claude/Settings.Local.json",
+                                  "inside docs/x.md"], r.stdout.splitlines())
+
+    def test_a_three_member_class_stands_only_where_the_policy_admits_it(self):
+        # blueprint-admin's gate admits no three-member class; blueprint-backend's admits A+D+E and has no policy.
+        body = "| Class | A+D+E |\n| Touch set | docs/** |\n"
+        for policy, code in ((self.POLICY, 3), (None, 0), ("admit_ade: true\n", 0)):
+            with self.subTest(policy=policy):
+                r = self._run_locality_with_gh(self._gh_printing(body), scripts=self._scripts_with_map(CLASSES, policy))
+                self.assertEqual(code, r.returncode, r.stderr)
+                if code:
+                    self.assertEqual(("", "the Class row is not a class\n"), (r.stdout, r.stderr))
+
+    def test_a_policy_outside_its_grammar_is_refused(self):
+        body = "| Class | D |\n| Touch set | docs/** |\n"
+        for policy, why in (
+            ("admit_ade: no\n", "policy.yml has a line outside its grammar"),
+            ("admit_ade: true\nadmit_ade: false\n", "policy.yml sets admit_ade twice"),
+            ("  '.mcp.json': 'x'\n", "policy.yml has a line outside its grammar"),
+            ("owner_only:\n  .mcp.json: x\n", "policy.yml has a line outside its grammar"),
+            ("owner_only:\n  'a b.json': 'x'\n", "policy.yml has an owner_only path that is not a plain path"),
+            ("owner_only:\n  '../x.json': 'x'\n", "policy.yml has an owner_only path that is not a plain path"),
+            ("owner_only:\nadmit_ade: true\nowner_only:\n", "policy.yml lists owner_only twice"),
+        ):
+            with self.subTest(policy=policy):
+                r = self._run_locality_with_gh(self._gh_printing(body), scripts=self._scripts_with_map(CLASSES, policy))
+                self.assertEqual((3, "", why + "\n"), (r.returncode, r.stdout, r.stderr))
+
+    def test_an_ignored_path_the_diff_leaves_is_outside_its_class(self):
+        # The gates refuse a force-added path the tree's ignore rules match read case-folded, with no user excludes
+        # file; a path the diff removes leaves nothing to ignore, and an owner's path is judged as the owner's.
+        body = "| Class | D |\n| Touch set | docs/**, .mcp.json |\n"
+        api = [{"filename": "docs/Gen/a.md", "status": "added"},
+               {"filename": "docs/gen/old.md", "status": "removed"},
+               {"filename": "docs/x.md", "status": "modified"},
+               {"filename": "docs/y.md", "previous_filename": "docs/gen/y.md", "status": "renamed"}]
+        r = self._run_locality_with_gh(self._gh_running_jq(body, api),
+                                       scripts=self._scripts_with_map(CLASSES, ignore="docs/gen/\n"))
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["class D", "outside-class docs/Gen/a.md", "inside docs/gen/old.md",
+                          "inside docs/x.md", "inside docs/y.md", "inside docs/gen/y.md"], r.stdout.splitlines())
 
     def test_a_crlf_body_is_read_as_its_rows(self):
         # A body saved on Windows or through the web form ends its lines in CR;

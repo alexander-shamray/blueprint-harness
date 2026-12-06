@@ -2398,6 +2398,25 @@ verdicts for part of the diff. A pull request with no changed file exits 3
 too, as the CI gate refuses an empty subject: a lone `class` line would read as
 a diff with nothing outside its set.
 
+**What a target's gate holds beyond its map is read from
+`.github/locality-gate/policy.yml`**, beside `classes.yml`, the owner's
+decision on blueprint-admin#833 (#852). `admit_ade: false` refuses the class
+`A+D+E`, which blueprint-admin's gate admits nowhere; `owner_only:` lists,
+one a line as `'<path>': '<reason>'`, the paths no class admits, compared
+case-folded as the gate compares them, so `.MCP.json` is `.mcp.json`. A
+target with no policy keeps `A+D+E` and has no owner's path, as
+blueprint-backend does. A path the diff leaves in the tree that its ignore
+rules match read case-folded is refused by both targets' gates too, and the
+helper asks git the same question, once: `check-ignore --no-index` with
+`core.ignorecase=true` and no user excludes file, over every path but a
+removal's, a rename's source and an owner's. An owner's path or an ignored
+one prints `outside-class`, since no row can admit it; a policy outside that
+grammar exits 3, and a `git` that cannot answer exits 1 and prints nothing.
+`gates.yml` takes `policy.yml` from the base with the gate and map, so a
+pull request is judged by the policy it would change; a base without one
+passes, unless its gate names the file, so each target adds it in a pull
+request of its own after the sync that carries this.
+
 **Its grammar refuses rather than guesses.** A body carrying neither row
 prints nothing, and the caller skips its touch-set check and says so; one
 row without the other is refused, because each caller reads the pair. A

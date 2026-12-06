@@ -22,6 +22,9 @@ TARGET_HELD = {
     # The class map `pr-locality.sh` reads: a target with a change contract holds it as its own, and the helper
     # exits 3 where there is none.
     ".github/locality-gate/classes.yml",
+    # The policy beside it: a target whose gate holds facts beyond its map keeps them there, and with none the helper
+    # judges by the map alone.
+    ".github/locality-gate/policy.yml",
     # The rows `sweep-slices.sh` cuts a sweep into: every target holds its own, and the helper exits 3 without it.
     ".harness/sweep-rows.tsv",
 }
