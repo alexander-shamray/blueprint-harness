@@ -2574,7 +2574,10 @@ close it with "no `git push` is granted either, so the branch cannot move" —
 which reads an *absence* as a control, the exact rule the sentence beside it had
 just retired. `.claude/settings.json` **allows** `Bash(git push origin:*)` and
 `Bash(git push -u origin:*)` globally, so a push of the current branch does not
-prompt at all; only force-pushes and pushes to `main` are denied. Naming `git
+prompt at all; only pushes to `main`, forced or not, are refused, since the base
+settings no longer deny `--force`, `--force-with-lease` or `-f` and the git argv
+guard admits a forced or deleting push of any other branch (what that loses is
+in *The rescue hook*). Naming `git
 push` in each sweep's `disallowed-tools` was the obvious fix and stayed
 **unverified** for a while: that key's `Bash(...)` form had never been measured
 here — the `Agent(...)` form is what was — and a nested `claude -p` probe could
