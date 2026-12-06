@@ -3405,14 +3405,19 @@ SHELL_KEPT_VARIABLES = frozenset({
     "LINENO", "MAPFILE", "OLDPWD", "OPTARG", "OPTIND", "PIPESTATUS", "PPID", "PWD", "RANDOM", "REPLY", "SECONDS",
     "SRANDOM", "UID", "_",
 })
-# Commands that may assign a name the line never spells: a sourced file, an evaluated string, and a builtin handed
-# the name as a word an expansion may compute. `printf` only under `-v`.
+# Commands that may assign a name the line never spells: a sourced file, an evaluated string or trap, a loaded
+# builtin, and a builtin handed the name as a word an expansion may compute.
 NAME_ASSIGNERS = frozenset({
-    ".", "source", "eval", "declare", "typeset", "local", "export", "readonly", "unset", "read", "readarray",
-    "mapfile", "getopts", "let",
+    ".", "source", "eval", "trap", "enable", "declare", "typeset", "local", "export", "readonly", "unset", "read",
+    "readarray", "mapfile", "getopts", "let", "printf", "wait", "compgen",
 })
 # Words that run the command after them, with their options, in the shell itself.
-SHELL_WRAPPERS = frozenset({"builtin", "command", "exec"})
+SHELL_WRAPPERS = frozenset({"builtin", "command", "exec", "time"})
+# Where bash evaluates arithmetic, which assigns a name an expansion computes: `((`, `$[`, `[[`'s operands, a
+# subscript holding an expansion, and any `${` but a plain `${NAME}`, whose offsets are arithmetic. And `IFS`,
+# which splits an unquoted value where the guard reads one word.
+UNSEEN_ASSIGNMENT = re.compile(
+    r"\(\(|\$\[|\[\[|\w\[[^\]]*\$|\$\{(?![A-Za-z_][A-Za-z0-9_]*\})|(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 # A run led by one of these opens a body whose assignments are not the line's top level.
 COMPOUND_OPENERS = frozenset({"if", "case", "for", "select", "while", "until", "function", "coproc", "{"})
 # A run that may hold its assignment from the shell: a pipeline stage or a background job runs in a subshell.
@@ -3424,8 +3429,8 @@ def line_values(command):
     """The variables line `command` assigns a literal path itself, by name: each once, in a run of assignments alone
     ahead of any subshell or compound command, starting a list, in no pipeline or background job, before any use, and
     spelled nowhere else, so no `read`, `export` or `${S:=x}` changes it; its value holds no substitution, blank,
-    glob, brace or leading `~`. A line that may assign a name unseen (`NAME_ASSIGNERS`, arithmetic, a computed
-    command) or that names `IFS` expands none, and a name bash keeps itself never qualifies."""
+    glob, brace or leading `~`. A line that may assign a name unseen (`NAME_ASSIGNERS`, `UNSEEN_ASSIGNMENT`, a
+    computed command) expands none, and a name bash keeps itself never qualifies."""
     if command not in LINE_VALUES:
         LINE_VALUES[command] = _line_values(command)
     return LINE_VALUES[command]
@@ -3435,8 +3440,7 @@ def _line_values(command):
     """`line_values`' body, uncached."""
     spelled = VARIABLE_REFERENCE.sub("", command)
     text = performed_text(command)
-    # Arithmetic assigns a name an expansion computes, and `IFS` splits an unquoted value where bash would not.
-    if "((" in text or re.search(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])", command):
+    if UNSEEN_ASSIGNMENT.search(command):
         return {}
     items = raw_runs(text)
     values, used, opened, before = {}, set(), False, None
@@ -3470,7 +3474,7 @@ def _line_values(command):
 
 def may_assign_unseen(literals):
     """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
-    of `NAME_ASSIGNERS`, by `printf -v`, or by a word not read, behind any assignment and `SHELL_WRAPPERS` word."""
+    of `NAME_ASSIGNERS` or by a word not read, behind any assignment and `SHELL_WRAPPERS` word."""
     words = literals[next((index for index, literal in enumerate(literals) if not ASSIGNMENT.match(literal)
                            and literal not in COMMAND_PREFIX_WORDS), len(literals)):]
     while words and words[0] in SHELL_WRAPPERS:
@@ -3480,7 +3484,7 @@ def may_assign_unseen(literals):
     if not words:
         return False
     lead = program_name(words[0]) if words[0] else ""
-    return not lead or lead in NAME_ASSIGNERS or lead == "printf" and any(word.startswith("-v") for word in words)
+    return not lead or lead in NAME_ASSIGNERS
 
 
 def expanded_target(literal, command, word=None):

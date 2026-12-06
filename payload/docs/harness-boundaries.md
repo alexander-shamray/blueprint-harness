@@ -1590,10 +1590,10 @@ a run of assignments alone at the line's top level, starting a list, in no
 pipeline or background job and before any use, with the name spelled nowhere
 else, in a word holding no single quote or backslash, so
 `S=/tmp/x; cp -r . $S/` is judged as `/tmp/x/` (#849). A line that may assign
-a name it never
-spells expands none: one that sources, evaluates, runs arithmetic, a command
-word it cannot read or a builtin taking a name as a word, `declare`, `read`
-or `printf -v` among them, and one that names `IFS`.
+a name it never spells expands none: one that sources, evaluates, sets a
+trap, holds arithmetic (`((`, `$[`, `[[`, a subscript or any `${` but a plain
+`${NAME}`), runs a command word it cannot read or a builtin taking a name as
+a word, `declare`, `read` or `printf` among them, and one that names `IFS`.
 A literal `cd` is followed, through a subshell's end as well. A
 `cd` bash may not make, one that can fail before a `;`, one `||`, a branch or a
 loop can skip, one in a pipeline stage or backgrounded, `pushd -n`, or one under

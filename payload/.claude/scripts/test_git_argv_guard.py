@@ -4331,6 +4331,13 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         f"S={place}; builtin source x.sh; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; command -p eval x; py -3.12 x.py && cp -r . $S/",
                         f"IFS=/; S={place}; py -3.12 x.py && cp -r . $S/",
+                        # Arithmetic, which assigns a name an expansion computes, a trap and a wrapping `time`.
+                        f'S={place}; [[ 1 -eq "$n=1" ]]; py -3.12 x.py && cp -r . $S/',
+                        f"S={place}; echo $[ $n = 1 ]; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; echo ${{x:$n=1}}; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; a[$n=1]=x; py -3.12 x.py && cp -r . $S/",
+                        f'S={place}; trap "$t" DEBUG; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; time -p declare "$n=x"; py -3.12 x.py && cp -r . $S/',
                         "S=$TMP/s; py -3.12 x.py && cp -r . $S/", f"S='{place}/*'; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; py -3.12 x.py && cp -r . '$S'/",
                         'OLD=stage/sub && py -3.12 x.py && mv "$OLD" notes/b'):
