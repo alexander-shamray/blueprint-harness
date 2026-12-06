@@ -2891,18 +2891,22 @@ class ResumeTests(InRoot):
             # Spelled in a comment, the right name hid the one the script builds and writes.
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f"# writes {own}\nRECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
-             {}, "builds a receipt name in code, line 2: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
+             {}, "line 2 has a .receipt ending no spelled name: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n', encoding="utf-8"),
-             {}, "builds a receipt name in code, line 2"),
+             {}, "line 2 has a .receipt ending no spelled name"),
             # The line quoted is the one numbered, though a form feed above it breaks lines for splitlines.
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f"# writes {own}\f\nR = STEM + '.receipt'\n", encoding="utf-8"),
-             {}, "builds a receipt name in code, line 2: \"R = STEM + '.receipt'\""),
+             {}, "line 2 has a .receipt ending no spelled name: \"R = STEM + '.receipt'\""),
+            # Prose is read as code is: a comment naming a bare .receipt is refused, not only a built name.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"RECEIPT = '{own}'\n# rewrites the .receipt on every run\n", encoding="utf-8"),
+             {}, "line 2 has a .receipt ending no spelled name"),
             # In Python `$0` is no path, so "$0.receipt" is a file of that very name.
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f"# writes {own}\nR = '$0.receipt'\n", encoding="utf-8"),
-             {}, "builds a receipt name in code, line 2"),
+             {}, "line 2 has a .receipt ending no spelled name"),
             (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
             (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
             (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
