@@ -694,7 +694,8 @@ def judged_paths(steps: list[str]) -> set[str]:
 def judge_inputs(steps: list[str]) -> set[str]:
     """The paths under the runner's temp directory that a judge among these steps is handed as an argument, such as
     the locality gate's map or the payload the drift gate compares the checkout with: what a judge reads besides its
-    own file, so the only paths but those a base-commit read or the payload's checkout may write."""
+    own file, so, with a YAML file beside one (`beside_an_input`), the only paths a base read or the checkout may
+    write."""
     paths = set()
     for script in (uncommented(script) for step in steps if (script := run_script(step))):
         marked = JUDGE.sub(lambda found: JUDGED if a_judge(found, script) else found.group(0), script)
@@ -742,9 +743,10 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
 def safe_target(op: str, target: str, command: list[str] | None, script: str, env: dict[str, str | None],
                 written: frozenset[str], defined: frozenset[str] = frozenset()) -> bool:
     """Whether a redirection writes nothing a later step reads: it reads, duplicates a descriptor, or writes the null
-    device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed, from `git
-    show` of a path at the base commit, `git` being no function the script defines. Any other target, `~/.gitconfig`
-    or a `.git` file under the runner's temp directory, would hand a later safe word or judge what the head wrote."""
+    device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed or a YAML file
+    beside one it is handed (`beside_an_input`), from `git show` of a path at the base commit, `git` being no function
+    the script defines. Any other target, `~/.gitconfig` or a `.git` file under the runner's temp directory, would
+    hand a later safe word or judge what the head wrote."""
     if ">" not in op or "&" in op and re.fullmatch(r"\d+|-", target) or target == "/dev/null":
         return True
     if target == LEADS + "$GITHUB_OUTPUT":
