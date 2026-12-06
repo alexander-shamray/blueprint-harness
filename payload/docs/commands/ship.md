@@ -1643,6 +1643,8 @@ checked against the run's state, and that is what a later night reads
 argument's leading `#<group>-<n>[+<n>]` tag, which the launcher builds, and
 `<run-dir>` is the relative `artifacts/dispatch/<run>`, so the file lands in
 the executor's own worktree, under the gitignored `artifacts/`, where the
-dispatcher copies it from. `Write` is already granted, so the token adds no
-grant; one that needed a grant would be a wider change than the design's
-§6.2, and the suite pins the list.
+dispatcher copies it from. `Write` is already granted, so the result adds
+no grant; one that needed a grant would be a wider change than the
+design's §6.2, and the suite pins the list. The one grant beyond it is the
+hand-back record's helper, `dispatch_board.py handoff`, since a record
+typed with `Write` named a receipt the dispatcher never found.
