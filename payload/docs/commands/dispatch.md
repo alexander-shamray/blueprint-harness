@@ -140,9 +140,9 @@ what a green one would launch (*A red main*).
 
 Every issue waiting on a human is asked about before the night, because
 nobody answers at night and an executor that would have asked hands back
-instead (spec §5, §7). The list of who is asked is the spec's §5 and a
-stranger's row, which this file adds below;
-`OWNER` in *Depends on* is how step 0 records it once, so the helper's
+instead (spec §5, §7). The list of who is asked is the spec's §5, less its
+row that edits `.claude/` (*Ready and free*), and a stranger's row, which
+this file adds below; `OWNER` in *Depends on* is how step 0 records it once, so the helper's
 ready test never has to judge a wait written in prose. The test looks for
 the bare word `OWNER` in the *Task* cell too, where a row filed as an
 owner's question often says it; a stray one there can only hold back a
@@ -201,12 +201,19 @@ That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
 run recorded when it moved them.
 
-Both judge an issue's body, its `.claude/` reach and the paths it claims,
-from the run's `bodies/` copy only while `gh-issue-list.sh`'s `updatedAt`
-for that issue is the one the copy was read at. An edit made during the
-night moves it, and the next `board`, `wake` or `report` reads the body
-again, so a body that gained a `.claude/` path or another group's file
-reaches the next launch decision rather than the next night's (#708). The
+A row that reaches `.claude/` is ready as any other is, on either kind of
+night. The spec has no executor edit there, so `board` held such a row and
+the interview asked about it, until the Edit-deny lift let an executor make
+the edit: the hold then kept back most harness rows for nothing, and the
+owner dropped it (blueprint-harness#855). What can still refuse one hands it
+back (`docs/commands/ship.md`, *Dispatched: the one token /dispatch
+passes*).
+
+`board` and `wake` judge the paths an issue's body claims from the run's
+`bodies/` copy only while `gh-issue-list.sh`'s `updatedAt` for that issue is
+the one the copy was read at. An edit made during the night moves it, and
+the next of them reads the body again, so a body that gained another group's
+file reaches the next launch decision rather than the next night's (#708). The
 text it replaces is kept beside it, and a group already running, or an
 *In progress* row, claims the paths of every text the run read, since its
 executor may have started on any of them: an edit can widen a running claim
@@ -240,7 +247,6 @@ the line.
 |---|---|---|
 | Step 1, the interview | Asks about each row | Skipped whole; `night started` is written |
 | `question` label, `OWNER` in a row | `waits on a human` | Runnable |
-| `edits .claude/` | Blocked | Runnable: a deny is the executor's point of failure |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
@@ -778,8 +784,7 @@ kind of night, while the row still reads as `tasks back` wrote it; once
 someone has edited it, their cell stands, less only the `sent back under
 --berserk` words, so any `OWNER` the edit left is a question still open
 and an answer that removed one is kept. It changes nothing else: a date, an open
-issue, a label, the `.claude/` reach and the owner's authorship gate hold
-as they did, and so does an `OWNER` the row carried before it launched,
+issue, a label and the owner's authorship gate hold as they did, and so does an `OWNER` the row carried before it launched,
 which a flagged night lifted and a plain night asks about again: `board`
 prints the `resumed` line only for a group that is ready, and `resume held
 <worktree>: <g> is not ready: <why>` for one that is not, so the interview

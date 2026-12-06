@@ -2298,8 +2298,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # A script the owner ran mid-night counts at the next wake, as one run before the night counted at `board`.
     resumed = resumes(root, candidates)[0]
     before = restored(resumed)
-    ready_map = {g.id: runnable(g, owned, open_set, today, bodies, flag, kept, before) for g in candidates}
-    lifted = released(candidates, ready_map, open_set, today, bodies, before)
+    ready_map = {g.id: runnable(g, owned, open_set, today, flag, kept, before) for g in candidates}
+    lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
     held_keys = {r.key for r in tasks.in_progress}
@@ -2517,7 +2517,7 @@ def _took_owners(entry):
     return isinstance(decisions, list) and any(isinstance(d, str) and d.startswith(OWNER_DECISION) for d in decisions)
 
 
-def report(root, run, tasks_path, today, body_source, open_source, owned_source):
+def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
     entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
@@ -2589,14 +2589,13 @@ def report(root, run, tasks_path, today, body_source, open_source, owned_source)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
     open_set = OpenIssues.of(open_source())
-    bodies = _bodies(tasks, directory, body_source, open_set.updated)
     left = []
     owned = owned_source()
     for group in groups(tasks):
-        ok, why = runnable(group, owned, open_set, today, bodies, flag, unlifted)
+        ok, why = runnable(group, owned, open_set, today, flag, unlifted)
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
         needs += [f"#{row.number}: filed overnight, waits on a human" for row in group.rows
-                  if row.number in filed and _blocker(row, open_set, today, bodies) == "waits on a human"]
+                  if row.number in filed and _blocker(row, open_set, today) == "waits on a human"]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
@@ -2713,7 +2712,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "usage":
         print(usage_line(*take_reading(run_dir(root, args.run), weekly_from)))
     elif args.command == "report":
-        print("\n".join(report(root, args.run, args.tasks, today, bodies_from, open_from, owned_from)))
+        print("\n".join(report(root, args.run, args.tasks, today, open_from, owned_from)))
     else:
         print("\n".join(resume(root, args.run)))
     return 0
