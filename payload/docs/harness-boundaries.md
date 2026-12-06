@@ -2876,7 +2876,10 @@ globbing, so `sed -i` alone is read as before, but for a loop's next pass
 checkout the session stands in, it is listed from disk as a lone one is: no
 guard starts there, so a version file staged there picks none's Python, and
 the 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad
-beside an `rm -rf` were refused for nothing else (#843).
+beside an `rm -rf` were refused for nothing else. A source named whole that
+is a regular file when the hook runs is moved or copied as before too, so `git
+mv a.cs b.cs && git mv c.cs d.cs` is admitted: it becomes a tree only once a
+run on the line removes it and fills a directory in its place (#843).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever a
