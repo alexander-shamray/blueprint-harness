@@ -258,16 +258,15 @@ the review loop and CI before it merges, and undone by a revert. Whether the
 review catches a change built to pass it is the residual *Edit denies and agent
 self-protection* states for the in-house review.
 
-**Two of those changes act before the review reads them.** A pull request
-that edits a workflow under `.github/` is checked by the workflow as it
-edits it, so a required check can report green for a job the branch emptied;
-the ruleset names the check, not what it runs. And a file a granted check
-script reads on this machine, a target's `.npmrc`, an MSBuild import or a
-test config, runs the session's own edit at its next local run, before any
-pull request exists. Both are the owner's decision of 2026-12-06 and are
-accepted: the first is read in the diff the review loop is handed, and the
-second stays inside the workspace the rescue hook and a fresh checkout
-restore.
+**Two of those changes act before the review reads them.** A pull request that
+edits a workflow under `.github/` is checked by the workflow as it edits it, so
+a required check can report green for a job the branch emptied; the ruleset
+names the check, not what it runs. And a file a granted check script reads on
+this machine, a target's package registry setting, a build import or a test
+config, runs the session's own edit at its next local run, before any pull
+request exists. Both are the owner's decision of 2026-12-06 and are accepted:
+the first is read in the diff the review loop is handed, and the second stays
+inside the workspace the rescue hook and a fresh checkout restore.
 
 ## Index refresh and worktree seeding
 
