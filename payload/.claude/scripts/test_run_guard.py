@@ -20,7 +20,8 @@ from unittest import mock
 
 from review_helpers import BASH, SCRIPTS, SETTINGS, setUpModule  # noqa: F401 - unittest calls setUpModule
 
-GUARD = re.compile(r"guard-[A-Za-z0-9-]+\.py")
+# The guards, and the rescue hook the launcher runs as it runs them, though it never judges a command.
+GUARD = re.compile(r"(?:guard-[A-Za-z0-9-]+|rescue-snapshot)\.py")
 LAUNCHER_PATH = "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"
 # What the guards load from beside themselves: the git guard's body and the path grammar.
 BODIES = ("git_argv_guard.py", "path_grammar.py")
@@ -38,6 +39,7 @@ ALLOWS = (
     ("guard-helper-argv.py", bash_event("gh pr create --title 'cart'")),
     ("guard-sed-crlf.py", bash_event("sed -i s/a/b/ notes.txt")),
     ("guard-edit-target.py", {"tool_name": "Write", "tool_input": {"file_path": "notes.txt"}}),
+    ("rescue-snapshot.py", bash_event("ls")),
 )
 REFUSES = (
     ("guard-git-argv.py", bash_event("git push --force origin main")),
@@ -110,7 +112,8 @@ class ALauncherCheckout:
         for path in self.source.glob("run-guard.*"):
             shutil.copy2(path, self.hooks / path.name)
         if guards:
-            for path in [*self.source.glob("guard-*.py"), *(self.source / name for name in BODIES)]:
+            for path in [*self.source.glob("guard-*.py"), self.source / "rescue-snapshot.py",
+                         *(self.source / name for name in BODIES)]:
                 shutil.copy2(path, self.hooks / path.name)
         self.launcher = self.hooks / "run-guard.sh"
         self.cache = self.root / ".claude" / "cache"
@@ -240,7 +243,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         wired = {name for command in self.guard_commands() for name in GUARD.findall(command)}
         self.assertEqual(self.admitted(), wired)
         self.assertEqual({"guard-git-argv.py", "guard-index-argv.py", "guard-helper-argv.py",
-                          "guard-sed-crlf.py", "guard-edit-target.py"}, wired)
+                          "guard-sed-crlf.py", "guard-edit-target.py", "rescue-snapshot.py"}, wired)
         for command in self.commands():
             if "run-guard.sh" in command:
                 with self.subTest(command=command):
@@ -920,6 +923,8 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
 
     # Every guard the closed set admits, the guards that load a sibling by path last, since they leave its bytecode.
     EVENTS = (
+        ("rescue-snapshot.py", bash_event("ls")),
+        ("rescue-snapshot.py", "not json"),
         ("guard-sed-crlf.py", bash_event("sed -i s/a/b/ notes.txt")),
         ("guard-sed-crlf.py", "not json"),
         ("guard-git-argv.py", bash_event("ls")),
