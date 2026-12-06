@@ -2865,6 +2865,7 @@ class ResumeTests(InRoot):
     def test_the_record_handoff_writes_is_the_one_back_records(self):
         # A hand-written record once named the receipt without the script's .py, and only `tasks back`, after the
         # executor had exited, said so. The helper derives the receipt, branch and head itself.
+        (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
         for given in (SCRIPT, Path(SCRIPT).name, SCRIPT.replace("/", "\\")):
             with self.subTest(given=given):
                 (self.root / dr.HANDBACKS).unlink(missing_ok=True)
@@ -2877,12 +2878,16 @@ class ResumeTests(InRoot):
                 self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
 
     def test_handoff_refuses_a_record_back_would_refuse_and_writes_none(self):
-        wrong = Path(SCRIPT).stem + ".receipt"
+        wrong, own = Path(SCRIPT).stem + ".receipt", f"{Path(SCRIPT).name}.receipt"
         cases = [
             (lambda: setattr(self, "status", f" M {EDITED}\0"), {}, f"the tree is not clean: {EDITED}"),
             (lambda: (self.root / RESUMED_TREE / SCRIPT).unlink(), {}, f"{SCRIPT} is not a file in this worktree"),
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{wrong}'\n", encoding="utf-8"),
-             {}, f"names {wrong}, not its receipt {Path(SCRIPT).name}.receipt"),
+             {}, f"names {wrong}, not its receipt {own}"),
+            # A name derived in code is one the helper cannot read, and with_suffix derives the wrong one.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                "RECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
+             {}, f"does not spell out its receipt's name, {own}"),
             (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
             (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
             (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
@@ -2890,8 +2895,7 @@ class ResumeTests(InRoot):
         for spoil, given, why in cases:
             with self.subTest(why=why):
                 self.branch, self.status = RESUMED_BRANCH, ""
-                (self.root / RESUMED_TREE / SCRIPT).write_text(
-                    "RECEIPT = Path(__file__).name + '.receipt'\n", encoding="utf-8")
+                (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{own}'\n", encoding="utf-8")
                 spoil()
                 out = self.run_handoff(**given)
                 self.assertTrue(out.startswith("refused: "), out)
@@ -2899,9 +2903,12 @@ class ResumeTests(InRoot):
                 self.assertFalse((self.handoff / "resume.json").exists())
 
     def test_a_script_that_spells_its_own_receipt_is_taken(self):
-        (self.root / RESUMED_TREE / SCRIPT).write_text(
-            f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
-        self.assertIn("written", self.run_handoff())
+        own = f"{Path(SCRIPT).name}.receipt"
+        # A shell expansion such as $0.receipt names no file of its own, so it may sit beside the spelled name.
+        for text in (f"RECEIPT = '{own}'\n", f"# writes artifacts/handoff/{own}\nr=\"$0.receipt\"\n"):
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / SCRIPT).write_text(text, encoding="utf-8")
+                self.assertIn("written", self.run_handoff())
 
     def test_a_back_with_no_record_drops_the_earlier_one(self):
         self.back()

@@ -91,8 +91,9 @@ checkout and removes the worktree, however the review ended.
   `py -3.12 .claude/scripts/dispatch_board.py handoff <group> <script>
   --issues <n>... --paths <path>...`, `paths` the files the script edits,
   never with `Write`: the helper reads `branch` and `head` and names the
-  receipt `<script>.receipt` itself, and a refusal is mended and the line
-  run again; `reason` gives the owner the script's line. Once
+  receipt `<script>.receipt` itself, a name the script spells out whole,
+  and a refusal is mended and the line run again; `reason` gives the
+  owner the script's line. Once
   the owner runs it, a later `/dispatch` launches this worktree again, its
   prompt saying so: the dirty-tree row commits the edits, the body saying
   the owner applied them from the script. (why: docs/commands/ship.md,
