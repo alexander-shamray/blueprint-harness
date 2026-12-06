@@ -512,7 +512,7 @@ class OnePass(unittest.TestCase):
                          facts(events))
 
     def test_a_head_whose_checks_still_run_is_not_waited_for(self):
-        running = pr(8, checks=(("build", "pending"),), mergeable="UNKNOWN", state="UNKNOWN")
+        running = pr(8, checks=(("build", "success"), ("lint", "pending")), mergeable="UNKNOWN", state="UNKNOWN")
         tools = FakeTools([pr(7), pr(8)], [running])
         self.settle(tools)
         self.assertEqual([], self.slept)
