@@ -3387,9 +3387,10 @@ starts them; [`docs/commands/dispatch.md`](commands/dispatch.md) argues it.
 passes no skip flag and the command denies `claude` as a shell word, so
 `dispatch_board.py run` is the only way in. Every guard hook runs in an
 executor as in any session. Beyond the stops `/ship` names, `--dispatched`
-hands a change back unmerged in three cases: an edit under `.claude/`, a
-resource only the owner has, and a decision the issue leaves to the owner.
-`/dispatch --berserk` lifts the third for one run and releases rows that wait
+hands a change back unmerged in two cases, a resource only the owner has
+and a decision the issue leaves to the owner, beside any refusal; an edit
+under `.claude/` is no longer one since the Edit-deny lift.
+`/dispatch --berserk` lifts the second for one run and releases rows that wait
 on the owner or reach `.claude/`; it lifts no deny, guard or stop.
 It also changes the executor: it never tears down its workspace, step 6 runs
 only lines 1 and 8, step 0's finished teardown is skipped, and it never

@@ -241,7 +241,7 @@ the line.
 | `question` label, `OWNER` in a row | `waits on a human` | Runnable |
 | `edits .claude/` | Blocked | Runnable: a deny is the executor's point of failure |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
-| A resource only the owner has, a needed edit under `.claude/` | Handed back | The same, after every part that needs neither |
+| A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
 | A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
