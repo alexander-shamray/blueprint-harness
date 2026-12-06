@@ -1528,10 +1528,10 @@ deny-list was: it trails git, and a key nobody listed would run. The window's
 residual named today is what the shell **computes** rather than what a caller
 writes, and it has two measured shapes: a flag or command assembled from a
 variable (`F=--upload-pack=x; git log $F`), and a substitution whose OUTPUT
-becomes the command line (`sh -c "$(echo 'git push origin +HEAD:main')"`). Closing
-either needs the argv after expansion, which no hook is given. Both are pinned
-as **admitted** in the suite, because a residual nobody can run is one the next
-reader assumes was closed.
+becomes the command line (`sh -c "$(echo 'git push origin +HEAD:main')"`).
+Closing either needs the argv after expansion, which no hook is given. Both
+are pinned as **admitted** in the suite, because a residual nobody can run is
+one the next reader assumes was closed.
 
 Three earlier versions of that sentence were each falsified by a spelling
 nobody had gone looking for, and the pattern is that the bound gets narrower
@@ -1675,8 +1675,8 @@ script's input goes through `< <path>`, written with `Write`.
 
 **Why the hook is shaped as it is.** The deny list's `--output` spelling, gone
 since 2026-12-06, was one case of a general limit: a permission rule matches
-the typed string and the shell executes an argv. The push half of the hook is an allow-list, because a
-deny-list of dangerous spellings trails git's grammar —
+the typed string and the shell executes an argv. The push half of the hook is
+an allow-list, because a deny-list of dangerous spellings trails git's grammar —
 `--force-with-lease=<ref>`, the abbreviation `--for`, the bundle `-fv`, `--all`
 and `--mirror` with no refspec to inspect, a wildcard destination that includes
 `main`, and `git push origin HEAD`, which names no destination, each walk past
@@ -2238,9 +2238,10 @@ publish: a forged marker passes `continue`, a rewritten record moves the lease.
 What stands in the way is partial: the base settings deny `Edit` on `.git` in
 both spellings for every session, and the git guard refuses a shell write
 into it. Neither reaches a `Bash` command that writes there by another
-route. It is accepted, not guarded, because the same files exist in every target that runs the helper; this repository measured
-nothing about it, and the limit is written down so a reader does not take the
-helper's own checks for protection of the files they read.
+route. It is accepted, not guarded, because the same files exist in every
+target that runs the helper; this repository measured nothing about it, and
+the limit is written down so a reader does not take the helper's own checks
+for protection of the files they read.
 
 **Some of the rebase helper's edges are accepted rather than guarded.** A replay
 amended after a failed push no longer descends from the commit `publish`

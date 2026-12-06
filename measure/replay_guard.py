@@ -1,9 +1,8 @@
-"""Replay the Bash commands of Claude Code transcripts through one or more guard hooks.
+"""Replay the Bash commands of Claude Code transcripts through one or more guard hooks, each `--guard` in turn.
 
-Each distinct (command, cwd) runs through each hook's stdin contract, in order, and the first that does not admit it
-decides; every use counts. Not refusals: a crash (exit 1), a refusal only a removed worktree earns, a command naming
-CLAUDE_PROJECT_DIR (unjudged). Exit 2: an unreadable guard or no --project directory. Usage: py -3.12
-measure/replay_guard.py --project <glob> --since <UTC date> --guard <hook> [--guard <hook> ...]"""
+Each distinct (command, cwd) runs through each hook's stdin contract; the first that does not admit it decides, and
+every use counts. Not refusals: a crash (exit 1), a refusal only a removed worktree earns, and a command naming
+CLAUDE_PROJECT_DIR (unjudged). Exit 2: an unreadable guard or no --project directory."""
 
 import argparse
 import concurrent.futures
