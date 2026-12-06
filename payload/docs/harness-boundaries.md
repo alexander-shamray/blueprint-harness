@@ -1652,7 +1652,11 @@ allow-list of subcommands, which would refuse `git ls-remote`, `git config` and
 `git stash`, typed hundreds of times. `xargs` is refused only in front of a
 push, whose destination it supplies unseen; a fetch is refused its `-f`, `-u`
 and a `+` refspec onto a branch, which discard local commits under a read's
-grant, and `git pull --ff-only` any option that overrides it.
+grant, and a destination a plain fetch would not write, but origin's branch onto
+its own tracking ref, `refs/heads/main:main`, and a pull request's
+`pull/<n>/head` onto `refs/remotes/pr<n>`, a name no remote fetches into and
+no sweep or review reads (#843); and `git pull --ff-only` any option that
+overrides it.
 
 **Two refusals are traps, not attacks**: the command does what it says,
 and what it says loses work. They are the honest mistakes *The guards'
