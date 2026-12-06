@@ -3502,6 +3502,16 @@ def scratch_checkout(path):
     return session is None or not beneath(path, os.path.realpath(session))
 
 
+def file_now(word, cwd, command):
+    """Whether shell `word` names one regular file, no link, glob, brace or expansion, there when the hook runs: a
+    tree only once a run on the line removes it and fills a directory in its place."""
+    literal = target_literal(word)
+    if not literal or any(mark in word for mark in "*?[{$`"):
+        return False
+    path = written_path(word, cwd, command)
+    return path is not None and not elsewhere(path) and os.path.isfile(path) and not os.path.islink(path)
+
+
 def scratch_landing(path):
     """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
 
@@ -3962,9 +3972,10 @@ def verb_offence(verb, operands, cwd, command, writer):
     for word, sources, into, (carried, from_link) in verb_destinations(verb, operands):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
-        # A source that is a file now may be a tree an earlier run on the line fills, and its read would see neither.
+        # A source that is nothing now may be a tree an earlier run on the line fills, and its read would see neither.
         if refusal is None and carried and lands_trees(verb, operands) and line_staged(command) and not (
-                scratch_landing(written_path(word, cwd, command))):
+                scratch_landing(written_path(word, cwd, command))
+                or all(file_now(source, cwd, command) for source in carried)):
             refusal = unlisted_offence(carried[0], writer, True)
         if refusal is None and carried:
             refusal = source_tree_offence(carried, word, into, sources is FILLED, from_link, cwd, command, writer)
