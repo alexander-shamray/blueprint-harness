@@ -3243,10 +3243,12 @@ class StateLockTests(InRoot):
     def test_every_save_of_state_json_holds_the_lock(self):
         sources = [(Path(dr.__file__).resolve().parent / name).read_text(encoding="utf-8") for name in ("dispatch_run.py", "deps_run.py")]
         self.assertEqual([], unlocked_saves(*sources))
-        # The gate's subject: it sees every save, so a renamed helper cannot leave it reading none.
-        saves = [call for source in sources for _, call, _ in _call_sites(ast.parse(source))
-                 if _named(call, "save_state")]
-        self.assertGreaterEqual(len(saves), 15)
+        # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
+        writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
+                   if _named(call, "save_state")}
+        self.assertEqual(["_close", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
+                          "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
+                          "undo", "verify"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
