@@ -2468,8 +2468,10 @@ def _helper_reads_stdin_as_data(command, start):
 
 
 # Beside `READING_COMMANDS` and `DATA_ONLY_COMMANDS`, the runs that may come before an issue helper's, each setting
-# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands.
+# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands. A loop's
+# variable is lower case, no proxy's and not in the environment: none bash reads, none the helper's programs inherit.
 HELPER_PREFIX_COMMANDS = frozenset({"gh", "for", "done"})
+LOOP_VARIABLE = re.compile(r"[a-z_][a-z0-9_]*")
 ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
 
 
@@ -2491,6 +2493,10 @@ def helper_prefix_inert(prefix):
     for run in command_runs(tokens):
         lead = leading_command(run)
         if lead != run[0] and run[0] != "do" or not lead:
+            return False
+        variable = (run[run.index(lead) + 1:] or [""])[0]
+        if lead == "for" and (not LOOP_VARIABLE.fullmatch(variable) or variable in os.environ
+                               or variable.endswith("proxy")):
             return False
         if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS or helper_run(run):
             continue
