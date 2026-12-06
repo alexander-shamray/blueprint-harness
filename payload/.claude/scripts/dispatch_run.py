@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -369,6 +370,40 @@ def _holds_rows(directory, listed):
         except Refusal as error:
             return True, str(error)
     return False, None
+
+
+def row_end(root, tasks_path, row):
+    """How the run holding `row`, a moved row whose issue closed, ends it, or None while its executor works.
+
+    The newest run that recorded the row's group with its key and has not closed it is its holder: a letter and number
+    come back in later runs, and an earlier one that sent the group back holds nothing.
+    """
+    base, gid = Path(root) / "artifacts" / "dispatch", row.group
+    for directory in sorted((p for p in base.glob("*") if RUN_NAME.fullmatch(p.name)), reverse=True):
+        try:
+            entry = load_state(directory).get("groups", {}).get(gid)
+        except (OSError, Refusal):
+            continue
+        if (isinstance(entry, dict) and entry.get("status") not in CLOSED and _texts(entry.get("keys"))
+                and row.key in entry["keys"]):
+            break
+    else:
+        return f"no run under artifacts/dispatch that can be read holds {gid}"
+    run, status = directory.name, entry.get("status")
+    named = f"--tasks {shlex.quote(Path(tasks_path).as_posix())} --run {run} {gid}"
+    if status == "verified":
+        return f"from the main checkout, tasks done {named} ends it"
+    if status == "merged-claimed":
+        return f"from the main checkout, verify {run} {gid} and then tasks done {named} end it"
+    if status in HANDED:
+        return (f"from the main checkout, tasks back {named} ends it, and the next reconcile deletes the row it "
+                "returns")
+    with contextlib.suppress(Refusal):
+        pid = _pid(directory, gid) if status in ACTIVE else None
+        if pid is not None and alive(pid):
+            return None
+    return (f"run {run} holds {gid} as {one_line(status or UNFINISHED[None], 60)}; from the main checkout, "
+            f"resume {run} names what it needs")
 
 
 def _entry(state, gid):

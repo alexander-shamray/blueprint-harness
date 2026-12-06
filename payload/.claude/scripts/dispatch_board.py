@@ -975,17 +975,21 @@ def settle(text, issue, cells=None, new=False, owned=frozenset()):
     return _checked("\n".join(lines), text), done
 
 
-def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset()):
+def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), ends=lambda _row: None):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
     `issues` is every issue, open and closed; `merged(branch)` says whether a branch's pull request merged; `owned`
     the issues `gh-issue-owned.sh` names, the owner's and admitted workflows', whose titles alone a new row may
-    carry."""
+    carry; `ends(row)` how the run that moved a row ends it, or None while its executor still works."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
     for row in tasks.in_progress:
         if row.cells[HEADERS["In progress"].index("State")].startswith("dispatched"):
+            # An open issue's is its run's to end; a closed one's may outlive a run that stopped before ending it.
+            how = ends(row) if row.number in issues and not issues[row.number].open else None
+            if how:
+                kept.append(f"kept {row.key} in In progress: the issue is closed; {how}")
             continue
         branch = row_branch(row)
         if row.number is None:
@@ -1089,9 +1093,13 @@ def _swap(path, edit):
     raise Refusal(f"{path} changed under another writer {SWAP_TRIES} times running; nothing was written")
 
 
+def main_checkout(root):
+    return Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+
+
 def task_list(root):
     """The path `.harness/config.json` names under `task_list`, in the main checkout's parent, from any worktree."""
-    main = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+    main = main_checkout(root)
     config = main / ".harness" / "config.json"
     try:
         name = json.loads(_read(config)).get("task_list")
@@ -1136,10 +1144,13 @@ def _whole_list(args, path, issues_source, merged_source, owned_source):
         wrote = _swap(path, lambda text: rewrite_day(text, source))
         print("rewrote the list" if wrote else "the rewrite matches the list; nothing written")
         return
+    # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
+    from dispatch_run import row_end
     issues, owned, notes = issues_source(), owned_source(), []
 
     def edit(text):
-        result, done, kept = reconcile(text, issues, merged_source, owned)
+        result, done, kept = reconcile(text, issues, merged_source, owned,
+                                       lambda row: row_end(main_checkout("."), path, row))
         notes[:] = done + kept
         return result if result != text else None
     _swap(path, edit)
