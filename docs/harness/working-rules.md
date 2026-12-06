@@ -195,9 +195,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   it, by a revert or by a comment on the flaky tests tracker, also has
   auto-merge turned off on every pull request that has it, since it would
   otherwise land through the issue. Nothing automates that, as nothing
-  automates the revert, and the base settings deny a session `gh pr merge`,
-  so `gh pr merge <n> --disable-auto` is the owner's. `/ship` does not set
-  it (`/ship` step 6).
+  automates the revert, so whoever answers it runs
+  `gh pr merge <n> --disable-auto` on each. `/ship` does not set it
+  (`/ship` step 6).
 
 ## Tests and gates
 
@@ -284,9 +284,10 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 
 ## Hand-back scripts
 
-A denied edit is handed to the owner as a script
-(`.harness/agent-rules.md`, *Handing over to the owner*), and its receipt
-has one shape everywhere, so a helper can read it rather than a person:
+Which work is handed to the owner as a script, and which is the session's to
+decide and record, is `.harness/agent-rules.md`'s, *Deciding and handing over*.
+A script's receipt has one shape everywhere, so a helper can read it rather than
+a person:
 
 - **`<script>.receipt`, beside the script**, rewritten on every run.
 - **A `head <oid>` line**: `git rev-parse HEAD` in the checkout the script
@@ -300,9 +301,10 @@ has one shape everywhere, so a helper can read it rather than a person:
 A `/ship --dispatched` executor writes its script under
 `artifacts/handoff/` in its own worktree, since the dispatcher removes the
 executor's temp directory when it exits, and describes the hand-back
-beside it in `artifacts/handoff/resume.json`; the dispatcher's `tasks
-back` records it, and once the owner has run the script a later
-`/dispatch` resumes the group in that worktree
+beside it in `artifacts/handoff/resume.json`, written by
+`dispatch_board.py handoff`, which names the receipt from the script; the
+dispatcher's `tasks back` records it, and once the owner has run the
+script a later `/dispatch` resumes the group in that worktree
 (`docs/commands/dispatch.md`, *Resume*).
 
 ## Managed files

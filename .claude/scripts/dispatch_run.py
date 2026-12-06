@@ -5,6 +5,8 @@ covers both halves; the task list's half is imported from it. Only the dispatche
 """
 
 import argparse
+import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -26,6 +28,12 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
                             parse_tasks, path_which, pick, released, row_branch, runnable, strangers)
 from sync_pr import SYNC_HEAD
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+    import fcntl
 
 RUN_NAME = re.compile(r"\d{8}-\d{6}")
 LANG = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?")
@@ -85,52 +93,145 @@ def reused(state, gid, keys=None):
     return None
 
 
+# state.json has more than one writer at once: a night's own loop, and the board commands it starts, `tasks`,
+# `launch`, `result` and `verify` among them. Each load-modify-save holds this file's lock, so no writer's update lands on a copy read before
+# another's and erases it. A holder reads GitHub at most, so the wait is bounded well past any one of those.
+STATE_LOCK = "state.lock"
+STATE_LOCK_SECONDS = 120
+STATE_LOCK_PAUSE = 0.05
+_STATE_HELD = {}
+
+
+def _try_lock(fd):
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fd):
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def state_lock(directory):
+    """Hold the run's state.json for one load-modify-save, against every other process that writes it.
+
+    Reentrant within a process, so a locked step may call another. A run directory not made yet holds no state to
+    lose, and `load_state` gives the refusal a missing run deserves. The operating system drops the lock with the
+    process, so a writer that dies holding it leaves nothing for the next to clear."""
+    key = os.path.normcase(os.path.abspath(directory))
+    if key in _STATE_HELD:
+        _STATE_HELD[key] += 1
+        try:
+            yield
+        finally:
+            _STATE_HELD[key] -= 1
+        return
+    if not os.path.isdir(directory):
+        yield
+        return
+    path = Path(directory) / STATE_LOCK
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    except OSError as error:
+        raise Refusal(f"could not open {path}: {error}") from None
+    try:
+        deadline = time.monotonic() + STATE_LOCK_SECONDS
+        while True:
+            try:
+                _try_lock(fd)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise Refusal(f"{path} was held by another writer of state.json for {STATE_LOCK_SECONDS} s; "
+                                  "nothing was written") from None
+                time.sleep(STATE_LOCK_PAUSE)
+        _STATE_HELD[key] = 1
+        try:
+            yield
+        finally:
+            del _STATE_HELD[key]
+            with contextlib.suppress(OSError):
+                # Closing the handle below releases it as well.
+                _unlock(fd)
+    finally:
+        os.close(fd)
+
+
+def _holding_state(step):
+    """`step(root, run, ...)` run whole under its run's state lock: it reads state.json, decides, and writes it."""
+    @functools.wraps(step)
+    def held(root, run, *args, **kwargs):
+        with state_lock(run_dir(root, run)):
+            return step(root, run, *args, **kwargs)
+    return held
+
+
 def _record_move(directory, gid, moved):
     """Record a move before the list is written, and return how to undo the record if that write is refused."""
-    path = Path(directory) / "state.json"
-    state = load_state(directory)
-    reason = reused(state, gid, moved["keys"])
-    if reason is not None:
-        raise Refusal(reason)
-    before = _read(path)
-    # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
-    # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
-    old = state.get("groups", {}).get(gid)
-    if isinstance(old, dict) and old.get("status") == "returned":
-        sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
-        if isinstance(sent, dict):
-            moved = {**moved, "sent_back": sent}
-    state.setdefault("groups", {})[gid] = moved
-    save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        reason = reused(state, gid, moved["keys"])
+        if reason is not None:
+            raise Refusal(reason)
+        had_groups = "groups" in state
+        # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
+        # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
+        old = state.get("groups", {}).get(gid)
+        if isinstance(old, dict) and old.get("status") == "returned":
+            sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
+            if isinstance(sent, dict):
+                moved = {**moved, "sent_back": sent}
+        state.setdefault("groups", {})[gid] = moved
+        save_state(directory, state)
 
     def undo():
-        # A failure is the caller's to report beside the list's, never swallowed here.
-        _write(path, before)
+        # Only this move's record is taken back, so a save another writer made since it stays. A failure is the
+        # caller's to report beside the list's, never swallowed here.
+        with state_lock(directory):
+            now_state = load_state(directory)
+            groups = now_state.setdefault("groups", {})
+            if old is None:
+                groups.pop(gid, None)
+            else:
+                groups[gid] = old
+            if not groups and not had_groups:
+                del now_state["groups"]
+            save_state(directory, now_state)
     return undo
 
 
 def _close(directory, gid, status):
-    state = load_state(directory)
-    entry = state.get("groups", {}).get(gid)
-    if entry is not None:
-        # The report names how a group ended, which `done` and `back` would otherwise overwrite.
-        entry.update(closed_from=entry.get("status"), status=status)
-        save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = state.get("groups", {}).get(gid)
+        if entry is not None:
+            # The report names how a group ended, which `done` and `back` would otherwise overwrite.
+            entry.update(closed_from=entry.get("status"), status=status)
+            save_state(directory, state)
 
 
 def _note_placed(directory, issue):
-    state = load_state(directory)
-    placed = state.setdefault("placed", [])
-    if issue not in placed:
-        placed.append(issue)
-        save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        placed = state.setdefault("placed", [])
+        if issue not in placed:
+            placed.append(issue)
+            save_state(directory, state)
 
 
 def _note_released(directory, lifted):
     if lifted:
-        state = load_state(directory)
-        state.setdefault("released", {}).update(lifted)
-        save_state(directory, state)
+        with state_lock(directory):
+            state = load_state(directory)
+            state.setdefault("released", {}).update(lifted)
+            save_state(directory, state)
 
 
 def berserk(state):
@@ -450,6 +551,8 @@ SENT_FROM = ("worktree", "branch", "issues")
 HANDOFF_SCRIPT = re.compile(rf"{HANDOFF}/[A-Za-z0-9][A-Za-z0-9.-]*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 RECEIPT_HEAD = re.compile(r"head ([0-9a-f]{40})")
+# A receipt file name a script spells out, whole: not the tail of `$0.receipt` or of another name.
+RECEIPT_NAME = re.compile(r"(?<![$\w{}.-])[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
 APPLIED = "applied"
 
 
@@ -502,6 +605,38 @@ def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
     for ok, why in checks:
         if not ok:
             raise Refusal(f"{name}'s {why}")
+    return data
+
+
+def write_resume_record(tree, group, script, issues, paths):
+    """`handoff`: the executor's resume.json, its branch, head and receipt read or derived here, never typed.
+
+    A record `_resume_fields` refuses, a script that is not there or does not spell out its own receipt alone, and
+    a tree not clean outside HANDOFF are refused while the executor can still mend them, not after it exits.
+    """
+    script = script.replace("\\", "/")
+    if "/" not in script:
+        script = f"{HANDOFF}/{script}"
+    data = {"group": group, "issues": issues, "branch": git(tree, "branch", "--show-current").strip(),
+            "head": git(tree, "rev-parse", "HEAD").strip(), "script": script, "receipt": f"{script}.receipt",
+            "paths": paths}
+    _resume_fields(data, name="the record")
+    target = Path(tree) / script
+    if target.is_symlink() or not target.is_file():
+        raise Refusal(f"{script} is not a file in this worktree: write the script first")
+    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good. Only a
+    # spelled-out name can be read: one derived in code beside the spelled one is not caught.
+    receipt = Path(data["receipt"]).name
+    named = set(RECEIPT_NAME.findall(target.read_text(encoding="utf-8", errors="replace")))
+    if named - {receipt}:
+        raise Refusal(f"{script} names {', '.join(sorted(named - {receipt}))}, not its receipt {receipt}")
+    if receipt not in named:
+        raise Refusal(f"{script} does not spell out its receipt's name, {receipt}")
+    changed = _changed_paths(tree)
+    if changed:
+        raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
+                      f"outside {HANDOFF}/ first")
+    _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     return data
 
 
@@ -778,6 +913,7 @@ def answers_red(group, red):
     return len(found) == 1 and found[0] is not None and _own_issues(group) == {int(found[0].group(1))}
 
 
+@_holding_state
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -886,6 +1022,7 @@ def _sync_may_launch(directory, entries, gid, red_source):
         raise Refusal(f"{'; '.join(red)}; a sync waits for a green main")
 
 
+@_holding_state
 def sync_launch(root, run, pr, branch, worktree, oid, red_source):
     """Record a proved sync as its group, first and alone: it holds no task-list row, so no list is read or written."""
     directory = run_dir(root, run)
@@ -1363,45 +1500,7 @@ def _account_refused(envelope):
     return one_line(f"{status} " + ": ".join(said) if said else str(status), 200)
 
 
-def advisory(end, transcript):
-    """Whether every denial the session met is the index hint's refusal, which a rerun of the same call passes.
-
-    Each is matched by its tool_use_id, from the envelope the CLI writes, to the refused result the transcript holds
-    for that id, whose text is the hook's reason; only the transcript the envelope's session id names is read. A
-    denial with no id, or no such result, is a deny."""
-    if not end.denials or len(end.denial_ids) != len(end.denials) or None in end.denial_ids or not transcript:
-        return False
-    hinted = set()
-    try:
-        with open(transcript, encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    parts = json.loads(line).get("message").get("content")
-                except (ValueError, AttributeError, RecursionError):
-                    continue
-                for part in parts if isinstance(parts, list) else []:
-                    if (isinstance(part, dict) and part.get("type") == "tool_result" and part.get("is_error") is True
-                            and part.get("tool_use_id") in end.denial_ids and _hint_refusal(part.get("content"))):
-                        hinted.add(part["tool_use_id"])
-    except (OSError, TypeError, UnicodeDecodeError):
-        return False
-    return hinted == set(end.denial_ids)
-
-
-# index-search-hint.py's reason ends on this, and the CLI renders a hook's refusal as `PreToolUse:<tool> hook error: `
-# and the reason; test_dispatch_run.py builds the result from the hook's own words, so a reworded hint fails it.
-HINT_REFUSAL = "This search is refused once per session; rerun it unchanged if you still need every occurrence."
-HOOK_REFUSAL = re.compile(r"PreToolUse:\w+ hook error: ")
-
-
-def _hint_refusal(content):
-    texts = [content] if isinstance(content, str) else [
-        part.get("text") for part in content if isinstance(part, dict)] if isinstance(content, list) else []
-    return any(isinstance(text, str) and HOOK_REFUSAL.match(text) and text.rstrip().endswith(HINT_REFUSAL)
-               for text in texts)
-
-
-def classify(end, result, crashes, now, hinted=False):
+def classify(end, result, crashes, now):
     if isinstance(result, Result):
         return {"merged": "merged-claimed", "handed-back": "handed-back", "stopped": "stopped"}[result.outcome]
     if end.rate_limited and end.resets_at is not None:
@@ -1410,9 +1509,8 @@ def classify(end, result, crashes, now, hinted=False):
     if end.account_refused is not None:
         return "account"
     # 2026-11-01-dispatch-spike.md, Prompts: a call the auto classifier refused is a hand-back; a relaunch would
-    # meet it again. The index hint's refusal is no deny: a rerun passes it, so a session that met only that one
-    # ended for some other reason and is a crash's, relaunched once.
-    if end.denials and not hinted:
+    # meet it again.
+    if end.denials:
         return "handed-back"
     return "relaunch" if crashes < 1 else "crash-hand-back"
 
@@ -1595,7 +1693,7 @@ def _launch_time(directory, gid, entry):
         return stamp.timestamp() if stamp else 0.0
 
 
-def _reason(decision, end, result, hinted=False):
+def _reason(decision, end, result):
     if isinstance(result, Result):
         return one_line(result.reason) if result.reason and decision != "merged-claimed" else None
     if decision in ("window", "week"):
@@ -1605,7 +1703,6 @@ def _reason(decision, end, result, hinted=False):
     if decision == "handed-back":
         return f"the session was refused {', '.join(sorted(set(end.denials)))} and wrote no result"
     crash = f"{'no result' if result is None else 'invalid result: ' + one_line(result.why, 200)}; exit {end.exit_code}"
-    crash += "; the index hint's refusal is advisory" if hinted and end.denials else ""
     return crash if decision == "relaunch" else f"a second crash: {crash}"
 
 
@@ -1689,6 +1786,7 @@ def _merged_unreported(root, gid, entry, worktree, issues):
                   {"worktree": worktree, "removed": False}, (NO_RESULT_MERGED,))
 
 
+@_holding_state
 def absorb(root, run, gid, run_refused=None):
     """Copy, validate and classify one executor's result and session, record them, and say what happened.
 
@@ -1752,9 +1850,8 @@ def absorb(root, run, gid, run_refused=None):
     transcript = transcript_path(str(Path(root) / worktree), end.session_id, _launch_time(directory, gid, entry))
     # Only a transcript the envelope names is this session's: the newest-file fallback may be another's.
     named = transcript if end.session_id is not None else None
-    hinted = not isinstance(result, Result) and advisory(end, named)
-    decision = classify(end, result, crashes, now(), hinted)
-    reason = _reason(decision, end, result, hinted)
+    decision = classify(end, result, crashes, now())
+    reason = _reason(decision, end, result)
     flagged = _unreviewed(entry, result, crashes)
     seen = flagged and reviewer_spawned(named)
     unreviewed = flagged and not seen
@@ -1832,6 +1929,7 @@ def _merge_problem(root, pr, oid, branch):
     return None
 
 
+@_holding_state
 def verify(root, run, gid):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -1893,6 +1991,7 @@ def sync_drop(root):
         yield "no sync branch"
 
 
+@_holding_state
 def sync_close(root, run, gid):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -2004,19 +2103,20 @@ def take_reading(directory, source):
         reading = read_weekly(source)
     except ReadingFailed as error:
         failure = str(error)
-    state = load_state(directory)
-    usage = state.setdefault("usage", {})
-    stamp = now().isoformat()
-    if failure is not None:
-        # A count and the latest reason, so a source broken all night does not grow state.json at every wake.
-        earlier = usage.get("failed") if isinstance(usage.get("failed"), dict) else {}
-        count = earlier.get("count") if _count(earlier.get("count")) else 0
-        usage["failed"] = {"count": count + 1, "at": stamp, "why": failure}
-    elif reading is not None:
-        # Only a real reading is a point, so a first wake with no source leaves the start for a later reading.
-        point = {"at": stamp, "percent_left": reading.percent_left, "resets_at": reading.resets_at.isoformat()}
-        usage["end" if "start" in usage else "start"] = point
-    save_state(directory, state)
+    with state_lock(directory):
+        state = load_state(directory)
+        usage = state.setdefault("usage", {})
+        stamp = now().isoformat()
+        if failure is not None:
+            # A count and the latest reason, so a source broken all night does not grow state.json at every wake.
+            earlier = usage.get("failed") if isinstance(usage.get("failed"), dict) else {}
+            count = earlier.get("count") if _count(earlier.get("count")) else 0
+            usage["failed"] = {"count": count + 1, "at": stamp, "why": failure}
+        elif reading is not None:
+            # Only a real reading is a point, so a first wake with no source leaves the start for a later reading.
+            point = {"at": stamp, "percent_left": reading.percent_left, "resets_at": reading.resets_at.isoformat()}
+            usage["end" if "start" in usage else "start"] = point
+        save_state(directory, state)
     return reading, failure
 
 
@@ -2104,6 +2204,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
 
 
+@_holding_state
 def resume(root, run):
     """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own."""
     directory = run_dir(root, run)
@@ -2411,6 +2512,11 @@ def add_commands(sub):
     w.add_argument("--tasks", required=True)
     w.add_argument("--today")
     sub.add_parser("resume").add_argument("run")
+    h = sub.add_parser("handoff")
+    h.add_argument("group")
+    h.add_argument("script")
+    h.add_argument("--issues", type=int, nargs="+", required=True)
+    h.add_argument("--paths", nargs="+", required=True)
     f = sub.add_parser("filed")
     f.add_argument("run")
     f.add_argument("issue")
@@ -2467,6 +2573,9 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wake":
         print("\n".join(wake(root, args.run, args.tasks, today, bodies_from, open_from, branch_from, weekly_from,
                               owned_from, red_from)))
+    elif args.command == "handoff":
+        data = write_resume_record(root, args.group, args.script, args.issues, args.paths)
+        print(f"{RESUME_RECORD} written: {data['script']}, its receipt {data['receipt']}, at {data['head']}")
     elif args.command == "filed":
         # The interview's filings and closes reach no `tasks place`, so Filed overnight learns of them here.
         issue = int(args.issue) if args.issue.isdecimal() and args.issue.isascii() else 0

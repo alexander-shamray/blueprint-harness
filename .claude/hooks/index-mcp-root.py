@@ -152,9 +152,8 @@ def answer(event: dict) -> str | None:
     run = command(name[len(MCP):], given if isinstance(given, dict) else {})
     return (f"The codebase-index MCP server reads {served}, where this session started, and not {here}, "
             "where it now works, so its answers miss this checkout's changes. Load the codebase-index "
-            f"skill, whose grant the CLI runs under, and run {run} from this checkout's root, alone on "
-            "its line, with no pipe, `;` or `&&`, which the index guard refuses; the CLI reads this "
-            "checkout's own index.")
+            f"skill, whose grant the CLI runs under, and run {run} from this checkout's root; the CLI "
+            "reads this checkout's own index.")
 
 
 def main() -> int:

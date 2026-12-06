@@ -243,16 +243,6 @@ class WhatItNames(Checkouts):
                 named = commands(self.ask(tool, given))
                 self.assertEqual(["bash .claude/skills/codebase-index/scripts/" + expected], named)
 
-    def test_every_command_it_names_passes_the_index_guard(self):
-        guard = load("guard_index_argv", CLAUDE / "hooks" / "guard-index-argv.py")
-        hostile = ("$(rm -rf .)", "a; b", "`x`", "it's")
-        for tool, given, _ in self.CASES:
-            for value in hostile:
-                carried = {key: value for key in given} or given
-                for command in commands(self.ask(tool, carried)):
-                    with self.subTest(tool=tool, value=value):
-                        self.assertIsNone(guard.offence(command, guard._git_guard()))
-
     def test_an_argument_it_cannot_carry_is_left_to_the_agent(self):
         for value in ("A\nB", "A`B"):
             with self.subTest(value=value):

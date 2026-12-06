@@ -859,8 +859,76 @@ class WriteTests(unittest.TestCase):
         self.assertIn("refused: could not write", err)
         self.assertEqual(FIXTURE, self.read())
         self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir() if p.is_file()))
-        self.assertEqual(["state.json"], sorted(p.name for p in self.run_dir.iterdir()))
+        # The lock file every state.json writer holds stays, empty; no temporary file does.
+        self.assertEqual(["state.json", dr.STATE_LOCK], sorted(p.name for p in self.run_dir.iterdir()))
         self.assertEqual(before, (self.run_dir / "state.json").read_bytes())
+
+    def test_a_replace_refused_while_the_target_is_held_open_is_tried_again_and_lands(self):
+        # Built so the suite asks the same on Linux: there an open handle never blocks a replace.
+        class HeldOpen(PermissionError):
+            winerror = 5
+        self.write("old\n")
+        real_replace, calls = os.replace, []
+
+        def held_twice(source, destination):
+            calls.append(destination)
+            if len(calls) <= 2:
+                raise HeldOpen(13, "Access is denied")
+            real_replace(source, destination)
+        with mock.patch.object(db.os, "replace", side_effect=held_twice), mock.patch.object(db, "REPLACE_PAUSE", 0):
+            db._write(self.path, "new\n")
+        self.assertEqual(3, len(calls))
+        self.assertEqual("new\n", self.read())
+        self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir() if p.is_file()))
+
+    def test_a_replace_held_past_every_try_is_still_a_refusal_and_keeps_the_old_text(self):
+        class HeldOpen(PermissionError):
+            winerror = 32
+        self.write("old\n")
+        calls = []
+
+        def never_released(source, destination):
+            calls.append(destination)
+            raise HeldOpen(13, "The process cannot access the file")
+        with mock.patch.object(db.os, "replace", side_effect=never_released), \
+                mock.patch.object(db, "REPLACE_PAUSE", 0):
+            with self.assertRaisesRegex(db.Refusal, "^could not write .*todo.md: .*cannot access the file"):
+                db._write(self.path, "new\n")
+        self.assertEqual(db.REPLACE_TRIES, len(calls))
+        self.assertEqual("old\n", self.read())
+        self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir() if p.is_file()))
+
+    def test_a_replace_refused_for_any_other_reason_is_not_tried_again(self):
+        self.write("old\n")
+        calls = []
+
+        def missing(source, destination):
+            calls.append(destination)
+            raise FileNotFoundError(2, "No such file or directory")
+        with mock.patch.object(db.os, "replace", side_effect=missing), mock.patch.object(db, "REPLACE_PAUSE", 0):
+            with self.assertRaises(db.Refusal):
+                db._write(self.path, "new\n")
+        self.assertEqual(1, len(calls))
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses a replace over a file another handle holds open")
+    def test_a_real_handle_held_open_for_a_moment_does_not_refuse_the_write(self):
+        self.write("old\n")
+        holder = open(self.path, encoding="utf-8")
+        self.addCleanup(holder.close)
+        release = threading.Timer(0.3, holder.close)
+        self.addCleanup(release.cancel)
+        release.start()
+        db._write(self.path, "new\n")
+        self.assertEqual("new\n", self.read())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses a replace over a file another handle holds open")
+    def test_a_real_handle_never_released_refuses_the_write_and_keeps_the_old_text(self):
+        self.write("old\n")
+        with open(self.path, encoding="utf-8"), mock.patch.object(db, "REPLACE_PAUSE", 0.01):
+            with self.assertRaisesRegex(db.Refusal, r"^could not write .*todo.md: \[WinError (5|32)\]"):
+                db._write(self.path, "new\n")
+        self.assertEqual("old\n", self.read())
+        self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir() if p.is_file()))
 
     def test_a_refused_list_write_undoes_the_moves_state_record(self):
         self.start()
