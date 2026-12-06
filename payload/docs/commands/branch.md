@@ -230,8 +230,8 @@ for removing what they leave when the second fails, are
 `git worktree add <path> <branch>`, after which
 it starts the new worktree's index refresh — a `Bash(git worktree add:*)`
 grant would also buy `-B`, which does not create a branch but **resets**
-an existing one, the operation
-`.claude/settings.json` denies as `git branch --force` and `-M`. It refuses
+an existing one, the operation of `git branch --force` and `-M` without
+the rescue hook's snapshot of the tip they move. It refuses
 a branch that already exists, which is what makes the missing `-B` harmless
 rather than merely unavailable.
 
@@ -406,7 +406,6 @@ remove` once the PR has landed.
 **A derived name is a guess, so show your work.** State that no description was
 passed, give the one-line reading of the diff the name came from, and say the
 name can still change until `/pr` pushes, since nothing refers to it yet.
-`git branch -m` is denied in the settings, so the change is a second branch at
-the same commit, `bash .claude/scripts/git-branch-create.sh <better-name>
-HEAD`; the first name stays in `git branch`, to be named in the report rather
-than deleted.
+The change is a second branch at the same commit, not a `git branch -m`:
+`bash .claude/scripts/git-branch-create.sh <better-name> HEAD`; the first
+name stays in `git branch`, to be named in the report rather than deleted.

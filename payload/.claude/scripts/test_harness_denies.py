@@ -118,13 +118,15 @@ class HarnessControlSurfaceIsDenied(unittest.TestCase):
                                                           ".claude/worktrees/x feature/x",
            "gh pr merge 7 --rebase --admin": "bash .claude/scripts/gh-pr-merge.sh 7 " + "0" * 40}
 
-    def test_each_raw_form_is_denied_and_the_helper_is_not(self):
-        # A deny judges the typed command and never one a script runs, so the helper stays reachable.
+    def test_neither_raw_form_nor_its_helper_is_denied(self):
+        # The rescue hook saves a removed worktree first, and the ruleset refuses a merge past its checks, so the
+        # base denies neither raw form any more (`docs/harness-boundaries.md`, *The rescue hook*); the helpers
+        # stay reachable as before.
         deny = self.deny()
         for raw, helper in self.RAW.items():
             for command in (raw, raw.split(" -", 1)[0]):
-                with self.subTest(refused=command):
-                    self.assertTrue(any(bash_deny_matches(rule, command) for rule in deny))
+                with self.subTest(admitted=command):
+                    self.assertFalse(any(bash_deny_matches(rule, command) for rule in deny))
             with self.subTest(reachable=helper):
                 self.assertFalse(any(bash_deny_matches(rule, helper) for rule in deny))
 

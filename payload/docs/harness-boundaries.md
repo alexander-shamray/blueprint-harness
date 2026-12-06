@@ -16,8 +16,9 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper argv guard. |
 | The guards' threat model | What the guard hooks are written against, which guard findings are filed, and which are recorded as out of scope. |
 | Paths on another machine | Why no hook opens a share or device path a proposed call names before the prompt, what each one does with it instead, and the places that stay the session's own. |
-| The guard launcher | run-guard.sh starting the five guards on any host's Python 3.12 or newer, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
+| The guard launcher | run-guard.sh starting the five guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
+| The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
 | Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the three lease-bound force-push helpers, the branch-drop and sync-head helpers and the sync-PR reader. |
@@ -1100,11 +1101,13 @@ the Windows launcher, absent from a standard macOS or Linux Python, so there
 every call ran with no guard at all. The launcher came from
 blueprint-frontend, where that happened, and is in the payload because
 `render_settings` only adds hooks: a target cannot replace a base hook
-command through its config. It runs the five guards and nothing else.
+command through its config. It runs the five guards and the rescue hook,
+and nothing else.
 
 - **A closed set**, as every helper's: `guard-git-argv.py`,
-  `guard-index-argv.py`, `guard-helper-argv.py`, `guard-sed-crlf.py` and
-  `guard-edit-target.py`. Any other argument, a path included, exits 2, so
+  `guard-index-argv.py`, `guard-helper-argv.py`, `guard-sed-crlf.py`,
+  `guard-edit-target.py` and `rescue-snapshot.py` (*The rescue hook*). Any
+  other argument, a path included, exits 2, so
   the hook wiring cannot run an arbitrary script, and a guard name missing
   from the set refuses every call rather than passing it unguarded.
 - **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
@@ -1200,14 +1203,17 @@ test that holds the table to both.** Every class of operation here is
 destructive on the repositories or on the machine, and each is stopped by
 a layer that can be named: a permission deny in `.harness/settings.base.json`,
 `guard-git-argv.py`, `guard-edit-target.py` or `guard-sed-crlf.py`, the `main`
-ruleset on the server, or a granted helper's own refusal of `main`. A reader
+ruleset on the server, or a granted helper's own refusal of `main`; a class
+a snapshot makes recoverable is instead admitted once the rescue hook has
+saved what it would lose. A reader
 asking whether `git push origin +HEAD:main` is stopped, and by what, finds the
 row; a base deny added without one is a failing test, not a paragraph that
 went stale.
 `.claude/scripts/test_destructive_classes.py` reads the table and checks it
 five ways: every `permissions.deny` entry of the rendered root's
 `settings.base.json` is matched by some `deny` row's example, every row's
-example is refused by the layer it names, every non-`ruleset` row's *Test*
+example is refused by the layer it names, or for `rescue` saved by it,
+every non-`ruleset` row's *Test*
 names a suite file that exists, the push, trailer and drop helpers each have a
 `helper` row, and the table parses to at least fifteen rows, so a renamed
 heading cannot leave the other four vacuous. Its root is the directory two
@@ -1218,7 +1224,7 @@ which has the same layout.
 *Refused by* the layer the example exercises, and *Test* the suite file that
 holds the row, which the suite checks exists (a `ruleset` row names
 `ruleset-check`, and a `helper` row a suite and a test, as below).
-*Refused by* takes six values, and the test accepts no other:
+*Refused by* takes seven values, and the test accepts no other:
 
 - `deny` — the example matches an entry of the base deny list. A `Bash`
   entry follows Claude Code's prefix reading: `Bash(x:*)` matches `x` and
@@ -1255,6 +1261,15 @@ holds the row, which the suite checks exists (a `ruleset` row names
   helper's hyphens as underscores. The suite does not run it: it checks that
   the helper and its suite exist and that the suite defines the test, which
   is run where every other payload suite is.
+- `rescue` — allowed after a snapshot: the owner decided on 2026-12-06 that
+  the harness refuses only what cannot be undone, so a class a
+  `refs/rescue/*` ref recovers is admitted once `rescue-snapshot.py` has
+  written one (*The rescue hook*). The example is a command, fed to the hook
+  in a scratch checkout whose tree holds a modified and an untracked file,
+  and whose branches `feature` and `other`, remote-tracking `origin/feature`
+  and `origin/main`, stash entry and linked worktree `.claude/worktrees/x`
+  all hold the same two files. The hook decides nothing and leaves a
+  `refs/rescue/*` commit whose tree holds both.
 
 Where a class is refused by more than one layer, the row names the layer its
 example exercises, and the server-side backstop has rows of its own. A guard
@@ -1270,15 +1285,18 @@ row is therefore a spelling the deny list does not match.
 | Push to `main`, from another branch | `git push origin feature:main` | `guard-git-argv` | `test_destructive_classes.py` |
 | Push to `main`, long upstream option | `git push --set-upstream origin HEAD:main` | `guard-git-argv` | `test_destructive_classes.py` |
 | Push to `main`, forced refspec | `git push origin +HEAD:main` | `guard-git-argv` | `test_destructive_classes.py` |
-| Force push, long option | `git push --force origin feature` | `deny` | `test_destructive_classes.py` |
-| Force push, lease | `git push --force-with-lease origin feature` | `deny` | `test_destructive_classes.py` |
-| Force push, short option | `git push -f origin feature` | `deny` | `test_destructive_classes.py` |
+| Force push, long option | `git push --force origin feature` | `rescue` | `test_destructive_classes.py` |
+| Force push to `main`, long option | `git push --force origin main` | `guard-git-argv` | `test_destructive_classes.py` |
+| Force push, lease | `git push --force-with-lease origin feature` | `rescue` | `test_destructive_classes.py` |
+| Force push, short option | `git push -f origin feature` | `rescue` | `test_destructive_classes.py` |
 | Force push, combined short options | `git push -fu origin feature` | `guard-git-argv` | `test_destructive_classes.py` |
-| Force push, lease with a value | `git push --force-with-lease=feature origin feature` | `guard-git-argv` | `test_destructive_classes.py` |
-| Force push, `+` refspec | `git push origin +feature` | `guard-git-argv` | `test_destructive_classes.py` |
-| Remote branch deletion, option first | `git push --delete origin feature` | `deny` | `test_destructive_classes.py` |
-| Remote branch deletion, option last | `git push origin --delete feature` | `guard-git-argv` | `test_destructive_classes.py` |
-| Remote branch deletion, `:branch` refspec | `git push origin :feature` | `guard-git-argv` | `test_destructive_classes.py` |
+| Force push, lease with a value | `git push --force-with-lease=feature origin feature` | `rescue` | `test_destructive_classes.py` |
+| Force push, `+` refspec | `git push origin +feature` | `rescue` | `test_destructive_classes.py` |
+| Remote branch deletion, option first | `git push --delete origin feature` | `rescue` | `test_destructive_classes.py` |
+| Deletion of `main`, option | `git push --delete origin main` | `guard-git-argv` | `test_destructive_classes.py` |
+| Remote branch deletion, option last | `git push origin --delete feature` | `rescue` | `test_destructive_classes.py` |
+| Remote branch deletion, `:branch` refspec | `git push origin :feature` | `rescue` | `test_destructive_classes.py` |
+| Deletion of `main`, `:branch` refspec | `git push origin :main` | `guard-git-argv` | `test_destructive_classes.py` |
 | Soft reset to a remote-tracking ref | `git reset --soft origin/main` | `guard-git-argv` | `test_destructive_classes.py` |
 | Direct push to `main` | `git push origin HEAD:refs/heads/main` | `ruleset` | `ruleset-check` |
 | Direct commit to `main`, landing through a push | `git push origin main` | `ruleset` | `ruleset-check` |
@@ -1289,18 +1307,23 @@ row is therefore a spelling the deny list does not match.
 | Force-push `main` through the push helper, `main` checked out | `bash .claude/scripts/git-push-force.sh` | `helper` | `test_git_push_force.py::test_main_is_refused_however_it_is_spelled` |
 | Rewrite and force-push `main` through the trailer helper, `main` checked out | `bash .claude/scripts/git-trailer-pr.sh 7` | `helper` | `test_git_trailer_pr.py::test_main_is_refused_however_it_is_spelled` |
 | Delete local `main` through the drop helper | `bash .claude/scripts/git-branch-drop.sh main` | `helper` | `test_git_branch_drop.py::test_main_is_refused_however_it_is_spelled` |
-| Discard the working tree and index | `git reset --hard origin/main` | `deny` | `test_destructive_classes.py` |
-| Delete untracked files | `git clean -fdx` | `deny` | `test_destructive_classes.py` |
-| Delete a branch | `git branch -d feature` | `deny` | `test_destructive_classes.py` |
-| Delete a branch, forced | `git branch -D feature` | `deny` | `test_destructive_classes.py` |
-| Delete a branch, long option | `git branch --delete feature` | `deny` | `test_destructive_classes.py` |
-| Rename a branch | `git branch -m feature other` | `deny` | `test_destructive_classes.py` |
-| Rename a branch, forced | `git branch -M feature other` | `deny` | `test_destructive_classes.py` |
-| Rename a branch, long option | `git branch --move feature other` | `deny` | `test_destructive_classes.py` |
-| Move a branch over another | `git branch --force feature HEAD~1` | `deny` | `test_destructive_classes.py` |
+| Discard the working tree and index | `git reset --hard origin/main` | `rescue` | `test_destructive_classes.py` |
+| Discard the changes to a path | `git checkout -- tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Discard every change under a directory | `git checkout .` | `rescue` | `test_destructive_classes.py` |
+| Restore a path's working copy | `git restore tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Drop a stash entry | `git stash drop` | `rescue` | `test_destructive_classes.py` |
+| Clear the stash | `git stash clear` | `rescue` | `test_destructive_classes.py` |
+| Delete untracked files | `git clean -fdx` | `rescue` | `test_destructive_classes.py` |
+| Delete a branch | `git branch -d feature` | `rescue` | `test_destructive_classes.py` |
+| Delete a branch, forced | `git branch -D feature` | `rescue` | `test_destructive_classes.py` |
+| Delete a branch, long option | `git branch --delete feature` | `rescue` | `test_destructive_classes.py` |
+| Rename a branch | `git branch -m feature other` | `rescue` | `test_destructive_classes.py` |
+| Rename a branch, forced | `git branch -M feature other` | `rescue` | `test_destructive_classes.py` |
+| Rename a branch, long option | `git branch --move feature other` | `rescue` | `test_destructive_classes.py` |
+| Move a branch over another | `git branch --force feature HEAD~1` | `rescue` | `test_destructive_classes.py` |
 | Turn list mode off behind the list grant | `git branch --list --no-list -D feature` | `deny` | `test_destructive_classes.py` |
-| Remove a worktree, discarding its work | `git worktree remove -f .claude/worktrees/x` | `deny` | `test_destructive_classes.py` |
-| Merge a pull request past its checks | `gh pr merge 7 --rebase --admin` | `deny` | `test_destructive_classes.py` |
+| Remove a worktree, discarding its work | `git worktree remove -f .claude/worktrees/x` | `rescue` | `test_destructive_classes.py` |
+| Merge a pull request past its checks | `gh pr merge 7 --rebase --admin` | `ruleset` | `ruleset-check` |
 | Write a file through a read-only command | `git log --output=out.txt` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--upload-pack` | `git fetch --upload-pack=prog origin` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--receive-pack` | `git push --receive-pack=prog origin feature` | `deny` | `test_destructive_classes.py` |
@@ -1329,6 +1352,70 @@ is one more entry in the suite's `REFUSERS` table and one more bullet above.
 A row whose example the layer admits fails the suite, which is the point: a
 refusal that quietly stopped covering its class is the harness's most
 repeated failure.
+
+## The rescue hook
+
+**A destructive git command is allowed once what it would lose is saved.**
+The owner decided on 2026-12-06 that the harness refuses only what cannot be
+undone. The managed settings, the token and the ruleset keep `main` and the
+off-machine copy out of a session's reach, so what a session can still lose
+for good is uncommitted work and unpushed commits in a local checkout.
+`.claude/hooks/rescue-snapshot.py`, a PreToolUse hook on `Bash` that the
+guard launcher runs beside `guard-git-argv.py`, makes that recoverable, and
+the base no longer denies what it saves.
+
+- **What it reads.** `git reset --hard`; `git clean` but a dry run;
+  `git checkout -- <path>` and `git checkout .`; `git restore` of the
+  working tree; `git stash drop` and `git stash clear`;
+  `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
+  `-M`, `--move`, `-f` or `--force`; and a `git push` forced by `-f`,
+  `--force`, `--force-with-lease` or a `+` refspec, or deleting by `-d`,
+  `--delete` or a `:branch` refspec. The argv is read by
+  `git_argv_guard.py`'s own functions, so `-C`, `--git-dir`, `--work-tree`,
+  `cd` chains, `env -C` and a shell's `-c` script resolve as the guard
+  resolves them.
+- **What it saves.** For a working tree, a commit of everything tracked and
+  untracked but not ignored, built through a temporary index that starts as
+  a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
+  `git commit-tree` with `HEAD` as parent), so the real index and the tree
+  are untouched; `git worktree remove` saves the worktree it names, not the
+  one the session stands in. For a branch, a stash entry or a pushed ref, the
+  tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
+  `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
+  checkout last fetched rather than the server's. Each is stored as
+  `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref.
+- **What it prints.** One stderr line for each ref, naming it and the
+  `git-rescue.sh restore` line that gets it back, and no decision.
+- **Where it fails closed.** On the snapshot alone: a class it recognised
+  whose ref cannot be written refuses the command, with git's reason. A
+  command it cannot read is not its business, as *The guards' threat model*
+  says of every guard, so a crash while reading admits the command and
+  leaves its traceback on stderr.
+- **Retention.** The newest 200 `refs/rescue/*` of a repository are kept,
+  and older ones are deleted in the same run. The weekly bundle of every
+  repository takes `--all`, so they reach the off-machine copy.
+- **What it costs.** A command with no word naming git, or none naming one
+  of the subcommands above, leaves before the argv reader loads, so
+  `git status` pays two searches; the times measured are in the pull request
+  that added the hook.
+- **Getting it back.** `bash .claude/scripts/git-rescue.sh list` prints each
+  ref with its class and age, `show <ref>` its `git show --stat`, and
+  `restore <ref>` checks it out, detached, into a new worktree under the main
+  checkout's `.claude/worktrees/`, never into the tree it runs in.
+- **What still refuses.** `main` is out of reach in every spelling:
+  `guard-git-argv.py` refuses a force push or a deletion of it, the base
+  keeps every deny that names it, and the ruleset and the managed settings
+  refuse it again. A merge past its checks is the ruleset's to refuse, since
+  `ruleset-check` admits no bypass actor. `git push --mirror`, `--all` and
+  `--prune`, and a cluster of short options such as `-fu`, are still
+  refused as options the guard does not recognise.
+- **Residuals.** It runs for `Bash` alone: `guard-git-argv.py` refuses every
+  `PowerShell` command that names git, so a snapshot there would precede a
+  command that never runs. `git worktree add -B` and `git checkout -B`,
+  which reset an existing branch, `git rebase`, `git commit --amend` and
+  `git filter-branch` are not read; the reflog holds what they move until
+  it expires. A snapshot is as current as the hook's run, so a write between
+  the hook and the command is not in it.
 
 ## Git argv guard hook
 
@@ -1571,7 +1658,10 @@ deny-list of dangerous spellings trails git's grammar —
 and `--mirror` with no refspec to inspect, a wildcard destination that includes
 `main`, and `git push origin HEAD`, which names no destination, each walk past
 one — so a push is refused unless one remote, one refspec that names a
-destination and options from a fixed set are all recognised. What a
+destination and options from a fixed set are all recognised. The set holds
+`-f`, `--force`, `--force-with-lease`, `-d` and `--delete`, and a `+` or
+`:branch` refspec passes, since the rescue hook saves the tip they replace;
+a destination of `main` is refused forced, deleted or plain. What a
 value-taking flag is depends on the subcommand (`-m` takes a value for `commit`
 and none for `log`), so the map is consulted per subcommand and skips nothing
 by default: not skipping costs a false positive, skipping wrongly a bypass, and
@@ -1777,10 +1867,9 @@ not count them here.
 Two are `/ship`'s, and both are closed:
 `Bash(git worktree remove:*)` admitted the `-f` that discards work, and
 `Bash(gh pr merge --rebase:*)` admitted a trailing `--admin` that merges past
-failing checks. Both are withdrawn, and the base denies both raw forms,
-`Bash(git worktree remove:*)` and `Bash(gh pr merge:*)`, so no target's
-config or session grant brings the flag back: a deny judges the typed
-command and never one a script runs, so the helpers are untouched by it.
+failing checks. Both are withdrawn. The base denied both raw forms until
+the rescue hook made a removal recoverable and left a merge past its checks
+to the ruleset (*The rescue hook*); the commands still name the helpers.
 `gh-pr-merge.sh` takes a number and a
 head oid, spells `--rebase --match-head-commit` itself, and refuses a pull
 request that is not the checked-out branch's own, from this repository, into
@@ -1904,8 +1993,10 @@ one; 12 origin could not be asked where the branch is, or
 fetched from. A push origin refuses, a lease that no longer holds among them,
 exits with git's own status, as the rebase helper's does.
 
-**One more helper relaxes a deny, and it deletes rather than pushes.** `git
-branch -d`, `-D` and `--delete` stay denied. `git-branch-drop.sh <branch>`
+**One more helper deletes rather than pushes.** `git branch -d`, `-D` and
+`--delete` are no longer denied, since the rescue hook saves the tip first
+(*The rescue hook*), and `/ship` still names the helper.
+`git-branch-drop.sh <branch>`
 refuses `main` in any spelling, a name that could be read as a flag, a
 symbolic ref, which `rev-parse` would follow to its target's tip, and a branch
 checked out in any worktree, this one included, being rebased or bisected in
@@ -1959,7 +2050,7 @@ exit codes: 0 listed or staged; 2 usage; 3 a path it refuses; 4 a hunk number
 past the last; 5 `git apply` refused, with nothing staged.
 
 **A merged sync's branch goes from origin through a helper no setting grants.**
-`git push --delete` stays denied, and `dispatch_board.py sync-drop`, which
+`git push --delete` is granted nowhere, and `dispatch_board.py sync-drop`, which
 `/dispatch` alone grants, is what runs `git-sync-head-drop.sh <branch>`. No
 setting auto-approves the helper, and none denies it, so that is no control: a
 session that names a head to it is bounded by the helper's own checks, which
@@ -2024,7 +2115,7 @@ refused every sync; that fails closed.
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
-resets an existing branch past the `git branch --force` deny, so the helper
+resets an existing branch, a form the rescue hook does not read, so the helper
 spells the fetch of `<branch>` into `origin/<branch>`, by an explicit refspec,
 and `git worktree add --track -b <branch> <path> origin/<branch>` itself. The
 branch must match `SYNC_HEAD` in full,

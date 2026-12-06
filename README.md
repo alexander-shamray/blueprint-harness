@@ -122,8 +122,8 @@ rendered root and has backend's config applied over it; the
 `payload-suites` job in `.github/workflows/ci.yml` is the reference, gate
 suites included, and applies the payload to a worktree of the commit. Its
 first steps, locally (Git Bash; `bash`, `grep`, `git` and `jq` on PATH), take
-a scratch clone instead, because the settings deny `git worktree remove`,
-whose `-f` discards work, and a clone needs none to clear away. The clone
+a scratch clone instead, because a clone needs no `git worktree remove`,
+whose `-f` discards work, to clear it away. The clone
 goes under the temp root, which the git argv guard exempts: beside this
 checkout, a literal `../rendered/.harness/config.json` is a copy it refuses
 under the `.harness/**` Edit deny.

@@ -90,12 +90,12 @@ class WorkingRulesTests(unittest.TestCase):
         self.assertIn("--state all --limit", lister)
         self.assertIn("so the list may be cut", lister)
 
-    def test_auto_merge_is_turned_off_by_the_owner_because_the_base_denies_the_raw_merge(self):
+    def test_auto_merge_is_turned_off_by_whoever_answers_since_the_base_denies_no_raw_merge(self):
         rule = _bullet(self.rules, "Auto-merge waits on")
-        self.assertIn("`gh pr merge <n> --disable-auto`", rule)
-        self.assertIn("is the owner's", rule)
+        self.assertIn("whoever answers it runs `gh pr merge <n> --disable-auto` on each", rule)
+        self.assertNotIn("is the owner's", rule)
         deny = json.loads(BASE.read_text(encoding="utf-8"))["permissions"]["deny"]
-        self.assertIn("Bash(gh pr merge:*)", deny)
+        self.assertNotIn("Bash(gh pr merge:*)", deny)
 
     def test_a_check_the_pull_request_touched_none_of_is_an_update_the_conflict_rule_admits(self):
         rule = _bullet(self.rules, "A check red on a pull request that touched none of it")

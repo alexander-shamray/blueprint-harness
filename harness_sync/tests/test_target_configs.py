@@ -44,8 +44,7 @@ FRONTEND_DENIES = (
     "Edit(./node_modules/**)",
     "Bash(git *--no-index*)",
 )
-# Frontend denies these too, and *Decisions* sends them to the base; the config holds them until the base does,
-# and the renderer drops the copy from then on.
+# Frontend denied these too, and the base held them until the rescue hook replaced them, so no config keeps them.
 RAW_FORMS = ("Bash(gh pr merge:*)", "Bash(git worktree remove:*)")
 
 ADMIN = ROOT / "targets" / "blueprint-admin.config.json"
@@ -147,15 +146,18 @@ class FrontendConfigTests(unittest.TestCase):
         cfg = load_config(FRONTEND)
         self.assertEqual(cfg.repo, "alexander-shamray/blueprint-frontend")
         self.assertEqual(len(FRONTEND_DENIES), 26)
-        self.assertEqual(tuple(cfg.settings["deny"]), FRONTEND_DENIES + RAW_FORMS)
+        self.assertEqual(tuple(cfg.settings["deny"]), FRONTEND_DENIES)
         self.assertEqual(cfg.manifests, ("package.json",))
 
         rendered = render_settings(base, cfg)
         deny = rendered["permissions"]["deny"]
         self.assertEqual(len(deny), len(set(deny)))
-        for entry in base["permissions"]["deny"] + list(FRONTEND_DENIES + RAW_FORMS):
+        for entry in base["permissions"]["deny"] + list(FRONTEND_DENIES):
             with self.subTest(deny=entry):
                 self.assertIn(entry, deny)
+        for entry in RAW_FORMS:
+            with self.subTest(gone=entry):
+                self.assertNotIn(entry, deny)
         self.assertEqual(deny[: len(base["permissions"]["deny"])], base["permissions"]["deny"])
         self.assertIn("Bash(bash .claude/scripts/npm-checks.sh:*)", rendered["permissions"]["allow"])
         self.assertEqual(rendered["hooks"], base["hooks"])

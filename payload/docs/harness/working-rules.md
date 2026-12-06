@@ -195,9 +195,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   it, by a revert or by a comment on the flaky tests tracker, also has
   auto-merge turned off on every pull request that has it, since it would
   otherwise land through the issue. Nothing automates that, as nothing
-  automates the revert, and the base settings deny a session `gh pr merge`,
-  so `gh pr merge <n> --disable-auto` is the owner's. `/ship` does not set
-  it (`/ship` step 6).
+  automates the revert, so whoever answers it runs
+  `gh pr merge <n> --disable-auto` on each. `/ship` does not set it
+  (`/ship` step 6).
 
 ## Tests and gates
 
