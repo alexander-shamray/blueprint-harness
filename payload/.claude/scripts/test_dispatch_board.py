@@ -859,7 +859,8 @@ class WriteTests(unittest.TestCase):
         self.assertIn("refused: could not write", err)
         self.assertEqual(FIXTURE, self.read())
         self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir() if p.is_file()))
-        self.assertEqual(["state.json"], sorted(p.name for p in self.run_dir.iterdir()))
+        # The lock file every state.json writer holds stays, empty; no temporary file does.
+        self.assertEqual(["state.json", dr.STATE_LOCK], sorted(p.name for p in self.run_dir.iterdir()))
         self.assertEqual(before, (self.run_dir / "state.json").read_bytes())
 
     def test_a_refused_list_write_undoes_the_moves_state_record(self):
