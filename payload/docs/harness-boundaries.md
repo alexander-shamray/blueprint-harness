@@ -2565,10 +2565,11 @@ The sixth **was** the `--output` deny itself — the inventory's one entry that
 is a *deny* rather than an allow, listed because a deny over a command string
 is defeated by shell quoting. **#30 closed it, and not by improving the rule.**
 `.claude/hooks/guard-git-argv.py` judged the resolved argv, so the quoted
-spelling was refused too, as it is now judged by its path, and it fires on the promptless read-only `git` forms
-no rule is consulted for. The deny stayed as defence in depth until
-2026-12-06, when it went and the hook began judging an `--output` path by
-where it writes (*Git argv guard hook*); the three read grants stay, because
+spelling was refused too, as it is now judged by its path, and it fires on
+the promptless read-only `git` forms no rule is consulted for. The deny
+stayed as defence in depth until 2026-12-06, when it went and the hook began
+judging an `--output` path by where it writes (*Git argv guard hook*); the
+three read grants stay, because
 removing them still buys nothing against a built-in. What survives as
 residual is one line rather than a grant: a flag the shell *computes* —
 `F=--upload-pack=x; git fetch $F` — is not visible to a hook that
