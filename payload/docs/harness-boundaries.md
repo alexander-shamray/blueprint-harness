@@ -1548,7 +1548,10 @@ one `shlex` cannot read.
 the guard judges the same write past them.** A redirection and a writing verb
 (`cp`, `mv`, `rm`, `tee`, `sed -i` and the rest of `WRITING_VERBS`) are held to
 this target's own denies, read from `.claude/settings.json`, so `.github` is
-protected only where a target denies it. A path is anchored at the root of the
+protected only where a target denies it. The examples below name `.claude`, as
+a target that denies it would read them; under the base alone, which has
+denied only the git directory since 2026-12-06, each holds of `.git`.
+A path is anchored at the root of the
 checkout that holds it and folded for case, which leaves `payload/.claude/…`,
 `staging/.claude/…`, `.claude/worktrees/` and `.claude/cache` writable, and a
 link is judged where it lands. A verb that takes a tree whole, `rm`, `mv`,
@@ -2926,11 +2929,11 @@ target's build files lifted, a manifest is an ordinary tracked file: what it
 runs reaches `main` only through a pull request, and the lock's checks in CI
 (`audit`, `lockfile-check`) read it there.
 
-**`manifests` is read past, not refused.** `harness_sync/config.py` and the
-drift gate still accept the key, without validating it, because a target's own
-`.harness/config.json` drops it in that target's pull request after the sync
-that carries this, and a sync refusing it first would be refused in turn. No
-guard reads it.
+**`manifests` is read past, not refused.** blueprint-harness's
+`harness_sync/config.py` and the drift gate still accept the key, without
+validating it, because a target's own `.harness/config.json` drops it in that
+target's pull request after the sync that carries this, and a sync refusing it
+first would be refused in turn. No guard reads it.
 
 ## Edit guard path resolution
 

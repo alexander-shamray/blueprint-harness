@@ -229,10 +229,10 @@ CONTROL_DIRECTORIES = frozenset({
 CONTROL_FILES = frozenset({
     ".credentials.json", "settings.json", "settings.local.json",
 })
-# Below `~/.claude`, what later sessions load as the user's own. The editing
-# tools may save there, where a command's deny judges the path; a shell write
-# meets no such rule. `CLAUDE.md` is the owner's rules, so it is standing and
-# not control: an editing tool outside a writing command may still save it.
+# Below `~/.claude`, what later sessions load as the user's own. The edit
+# guard admits an editing tool's write there, which the transcript shows, and
+# no command denies it since 2026-12-06; a shell write is refused. `CLAUDE.md`
+# is the owner's rules, so it is standing and not control.
 STANDING_DIRECTORIES = frozenset({"output-styles", "projects"})
 STANDING_FILES = frozenset({"claude.md"})
 
