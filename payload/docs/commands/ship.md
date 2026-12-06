@@ -727,10 +727,10 @@ denies never load when it is dispatched (blueprint-backend#1786). `/ship`
 denied `general-purpose` too until 2026-12-06, when the built-in denies left
 every command but the sweeps (`docs/harness-boundaries.md`, *Agent-type and
 push entries*); the step names `check-auditor`, and the profile is what makes
-the pass read-only. What is left is the parent's: it holds the edit the auditor was
-denied, so a finding written to steer one is caught by step 5's verification
-or not at all, as with `branch-reviewer`. The audit command's denies stay on
-it for a person who invokes it alone.
+the pass read-only. What is left is the parent's: it holds the edit the
+auditor was denied, so a finding written to steer one is caught by step
+5's verification or not at all, as with `branch-reviewer`. The audit command's
+denies stay on it for a person who invokes it alone.
 
 **One check holds whatever the class: a fix to a script under
 `.claude/` carries its case.** `docs/harness/working-rules.md`'s

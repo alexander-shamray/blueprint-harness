@@ -122,11 +122,11 @@ decision**: `.remember/`, `.claude/scripts/`, `.claude/commands/`,
 `.codeindexignore` and `/.harness/`, and with them every `Edit` deny a
 target's own config added (admin's and frontend's build files, `tsconfig*`,
 `*.config.*`, `.github/`, `.npmrc`, `AGENTS.md`, `CLAUDE.local.md`,
-`node_modules/`, `obj/`, and admin's rules and output styles under `.claude`). Of the
-100 hand-back scripts written between 2026-11-22 and that day, nearly all
-existed because one of those denies covered a tracked file, and every such file
-reaches `main` only through a pull request with required checks and is undone
-by a revert.
+`node_modules/`, `obj/`, and admin's rules and output styles under
+`.claude`). Of the 100 hand-back scripts written between 2026-11-22 and
+that day, nearly all existed because one of those denies covered a tracked file,
+and every such file reaches `main` only through a pull request with required
+checks and is undone by a revert.
 
 **The argument the denies rested on is accepted as a residual, not answered.**
 The commands grant the helpers under `.claude/scripts/` by name, so a session
@@ -2621,12 +2621,12 @@ default** until someone adds it to every list;
 sweeps deny Claude Code's built-in types as well, `general-purpose`,
 `Explore`, `Plan`, `claude` and `fork` among them, since a writing agent in a
 sweep is one planted line from acting on what it audits; since 2026-12-06 no
-other command denies `general-purpose`, `Explore`, `Plan`, `claude` or `fork`. That is the
-shape this repository already knows rots; it is taken here because the
-alternative on offer is prose. **It rotted once already on the day a third
-agent arrived**: `review-adjudicator` was added for #149 and every command then
-holding a list had to name it, which is the enumeration's cost paid in the
-change that proves it.
+other command denies `general-purpose`, `Explore`, `Plan`, `claude` or
+`fork`. That is the shape this repository already knows rots; it is taken
+here because the alternative on offer is prose. **It rotted once already on the
+day a third agent arrived**: `review-adjudicator` was added for #149 and every
+command then holding a list had to name it, which is the enumeration's cost paid
+in the change that proves it.
 
 **A command that holds `Edit` or `Write` is held off the git directory by the
 settings.** `Edit` and `Write` carry no path scope, so `.git` is denied in the
