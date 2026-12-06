@@ -3444,8 +3444,9 @@ hands a change back unmerged in two cases, a resource only the owner has
 and a decision the issue leaves to the owner, beside any refusal; an edit
 under `.claude/` is no longer one since the Edit-deny lift.
 `/dispatch --berserk` lifts the second for one run and releases rows that wait
-on the owner or reach `.claude/`; it lifts no deny, guard or stop.
-It also changes the executor: it never tears down its workspace, step 6 runs
+on the owner; it lifts no deny, guard or stop, and a row that reaches
+`.claude/` needs no flag (`docs/commands/dispatch.md`, *Ready and free*).
+`--dispatched` also changes the executor: it never tears down its workspace, step 6 runs
 only lines 1 and 8, step 0's finished teardown is skipped, and it never
 writes the task list, not even for an issue it files or closes, which goes
 only in its result's `filed`: `dispatch_run.py` sets `HARNESS_DISPATCHED` in

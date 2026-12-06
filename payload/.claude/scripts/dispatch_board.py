@@ -49,9 +49,6 @@ KNOWN_FILE = re.compile(rf"\.(?:{EXTENSIONS})$", re.IGNORECASE)
 # line, or a line opening a list item, heading or block quote. Its backticks are paired within what lies between them.
 FENCE_LINE = re.compile(r"^[ \t]*(?:`{3,}|~{3,}).*$", re.MULTILINE)
 BLOCK_BREAK = re.compile(r"\n[^\S\n]*\n|\n(?=[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|>))")
-CLAUDE_TREE = re.compile(r"(^|[^\w])\.claude([/\\]|\b)", re.IGNORECASE)
-# What the Task cell and the body name beneath .claude/: a bare `.claude/` in prose names no file to change.
-CLAUDE_PATH = re.compile(r"(^|[^\w])\.claude/[\w.-]", re.IGNORECASE)
 # An issue in Depends on is written #n, after n, waits on n or n's; a bare number is a count, not an issue.
 # Without a # it takes two digits, so a count of 3 is none; after an explicit # one digit names an issue.
 # A #n written straight after a name, `<repo>#n` or `<owner>/<repo>#n`, is another repository's: it is left as text,
@@ -422,10 +419,10 @@ def model_problem(model):
     return None if model in MODELS else f"model {model!r} is not one of {', '.join(MODELS)}"
 
 
-def _blocker(row, open_issues, today, bodies, berserk=False, restored=None):
-    """Why a row cannot launch, or None. `berserk` lifts the human wait and the .claude/ reach and nothing else;
-    `restored`, for a row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back`
-    marked it, so the lift is those marks and nothing a human wrote."""
+def _blocker(row, open_issues, today, berserk=False, restored=None):
+    """Why a row cannot launch, or None. `berserk` lifts the human wait and nothing else; `restored`, for a
+    row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back` marked it, so the lift
+    is those marks and nothing a human wrote."""
     if row.number is None:
         return "owed, not filed"
     cell = row.cells[DEPENDS] if restored is None else restored
@@ -465,20 +462,15 @@ def _blocker(row, open_issues, today, bodies, berserk=False, restored=None):
                 return f"depends on an impossible date {text}"
             if due > today:
                 return f"waits until {text}"
-    # The conflicts cell is a list of paths, so any .claude there is a claim; elsewhere only a path beneath it is.
-    prose = f"{row.cells[TASK]} {bodies.get(row.number, '')}".replace("\\", "/")
-    if not berserk and (CLAUDE_TREE.search(row.cells[CONFLICTS].replace("\\", "/")) or CLAUDE_PATH.search(prose)):
-        return "edits .claude/"
     # Here as well as at `launch`, which runs after the fork and `tasks move`: its refusal leaves an empty worktree.
     return model_problem(row.cells[MODEL])
 
 
-def ready(group, open_issues, today, bodies=None, berserk=False, kept=frozenset(), restored=None):
+def ready(group, open_issues, today, berserk=False, kept=frozenset(), restored=None):
     """Whether every row may launch, and the first that may not. A row in `kept` is one the flag does not lift;
     `restored` maps a resumed row's key to its *Depends on* before `tasks back`."""
     for row in group.rows:
-        why = _blocker(row, open_issues, today, bodies or {}, berserk and row.key not in kept,
-                       (restored or {}).get(row.key))
+        why = _blocker(row, open_issues, today, berserk and row.key not in kept, (restored or {}).get(row.key))
         if why:
             return False, why
     return True, ""
@@ -489,19 +481,18 @@ def strangers(group, owned):
     return [row.key for row in group.rows if row.number is not None and row.number not in owned]
 
 
-def runnable(group, owned, open_issues, today, bodies=None, berserk=False, kept=frozenset(), restored=None):
+def runnable(group, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None):
     """`ready`, behind the gate no flag lifts: on a public repository an issue is a work order only from the owner."""
     held = strangers(group, owned)
     if held:
         return False, f"{NOT_OWNERS}: {', '.join(held)}"
-    return ready(group, open_issues, today, bodies, berserk, kept, restored)
+    return ready(group, open_issues, today, berserk, kept, restored)
 
 
-def released(candidates, ready_map, open_issues, today, bodies, restored=None):
+def released(candidates, ready_map, open_issues, today, restored=None):
     """Each group `ready_map` holds ready that would not be without the flag, with what the flag lifted; a resumed
     row is judged with its resume, since that lift is the owner's own and not the flag's."""
-    plain = ((g.id, ready(g, open_issues, today, bodies, restored=restored))
-             for g in candidates if ready_map[g.id][0])
+    plain = ((g.id, ready(g, open_issues, today, restored=restored)) for g in candidates if ready_map[g.id][0])
     return {gid: why for gid, (ok, why) in plain if not ok}
 
 
@@ -1295,8 +1286,8 @@ def _write(path, text):
 
 def _bodies(tasks, run, fetch, updated=None):
     """Each row's issue text, from the run's copy while the list's `updatedAt` for it is the one the copy was read
-    at, and read again once it moves: an edit made during the night, adding `.claude/` paths or a file another group
-    claims, reaches the next launch decision. A source that gives no `updatedAt` keeps the copy as it was read."""
+    at, and read again once it moves: an edit made during the night, adding a file another group claims, reaches the
+    next launch decision. A source that gives no `updatedAt` keeps the copy as it was read."""
     numbers = sorted({r.number for r in tasks.remaining + tasks.in_progress if r.number is not None})
     cache = Path(run) / "bodies" if run else None
     updated = updated or {}
@@ -1355,8 +1346,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     out, resumed, ready_resumed = [], resumed or {}, []
     for group in groups(tasks):
         claim = group_claim(group, bodies)
-        ok, why = runnable(group, owned, open_issues, today, bodies, berserk, kept, restored)
-        lifted = released([group], {group.id: (ok, why)}, open_issues, today, bodies, restored).get(group.id)
+        ok, why = runnable(group, owned, open_issues, today, berserk, kept, restored)
+        lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         by = next((c.ident or r.key for c, r in held
                    if overlaps(claim, group.id, _own_issues(group), c, c.ident or r.key, set(c.issues))), None)
         readiness = (f"released: {lifted}" if lifted else "resumed" if ok and group.id in resumed

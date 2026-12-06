@@ -1502,8 +1502,8 @@ executor makes it rather than handing it back. What can still refuse one, a
 deny or guard the harness holds, Claude Code's own sensitive-file check or the
 auto-mode classifier (`docs/harness-boundaries.md`, *Settings self-lock and
 permission root*), hands it back as the runbook's denied-edit bullet says,
-with the script that bullet leaves. The dispatcher's board still holds such a
-row on a plain night, which is its own question, not this one.
+with the script that bullet leaves. The dispatcher's board holds no row for
+that reach either (`docs/commands/dispatch.md`, *Ready and free*).
 
 Narrower would merge what the owner had to decide; wider would hand back what
 `/ship` already decides well, a review judgement or a check reconciled. So
