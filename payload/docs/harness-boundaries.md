@@ -1588,8 +1588,12 @@ so each is judged as the whole directory.
 judged, and so is a variable the line assigns a literal path itself: once, in
 a run of assignments alone at the line's top level, starting a list, in no
 pipeline or background job and before any use, with the name spelled nowhere
-else on a line that sources and evaluates nothing, in a word holding no single
-quote or backslash, so `S=/tmp/x; cp -r . $S/` is judged as `/tmp/x/` (#849).
+else, in a word holding no single quote or backslash, so
+`S=/tmp/x; cp -r . $S/` is judged as `/tmp/x/` (#849). A line that may assign
+a name it never
+spells expands none: one that sources, evaluates, runs arithmetic, a command
+word it cannot read or a builtin taking a name as a word, `declare`, `read`
+or `printf -v` among them, and one that names `IFS`.
 A literal `cd` is followed, through a subshell's end as well. A
 `cd` bash may not make, one that can fail before a `;`, one `||`, a branch or a
 loop can skip, one in a pipeline stage or backgrounded, `pushd -n`, or one under

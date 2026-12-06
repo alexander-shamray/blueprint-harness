@@ -4323,6 +4323,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         f"S={place}; S={place}/2; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; read S; py -3.12 x.py && cp -r . $S/",
                         f"PWD={place}; py -3.12 x.py && cp -r . $PWD/", f"S={place}; . ./x.sh && cp -r . $S/",
+                        # A name computed by an expansion, a wrapped `source` or `eval`, and `IFS` splitting the value.
+                        f'S={place}; declare "$n=x"; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; printf -v "$n" x; py -3.12 x.py && cp -r . $S/',
+                        f"S={place}; (( $n = 1 )); py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; $(echo eval) x; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; builtin source x.sh; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; command -p eval x; py -3.12 x.py && cp -r . $S/",
+                        f"IFS=/; S={place}; py -3.12 x.py && cp -r . $S/",
                         "S=$TMP/s; py -3.12 x.py && cp -r . $S/", f"S='{place}/*'; py -3.12 x.py && cp -r . $S/",
                         f"S={place}; py -3.12 x.py && cp -r . '$S'/",
                         'OLD=stage/sub && py -3.12 x.py && mv "$OLD" notes/b'):
