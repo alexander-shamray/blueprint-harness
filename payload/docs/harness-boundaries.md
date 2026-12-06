@@ -1294,6 +1294,7 @@ row is therefore a spelling the deny list does not match.
 | Force push, `+` refspec | `git push origin +feature` | `rescue` | `test_destructive_classes.py` |
 | Remote branch deletion, option first | `git push --delete origin feature` | `rescue` | `test_destructive_classes.py` |
 | Deletion of `main`, option | `git push --delete origin main` | `guard-git-argv` | `test_destructive_classes.py` |
+| Force push onto a tag, which no snapshot keeps | `git push --force origin refs/tags/v1` | `guard-git-argv` | `test_destructive_classes.py` |
 | Remote branch deletion, option last | `git push origin --delete feature` | `rescue` | `test_destructive_classes.py` |
 | Remote branch deletion, `:branch` refspec | `git push origin :feature` | `rescue` | `test_destructive_classes.py` |
 | Deletion of `main`, `:branch` refspec | `git push origin :main` | `guard-git-argv` | `test_destructive_classes.py` |
@@ -1414,7 +1415,9 @@ the base no longer denies what it saves.
   `guard-git-argv.py` refuses a force push or a deletion of it, the base
   keeps every deny that names it, and the ruleset and the managed settings
   refuse it again. A merge past its checks is the ruleset's to refuse, since
-  `ruleset-check` admits no bypass actor. `git push --mirror`, `--all` and
+  `ruleset-check` admits no bypass actor. A forced or deleting push onto
+  anything but a branch, a tag among them, is refused by the guard, since
+  the hook keeps branch tips alone. `git push --mirror`, `--all` and
   `--prune`, and a cluster of short options such as `-fu`, are still
   refused as options the guard does not recognise.
 - **Residuals.** It runs for `Bash` alone: `guard-git-argv.py` refuses every

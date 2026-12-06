@@ -2897,6 +2897,13 @@ def push_offence(segment):
             f"`{destination}` is what a short refspec source then reads on "
             "origin ahead of the branch of that name. Name it something else."
         )
+    if (forced or deleting) and destination.startswith(("refs/", "tags/")) and not destination.startswith(
+            "refs/heads/"):
+        return (
+            f"`{destination}` is not a branch, and a forced or deleting push is "
+            "admitted onto a branch alone, whose last fetched tip the rescue "
+            "hook keeps (docs/harness-boundaries.md, *The rescue hook*)"
+        )
     # One prefix, not a loop: `refs/heads/heads/main` is a branch named
     # `heads/main`, and `heads/refs/heads/main` another, neither of them main.
     for prefix in ("refs/heads/", "heads/"):
