@@ -221,8 +221,9 @@ The earliest wave goes first and table order breaks a tie; a later wave's
 group runs beside an earlier one when it is ready and free, since the wave
 is an order and the dependency is the rule (spec §6.1). A group the
 owner's script resumed (*Resume*) goes before every other, whatever its
-wave: its work is all but done, and its worktree holds an uncommitted edit
-that only its own executor can carry to a merge.
+wave: its work is all but done, and its worktree holds that work, with the
+script's uncommitted edit where it made one there, which only its own
+executor can carry to a merge.
 
 ## The berserk token
 
