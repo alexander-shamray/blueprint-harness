@@ -551,8 +551,8 @@ SENT_FROM = ("worktree", "branch", "issues")
 HANDOFF_SCRIPT = re.compile(rf"{HANDOFF}/[A-Za-z0-9][A-Za-z0-9.-]*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 RECEIPT_HEAD = re.compile(r"head ([0-9a-f]{40})")
-# A receipt file name a script spells out; one built from the script's own name spells none.
-RECEIPT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
+# A receipt file name a script spells out, whole: not the tail of `$0.receipt` or of another name.
+RECEIPT_NAME = re.compile(r"(?<![$\w{}.-])[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
 APPLIED = "applied"
 
 
@@ -611,8 +611,8 @@ def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
 def write_resume_record(tree, group, script, issues, paths):
     """`handoff`: the executor's resume.json, its branch, head and receipt read or derived here, never typed.
 
-    A record `_resume_fields` refuses, a script that is not there or spells out another receipt, and a tree not
-    clean outside HANDOFF are refused while the executor can still mend them, not at `tasks back` after it exits.
+    A record `_resume_fields` refuses, a script that is not there or does not spell out its own receipt alone, and
+    a tree not clean outside HANDOFF are refused while the executor can still mend them, not after it exits.
     """
     script = script.replace("\\", "/")
     if "/" not in script:
@@ -624,11 +624,14 @@ def write_resume_record(tree, group, script, issues, paths):
     target = Path(tree) / script
     if target.is_symlink() or not target.is_file():
         raise Refusal(f"{script} is not a file in this worktree: write the script first")
-    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good.
+    # The dispatcher waits on this receipt, so a script that writes another name holds the group for good; one
+    # derived in code, as with_suffix would, cannot be read, so the name is spelled out.
     receipt = Path(data["receipt"]).name
-    others = sorted(set(RECEIPT_NAME.findall(target.read_text(encoding="utf-8", errors="replace"))) - {receipt})
-    if others:
-        raise Refusal(f"{script} names {', '.join(others)}, not its receipt {receipt}")
+    named = set(RECEIPT_NAME.findall(target.read_text(encoding="utf-8", errors="replace")))
+    if named - {receipt}:
+        raise Refusal(f"{script} names {', '.join(sorted(named - {receipt}))}, not its receipt {receipt}")
+    if receipt not in named:
+        raise Refusal(f"{script} does not spell out its receipt's name, {receipt}")
     changed = _changed_paths(tree)
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
