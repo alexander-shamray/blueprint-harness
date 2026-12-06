@@ -2367,7 +2367,9 @@ ends of a move are judged as the CI gate judges them. It prints one `class`
 line whose value is letters it validated, then one line per changed path,
 where the path is the diff's own and the word is the script's:
 `outside-class` when the class's tree set does not admit it, whatever the
-touch set says, since no row may declare what its class does not admit;
+touch set says, since no row may declare what its class does not admit, and
+for a path the target's policy keeps for the owner or its ignore rules
+match, which no row can admit either (the policy is below);
 otherwise `outside` when the touch set does not, and `inside` when both
 do. The tree set is read from this checkout's
 `.github/locality-gate/classes.yml`, where the CI gate reads the map out of
