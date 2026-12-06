@@ -767,6 +767,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("an end tag in an attribute", "x <details><a title=\"</details>\">z</a>\n\n" + table),
             ("an end tag in a comment", "x <details><!-- </details> -->\n\n" + table),
             ("a nested element's end tag", "x <details><details></details>\n\n" + table),
+            # A code span, an escape or a link destination before the end tag may make it text.
+            ("an end tag in a code span", "text <details> `</details>`\n\n" + table),
+            ("an end tag after an escape", "text <details> \\</details>\n\n" + table),
+            ("an end tag in a link destination", "text <details> [a](</details>)\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
