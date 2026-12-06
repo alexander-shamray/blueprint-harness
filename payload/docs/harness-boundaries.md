@@ -2296,7 +2296,9 @@ mid-line counts as a start from the next line on when its `>` is not on the
 line outside quotes, since a quoted attribute value may run past it, or when
 it is an element GitHub folds, drops or hides the content of, or carries a
 `hidden` or `style` attribute, with no `</name>` of its own after it on the
-line, since it may stay open past the paragraph; an element that shows what
+line, and none with a backtick, backslash or `](` between the two, which a
+code span, an escape or a link destination may make text, since it may
+stay open past the paragraph; an element that shows what
 it holds, `<b>` or `IOptions<T>`, does not (#825). Either counts inside a
 fence opened after a list item, block quote or HTML block too, which GitHub
 may have ended already (#817). A row after a line holding a link reference
