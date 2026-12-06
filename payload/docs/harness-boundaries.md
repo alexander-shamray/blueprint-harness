@@ -3446,9 +3446,9 @@ under `.claude/` is no longer one since the Edit-deny lift.
 `/dispatch --berserk` lifts the second for one run and releases rows that wait
 on the owner; it lifts no deny, guard or stop, and a row that reaches
 `.claude/` needs no flag (`docs/commands/dispatch.md`, *Ready and free*).
-`--dispatched` also changes the executor: it never tears down its workspace, step 6 runs
-only lines 1 and 8, step 0's finished teardown is skipped, and it never
-writes the task list, not even for an issue it files or closes, which goes
+`--dispatched` also changes the executor: it never tears down its workspace,
+step 6 runs only lines 1 and 8, step 0's finished teardown is skipped, and it
+never writes the task list, not even for an issue it files or closes, which goes
 only in its result's `filed`: `dispatch_run.py` sets `HARNESS_DISPATCHED` in
 its environment, under which every `tasks` write refuses, `--run` too, and the
 filing helper places no row. The dispatcher grants no agent type and
