@@ -737,8 +737,8 @@ the script, written by `dispatch_board.py handoff`, which derives the
 receipt's name from the script's (`docs/commands/ship.md`, *Dispatched: the
 one token /dispatch passes*), but nothing the executor writes lifts a
 hold by itself: an executor can write a record, a receipt reading
-`applied` and an edit of its own, so trusting them would let a session release its own hand-back
-and relaunch itself every wake. The record that counts is the
+`applied` and an edit of its own, so trusting them would let a session
+release its own hand-back and relaunch itself every wake. The record that counts is the
 dispatcher's. `tasks back`, the list's one writer, run after the executor
 exited, reads `resume.json` and keeps it in
 `artifacts/dispatch/handbacks.json` in the main checkout, printing
