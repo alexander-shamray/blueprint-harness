@@ -3147,7 +3147,8 @@ def held_elsewhere(directory, hold=0.6):
 
 def try_lock_elsewhere(directory, seconds):
     out = subprocess.run([sys.executable, "-P", "-c", TRIER, str(Path(dr.__file__).resolve().parent),
-                          str(directory), str(seconds)], capture_output=True, text=True, timeout=60)
+                          str(directory), str(seconds)], capture_output=True, text=True, encoding="utf-8",
+                         timeout=60)
     return out.stdout.strip()
 
 
