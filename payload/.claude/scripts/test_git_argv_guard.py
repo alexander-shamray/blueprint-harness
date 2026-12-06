@@ -4494,7 +4494,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
 
     def test_a_tree_is_protected_only_where_a_target_denies_it(self):
         # Asked of a copy denying nothing: the rendering target's own denies
-        # may name either, as frontend's config names `package.json`.
+        # may name either, and the base names neither.
         self.admitted("ls > .github/workflows/ci.yml", "ls > package.json",
                       hook=self.hook_denying())
         hook = self.hook_denying(".github/**", "./.github/**", "package.json")
