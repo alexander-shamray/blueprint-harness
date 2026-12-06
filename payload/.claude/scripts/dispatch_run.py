@@ -553,7 +553,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 RECEIPT_HEAD = re.compile(r"head ([0-9a-f]{40})")
 # A receipt file name a script spells out, whole: not the tail of `$0.receipt` or of another name.
 RECEIPT_NAME = re.compile(r"(?<![$\w{}.-])[A-Za-z0-9][A-Za-z0-9._-]*\.receipt\b")
-# A `.receipt` that ends no spelled name builds one in code: `with_suffix(".receipt")`, `f"{x}.receipt"`.
+# A `.receipt` ending no spelled name, read as one built in code, as `with_suffix(".receipt")` builds; prose too.
 RECEIPT_TAIL = re.compile(r"\.receipt\b")
 # A shell script's own path with `.receipt`, the spelled name however the owner runs it; elsewhere a literal `$0`.
 OWN_PATH_RECEIPT = re.compile(r"\$(?:0|\{0\})\.receipt\b")
@@ -629,7 +629,7 @@ def write_resume_record(tree, group, script, issues, paths):
     if target.is_symlink() or not target.is_file():
         raise Refusal(f"{script} is not a file in this worktree: write the script first")
     # The dispatcher waits on this receipt, so a script that writes another name holds the group for good. Only a
-    # spelled-out name can be read, so a `.receipt` ending none, a name built in code, is refused even beside one.
+    # spelled-out name can be read, so a `.receipt` ending none is refused even beside one, in code or in prose.
     receipt = Path(data["receipt"]).name
     text = target.read_text(encoding="utf-8", errors="replace")
     spelled = list(RECEIPT_NAME.finditer(text))
@@ -643,8 +643,8 @@ def write_resume_record(tree, group, script, issues, paths):
     built = next((m for m in RECEIPT_TAIL.finditer(text) if m.end() not in ends), None)
     if built:
         line = text.count("\n", 0, built.start()) + 1
-        raise Refusal(f"{script} builds a receipt name in code, line {line}: "
-                      f"{one_line(text.split(chr(10))[line - 1].strip(), 80)!r}; spell out {receipt} instead")
+        raise Refusal(f"{script}'s line {line} has a .receipt ending no spelled name: "
+                      f"{one_line(text.split(chr(10))[line - 1].strip(), 80)!r}; spell out {receipt}, not one in code")
     changed = _changed_paths(tree)
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
