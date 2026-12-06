@@ -233,19 +233,54 @@ class TheGitArgvGuard(unittest.TestCase):
     # ---- the push grammar ---------------------------------------------------
 
     def test_every_push_bypass_the_issue_enumerated_is_refused(self):
-        # Six spellings that each match an allow and no deny. They are refused
-        # on three parsed properties rather than on six literals, which is what
-        # stops the seventh spelling working.
+        # Spellings that each match an allow and no deny. They are refused on
+        # parsed properties rather than on literals, which is what stops the
+        # next spelling working.
         for command in (
             "git push origin +HEAD:main",
             "git push origin +feature:main",
             "git push origin HEAD:refs/heads/main",
-            "git push origin :some-branch",
-            "git push origin --delete some-branch",
-            "git push origin feature --force",
+            "git push origin :main",
+            "git push origin --delete main",
+            "git push origin main --force",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
+
+    def test_a_forced_or_deleting_push_of_main_says_which(self):
+        for command, reason in (
+            ("git push origin +HEAD:main", "a force push to `main`"),
+            ("git push --force origin HEAD:refs/heads/main", "a force push to `main`"),
+            ("git push --force-with-lease=main:abc origin main", "a force push to `main`"),
+            ("git push origin :main", "deleting `main`"),
+            ("git push --delete origin refs/heads/main", "deleting `main`"),
+            ("git push origin -d main", "deleting `main`"),
+        ):
+            with self.subTest(command=command):
+                self.assertIn(reason, self.assertRefused(command))
+
+    def test_a_forced_or_deleting_push_of_another_branch_is_the_rescue_hooks(self):
+        # The rescue hook keeps the remote-tracking tip each of these replaces,
+        # so the guard refuses none of them (docs/harness-boundaries.md, *The
+        # rescue hook*).
+        for command in (
+            "git push origin +feature",
+            "git push origin +HEAD:feature",
+            "git push origin :some-branch",
+            "git push origin --delete some-branch",
+            "git push --delete origin some-branch",
+            "git push origin -d some-branch",
+            "git push origin feature --force",
+            "git push -f origin feature",
+            "git push --force-with-lease origin feature",
+            "git push --force-with-lease=feature:abc123 origin feature",
+            "git push --force-with-lease=main:abc123 origin feature",
+            "git push --force-with-lease --force-if-includes origin feature",
+        ):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        # A deletion names one branch, never a refspec.
+        self.assertIn("not a refspec", self.assertRefused("git push --delete origin a:b"))
 
     def test_a_spelling_the_issue_did_not_list_is_refused_too(self):
         # The point of parsing: none of these appears in the settings deny
@@ -253,9 +288,9 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (
             "git push origin main",
             "git push origin +refs/heads/x:refs/heads/main",
-            "git push origin feature --force-with-lease",
-            "git push origin feature --force-if-includes",
-            "git push origin -d some-branch",
+            "git push origin main --force-with-lease",
+            "git push origin main --force-if-includes",
+            "git push origin -d main",
             "git push origin topic:main",
             # Git resolves a destination that is not fully qualified against
             # `refs/%s`, so `heads/main` is `refs/heads/main`.
@@ -365,7 +400,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git log --oneline&&git push origin +HEAD:main",
             "git status;git push origin +HEAD:main",
             "git status;git push origin --mirror",
-            "true||git push origin :branch",
+            "true||git push origin :main",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -384,13 +419,12 @@ class TheGitArgvGuard(unittest.TestCase):
         # `--prune`, which need no refspec for the refspec loop to
         # inspect.
         for command in (
-            "git push origin feature --force-with-lease=feature",
-            "git push origin feature --force-with-lease=main:abc123",
+            "git push origin main --force-with-lease=main",
             "git push origin --for",
             "git push origin --all",
             "git push origin --mirror",
             "git push origin --prune",
-            "git push origin -d some-branch",
+            "git push origin -d main",
         ):
             with self.subTest(command=command):
                 self.assertRefused(command)
@@ -492,7 +526,7 @@ class TheGitArgvGuard(unittest.TestCase):
             "git -C /tmp/x push origin +HEAD:main",
             "git -C /tmp/x push origin main",
             "git -c user.name=x push origin :branch",
-            "git --git-dir /x push origin feature --force",
+            "git --git-dir /x push origin main --force",
             "git --work-tree /x push origin HEAD:refs/heads/main",
         ):
             with self.subTest(command=command):
