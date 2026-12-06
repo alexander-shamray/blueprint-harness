@@ -1360,6 +1360,15 @@ for good is uncommitted work and unpushed commits in a local checkout.
 guard launcher runs beside `guard-git-argv.py`, makes that recoverable, and
 the base no longer denies what it saves.
 
+**Nor does a target's config.** The fifteen `Bash` denies the base dropped
+are `RETIRED_DENIES` in `.harness/render.py`, and a config that still lists
+one renders without it: blueprint-frontend's kept the raw merge and
+worktree-remove denies, its suite on `main` asked for them, the synced one
+for their absence, and the drift gate refuses a config edit the settings do
+not follow, so neither side could land first (#861). `render_settings` adds
+and never removes, but for this; the target drops the dead rows from its own
+config when it chooses, and `test_render.py` holds the list off the base.
+
 - **What it reads.** `git reset --hard`; `git clean` but a dry run;
   `git checkout -- <path>` and `git checkout .`; `git restore` of the
   working tree; `git stash drop` and `git stash clear`;

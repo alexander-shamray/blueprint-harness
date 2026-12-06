@@ -51,6 +51,20 @@ class RenderTests(unittest.TestCase):
         out = render_settings(base(), cfg(deny=["Edit(package.json)"]))
         self.assertEqual(out["permissions"]["deny"], ["Bash(git push --force:*)", "Edit(package.json)"])
 
+    def test_a_retired_deny_a_config_still_carries_renders_as_nothing(self) -> None:
+        # blueprint-frontend's config kept the raw merge and worktree-remove denies after the base dropped them, so
+        # its rendered settings denied what the boundaries document admits and the synced suite refused it.
+        b = {"permissions": {"deny": ["Edit(.git/**)"]}}
+        out = render_settings(b, cfg(deny=["Edit(package.json)", "Bash(gh pr merge:*)", " Bash(git worktree remove:*)"]))
+        self.assertEqual(["Edit(.git/**)", "Edit(package.json)"], out["permissions"]["deny"])
+
+    def test_no_retired_deny_is_in_the_base(self) -> None:
+        # A retired deny is one the base dropped; the base holding one again would have it denied and dropped at once.
+        from harness_sync.render import RETIRED_DENIES
+        deny = json.loads(BASE.read_text(encoding="utf-8"))["permissions"]["deny"]
+        self.assertEqual(set(), RETIRED_DENIES & {entry.strip() for entry in deny})
+        self.assertEqual(15, len(RETIRED_DENIES))
+
     def test_allow_entry_matching_base_deny_refused(self) -> None:
         with self.assertRaises(RenderError) as ctx:
             render_settings(base(), cfg(allow=["Bash(git push --force:*)"]))
