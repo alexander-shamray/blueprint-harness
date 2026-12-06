@@ -48,8 +48,8 @@ script directly.
 
 **The term goes in single quotes.** Inside double quotes bash still runs a
 `$(…)`, a backtick or a `$VAR` the term carries, and a term copied out of a
-log, an error or a branch's file can carry one; the guard refuses the first
-two and not the third. Write a single quote inside the term as `'\''`.
+log, an error or a branch's file can carry one. Write a single quote inside
+the term as `'\''`.
 
 **`search` takes `--limit 3`**, and no other subcommand takes it at all. The
 default is ten and no configuration file changes it — `cli.py` and the MCP
