@@ -624,6 +624,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         )]
         bodies += [(f"row {row!r}", "- note\n\n  ```\n" + row + "\n```\n" + table)
                    for row in (" | Class | D |", "Class | D |", "\t|Touch set| docs/x.md |")]
+        bodies += [(f"html block {lead!r}", lead + "\n\n```\n" + example + "```\n" + table)
+                   for lead in ("<details>", "</div>", "<?xml version=\"1.0\"?>", "<!DOCTYPE html>")]
         for name, body in bodies:
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -635,6 +637,13 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("container after the table", table + "\n- item\n\n```\ncode\n```\n"),
             ("not a list item", "-note\n\n```\n" + example + "```\n" + table),
             ("indented four", "    - note\n\n```\n" + example + "```\n" + table),
+            # A line opening with `<` is a container only where it starts an HTML block, as `starts_html` reads one:
+            # an autolink, a lone angle bracket or a comment closed on its line starts none.
+            ("an autolink", "<https://example.com>\n\n```\n" + example + "```\n" + table),
+            ("an email autolink", "   <a@b.c> wrote this\n\n```\n" + example + "```\n" + table),
+            ("a lone angle bracket", "< 3 items\n\n```\n" + example + "```\n" + table),
+            ("a less-than", "<3 and x < y\n\n```\n" + example + "```\n" + table),
+            ("a comment closed on its line", "<!-- note -->\n\n```\n" + example + "```\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))

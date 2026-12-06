@@ -47,8 +47,9 @@ class_at='^\| *Class *\|' touch_at='^\| *Touch set *\|'
 # The run is greedy, so a backtick left in the rest is one in the info string. An unclosed fence runs to the end.
 fence="" fence_open='^ {0,3}(`{3,}|~{3,})(.*)$' fence_close='^ {0,3}(`{3,}|~{3,})[[:blank:]]*$'
 # After a list item, block quote or HTML block start, GitHub can end a fence sooner than a line reader does, so a
-# row in any spelling it could render, indented or without its pipe, is refused there rather than skipped.
-container='^ {0,3}([-+*]|[0123456789]{1,9}[.)])([[:blank:]]|$)|^ {0,3}[<>]'
+# row in any spelling it could render, indented or without its pipe, is refused there rather than skipped. A line
+# opening with `<` is one only where `starts_html` below reads a start, so an autolink or a lone `<` is none.
+container='^ {0,3}([-+*]|[0123456789]{1,9}[.)])([[:blank:]]|$)|^ {0,3}>'
 after_container=0 contained=0
 # The letters are spelled out, not ranged, so no locale reads a range as taking the other case.
 upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ lower=abcdefghijklmnopqrstuvwxyz
@@ -289,7 +290,7 @@ while IFS= read -r line; do
       [ "${#BASH_REMATCH[1]}" -ge "${#fence}" ]; then fence=""; fi
     continue
   fi
-  if [[ "$line" =~ $container ]]; then after_container=1; fi
+  if [[ "$line" =~ $container ]] || starts_html "$line"; then after_container=1; fi
   if [[ "$line" =~ $fence_open ]]; then
     case "${BASH_REMATCH[1]:0:1}${BASH_REMATCH[2]}" in
       '`'*'`'*) ;;
