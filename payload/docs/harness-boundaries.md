@@ -2320,10 +2320,15 @@ look-alike letters, has no leading pipe or has a tab beside its label,
 which GitHub may still show as the table`, on either side of the rows read,
 since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
 A. These refusals mirror the strictest target gate, blueprint-backend's,
-with two differences, each a body that gate refuses and this helper passes:
-an autolink opening a line, which blueprint-admin's gate reads as no start,
-and a decoy label spelled only by character references or by non-ASCII
-letters, invisible or look-alike, since the label is read here as ASCII.
+with three differences, each a body that gate refuses and this helper
+passes: a row after a fence opened in a list item or block quote that holds
+a line less indented than its opener, since this helper has no indentation
+check; a decoy label spelled only by character references or by non-ASCII
+letters, invisible or look-alike, since the label is read here as ASCII;
+and a mid-line tag or `]:` mark inside a code span, which that gate reads
+as it reads one outside (#833). Both blueprint-backend's and
+blueprint-admin's gates read an autolink opening a line as no start, as
+this helper does (#828).
 A target whose gate predates a refusal passes a body this helper refuses
 until the gate is ported. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
