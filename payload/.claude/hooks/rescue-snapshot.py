@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Save what a destructive git command is about to lose, then let it run: PreToolUse on `Bash`.
 
-It writes `refs/rescue/<stamp>-<class>` for the work at stake, names it on stderr and exits 0 with no decision,
-refusing only when that ref cannot be written; it reads argv as `git_argv_guard.py` does. Why:
-`docs/harness-boundaries.md`, *The rescue hook*."""
+It writes `refs/rescue/<stamp>-<class>`, names it on stderr and exits 0 with no decision, refusing only when that
+ref cannot be written; argv is read as `git_argv_guard.py` reads it (`docs/harness-boundaries.md`, *The rescue hook*).
+"""
 
 import datetime
 import importlib.util
@@ -247,7 +247,9 @@ def read_jobs(guard, command, starts, depth=0):
 def git(place, extra, *arguments, env=None, stdin=None, check=True):
     """`git -C <place> <extra> <arguments>`'s stdout stripped, or `None` where it fails and `check` is off."""
     # Bytes in: a text pipe on Windows writes each newline as CRLF, which `update-ref --stdin` reads into the oid.
-    done = subprocess.run(["git", "-C", place, *extra, *arguments], capture_output=True, timeout=GIT_TIMEOUT,
+    # No fsmonitor: a configured one is a program `git add` would start before the permission prompt.
+    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
+                          capture_output=True, timeout=GIT_TIMEOUT,
                           input=stdin.encode("utf-8") if stdin is not None else None,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     if done.returncode != 0:
@@ -285,8 +287,19 @@ def tree_commit(place, extra, klass, command):
     return git(top, extra, "commit-tree", tree, *parents, "-m", message, env=IDENTITY)
 
 
-def targets(kind, what, place, extra, command, klass):
-    """The `(place, extra, oid, what)` each job leaves to keep."""
+def common_dir(place, extra):
+    """The repository `place` belongs to, as its common git directory folded for comparison, or `None`."""
+    common = git(place, extra, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)
+    return os.path.normcase(os.path.realpath(common)) if common else None
+
+
+def targets(kind, what, place, extra, command, klass, project):
+    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone.
+
+    Another repository's config and attributes can name programs `git add` runs, and this runs before the prompt."""
+    where = what if kind == "tree" else place
+    if not os.path.isdir(where) or project is None or common_dir(where, extra) != project:
+        return []
     if kind == "tree":
         oid = tree_commit(what, extra, klass, command)
         return [(what, extra, oid, f"the working tree of {what}")] if oid else []
@@ -298,9 +311,12 @@ def targets(kind, what, place, extra, command, klass):
     if kind == "current":
         branch = git(place, extra, "symbolic-ref", "--short", "-q", "HEAD", check=False)
         if not branch:
-            return []
+            raise SnapshotError("a push of `HEAD` from a detached checkout names no branch whose tip could be saved")
         what = f"refs/remotes/{what}/{branch}"
     oid = git(place, extra, "rev-parse", "--verify", "-q", f"{what}^{{commit}}", check=False)
+    # A push replaces the server's tip, which only a fetched remote-tracking ref holds here: none, nothing saved.
+    if not oid and klass.startswith("push-"):
+        raise SnapshotError(f"there is no `{what}` to save the tip this push replaces; fetch it first")
     return [(place, extra, oid, what)] if oid else []
 
 
@@ -312,12 +328,12 @@ def prune(place, extra):
         git(place, extra, "update-ref", "--stdin", stdin="".join(f"delete {name}\n" for name in old))
 
 
-def save(jobs, command):
+def save(jobs, command, project):
     """Write a rescue ref for each job's work at stake; the lines naming them."""
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     lines, used, repositories = [], set(), {}
     for kind, klass, what, place, extra in jobs:
-        for where, options, oid, label in targets(kind, what, place, extra, command, klass):
+        for where, options, oid, label in targets(kind, what, place, extra, command, klass, project):
             common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
             name, count = f"{PREFIX}{stamp}-{klass}", 1
             while (common, name) in used:
@@ -362,7 +378,8 @@ def main():
     if not jobs:
         return 0
     try:
-        lines = save(jobs, command)
+        project = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, ())
+        lines = save(jobs, command, project)
     except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
         return refuse(f"this command would lose work the rescue hook could not save first, so it is refused: "
                       f"{failure}. Commit or copy the work, or free the repository, then run it again "

@@ -60,12 +60,13 @@ class Fixture(unittest.TestCase):
         (root / "untracked.txt").write_text("new\n", encoding="utf-8")
         (root / "ignored.log").write_text("ignored\n", encoding="utf-8")
 
-    def fire(self, command, cwd=None, tool="Bash"):
+    def fire(self, command, cwd=None, tool="Bash", project=None):
         """`(stdout, stderr)` of the hook on `command`, after asserting it exited 0."""
         event = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd or self.root),
                  "tool_input": {"command": command}}
         done = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                              encoding="utf-8", timeout=TIMEOUT)
+                              encoding="utf-8", timeout=TIMEOUT,
+                              env={**os.environ, "CLAUDE_PROJECT_DIR": str(project or self.root)})
         self.assertEqual(0, done.returncode, done.stderr)
         return done.stdout, done.stderr
 
@@ -167,6 +168,33 @@ class TheWorkingTreeClasses(Fixture):
         stdout, _ = self.fire("git reset --hard", cwd=outside)
         self.assertEqual("", stdout)
 
+    def test_a_repository_outside_the_project_is_never_run_in(self):
+        # Its config can name a program `git add` starts, here an fsmonitor, and the hook runs before the prompt.
+        other = self.root.parent / "other"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "main")
+        marker = self.root.parent / "fsmonitor-ran"
+        monitor = other / "monitor.sh"
+        monitor.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\n", encoding="utf-8")
+        monitor.chmod(0o755)
+        git(other, "config", "core.fsmonitor", monitor.as_posix())
+        (other / "untracked.txt").write_text("theirs\n", encoding="utf-8")
+        self.dirty()
+        stdout, _ = self.fire(f"git -C {other.as_posix()} reset --hard && git reset --hard")
+        self.assertEqual("", stdout)
+        self.assertFalse(marker.exists(), "the hook ran a program another repository's config names")
+        self.assertEqual({}, self.rescues(other))
+        self.only_rescue("reset-hard")
+
+    def test_the_project_is_the_session_directory_when_none_is_named(self):
+        self.dirty()
+        event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "git reset --hard"}}
+        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"}
+        done = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", timeout=TIMEOUT, env=env)
+        self.assertEqual(("", 0), (done.stdout, done.returncode), done.stderr)
+        self.only_rescue("reset-hard")
+
     def test_a_powershell_call_is_not_read(self):
         self.dirty()
         stdout, _ = self.fire("git reset --hard", tool="PowerShell")
@@ -246,10 +274,16 @@ class TheRefClasses(Fixture):
                 name, oid = self.only_rescue(klass)
                 self.assertEqual(self.base, oid)
                 git(self.root, "update-ref", "-d", name)
-        # A plain push replaces nothing it could not fast-forward, and a branch with no tracking ref has no tip here.
-        for command in ("git push origin feature", "git push --force origin unknown"):
+        # A plain push replaces nothing it could not fast-forward.
+        self.fire("git push origin feature")
+        self.assertEqual({}, self.rescues())
+        # A branch with no remote-tracking ref has no tip here to save, so the push is refused until it is fetched.
+        for command in ("git push --force origin unknown", "git push origin :unknown"):
             with self.subTest(command=command):
-                self.fire(command)
+                stdout, _ = self.fire(command)
+                reason = json.loads(stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("refs/remotes/origin/unknown", reason)
+                self.assertIn("fetch it first", reason)
                 self.assertEqual({}, self.rescues())
 
     def test_a_stash_drop_saves_the_entry_and_a_clear_saves_every_entry(self):
