@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shlex
 import tempfile
 import threading
 import time
@@ -1928,6 +1929,41 @@ class EventTests(unittest.TestCase):
         before = self.read()
         code, out = self.cli("reconcile")
         self.assertEqual((0, before), (code, self.read()))
+
+    def test_reconcile_names_a_runs_stale_row_with_the_call_that_ends_it(self):
+        # A /deps night stopped between its verified merge and `tasks done`, and its row held three groups unnamed.
+        self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
+                                   "| D2 | #1500 | Repair | `fix/d2`, `.claude/worktrees/d2` | dispatched 2026-11-01 |\n"
+                                   "| D3 | #1501 | Open | `fix/d3`, `.claude/worktrees/d3` | dispatched 2026-11-01 |"))
+        self.issues = every_fixture_issue(n1500=issue(1500, state="CLOSED"), n1501=issue(1501))
+        self.merged = {"fix/d3"}
+        runs = self.dir / "artifacts" / "dispatch"
+        older, pid = "20261030-220000", runs / RUN / "D2.pid"
+        listed = shlex.quote(self.path.as_posix())
+        kept = "kept #1500 in In progress: the issue is closed; "
+        done = f"tasks done --tasks {listed} --run {RUN} D2"
+
+        def said(status, keys=("#1500",)):
+            dr.save_state(runs / older, {"run": older, "groups": {
+                "D2": {"keys": ["#1500"], "status": "returned"}, "D3": {"keys": ["#1501"], "status": "verified"}}})
+            dr.save_state(runs / RUN, {"run": RUN, "kind": "deps", "groups": {
+                "D2": {"keys": list(keys), **({"status": status} if status else {})}}})
+            before = section(self.read(), "In progress")
+            with mock.patch.object(db, "main_checkout", lambda _root: self.dir):
+                code, out = self.cli("reconcile")
+            self.assertEqual((0, before), (code, section(self.read(), "In progress")), out)
+            self.assertNotIn("#1501", out, "an open issue's row is its run's, whatever its branch did")
+            return out
+        self.assertIn(f"{kept}from the main checkout, {done} ends it", said("verified"))
+        self.assertIn(f"{kept}from the main checkout, verify {RUN} D2 and then {done} end it", said("merged-claimed"))
+        self.assertIn(f"{kept}from the main checkout, tasks back --tasks {listed} --run {RUN} D2 ends it, and the next "
+                      "reconcile deletes the row it returns", said("handed-back"))
+        for status in (None, "running"):
+            self.assertIn(f"{kept}run {RUN} holds D2 as {status or 'moved, never launched'}; from the main checkout, "
+                          f"resume {RUN} names what it needs", said(status))
+        self.assertIn(f"{kept}no run under artifacts/dispatch that can be read holds D2", said("verified", ["#9"]))
+        pid.write_text(str(os.getpid()), encoding="utf-8")
+        self.assertNotIn("#1500", said("running"), "a live executor's row is not stale")
 
     def test_a_rewrite_regroups_but_never_adds_drops_moves_or_touches_in_progress(self):
         regrouped = FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |")
