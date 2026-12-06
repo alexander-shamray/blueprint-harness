@@ -328,6 +328,15 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
                     self.assertFalse(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
 
 
+    def test_each_sweep_refuses_a_push(self):
+        # A sweep's read-only promise is its product, so it keeps the push denies every other command dropped on
+        # 2026-12-06 (*Agent-type and push entries*).
+        for name in self.SWEEPS:
+            for command in ("git push origin fix/a-branch", "git push -u origin fix/a-branch",
+                            "bash .claude/scripts/git-push-force.sh"):
+                with self.subTest(command=name, push=command):
+                    self.assertTrue(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
+
     def test_each_sweep_refuses_the_harness_filing_helper(self):
         # /ship alone files in the harness, and a sweep reads a tree it cannot trust; the settings do not allow
         # the helper, and this deny holds the line if one ever did (as the force-push helpers' deny does).

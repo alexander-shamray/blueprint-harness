@@ -426,10 +426,11 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
 
     def test_a_denied_tree_spelled_as_itself_is_admitted_here(self):
         # The control that keeps this hook from becoming a second deny list.
-        # `.claude/scripts/**` is denied on the spelling elsewhere, which is
-        # correct when the spelling is true of the file; a copy here would go
-        # stale, and a change that lifts the deny would be refused by the
-        # guard instead.
+        # `.git/**` is denied on the spelling elsewhere, which is correct when
+        # the spelling is true of the file; a copy here would go stale, as the
+        # `.claude/scripts/**` deny lifted on 2026-12-06 shows, and the guard
+        # would refuse what the list no longer does.
+        self.assertAdmitted(os.path.join(self.root, ".git", "config"))
         self.assertAdmitted(
             os.path.join(self.root, ".claude", "scripts", "helper.sh"))
 
@@ -439,12 +440,12 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
 
     def test_a_dotdot_into_a_denied_tree_is_the_deny_lists_subject_not_this_one(self):
         # The harness normalises a path before matching it against the deny
-        # list, so `docs/../.claude/...` is denied there, and no link is
+        # list, so `docs/../.git/...` is denied there, and no link is
         # traversed here. Refusing every `..` would buy nothing against the
         # deny list and would refuse innocent traffic; if the harness stops
         # normalising, this case is the one to invert.
         self.assertAdmitted(os.path.join(
-            self.root, "docs", "..", ".claude", "scripts", "helper.sh"))
+            self.root, "docs", "..", ".git", "config"))
 
     def test_a_relative_path_is_resolved_against_the_events_cwd(self):
         # The harness sends absolute paths today. This is what the hook does if
