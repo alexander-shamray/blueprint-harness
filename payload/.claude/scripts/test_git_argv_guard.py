@@ -4307,6 +4307,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted(f"S={place}; rm -rf $S && mkdir -p $S && cp -r . $S/ && cd $S && py -3.12 t.py",
                       f'S="{place}" && git clone r stage && cp -r stage "$S/"',
                       f"S={place}\nM={place}/m; py -3.12 x.py && cp stage/* ${{S}}/ && mv stage/sub $M",
+                      f"S={place}; [ -d $S ] || mkdir -p $S; py -3.12 x.py && cp -r . $S/",
                       # A source named so is read as the regular file it names, as one spelled out is.
                       'OLD=stage/a.md && py -3.12 x.py && mv "$OLD" notes/b.md', hook=hook)
         # Any other assignment stays unreadable, so its staged copy is refused as before: a substitution's value, one
