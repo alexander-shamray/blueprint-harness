@@ -1330,6 +1330,8 @@ row is therefore a spelling the deny list does not match.
 | Rename a branch, long option | `git branch --move feature other` | `rescue` | `test_destructive_classes.py` |
 | Move a branch over another | `git branch --force feature HEAD~1` | `rescue` | `test_destructive_classes.py` |
 | Turn list mode off behind the list grant | `git branch --list --no-list -D feature` | `rescue` | `test_destructive_classes.py` |
+| Copy a branch over another | `git branch -C feature other` | `rescue` | `test_destructive_classes.py` |
+| Turn list mode off behind the list grant, copying over a branch | `git branch --list --no-list -C feature other` | `rescue` | `test_destructive_classes.py` |
 | Remove a worktree, discarding its work | `git worktree remove -f .claude/worktrees/x` | `rescue` | `test_destructive_classes.py` |
 | Merge a pull request past its checks | `gh pr merge 7 --rebase --admin` | `ruleset` | `ruleset-check` |
 | Run a program through `--upload-pack` | `git fetch --upload-pack=prog origin` | `deny` | `test_destructive_classes.py` |
@@ -1362,12 +1364,13 @@ the base no longer denies what it saves.
   `git checkout -- <path>` and `git checkout .`; `git restore` of the
   working tree; `git stash drop` and `git stash clear`;
   `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
-  `-M`, `--move`, `-f` or `--force`; and a `git push` forced by `-f`,
-  `--force`, `--force-with-lease` or a `+` refspec, or deleting by `-d`,
-  `--delete` or a `:branch` refspec. The argv is read by
-  `git_argv_guard.py`'s own functions, so `-C`, `--git-dir`, `--work-tree`,
-  `cd` chains, `env -C` and a shell's `-c` script resolve as the guard
-  resolves them.
+  `-M`, `--move`, `-f` or `--force`, and a copy forced by `-C` or by
+  `--copy` or `-c` beside `--force` or `-f`, which saves the target it
+  overwrites; and a `git push` forced by `-f`, `--force`,
+  `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
+  a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
+  functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
+  a shell's `-c` script resolve as the guard resolves them.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
