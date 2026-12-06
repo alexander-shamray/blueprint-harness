@@ -859,7 +859,9 @@ def unlisted_offence(word, writer, staged=False):
             "any of this line does, and another command on the line may fill it first: a clone, an archive or a script "
             "can stage a version file or mise config such as `mise.toml` there, which picks the Python that pyenv, uv, "
             "asdf or mise start, the guards' own among them. Run it as a command of its own, after the one that fills "
-            "it, or hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+            "it; or, copying into a scratch directory below the temp root, spell that directory as a literal path or "
+            "a variable this line sets to one, since a value from `mktemp --directory` or `gettempdir()` cannot be "
+            "read here; or hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     return (
         f"{writer} would write through `{word}`, a glob matching more than {EXPANDED_NAMES:,} names, past which the "
@@ -3395,17 +3397,114 @@ def target_literal(word):
     return parsed[0] if parsed else None
 
 
-def expanded_target(literal, command):
+# A run that is one assignment or several, `S=/tmp/x`, as its raw word spells it: no `+=`, no index.
+PLAIN_ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
+# Names bash sets, or reads back, of its own accord, so an assignment does not fix what they expand to.
+SHELL_KEPT_VARIABLES = frozenset({
+    "BASHPID", "COPROC", "DIRSTACK", "EPOCHREALTIME", "EPOCHSECONDS", "EUID", "FUNCNAME", "GROUPS", "HISTCMD",
+    "LINENO", "MAPFILE", "OLDPWD", "OPTARG", "OPTIND", "PIPESTATUS", "PPID", "PWD", "RANDOM", "REPLY", "SECONDS",
+    "SRANDOM", "UID", "_",
+})
+# Commands that may assign a name the line never spells: a sourced file, an evaluated string or trap, a loaded
+# builtin, and a builtin handed the name as a word an expansion may compute.
+NAME_ASSIGNERS = frozenset({
+    ".", "source", "eval", "trap", "enable", "declare", "typeset", "local", "export", "readonly", "unset", "read",
+    "readarray", "mapfile", "getopts", "let", "printf", "wait", "compgen",
+})
+# Words that run the command after them, with their options, in the shell itself.
+SHELL_WRAPPERS = frozenset({"builtin", "command", "exec", "time"})
+# Where bash evaluates arithmetic, which assigns a name an expansion computes: `((`, `$[`, `[[`'s operands, a
+# subscript holding an expansion, and any `${` but a plain `${NAME}`, whose offsets are arithmetic. And `IFS`,
+# which splits an unquoted value where the guard reads one word.
+UNSEEN_ASSIGNMENT = re.compile(
+    r"\(\(|\$\[|\[\[|\w\[[^\]]*\$|\$\{(?![A-Za-z_][A-Za-z0-9_]*\})|(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
+# A run led by one of these opens a body whose assignments are not the line's top level.
+COMPOUND_OPENERS = frozenset({"if", "case", "for", "select", "while", "until", "function", "coproc", "{"})
+# A run that may hold its assignment from the shell: a pipeline stage or a background job runs in a subshell.
+SUBSHELL_OPERATORS = frozenset({"|", "|&", "&"})
+LINE_VALUES = {}
+
+
+def line_values(command):
+    """The variables line `command` assigns a literal path itself, by name: each once, in a run of assignments alone
+    ahead of any subshell or compound command, starting a list, in no pipeline or background job, before any use, and
+    spelled nowhere else, so no `read`, `export` or `${S:=x}` changes it; its value holds no substitution, blank,
+    glob, brace or leading `~`. A line that may assign a name unseen (`NAME_ASSIGNERS`, `UNSEEN_ASSIGNMENT`, a
+    computed command, a function) expands none, and a name bash keeps itself never qualifies."""
+    if command not in LINE_VALUES:
+        LINE_VALUES[command] = _line_values(command)
+    return LINE_VALUES[command]
+
+
+def _line_values(command):
+    """`line_values`' body, uncached."""
+    spelled = VARIABLE_REFERENCE.sub("", command)
+    text = performed_text(command)
+    # A continuation may split a name or `((` so that no pattern over the raw text sees it.
+    if UNSEEN_ASSIGNMENT.search(command) or re.search(r"\\\r?\n", command):
+        return {}
+    items = raw_runs(text)
+    values, used, opened, before = {}, set(), False, None
+    for position, item in enumerate(items):
+        if isinstance(item, str):
+            opened = opened or item in ("(", ")")
+            before = item
+            continue
+        words, written = item
+        literals = [target_literal(word) or "" for word in words]
+        if may_assign_unseen(literals) or literals[:1] == ["function"] or any(word.endswith("()") for word in literals):
+            return {}
+        # Bash performs an assignment's own redirections before it assigns, so a name they spell is used first.
+        used.update(match.group(1) or match.group(2) for text in written for match in VARIABLE_REFERENCE.finditer(text))
+        after = items[position + 1] if position + 1 < len(items) else None
+        assignments = [PLAIN_ASSIGNMENT.match(word) for word in words]
+        if words and all(assignments) and not opened and before in (None, ";", "\n", "&") and (
+                after not in SUBSHELL_OPERATORS):
+            for match in assignments:
+                name, raw = match.group(1), match.group(2)
+                # A substitution reads as no literal, and a variable's `$` left in one makes `expanded_target` refuse.
+                value = target_literal(raw) if raw else None
+                if name in used or name in SHELL_KEPT_VARIABLES or not value or re.search(
+                        r"[\s*?\[\]{}()]", value) or value.startswith("~") or ":~" in value or len(re.findall(
+                        rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", spelled)) != 1:
+                    continue
+                values[name] = value
+        used.update(match.group(1) or match.group(2) for text in words for match in VARIABLE_REFERENCE.finditer(text))
+        opened = opened or bool(literals) and literals[0] in COMPOUND_OPENERS
+    return values
+
+
+def may_assign_unseen(literals):
+    """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
+    of `NAME_ASSIGNERS`, by a word not read or by one an expansion, glob or brace computes, behind any assignment,
+    reserved word and `SHELL_WRAPPERS` word."""
+    words = list(literals)
+    while words and (ASSIGNMENT.match(words[0]) or words[0] in COMMAND_PREFIX_WORDS or words[0] in SHELL_WRAPPERS):
+        wrapper = words.pop(0) in SHELL_WRAPPERS
+        while wrapper and words and words[0].startswith("-"):
+            words.pop(0)
+    if not words:
+        return False
+    lead = program_name(words[0]) if words[0] else ""
+    # `[` alone is the test builtin, which no glob computes.
+    return not lead or lead in NAME_ASSIGNERS or words[0] != "[" and any(mark in words[0] for mark in "$*?[{")
+
+
+def expanded_target(literal, command, word=None):
     """`literal` with its known variables replaced, or `None` if one is unknown.
 
-    Known means this process holds it and `command` does not set it.
+    Known means this process holds it and `command` does not set it, or `line_values` reads it from `command`, where
+    the shell `word` spelling `literal` holds no single quote or backslash that may keep the `$` from expanding.
     """
     assigned = VARIABLE_REFERENCE.sub("", command)
+    own = line_values(command) if word is not None and not any(mark in word for mark in "'\\") else {}
     failed = False
 
     def replace(match):
         nonlocal failed
         name = match.group(1) or match.group(2)
+        if name in own:
+            return own[name]
         value = os.environ.get(name)
         if (name not in EXPANDABLE_VARIABLES or not value or re.search(
                 rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", assigned)):
@@ -3437,7 +3536,7 @@ def written_path(word, cwd, command):
         else:
             return None
     if "$" in literal:
-        literal = expanded_target(literal, command)
+        literal = expanded_target(literal, command, word)
         if literal is None:
             return None
     if os.name == "nt":
@@ -3509,10 +3608,14 @@ def scratch_checkout(path):
 
 
 def file_now(word, cwd, command):
-    """Whether shell `word` names one regular file, no link, glob, brace or expansion, there when the hook runs: a
-    tree only once a run on the line removes it and fills a directory in its place."""
+    """Whether shell `word` names one regular file, no link, glob, brace or expansion but of a variable the line
+    assigns itself (`line_values`), there when the hook runs: a tree only once a run on the line removes it and fills
+    a directory in its place."""
     literal = target_literal(word)
-    if not literal or any(mark in word for mark in "*?[{$`"):
+    if not literal or any(mark in word for mark in "*?[{`") or "$" in word and (
+            VARIABLE_REFERENCE.sub("", word).count("$") or not set(
+                match.group(1) or match.group(2) for match in VARIABLE_REFERENCE.finditer(word)
+            ) <= line_values(command).keys()):
         return False
     path = written_path(word, cwd, command)
     return path is not None and not elsewhere(path) and os.path.isfile(path) and not os.path.islink(path)

@@ -292,7 +292,9 @@ a person:
 - **`<script>.receipt`, beside the script**, rewritten on every run.
 - **A `head <oid>` line**: `git rev-parse HEAD` in the checkout the script
   edits, read when it runs, so a receipt left over from another tip
-  cannot answer for this one.
+  cannot answer for this one. A dispatched hand-back's is always the HEAD
+  of the worktree holding the script, whatever the script edits: the
+  resume compares it with the head the hand-back left there.
 - **A last line of exactly `applied`, `failed` or `dry-run`**, and
   anything else above it: the files written, each anchor that missed.
   Two night-time scripts wrote `APPLIED to <path>` and per-file `written`

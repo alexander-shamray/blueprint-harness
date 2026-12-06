@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shlex
 import tempfile
 import threading
 import time
@@ -164,8 +165,8 @@ class ParseTests(unittest.TestCase):
 
 
 class ReadyTests(unittest.TestCase):
-    def ready(self, row, open_issues=frozenset(), today=TODAY, bodies=None):
-        return db.ready(group_of(row), set(open_issues), today, bodies)
+    def ready(self, row, open_issues=frozenset(), today=TODAY):
+        return db.ready(group_of(row), set(open_issues), today)
 
     def test_a_group_is_ready_only_when_every_row_is(self):
         both = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A1", labels="question"))))[0]
@@ -275,25 +276,17 @@ class ReadyTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("owed", why)
 
-    def test_a_row_whose_paths_reach_claude_is_not_ready(self):
-        self.assertEqual((False, "edits .claude/"), self.ready(line(task="Edit `.claude/scripts/x.py`")))
-        self.assertEqual((False, "edits .claude/"), self.ready(line(conflicts="`staging/.claude/commands`")))
-        self.assertEqual((False, "edits .claude/"), self.ready(line(number=7), bodies={7: "see .claude/hooks/a.sh"}))
-        self.assertEqual((True, ""), self.ready(line(task="Edit `docs/a.md`")))
-        for body in ("edit .claude/commands/ship.md frontmatter", "the .claude/hooks tree", r"under .Claude\skills"):
-            self.assertEqual((False, "edits .claude/"), self.ready(line(number=7), bodies={7: body}), body)
-        self.assertEqual((True, ""), self.ready(line(number=7), bodies={7: "see claude and my.claudex"}))
-
-    def test_a_body_that_only_mentions_the_claude_tree_names_no_file_there(self):
-        # A real night's body: its change was a harness_sync test, its prose named the tree names are checked under.
-        prose = "bare names could be checked against the payload's files under `.claude/` and `.github/`"
-        for task, body in (("Fix `harness_sync/tests/x.py`", prose), ("Say what the .claude/ tree holds", ""),
-                           ("Fix `x.py`", "the .claude tree, and .claude\\ on Windows")):
-            with self.subTest(task=task, body=body):
-                self.assertEqual((True, ""), self.ready(line(task=task, number=7), bodies={7: body}))
-        named = prose + "; fix `payload/.claude/scripts/dispatch_board.py`"
-        self.assertEqual((False, "edits .claude/"), self.ready(line(number=7), bodies={7: named}))
-        self.assertEqual((False, "edits .claude/"), self.ready(line(conflicts="`.claude/`")))
+    def test_a_row_that_reaches_claude_is_ready_without_the_flag(self):
+        # An executor makes an edit under `.claude/` and hands back only a refused one, so the reach holds no row.
+        for row, body in ((line(task="Edit `.claude/scripts/x.py`"), ""), (line(conflicts="`.claude/`"), ""),
+                          (line(conflicts="`staging/.claude/commands`"), ""),
+                          (line(), "fix `payload/.claude/scripts/dispatch_board.py`")):
+            with self.subTest(row=row, body=body):
+                self.assertEqual((True, ""), self.ready(row))
+                first = db.board(tasks_of(row), TODAY, {1700: body}, set(), owned=frozenset({1700}))[0]
+                self.assertTrue(first.startswith("Z1 | wave 1 | ready | free | "), first)
+        self.assertEqual((False, "waits on a human"), self.ready(line(task="OWNER picks `.claude/hooks/x.py`")),
+                         "the reach lifts no other hold")
 
     def test_a_bare_number_in_depends_on_is_not_an_issue(self):
         self.assertFalse(self.ready(line(depends="14 days after 1440 closes"), {1440})[0])
@@ -306,10 +299,10 @@ class ReadyTests(unittest.TestCase):
 
 
 class BerserkTests(unittest.TestCase):
-    """--berserk lifts the human wait and the .claude/ reach: each case names a row it must or must not release."""
+    """--berserk lifts the human wait alone: each case names a row it must or must not release."""
 
-    def ready(self, row, open_issues=frozenset(), today=TODAY, bodies=None, berserk=True):
-        return db.ready(group_of(row), set(open_issues), today, bodies, berserk)
+    def ready(self, row, open_issues=frozenset(), today=TODAY, berserk=True):
+        return db.ready(group_of(row), set(open_issues), today, berserk)
 
     def test_berserk_releases_a_question_row(self):
         self.assertEqual((False, "waits on a human"), self.ready(line(labels="question"), berserk=False))
@@ -320,14 +313,6 @@ class BerserkTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertEqual((False, "waits on a human"), self.ready(row, berserk=False))
                 self.assertEqual((True, ""), self.ready(row))
-
-    def test_berserk_releases_a_row_that_edits_claude(self):
-        reaches = {1700: "touches `.claude/settings.json`"}
-        for row, bodies in ((line(task="Fix `.claude/hooks/x.py`"), None), (line(conflicts="`.claude/`"), None),
-                            (line(), reaches)):
-            with self.subTest(row=row):
-                self.assertEqual((False, "edits .claude/"), self.ready(row, bodies=bodies, berserk=False))
-                self.assertEqual((True, ""), self.ready(row, bodies=bodies))
 
     def test_berserk_leaves_paused_tracking_and_owed_rows_held(self):
         for label in ("paused", "tracking"):
@@ -364,7 +349,6 @@ class BerserkTests(unittest.TestCase):
     def test_without_the_flag_every_blocker_stands(self):
         for row, opened, why in ((line(labels="question"), (), "waits on a human"),
                                  (line(depends="OWNER"), (), "waits on a human"),
-                                 (line(task="Fix `.claude/x.py`"), (), "edits .claude/"),
                                  (line(labels="paused"), (), "labelled paused"),
                                  (line(labels="tracking"), (), "labelled tracking"),
                                  (line(depends="2026-11-09"), (), "waits until 2026-11-09"),
@@ -375,8 +359,8 @@ class BerserkTests(unittest.TestCase):
 
     def test_a_row_the_flag_does_not_lift_reads_as_it_would_without_it(self):
         row = line(depends="OWNER")
-        self.assertEqual((False, "waits on a human"), db.ready(group_of(row), set(), TODAY, None, True, {"#1700"}))
-        self.assertEqual((True, ""), db.ready(group_of(row), set(), TODAY, None, True, {"#1"}))
+        self.assertEqual((False, "waits on a human"), db.ready(group_of(row), set(), TODAY, True, {"#1700"}))
+        self.assertEqual((True, ""), db.ready(group_of(row), set(), TODAY, True, {"#1"}))
 
     def test_back_on_a_flagged_run_keeps_the_rest_of_the_cell_beside_its_mark(self):
         for depends, marked in (("none", f"OWNER; {db.SENT_BACK}"), ("OWNER", f"OWNER; {db.SENT_BACK}"),
@@ -389,14 +373,14 @@ class BerserkTests(unittest.TestCase):
                 back = db.return_to_remaining(moved, [r.line for r in group.rows], {"#1700"}, True)
                 row = next(g for g in db.groups(db.parse_tasks(back)) if g.id == "Z1")
                 self.assertEqual(marked, row.rows[0].cells[db.DEPENDS])
-                self.assertEqual((False, db.SENT_BACK), db.ready(row, set(), TODAY, None, True))
+                self.assertEqual((False, db.SENT_BACK), db.ready(row, set(), TODAY, True))
                 self.assertEqual((False, "waits on a human"), db.ready(row, set(), TODAY))
 
     def test_released_names_what_only_the_flag_made_ready_and_why(self):
         found = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A2", depends="OWNER"),
                                                   line(number=3, gid="A3", labels="paused"))))
-        ready_map = {g.id: db.ready(g, set(), TODAY, None, True) for g in found}
-        self.assertEqual({"A2": "waits on a human"}, db.released(found, ready_map, set(), TODAY, {}))
+        ready_map = {g.id: db.ready(g, set(), TODAY, True) for g in found}
+        self.assertEqual({"A2": "waits on a human"}, db.released(found, ready_map, set(), TODAY))
 
     def test_a_ready_group_launches_before_a_released_one(self):
         found = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A2"),
@@ -1748,7 +1732,7 @@ class EventTests(unittest.TestCase):
         self.readable()
         group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == "U1")
         self.assertEqual((False, "unplaced: no session has chosen its wave and group"),
-                         db.ready(group, {1700}, TODAY, {}))
+                         db.ready(group, {1700}, TODAY))
 
     def test_a_strangers_title_never_reaches_the_list_the_dispatcher_reads(self):
         self.owned = {1701}
@@ -1928,6 +1912,41 @@ class EventTests(unittest.TestCase):
         before = self.read()
         code, out = self.cli("reconcile")
         self.assertEqual((0, before), (code, self.read()))
+
+    def test_reconcile_names_a_runs_stale_row_with_the_call_that_ends_it(self):
+        # A /deps night stopped between its verified merge and `tasks done`, and its row held three groups unnamed.
+        self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
+                                   "| D2 | #1500 | Repair | `fix/d2`, `.claude/worktrees/d2` | dispatched 2026-11-01 |\n"
+                                   "| D3 | #1501 | Open | `fix/d3`, `.claude/worktrees/d3` | dispatched 2026-11-01 |"))
+        self.issues = every_fixture_issue(n1500=issue(1500, state="CLOSED"), n1501=issue(1501))
+        self.merged = {"fix/d3"}
+        runs = self.dir / "artifacts" / "dispatch"
+        older, pid = "20261030-220000", runs / RUN / "D2.pid"
+        listed = shlex.quote(self.path.as_posix())
+        kept = "kept #1500 in In progress: the issue is closed; "
+        done = f"tasks done --tasks {listed} --run {RUN} D2"
+
+        def said(status, keys=("#1500",)):
+            dr.save_state(runs / older, {"run": older, "groups": {
+                "D2": {"keys": ["#1500"], "status": "returned"}, "D3": {"keys": ["#1501"], "status": "verified"}}})
+            dr.save_state(runs / RUN, {"run": RUN, "kind": "deps", "groups": {
+                "D2": {"keys": list(keys), **({"status": status} if status else {})}}})
+            before = section(self.read(), "In progress")
+            with mock.patch.object(db, "main_checkout", lambda _root: self.dir):
+                code, out = self.cli("reconcile")
+            self.assertEqual((0, before), (code, section(self.read(), "In progress")), out)
+            self.assertNotIn("#1501", out, "an open issue's row is its run's, whatever its branch did")
+            return out
+        self.assertIn(f"{kept}from the main checkout, {done} ends it", said("verified"))
+        self.assertIn(f"{kept}from the main checkout, verify {RUN} D2 and then {done} end it", said("merged-claimed"))
+        self.assertIn(f"{kept}from the main checkout, tasks back --tasks {listed} --run {RUN} D2 ends it, and the next "
+                      "reconcile deletes the row it returns", said("handed-back"))
+        for status in (None, "running"):
+            self.assertIn(f"{kept}run {RUN} holds D2 as {status or 'moved, never launched'}; from the main checkout, "
+                          f"resume {RUN} names what it needs", said(status))
+        self.assertIn(f"{kept}no run under artifacts/dispatch that can be read holds D2", said("verified", ["#9"]))
+        pid.write_text(str(os.getpid()), encoding="utf-8")
+        self.assertNotIn("#1500", said("running"), "a live executor's row is not stale")
 
     def test_a_rewrite_regroups_but_never_adds_drops_moves_or_touches_in_progress(self):
         regrouped = FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |")
@@ -2181,14 +2200,15 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(sorted(texts), first)
         self.assertTrue(lines[0].startswith("S1 | wave 1 | ready | "), lines[0])
         self.assertEqual(([], lines), board())
-        texts[1682], stamps[1682] = "touches .claude/settings.json", "2026-11-01T03:00:00Z"
+        held = "touches docs/superpowers/plans/2026-11-01-dispatch.md"
+        texts[1682], stamps[1682] = held, "2026-11-01T03:00:00Z"
         again, edited = board()
         self.assertEqual([1682], again)
-        self.assertEqual("touches .claude/settings.json", (run / "bodies" / "1682.txt").read_text("utf-8"))
+        self.assertEqual(held, (run / "bodies" / "1682.txt").read_text("utf-8"))
         self.assertEqual("2026-11-01T03:00:00Z", (run / "bodies" / "1682.updated").read_text("utf-8"))
-        # The edit is judged: S1's issue now reaches `.claude/`, which the night does not run.
-        self.assertNotEqual(lines[0], edited[0])
-        self.assertIn("not ready", edited[0])
+        # The edit is judged: S1's issue now names the file the *In progress* row holds.
+        self.assertIn(" | free | ", lines[0])
+        self.assertIn(" | taken by ", edited[0])
         self.assertEqual([], board()[0])
 
     def test_bodies_keep_the_copy_for_a_source_that_gives_no_update_stamp(self):
@@ -2274,8 +2294,8 @@ class OnlyTheOwnersIssuesRun(unittest.TestCase):
 
     def test_berserk_lifts_nothing_of_it(self):
         group = group_of(line(number=1700, depends="OWNER"))
-        self.assertEqual((True, ""), db.ready(group, set(), TODAY, None, True), "the control: the flag lifts OWNER")
-        self.assertEqual((False, f"{db.NOT_OWNERS}: #1700"), db.runnable(group, frozenset(), set(), TODAY, None, True))
+        self.assertEqual((True, ""), db.ready(group, set(), TODAY, True), "the control: the flag lifts OWNER")
+        self.assertEqual((False, f"{db.NOT_OWNERS}: #1700"), db.runnable(group, frozenset(), set(), TODAY, True))
 
     def test_each_strangers_row_is_named_and_one_holds_its_group(self):
         rows = (line(number=1700), line(number=1701), line(number=1702))

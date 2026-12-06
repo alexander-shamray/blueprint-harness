@@ -472,22 +472,61 @@ done <"$map"
 for member in A B C D E; do
   case "$stocked" in *" $member "*) : ;; *) refuse "classes.yml gives class $member no tree set" ;; esac
 done
+# The facts the target's gate holds beyond its map, from `policy.yml` beside it, which CI takes from the base as it
+# takes the map: whether `A+D+E` is a class there, and the paths no class admits, each with its reason, kept
+# case-folded as the gate compares them. With no policy the class stands and no path is the owner's, as before.
+policy="$(dirname "$map")/policy.yml"
+admit_ade="" owner_only=$'\n' in_owner=0 owner_seen=0
+if [ -e "$policy" ]; then
+  [ -r "$policy" ] || refuse "the locality policy .github/locality-gate/policy.yml cannot be read"
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    raw=${raw%$'\r'}
+    t="${raw#"${raw%%[![:space:]]*}"}"
+    case "$t" in ''|'#'*) continue ;; esac
+    if [[ "$raw" =~ ^admit_ade:\ (true|false)[[:space:]]*$ ]]; then
+      [ -z "$admit_ade" ] || refuse "policy.yml sets admit_ade twice"
+      admit_ade=${BASH_REMATCH[1]} in_owner=0
+      continue
+    fi
+    if [[ "$raw" =~ ^owner_only:[[:space:]]*$ ]]; then
+      [ "$owner_seen" -eq 0 ] || refuse "policy.yml lists owner_only twice"
+      in_owner=1 owner_seen=1
+      continue
+    fi
+    # One path a line, single-quoted, then its reason, single-quoted with `''` for a quote, as YAML reads it.
+    [[ "$raw" =~ ^\ \ \'([^\']+)\':\ \'([^\']|\'\')+\'[[:space:]]*$ ]] && [ "$in_owner" -eq 1 ] ||
+      refuse "policy.yml has a line outside its grammar"
+    item=${BASH_REMATCH[1]}
+    case "$item" in
+      *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./@+\(\)-]*) item="" ;;
+    esac
+    case "/$item/" in *//*|*/./*|*/../*) item="" ;; esac
+    [ -n "$item" ] || refuse "policy.yml has an owner_only path that is not a plain path"
+    to_lower "$item"
+    owner_only+="$lowered"$'\n'
+  done <"$policy"
+fi
+[ "$class" != "A+D+E" ] || [ "$admit_ade" != false ] || refuse "the Class row is not a class"
 # The changed paths are the diff's own, each with the one word this script chooses: `filename`, and a rename's
 # `previous_filename`, since a move out of a tree changes that tree, as the CI gate judges it. Each is a JSON string, so
 # a newline inside a name cannot be a second line and a name needing an escape is refused. A source is tagged because
 # `changedFiles` counts a rename as one file, and the one read judged is the one counted.
 changed=$(gh_read pr view "$pr" --json changedFiles --jq .changedFiles)
 case "$changed" in ''|*[!0123456789]*) refuse "changedFiles is not a count" ;; esac
+# A removal's name is tagged too, since only the paths a diff leaves in the tree are asked whether it ignores them.
 files=$(gh_read api "repos/{owner}/{repo}/pulls/$pr/files" --paginate \
-  --jq '.[] | (.filename | @json), (.previous_filename // empty | "from " + @json)')
+  --jq '.[] | (if .status == "removed" then "gone " else "" end) + (.filename | @json), (.previous_filename // empty | "from " + @json)')
 verdicts=()
 list=""
 names=0
+arriving=()
 while IFS= read -r line; do
   [ -n "$line" ] || continue
+  stays=0
   case "$line" in
     'from '*) line=${line#from } ;;
-    *) names=$((names + 1)) ;;
+    'gone '*) line=${line#gone }; names=$((names + 1)) ;;
+    *) names=$((names + 1)) stays=1 ;;
   esac
   case "$line" in
     '"'*'"') ;;
@@ -505,6 +544,7 @@ while IFS= read -r line; do
   case "/$path/" in *//*|*/./*|*/../*) refuse "a changed path is not a plain path" ;; esac
   verdicts+=("$path")
   list+="$path"$'\n'
+  [ "$stays" -eq 0 ] || arriving+=("$path")
 done < <(printf '%s\n' "$files")
 # The endpoint stops short of a very large pull request, and a short list would read as the whole diff.
 [ "$names" -eq "$changed" ] || refuse "the files endpoint returned $names names against changedFiles $changed"
@@ -529,6 +569,32 @@ for re in "${class_patterns[@]}"; do
     [ -z "$n" ] || class_hits[n - 1]=1
   done < <(printf '%s\n' "$matched")
 done
+# The paths the diff leaves in the tree that its .gitignore files match read case-folded, as a Windows checkout reads
+# them, asked of git once: `--no-index`, since a force-added file is tracked and git otherwise never calls it ignored.
+# A git dir of its own with no info/exclude and no user excludes file, since both are the developer's and a fresh CI
+# checkout has neither. An owner's path is left out, as the gates leave it. Exit 1 is git's "none of them"; anything
+# past it is git not answering, and a verdict read past that is no one's.
+unanswered() { echo "git could not say which changed paths the tree ignores" >&2; exit 1; }
+ignored=$'\n'
+asked=()
+for path in ${arriving[@]+"${arriving[@]}"}; do
+  to_lower "$path"
+  case "$owner_only" in *$'\n'"$lowered"$'\n'*) continue ;; esac
+  asked+=("$path")
+done
+if [ "${#asked[@]}" -gt 0 ]; then
+  top=$(git -C "$(dirname "$map")" rev-parse --show-toplevel) || unanswered
+  scratch=$(mktemp -d) || unanswered
+  trap 'rm -rf "$scratch"' EXIT
+  git init -q --bare "$scratch/git" >/dev/null || unanswered
+  rm -f "$scratch/git/info/exclude"
+  rc=0
+  out=$(cd "$top" || exit 2; printf '%s\0' "${asked[@]}" |
+    git --git-dir="$scratch/git" --work-tree="$top" -c core.ignorecase=true -c core.excludesFile=/dev/null \
+      check-ignore --no-index --stdin -z | tr '\0' '\n') || rc=$?
+  [ "$rc" -le 1 ] || unanswered
+  ignored+="$out"$'\n'
+fi
 # Printed once every grep has finished, so a run stopped above prints nothing that reads as a pull request with no paths.
 printf 'class %s\n' "$class"
 i=0
@@ -539,6 +605,11 @@ for path in "${verdicts[@]}"; do
   # its class does not admit. On an open pull request both rows are final, so
   # either verdict is resolved by a narrower diff or by filing the fix.
   [ -n "${class_hits[i]:-}" ] || verdict=outside-class
+  # A path the policy keeps for the owner, or one the tree ignores, is refused by the gate whatever the rows declare,
+  # so no row can make it `inside` either.
+  to_lower "$path"
+  case "$owner_only" in *$'\n'"$lowered"$'\n'*) verdict=outside-class ;; esac
+  case "$ignored" in *$'\n'"$path"$'\n'*) verdict=outside-class ;; esac
   printf '%s %s\n' "$verdict" "$path"
   i=$((i + 1))
 done
