@@ -758,7 +758,6 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             ("details mid-line", "text <details>\n\n" + hidden + table + "\n</details>\n"),
             ("script mid-line", "text <SCRIPT>\n\n" + table + "</script>\n"),
             ("a quote unclosed after a closed tag", "x <b>y</b> <i title=\"z\n" + table),
-            ("a quoted tag counts", "the `<details>` element\n\n" + table),
             ("mid-line in a fence after a list", "- note\n\n  ```\ntext <details>\n```\n" + table),
             ("an element left open, indented four", "    <details>\n\n" + table),
             ("an element hidden by an attribute", "text <span hidden>\n\n" + table),
@@ -864,6 +863,51 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+    def test_a_code_span_hides_a_tag_or_reference_mark_and_no_comment_opener(self):
+        # `/pr` puts the table after *What changed*, so a body naming `<template>` or `{ [id: string]: T }` there
+        # exited 3 and the review skipped its touch-set check. A balanced span on its line hides what it holds
+        # from the mid-line tag and `]:` reads; the comment-opener read stays raw, as the comment cases above pin.
+        table = "| Class | D |\n| Touch set | docs/x.md |\n"
+        for name, body in (
+            ("quoted elements", "the `<template>`, `<svg>`, `<dialog>` and `<style>` elements\n\n"),
+            ("a quoted index signature", "a TypeScript `{ [id: string]: T }` map and the `]:` mark\n\n"),
+            ("a longer run holding a shorter one", "the `` a`<details>`b `` span\n\n"),
+            ("a quoted tag beside an autolink after it", "the `<details>` element, <https://x.y>\n\n"),
+            ("a reference mark in a span mid-line", "Prose `[a]: b` mid-line.\n\n"),
+            ("an unmatched run a blank line before", "a ` b\n\nthe `<details>` element\n\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+        # Where a line reader cannot tell a span from text, the line is read raw: from a `<` outside a span on, since
+        # a tag's attribute may hold the backtick; on a line with an escaped backtick; after a run with no closer on
+        # its line, which may close on the next; and in a fence opened after a container, which GitHub may have ended.
+        html = "a Class or Touch set row sits after an HTML block start, which GitHub may hide\n"
+        for name, body in (
+            ("a tag before the span", "a <b>x</b> then `<details>`\n\n"),
+            ("a backtick in an attribute", "x <span title=\"`\">` <details> `\n\n"),
+            ("an escaped backtick", "an escaped \\` then `<details>`\n\n"),
+            ("a span across a line break", "a `x\ny` <details> `z`\n\n"),
+            ("an unmatched longer run", "a ``<details>` b\n\n"),
+            ("a span in a fence after a list", "- note\n\n  ```\ntext `<details>`\n```\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual((3, "", html), (r.returncode, r.stdout, r.stderr))
+        # A definition's label is no span's, so the mark counts in a span in a paragraph a `[` line began.
+        reference = ("a Class or Touch set row sits after a link reference definition, whose title GitHub may carry "
+                     "past its line\n")
+        for name, body in (
+            ("a label holding a backtick", "[x`]: /url \"t`\n"),
+            ("a quoted label", "> [x`]: /url \"t`\n"),
+            ("a label across lines", "[x\ny`]: /url \"t`\n"),
+            ("a span across a line break", "a `x\ny` ]: z `w`\n\n"),
+        ):
+            with self.subTest(name=name):
+                r = self._run_locality_with_gh(self._gh_printing(body + table))
+                self.assertEqual((3, "", reference), (r.returncode, r.stdout, r.stderr))
 
     def test_a_lone_carriage_return_is_refused(self):
         # A lone CR ends a line for GitHub and not for this helper, so `note` + CR + an opener fences the table on

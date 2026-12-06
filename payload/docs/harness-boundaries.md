@@ -2302,7 +2302,16 @@ fence opened after a list item, block quote or HTML block too, which GitHub
 may have ended already (#817). A row after a line holding a link reference
 definition's `]:` mark exits 3 saying it `sits after a link reference
 definition, whose title GitHub may carry past its line`, since that title
-may run across lines (#825).
+may run across lines (#825). Outside a fence, a code span hides what it
+holds from the mid-line tag and `]:` reads, never from the comment-opener
+one, so a body quoting `<template>` or `{ [id: string]: T }` in the prose
+before the table is judged (#833). A span is a backtick run closed by the
+next run of its length on the same line. The line is read raw, as before,
+from the first `<` outside a span on, since a tag or autolink may hold a
+backtick; on a line holding an escaped backtick; and, until a blank line,
+after a run with no closer on its line, since a span may cross a line
+break. The `]:` mark counts inside a span too in a paragraph a line opening
+with `[` began, quoted or listed, since a definition's label is no span's.
 A row the row patterns do not read — indented, quoted or listed, with no
 leading pipe or a tab beside its label, in another case, emphasised,
 code-spanned or tagged, or with `1`, `I` or `0` for a letter — exits 3
