@@ -487,6 +487,49 @@ class OnePass(unittest.TestCase):
         # The second merge names the head the fresh list gave, not the one the first list did.
         self.assertEqual([("merge", 7, OID), ("merge", 8, OTHER)], tools.writes)
 
+    def settle(self, tools, halted=None):
+        self.slept = []
+        self.state = night_state()
+        with contextlib.redirect_stdout(io.StringIO()):
+            deps.one_pass(self.state, tools, deps.no_repair, False, halted, sleep=self.slept.append)
+        return self.state["deps"]["events"]
+
+    def test_a_green_head_github_is_still_recomputing_after_a_merge_merges_in_the_same_pass(self):
+        unknown = pr(8, mergeable="UNKNOWN", state="UNKNOWN")
+        tools = FakeTools([pr(7), pr(8)], [unknown], [pr(8)])
+        events = self.settle(tools)
+        self.assertEqual([("merge", 7, OID), ("merge", 8, OID)], tools.writes)
+        self.assertEqual(["list", "own", "merge", "list", "list", "own", "merge"], tools.log)
+        self.assertEqual([deps.SETTLE_STEP], self.slept)
+        self.assertEqual([(7, "merge", "merged"), (8, "merge", "merged")], facts(events))
+
+    def test_the_wait_for_mergeability_is_bounded_and_then_left_to_the_next_pass(self):
+        tools = FakeTools([pr(7), pr(8)], [pr(8, mergeable="UNKNOWN", state="UNKNOWN")])
+        events = self.settle(tools)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertEqual(deps.SETTLE_SECONDS, sum(self.slept))
+        self.assertEqual([(7, "merge", "merged"), (8, "wait", "its checks or its mergeability are not settled")],
+                         facts(events))
+
+    def test_a_head_whose_checks_still_run_is_not_waited_for(self):
+        running = pr(8, checks=(("build", "success"), ("lint", "pending")), mergeable="UNKNOWN", state="UNKNOWN")
+        tools = FakeTools([pr(7), pr(8)], [running])
+        self.settle(tools)
+        self.assertEqual([], self.slept)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+
+    def test_a_refused_merge_waits_for_no_mergeability(self):
+        tools = FakeTools([pr(7), pr(8)], [pr(8, mergeable="UNKNOWN", state="UNKNOWN")])
+        tools.results[("merge", 7)] = (3, "head moved")
+        self.settle(tools)
+        self.assertEqual([], self.slept)
+
+    def test_a_night_ending_during_the_wait_stops_it(self):
+        tools = FakeTools([pr(7), pr(8)], [pr(8, mergeable="UNKNOWN", state="UNKNOWN")])
+        self.settle(tools, halted=lambda: bool(tools.writes))
+        self.assertEqual([], self.slept)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+
     def test_a_merge_that_made_the_next_one_stale_asks_for_its_rebase_instead(self):
         tools = FakeTools([pr(7), pr(8)], [stale(8)])
         self.go(tools)
@@ -725,6 +768,12 @@ class TheNight(InRoot):
         # The pass that merged is followed by one that finds nothing, and only that one ends the night.
         self.assertEqual([300], self.slept)
         self.assertEqual("nothing left to move", self.state()["deps"]["ended"])
+
+    def test_the_night_waits_out_a_merge_s_unknown_mergeability_within_the_pass(self):
+        tools = FakeTools([pr(7), pr(8)], [pr(8, mergeable="UNKNOWN", state="UNKNOWN")], [pr(8)], [])
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual([("merge", 7, OID), ("merge", 8, OID)], tools.writes)
+        self.assertEqual([deps.SETTLE_STEP, deps.PASS_SECONDS], self.slept)
 
     def test_a_night_with_nothing_open_ends_at_once(self):
         self.assertEqual("nothing left to move", self.loop(FakeTools([])))
@@ -1216,6 +1265,21 @@ class ANightFromItsCommandLine(InRoot):
     def test_a_dry_run_that_could_not_read_says_so_and_exits_3(self):
         code, printed = self.night(FakeTools(deps.Unread("gh did not answer")), "--dry-run")
         self.assertEqual((3, "unread: gh did not answer\n"), (code, printed))
+
+
+class TheNightsSaveKeepsWhatAnotherWriterSaved(unittest.TestCase):
+    def test_a_save_waits_for_another_writers_load_modify_save_and_loses_nothing(self):
+        from test_dispatch_run import held_elsewhere
+        root = temp_root(self)
+        directory = dr.run_dir(root, deps.start_night(root, 2, NOW))
+        notes = dr.load_state(directory)["deps"]
+        notes["unread"] = 1
+        # Without the lock the night's read lands before the holder's save, which then writes its older copy over it.
+        with held_elsewhere(directory):
+            deps.save_notes(directory, notes)
+        state = dr.load_state(directory)
+        self.assertEqual(1, state["deps"]["unread"])
+        self.assertIn("C1", state["groups"])
 
 
 if __name__ == "__main__":

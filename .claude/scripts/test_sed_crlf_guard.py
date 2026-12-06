@@ -822,7 +822,7 @@ class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):
     def test_the_guards_beside_it_are_still_registered(self):
         # An entry added to a list is the shape most likely to be written as a replacement.
         commands = self.commands_for("Bash")
-        for guard in ("guard-git-argv.py", "guard-index-argv.py"):
+        for guard in ("guard-git-argv.py", "rescue-snapshot.py"):
             with self.subTest(guard=guard):
                 self.assertTrue(any(guard in command for command in commands), commands)
 

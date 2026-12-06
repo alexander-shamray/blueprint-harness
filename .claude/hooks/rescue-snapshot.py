@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Save what a destructive git command is about to lose, then let it run: PreToolUse on `Bash`.
+
+It writes `refs/rescue/<stamp>-<class>`, names it on stderr and exits 0 with no decision, refusing only when that
+ref cannot be written; argv is read as `git_argv_guard.py` reads it (docs/harness-boundaries.md, *The rescue hook*)."""
+
+import datetime
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+BODY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.py")
+PREFIX = "refs/rescue/"
+KEEP = 200
+# The whole run's budget for git, inside the hook's sixty seconds: past it the snapshot is refused, not cut short,
+# since a hook that times out admits the command unsaved.
+BUDGET = 45
+MAX_DEPTH = 8
+# A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
+# searches. Loose on purpose: a false hit costs the reader, never a snapshot.
+GIT_WORD = re.compile(r"(?i)(?<![\w.-])git(?![\w-])")
+VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|restore|stash|worktree|branch|push)(?![\w-])")
+# The snapshot is this hook's commit, not the session's, and a host with no identity configured still writes it.
+IDENTITY = {
+    "GIT_AUTHOR_NAME": "rescue-snapshot", "GIT_AUTHOR_EMAIL": "rescue-snapshot@localhost",
+    "GIT_COMMITTER_NAME": "rescue-snapshot", "GIT_COMMITTER_EMAIL": "rescue-snapshot@localhost",
+}
+REMOTE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+BRANCH_VALUED = frozenset({"-u", "--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged",
+                           "--points-at", "--sort", "--format"})
+PUSH_VALUED = frozenset({"--repo", "-o", "--push-option", "--receive-pack", "--exec"})
+RESTORE_VALUED = frozenset({"-s", "--source", "--conflict", "--pathspec-from-file", "-U", "--unified"})
+CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"})
+
+
+class SnapshotError(Exception):
+    """A class was recognised and its snapshot could not be written."""
+
+
+DEADLINE = [None]
+
+
+def guard_body():
+    """`git_argv_guard.py` beside this file, loaded as `guard-git-argv.py` loads it."""
+    sys.pycache_prefix = None
+    sys.dont_write_bytecode = False
+    spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def short_letter(options, letters):
+    """Whether a short option in `options`, alone or in a cluster, is one of `letters`."""
+    return any(option.startswith("-") and not option.startswith("--")
+               and any(letter in option[1:] for letter in letters) for option in options)
+
+
+def split_arguments(words, literals, valued=frozenset()):
+    """`(options, operands, after)`: `literals`' options, then `(raw, literal)` operands before and after `--`."""
+    options, operands, after = [], [], []
+    position, past = 0, False
+    while position < len(literals):
+        word, literal = words[position], literals[position]
+        position += 1
+        if past:
+            after.append((word, literal))
+        elif literal == "--":
+            past = True
+        elif literal is not None and literal.startswith("-") and literal != "-":
+            options.append(literal)
+            if literal in valued:
+                position += 1
+        else:
+            operands.append((word, literal))
+    return options, operands, after
+
+
+def global_reach(guard, words, literals, cwd, command):
+    """`(cwd, extra, position)`: where git runs, the repository options it was given, and where its subcommand is."""
+    extra, position = [], 0
+    while position < len(literals) and cwd is not None:
+        literal = literals[position]
+        if literal is None or not literal.startswith("-"):
+            break
+        name, given, value = literal.partition("=")
+        if literal == "-C":
+            cwd = guard.written_path(words[position + 1], cwd, command) if position + 1 < len(words) else None
+            position += 2
+            continue
+        if name in ("--git-dir", "--work-tree"):
+            raw = shlex.quote(value) if given else (words[position + 1] if position + 1 < len(words) else None)
+            place = guard.written_path(raw, cwd, command) if raw is not None else None
+            if place is None:
+                cwd = None
+            else:
+                extra.append(f"{name}={place}")
+            position += 1 if given else 2
+            continue
+        position += 2 if literal in guard.GLOBAL_VALUE_FLAGS else 1
+    return cwd, tuple(extra), position
+
+
+def push_jobs(options, operands):
+    """The remote-tracking tips a forced or deleting push replaces, as `(kind, class, what)`."""
+    force = "--force" in options or short_letter(options, "f") or any(
+        option.startswith("--force-with-lease") for option in options)
+    delete = "--delete" in options or short_letter(options, "d")
+    names = [literal for _, literal in operands]
+    if not names or names[0] is None or not REMOTE_NAME.match(names[0]):
+        return [("revision", "push-force", "@{push}")] if force and not names else []
+    remote, specs = names[0], names[1:]
+    if not specs:
+        return [("revision", "push-delete" if delete else "push-force", "@{push}")] if force or delete else []
+    jobs = []
+    for spec in specs:
+        if spec is None:
+            continue
+        plus = spec.startswith("+")
+        body = spec[1:] if plus else spec
+        source, colon, destination = body.partition(":")
+        if not colon:
+            destination = source
+        deleting = delete or (colon and not source)
+        if not (force or plus or deleting) or "*" in destination or not destination:
+            continue
+        klass = "push-delete" if deleting else "push-force"
+        if destination in ("HEAD", "@"):
+            jobs.append(("current", klass, remote))
+            continue
+        for prefix in ("refs/heads/", "heads/"):
+            if destination.startswith(prefix):
+                destination = destination[len(prefix):]
+                break
+        jobs.append(("revision", klass, f"refs/remotes/{remote}/{destination}"))
+    return jobs
+
+
+def subcommand_jobs(guard, words, literals, cwd, command):
+    """What the git invocation `words`, after `git`, would lose, as `(kind, class, what)`."""
+    sub, words, literals = literals[0], words[1:], literals[1:]
+    if sub == "reset":
+        options, _, _ = split_arguments(words, literals)
+        return [("tree", "reset-hard", cwd)] if "--hard" in options else []
+    if sub == "clean":
+        options, _, _ = split_arguments(words, literals)
+        dry = "--dry-run" in options or short_letter(options, "n")
+        return [] if dry else [("tree", "clean", cwd)]
+    if sub == "checkout":
+        options, operands, after = split_arguments(words, literals, CHECKOUT_VALUED)
+        named = after or any(literal == "." for _, literal in operands)
+        return [("tree", "checkout", cwd)] if named else []
+    if sub == "restore":
+        options, _, _ = split_arguments(words, literals, RESTORE_VALUED)
+        letters = [option.split("s", 1)[0] for option in options]
+        staged = "--staged" in options or short_letter(letters, "S")
+        worktree = "--worktree" in options or short_letter(letters, "W")
+        return [] if staged and not worktree else [("tree", "restore", cwd)]
+    if sub == "stash":
+        options, operands, _ = split_arguments(words, literals)
+        action = operands[0][1] if operands else None
+        if action == "clear":
+            return [("stash", "stash-clear", cwd)]
+        if action == "drop":
+            entry = operands[1][1] if len(operands) > 1 else "stash@{0}"
+            if entry is None:
+                return []
+            return [("revision", "stash-drop", f"stash@{{{entry}}}" if entry.isdigit() else entry)]
+        return []
+    if sub == "worktree":
+        options, operands, _ = split_arguments(words, literals)
+        if len(operands) < 2 or operands[0][1] != "remove":
+            return []
+        place = guard.written_path(operands[1][0], cwd, command)
+        return [("tree", "worktree-remove", place)] if place is not None else []
+    if sub == "branch":
+        options, operands, after = split_arguments(words, literals, BRANCH_VALUED)
+        if "--delete" in options or short_letter(options, "dD"):
+            klass = "branch-delete"
+        elif "--move" in options or short_letter(options, "mM"):
+            klass = "branch-move"
+        elif "--copy" in options or short_letter(options, "cC"):
+            # Only a forced copy overwrites its target; `-c` alone refuses one that exists.
+            if not ("--force" in options or short_letter(options, "Cf")):
+                return []
+            klass = "branch-copy"
+        elif "--force" in options or short_letter(options, "f"):
+            klass = "branch-force"
+        else:
+            return []
+        names = [literal for _, literal in operands + after]
+        # A forced branch's second operand is its start point, which stays where it is; a copy's source stays too,
+        # and its last operand is the target it overwrites.
+        if klass == "branch-force":
+            names = names[:1]
+        elif klass == "branch-copy":
+            names = names[-1:]
+        return [("revision", klass, f"refs/heads/{name}") for name in names if name]
+    if sub == "push":
+        options, operands, after = split_arguments(words, literals, PUSH_VALUED)
+        return push_jobs(options, operands + after)
+    return []
+
+
+def tokens_of(guard, performed):
+    """`performed` as the guard tokenises it, or `[]` where it cannot be."""
+    try:
+        lexer = shlex.shlex(guard.strip_dollar_quotes(guard.strip_redirections(performed)), posix=True,
+                            punctuation_chars=True)
+        lexer.commenters = ""
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return []
+
+
+def read_jobs(guard, command, starts, depth=0):
+    """Each `(kind, class, what, cwd, extra)` the git commands in `command`, run from `starts`, would lose."""
+    jobs = []
+    performed = guard.performed_text(command)
+    for run, directories in guard.stances(performed, starts):
+        if run is None:
+            break
+        words = run[0]
+        literals = [guard.target_literal(word) for word in words]
+        lead = guard.leading_command([literal or "" for literal in literals])
+        if not lead or guard.program_name(lead) in guard.DATA_ONLY_COMMANDS:
+            continue
+        for index, literal in enumerate(literals):
+            if literal is None or guard.program_name(literal) != "git":
+                continue
+            for cwd in directories:
+                for at in range(index):
+                    if cwd is not None and literals[at] is not None and guard.program_name(literals[at]) == "env":
+                        cwd = guard.env_directory(words, literals, at, cwd, performed)[0]
+                here, extra, position = global_reach(guard, words[index + 1:], literals[index + 1:], cwd, performed)
+                rest_words, rest = words[index + 1 + position:], literals[index + 1 + position:]
+                if here is None or not rest or rest[0] is None:
+                    continue
+                for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, performed):
+                    options = () if kind == "tree" and klass == "worktree-remove" else extra
+                    # A path on another machine is never opened before the prompt, not even to stat it.
+                    paths = [here, *(option.partition("=")[2] for option in options), *([what] if kind == "tree"
+                                                                                       else [])]
+                    if not any(guard.elsewhere(path) for path in paths):
+                        jobs.append((kind, klass, what, here, options))
+    if depth < MAX_DEPTH:
+        scripts = list(guard.evaluated_scripts(tokens_of(guard, performed)))
+        if scripts:
+            nested = guard.standing_in(performed, starts)
+            for script in scripts:
+                jobs.extend(read_jobs(guard, script, nested, depth + 1))
+    return list(dict.fromkeys(jobs))
+
+
+def git(place, extra, *arguments, env=None, stdin=None, check=True):
+    """`git -C <place> <extra> <arguments>`'s stdout stripped, or `None` where it fails and `check` is off."""
+    # Bytes in: a text pipe on Windows writes each newline as CRLF, which `update-ref --stdin` reads into the oid.
+    # No fsmonitor: a configured one is a program `git add` would start before the permission prompt.
+    left = DEADLINE[0] - time.monotonic() if DEADLINE[0] is not None else BUDGET
+    if left <= 0:
+        raise SnapshotError(f"the snapshot ran past its {BUDGET} seconds")
+    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
+                          capture_output=True, timeout=left,
+                          input=stdin.encode("utf-8") if stdin is not None else None,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    if done.returncode != 0:
+        if check:
+            reason = done.stderr.decode("utf-8", "replace").strip()[-400:]
+            raise SnapshotError(f"`git {' '.join(arguments)}` in {place} failed: {reason}")
+        return None
+    return done.stdout.decode("utf-8", "replace").strip()
+
+
+def tree_commit(place, extra, klass, command):
+    """A commit of everything tracked and untracked but not ignored under `place`, or `None` if nothing differs."""
+    if not os.path.isdir(place) or git(place, extra, "rev-parse", "--show-toplevel", check=False) is None:
+        return None
+    git_dir = git(place, extra, "rev-parse", "--absolute-git-dir")
+    top = git(place, extra, "rev-parse", "--show-toplevel")
+    head = git(place, extra, "rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)
+    with tempfile.TemporaryDirectory(prefix="rescue-index-") as scratch:
+        index = os.path.join(scratch, "index")
+        real = os.path.join(git_dir, "index")
+        # The real index's stat data spares hashing every unchanged file; one git cannot read, a split index's
+        # among them, is dropped for an empty one.
+        if os.path.isfile(real):
+            shutil.copyfile(real, index)
+        env = {"GIT_INDEX_FILE": index}
+        if git(top, extra, "add", "-A", env=env, check=False) is None:
+            if os.path.exists(index):
+                os.remove(index)
+            git(top, extra, "add", "-A", env=env)
+        tree = git(top, extra, "write-tree", env=env)
+    if head is not None and tree == git(top, extra, "rev-parse", f"{head}^{{tree}}"):
+        return None
+    message = f"rescue: {klass} in {top}\n\nbefore: {command[:2000]}\n"
+    parents = ("-p", head) if head is not None else ()
+    return git(top, extra, "commit-tree", tree, *parents, "-m", message, env=IDENTITY)
+
+
+def common_dir(place, extra):
+    """The repository `place` belongs to, as its common git directory folded for comparison, or `None`."""
+    common = git(place, extra, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)
+    return os.path.normcase(os.path.realpath(common)) if common else None
+
+
+def targets(kind, what, place, extra, command, klass, project):
+    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone.
+
+    Another repository's config and attributes can name programs `git add` runs, and this runs before the prompt."""
+    where = what if kind == "tree" else place
+    if not os.path.isdir(where) or project is None or common_dir(where, extra) != project:
+        return []
+    if kind == "tree":
+        oid = tree_commit(what, extra, klass, command)
+        return [(what, extra, oid, f"the working tree of {what}")] if oid else []
+    if git(place, extra, "rev-parse", "--git-dir", check=False) is None:
+        return []
+    if kind == "stash":
+        listed = git(place, extra, "stash", "list", "--format=%H", check=False) or ""
+        return [(place, extra, oid, f"stash entry {oid[:12]}") for oid in listed.split()]
+    if kind == "current":
+        branch = git(place, extra, "symbolic-ref", "--short", "-q", "HEAD", check=False)
+        if not branch:
+            raise SnapshotError("a push of `HEAD` from a detached checkout names no branch whose tip could be saved")
+        what = f"refs/remotes/{what}/{branch}"
+    oid = git(place, extra, "rev-parse", "--verify", "-q", f"{what}^{{commit}}", check=False)
+    # A push replaces the server's tip, which only a fetched remote-tracking ref holds here: none, nothing saved.
+    if not oid and klass.startswith("push-"):
+        raise SnapshotError(f"there is no `{what}` to save the tip this push replaces; fetch it first, or push "
+                            "a branch the remote does not hold yet without forcing it")
+    return [(place, extra, oid, what)] if oid else []
+
+
+def prune(place, extra):
+    """Keep the newest `KEEP` rescue refs of the repository at `place` and delete the rest."""
+    names = sorted((git(place, extra, "for-each-ref", "--format=%(refname)", PREFIX) or "").split())
+    old = names[:-KEEP] if len(names) > KEEP else []
+    if old:
+        git(place, extra, "update-ref", "--stdin", stdin="".join(f"delete {name}\n" for name in old))
+
+
+def save(jobs, command, project):
+    """Write a rescue ref for each job's work at stake; the lines naming them."""
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    lines, used, repositories = [], set(), {}
+    for kind, klass, what, place, extra in jobs:
+        for where, options, oid, label in targets(kind, what, place, extra, command, klass, project):
+            common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
+            name, count = f"{PREFIX}{stamp}-{klass}", 1
+            while (common, name) in used:
+                count += 1
+                name = f"{PREFIX}{stamp}-{klass}-{count}"
+            used.add((common, name))
+            git(where, options, "update-ref", name, oid, "")
+            repositories.setdefault(common, (where, options))
+            lines.append(f"rescue-snapshot: {label} is saved as {name}; "
+                         f"`bash .claude/scripts/git-rescue.sh restore {name}` checks it out in a new worktree")
+    for where, options in repositories.values():
+        prune(where, options)
+    return lines
+
+
+def refuse(reason):
+    json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                      "permissionDecisionReason": reason}}, sys.stdout)
+    return 0
+
+
+def main():
+    try:
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return 0
+    if not isinstance(event, dict) or event.get("tool_name") != "Bash":
+        return 0
+    tool_input = event.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str) or not GIT_WORD.search(command) or not VERB_WORD.search(command):
+        return 0
+    cwd = event.get("cwd") if isinstance(event.get("cwd"), str) and event.get("cwd") else os.getcwd()
+    # A command this hook cannot read is not its business: the guards' threat model is the honest mistake.
+    try:
+        guard = guard_body()
+        guard.EVENT_CWD = cwd
+        jobs = read_jobs(guard, command, (cwd,))
+    except Exception:  # noqa: BLE001 - reading is best effort; only the snapshot fails closed
+        traceback.print_exc(file=sys.stderr)
+        return 0
+    if not jobs:
+        return 0
+    DEADLINE[0] = time.monotonic() + BUDGET
+    try:
+        project = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, ())
+        lines = save(jobs, command, project)
+    except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
+        return refuse(f"this command would lose work the rescue hook could not save first, so it is refused: "
+                      f"{failure}. Commit or copy the work, or free the repository, then run it again "
+                      f"(docs/harness-boundaries.md, *The rescue hook*).")
+    for line in lines:
+        print(line, file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -5,8 +5,8 @@
 # whose directory has gone are pruned, every sweep's or not.
 
 # A prefix grant on `git worktree add` also buys `-B`, which resets an existing
-# branch past the `git branch --force` and `-M` denies, and a prefix rule
-# cannot exclude a flag.
+# branch as `git branch --force` would, with no rescue snapshot of its tip, and
+# a prefix rule cannot exclude a flag.
 
 # --detach is fixed rather than passed, because a sweep worktree carries no
 # commits and must never hold a branch: the caller's branch stays checked out

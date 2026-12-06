@@ -32,8 +32,10 @@ WHOLE = frozenset({
 # the payload's; a suite only a target has is named in that target's module, below.
 PAYLOAD_TREE_READERS = (
     ("*", ("test_git_argv_guard.TheListsTheGuardReads",)),
-    ("**", ("test_harness_denies.HarnessControlSurfaceIsDenied", "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
-            "test_harness_legs.WhatTheDecisionLooksAtTests", "test_sweep_slices.TheCheckout",
+    ("**", ("test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
+            "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
+            "test_harness_legs.WhatTheDecisionLooksAtTests",
+            "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce")),
     (".claude/scripts/test_*.py", ("test_suite_select.TheTablesNameWhatTheSuitesHold",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),
@@ -43,7 +45,7 @@ PAYLOAD_TREE_READERS = (
         "test_command_runbooks.EachSplitCommandHasBothHalves",
         "test_gh_pr_create.TheCommandsOpenThroughTheHelper",
         "test_grants_name_existing_helpers",
-        "test_harness_denies.HarnessControlSurfaceIsDenied",
+        "test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
         "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
         "test_ship_landing_method.TheGrantAndTheInvocationAgree",
     )),

@@ -80,8 +80,10 @@ def unplaced_listings(held, readers):
 
 
 # What every path selects: the suites that read the whole tracked tree.
-ANYWHERE = {"test_harness_denies.HarnessControlSurfaceIsDenied", "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
-            "test_harness_legs.WhatTheDecisionLooksAtTests", "test_sweep_slices.TheCheckout",
+ANYWHERE = {"test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
+            "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
+            "test_harness_legs.WhatTheDecisionLooksAtTests",
+            "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce"}
 
 
@@ -173,7 +175,7 @@ class WhatAChangeSelects(unittest.TestCase):
         chosen, why = self.select([".claude/commands/brand-new.md"])
         self.assertIsNone(why)
         self.assertIn("test_command_grants", chosen)
-        self.assertIn("test_harness_denies.HarnessControlSurfaceIsDenied", chosen)
+        self.assertIn("test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone", chosen)
 
     def test_a_shared_module_selects_the_whole_suite(self):
         for path in sorted(select_mod.WHOLE):

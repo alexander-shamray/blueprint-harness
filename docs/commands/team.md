@@ -111,5 +111,5 @@ why, and what is left open, filed with `docs/harness/working-rules.md`'s kind
 and severity and grouped as `/ship` step 5 files a ceiling's open findings.
 `/team` makes no change: where the goal is one, the report ends with the `/ship`
 invocation that carries it. The user runs that as a turn of its own, because
-`/team`'s frontmatter denies every other agent type until its turn ends,
-`branch-reviewer` among them.
+`/team`'s frontmatter denies every other profile under `.claude/agents/`
+until its turn ends, `branch-reviewer` among them.

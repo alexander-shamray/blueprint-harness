@@ -38,10 +38,11 @@ def _loaded_grammar():
 
 GRAMMAR, GRAMMAR_FAILURE = _loaded_grammar()
 
-# Flags that write or execute rather than inspect. Matched on a prefix, so
+# Flags that execute rather than inspect. Matched on a prefix, so
 # `--exec-path=<dir>` — a directory of binaries for git to run — is the same act
-# as `--exec`.
-FORBIDDEN_FLAGS = ("--output", "--upload-pack", "--receive-pack", "--exec",
+# as `--exec`. `--output` writes a file, and is judged by where, as a
+# redirection is (`output_offence`).
+FORBIDDEN_FLAGS = ("--upload-pack", "--receive-pack", "--exec",
                    "--ext-diff", "--textconv", "--extcmd",
                    "--open-files-in-pager")
 
@@ -54,10 +55,10 @@ WHOLE_OPTIONS = {"--text"}
 # without using it as a transport.
 FORBIDDEN_SUBSTRINGS = ("ext::",)
 
-# `git -c <key>=<value>` can run a command (`alias.x=!cmd`) and the executing
-# keys grow on git's schedule, so the option is refused whole in the global
-# position rather than its values judged (`docs/harness-boundaries.md`, *Git
-# argv guard hook*).
+# `git -c <key>=<value>` sets a key for one invocation; a key in the inert set
+# (`user.name`, `core.longpaths`) is admitted and every other refused
+# (`running_config_option`; `docs/harness-boundaries.md`, *Git argv guard
+# hook*).
 CONFIG_OPTIONS = ("-c", "--config-env")
 
 # Subcommands that exist to run something: the flag lists trail git, so these
@@ -82,7 +83,7 @@ REPOSITORY_SUBCOMMANDS = {
 
 # The short spelling of a flag that runs a command, by subcommand, because a
 # letter means something else on another: `cherry-pick -x` records a trailer.
-# `archive -o` and `format-patch -o` only write a named file, so stay admitted.
+# `archive -o` and `format-patch -o` only write a named file, judged where by `output_offence`.
 EXECUTING_SHORT_FLAGS = {
     "rebase": "xs", "pull": "s", "clone": "u", "ls-remote": "u", "grep": "O",
 }
@@ -186,68 +187,6 @@ def denied_path(relative, whole=False):
     return None
 
 
-# ---- the dependency manifests a checkout names -----------------------------
-
-# The names the edit guard has a content rule for, folded; a checkout's `.harness/config.json` lists which it holds.
-MANIFEST_KINDS = frozenset({"package.json", "directory.packages.props"})
-
-
-@functools.lru_cache(maxsize=None)
-def manifest_names(root):
-    """The dependency manifests checkout `root`'s `.harness/config.json` names, folded; none without that file.
-
-    A config that does not parse, or names a manifest no rule reads, raises, so a caller refuses what it cannot judge.
-    """
-    try:
-        with open(os.path.join(root, ".harness", "config.json"), encoding="utf-8") as handle:
-            text = handle.read()
-    except FileNotFoundError:
-        return frozenset()
-    names = json.loads(text).get("manifests", [])
-    if not isinstance(names, list) or not all(isinstance(name, str) and name.lower() in MANIFEST_KINDS
-                                              for name in names):
-        raise ValueError(f"{root}'s .harness/config.json lists `manifests` no rule reads")
-    return frozenset(name.lower() for name in names)
-
-
-def manifest_shape(path):
-    """`path`'s folded name as Windows opens it, a `:` stream and trailing dots and spaces dropped."""
-    return re.split(r"[\\/]", path)[-1].split(":")[0].rstrip(". ").lower()
-
-
-def manifest_name(path):
-    """The dependency manifest `path` is, as a checkout holding it names one, folded, or `None`.
-
-    Every checkout above it is asked, not the nearest, so a `.git` made below one hides nothing.
-    """
-    name = manifest_shape(path)
-    if name not in MANIFEST_KINDS or elsewhere(path):
-        return None
-    root = os.path.abspath(path)
-    while True:
-        if os.path.exists(os.path.join(root, ".git")) and name in manifest_names(root):
-            return name
-        parent = os.path.dirname(root)
-        if parent == root:
-            return None
-        root = parent
-
-
-def manifest_target(places):
-    """The first of `places` a checkout names as a dependency manifest, or `None`.
-
-    Where a config cannot be read, a place named like a manifest is returned, so a broken list refuses only those.
-    """
-    for place in places:
-        try:
-            if manifest_name(place):
-                return place
-        except (OSError, ValueError, TypeError, AttributeError):
-            if manifest_shape(place) in MANIFEST_KINDS:
-                return place
-    return None
-
-
 # ---- what the home directory holds -----------------------------------------
 
 # Named rather than bounded by an allow-list, which would refuse sibling
@@ -291,10 +230,10 @@ CONTROL_DIRECTORIES = frozenset({
 CONTROL_FILES = frozenset({
     ".credentials.json", "settings.json", "settings.local.json",
 })
-# Below `~/.claude`, what later sessions load as the user's own. The editing
-# tools may save there, where a command's deny judges the path; a shell write
-# meets no such rule. `CLAUDE.md` is the owner's rules, so it is standing and
-# not control: an editing tool outside a writing command may still save it.
+# Below `~/.claude`, what later sessions load as the user's own. The edit
+# guard admits an editing tool's write there, which the transcript shows, and
+# no command denies it since 2026-12-06; a shell write is refused. `CLAUDE.md`
+# is the owner's rules, so it is standing and not control.
 STANDING_DIRECTORIES = frozenset({"output-styles", "projects"})
 STANDING_FILES = frozenset({"claude.md"})
 
@@ -730,7 +669,7 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
         last = re.split(r"[\\/]", written)[-1]
         if last in ("", ".", ".."):
             continue
-        places = expanded_places(written_path(source, cwd, command), command)
+        places = expanded_places(written_path(source, cwd, command), None if scratch_landing(path) else command)
         if not isinstance(places, list):
             return unlisted_offence(source, writer, places is STAGED)
         # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
@@ -950,18 +889,18 @@ def unexpandable_source(source, path):
         UNEXPANDED_SOURCE.search(word) for word in brace_alternatives(path))
 
 
-def source_trees(source, cwd, command):
+def source_trees(source, cwd, command, staging=True):
     """The directories shell word `source` names from `cwd`, with a brace and a glob expanded as bash would.
 
-    `None` past `EXPANDED_NAMES` names, and `STAGED` as `expanded_places` gives it. Quoted whole, it is the one name it
-    spells; else each word's literal name, and the whole source's, is read beside its glob, as bash passes them as is.
+    `None` past `EXPANDED_NAMES` names, `STAGED` as `expanded_places` gives it unless `staging` is false. Quoted whole,
+    the one name it spells; else each word's literal name, and the whole source's, is read beside its glob.
     """
     path = written_path(source, cwd, command)
     if path is None or elsewhere(path):
         return []
     if quoted_whole(source):
         return [path] if os.path.isdir(path) else []
-    places = expanded_places(path, command)
+    places = expanded_places(path, command if staging else None)
     if not isinstance(places, list):
         return places
     named = dict.fromkeys([*places, *brace_alternatives(path), path])
@@ -971,14 +910,14 @@ def source_trees(source, cwd, command):
 def tree_selector(top, landed, budget):
     """The first path below directory `top` that `version_selector` refuses once `top` lands as `landed`, or `None`.
 
-    A manifest a checkout names counts too. `budget` holds the entries left to read for every tree a command lands,
+    `budget` holds the entries left to read for every tree a command lands,
     and `PAST_COUNT` answers once it is spent with an entry unread. Links are listed, not followed.
     """
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
         # Each entry is judged where its links land, as `destination_offence` judges a single write: the directory's
-        # once, and an entry's own where one already stands there, whatever it is named, may lead to a manifest or a
-        # version file, so both checks read the resolution.
+        # once, and an entry's own where one already stands there, whatever it is named, may lead to a version
+        # file, so the check reads the resolution.
         directory = os.path.realpath(below)
         for name in directories + files:
             budget[0] -= 1
@@ -987,8 +926,7 @@ def tree_selector(top, landed, budget):
             spelled = os.path.join(below, name)
             resolved = os.path.join(directory, name)
             resolved = os.path.realpath(resolved) if os.path.islink(resolved) else resolved
-            if version_selector(dict.fromkeys((spelled, resolved))) or (
-                    not scratch_checkout(resolved) and manifest_target(dict.fromkeys((spelled, resolved)))):
+            if version_selector(dict.fromkeys((spelled, resolved))):
                 return spelled
     return None
 
@@ -1017,7 +955,7 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
                 "as `.python-version`. Name the source outright, or hand it to the owner "
                 "(docs/harness-boundaries.md, *The edit-target guard*)."
             )
-        tops = source_trees(source, base, command)
+        tops = source_trees(source, base, command, not scratch_landing(path))
         if not isinstance(tops, list):
             return unlisted_offence(source, writer, tops is STAGED)
         for top in tops:
@@ -1031,13 +969,6 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
                     f"{SOURCE_TREE_ENTRIES} entries, past which this guard reads none for a version file or mise "
                     "config such as `.python-version`. Copy a narrower tree, or hand it to the owner "
                     "(docs/harness-boundaries.md, *The edit-target guard*)."
-                )
-            if found is not None and not version_selector((found, os.path.realpath(found))):
-                return (
-                    f"{writer} would land `{found}` from the directory `{source}`, a dependency manifest a "
-                    "checkout's `.harness/config.json` names, which only an editing tool may change, since the edit "
-                    "guard reads the file a change leaves. Copy the other files by name, or hand it to the owner "
-                    "(docs/harness-boundaries.md, *Dependency manifests*)."
                 )
             if found is not None:
                 return (
@@ -1066,7 +997,13 @@ PUSH_ALLOWED_FLAGS = {
     "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose",
     "--porcelain", "--progress", "--no-progress", "--atomic", "--no-verify",
     "-n", "--dry-run",
+} | {
+    # A forced or deleting push of any branch but `main`: the rescue hook keeps
+    # the tip it replaces (`docs/harness-boundaries.md`, *The rescue hook*).
+    "-f", "--force", "--force-with-lease", "--force-if-includes", "-d", "--delete",
 }
+PUSH_FORCING_FLAGS = frozenset({"-f", "--force", "--force-with-lease"})
+PUSH_DELETING_FLAGS = frozenset({"-d", "--delete"})
 
 # A ref this guard is willing to read: no `*`, no `+`, no `:` beyond the one
 # separator, nothing that could be a pattern or an option. Parentheses form
@@ -2344,8 +2281,9 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 # A shell given a helper that reads stdin as a title and a body, in the spelling
 # the grants use: nothing here is a quote, an expansion or a `..`, and a
 # redirection before the helper is what `bash < a.sh <<EOF` runs the text with.
+# `timeout` execs the shell it names as the run would.
 ISSUE_HELPER_RUN = re.compile(
-    r"\s*(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
+    r"\s*(?:timeout[ \t]+[0-9.]+[smhd]?[ \t]+)?(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
     r"gh-issue-(?:create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
 
 # Reserved words the next word of a run is a command word after. `done`, `fi`
@@ -2364,6 +2302,26 @@ def leading_command(run):
         if not ASSIGNMENT.match(token) and token not in COMMAND_PREFIX_WORDS:
             return token
     return ""
+
+
+ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:create|hand|harness|mutation|sweep)\.sh")
+TIMEOUT_DURATION = re.compile(r"[0-9.]+[smhd]?")
+
+
+def helper_run(run):
+    """Whether the run `run`, as words, is a shell handed an issue helper as its script file, as `ISSUE_HELPER_RUN`
+    spells one: no assignment, wrapper or option but a leading `timeout`."""
+    words = run[2:] if len(run) > 2 and run[0] == "timeout" and TIMEOUT_DURATION.fullmatch(run[1]) else run
+    return len(words) > 1 and words[0] in ("bash", "sh") and ISSUE_HELPER_PATH.fullmatch(words[1]) is not None
+
+
+def stdin_shells(group, first):
+    """The positions in pipeline `group` of the runs that execute their stdin.
+
+    An issue helper's reads it as data where `group` is the line's `first` pipeline, as a heredoc it is handed there
+    is."""
+    return [position for position, run in enumerate(group)
+            if reads_stdin_as_script(run) and not (first and helper_run(run))]
 
 
 def reads_stdin_as_script(words):
@@ -2478,11 +2436,11 @@ def _neighbour(command, index, step, ordinary):
 
 def forwards_to_evaluator(command, position, ordinary):
     """Whether the run at `position` writes into a shell later in its pipeline.
-    A heredoc or here-string belongs to the run that opens it and its bytes to
-    whatever is downstream: `cat <<'EOF' | bash` runs the body. Only `|` carries
-    stdout on, so `||` ends the walk, and a `)` is stepped over.
-    """
-    _, index = _run_bounds(command, position, ordinary)
+    A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
+    ends the walk and a `)` is stepped over. An issue helper's shell reads them
+    as data after what `helper_prefix_inert` admits, as its own heredoc does."""
+    first, index = _run_bounds(command, position, ordinary)
+    prefix = command[:first]
     while index < len(command):
         while index < len(command) and (
                 command[index] in " 	"
@@ -2495,7 +2453,8 @@ def forwards_to_evaluator(command, position, ordinary):
         start = index
         while index < len(command) and not _ends_run(command, index, ordinary):
             index += 1
-        if reads_stdin_as_script(_run_words(command, start, index, ordinary)):
+        if (reads_stdin_as_script(_run_words(command, start, index, ordinary))
+                and not (ISSUE_HELPER_RUN.match(command, start) and helper_prefix_inert(prefix))):
             return True
     return False
 
@@ -2503,10 +2462,51 @@ def forwards_to_evaluator(command, position, ordinary):
 def _helper_reads_stdin_as_data(command, start):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
-    A shell handed a file reads stdin as data. Only this literal shape: an
-    assignment, a wrapper or a `cd` before it runs the text or moves the path.
-    """
-    return not command[:start].strip() and ISSUE_HELPER_RUN.match(command, start) is not None
+    A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
+    assignment, a wrapper or another `cd` before it runs the text or moves the path."""
+    return ISSUE_HELPER_RUN.match(command, start) is not None and helper_prefix_inert(command[:start])
+
+
+# Beside `READING_COMMANDS` and `DATA_ONLY_COMMANDS`, the runs that may come before an issue helper's, each setting
+# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands. A loop's
+# variable is lower case, no proxy's and not in the environment: none bash reads, none the helper's programs inherit.
+HELPER_PREFIX_COMMANDS = frozenset({"gh", "for", "done"})
+LOOP_VARIABLE = re.compile(r"[a-z_][a-z0-9_]*")
+ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
+
+
+def helper_prefix_inert(prefix):
+    """Whether the text `prefix`, before an issue helper's run, leaves its stdin data.
+
+    Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is an issue
+    helper's or a `cd` to one absolute directory holding `.git`; not an assignment, `export`, `source` or a function."""
+    if not prefix.strip():
+        return True
+    try:
+        lexer = shlex.shlex(strip_dollar_quotes(strip_redirections(performed_text(prefix))), posix=True,
+                            punctuation_chars=True)
+        lexer.commenters = ""
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    for run in command_runs(tokens):
+        lead = leading_command(run)
+        if lead != run[0] and run[0] != "do" or not lead:
+            return False
+        variable = (run[run.index(lead) + 1:] or [""])[0]
+        if lead == "for" and (not LOOP_VARIABLE.fullmatch(variable) or variable in os.environ
+                               or variable.endswith("proxy")):
+            return False
+        if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS or helper_run(run):
+            continue
+        operands = run[1:]
+        if lead != "cd" or len(operands) != 1 or not ABSOLUTE_WORD.match(operands[0]):
+            return False
+        place = written_path(operands[0], EVENT_CWD or os.getcwd(), prefix)
+        if place is None or elsewhere(place) or not os.path.exists(os.path.join(place, ".git")):
+            return False
+    return True
 
 
 def _consumes_as_script(command, position, ordinary):
@@ -2548,9 +2548,8 @@ def unmodelled_printer(tokens):
     Its joined argv is not the bytes it writes, and the join is the safe-looking
     one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
     reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
-    for group in pipeline_groups(tokens):
-        shells = [position for position, run in enumerate(group)
-                  if reads_stdin_as_script(run)]
+    for index, group in enumerate(pipeline_groups(tokens)):
+        shells = stdin_shells(group, index == 0)
         if not shells:
             continue
         for run in group[:max(shells)]:
@@ -2693,9 +2692,8 @@ def evaluated_scripts(tokens):
     # before it is where that text is written: `echo 'git push origin
     # +HEAD:main' | bash` runs the push. A printer's arguments are text under
     # `DATA_ONLY_COMMANDS` until a shell is on the other end of the pipe.
-    for group in pipeline_groups(tokens):
-        shells = [position for position, run in enumerate(group)
-                  if reads_stdin_as_script(run)]
+    for index, group in enumerate(pipeline_groups(tokens)):
+        shells = stdin_shells(group, index == 0)
         if not shells:
             continue
         for before in group[:max(shells)]:
@@ -2842,6 +2840,8 @@ def push_offence(segment):
     rest = segment[start + 1:]
 
     for element in rest:
+        if element.startswith("--force-with-lease="):
+            continue
         if element.startswith("-") and element not in PUSH_ALLOWED_FLAGS:
             return (
                 f"`git push {element}` is not one of the options this guard "
@@ -2864,12 +2864,18 @@ def push_offence(segment):
     if not SAFE_REMOTE.match(remote):
         return f"`{remote}` is not a plain remote name"
 
-    if refspec.startswith("+"):
-        return "a `+` refspec is a force push — the spelling that carries no `--force`"
-    if ":" in refspec:
+    forced = refspec.startswith("+") or bool(PUSH_FORCING_FLAGS.intersection(rest)) or any(
+        element.startswith("--force-with-lease=") for element in rest)
+    deleting = bool(PUSH_DELETING_FLAGS.intersection(rest))
+    plus = refspec.startswith("+")
+    refspec = refspec.removeprefix("+")
+    if deleting:
+        if ":" in refspec or refspec.startswith("+"):
+            return "`git push --delete` takes the name of the branch it deletes, not a refspec"
+        source, destination = "", refspec
+    elif ":" in refspec:
         source, _, destination = refspec.partition(":")
-        if not source:
-            return "a `:branch` refspec deletes the remote branch"
+        deleting = not source
     else:
         source, destination = refspec, refspec
     # Before the strip below, or `refs/heads/refs/tags/main`, a branch, reads as
@@ -2882,6 +2888,13 @@ def push_offence(segment):
         return (
             f"`{destination}` is what a short refspec source then reads on "
             "origin ahead of the branch of that name. Name it something else."
+        )
+    if (forced or deleting) and destination.startswith(("refs/", "tags/")) and not destination.startswith(
+            "refs/heads/"):
+        return (
+            f"`{destination}` is not a branch, and a forced or deleting push is "
+            "admitted onto a branch alone, whose last fetched tip the rescue "
+            "hook keeps (docs/harness-boundaries.md, *The rescue hook*)"
         )
     # One prefix, not a loop: `refs/heads/heads/main` is a branch named
     # `heads/main`, and `heads/refs/heads/main` another, neither of them main.
@@ -2902,6 +2915,11 @@ def push_offence(segment):
             "allow-list."
         )
     if destination in PROTECTED_BRANCHES:
+        if deleting:
+            return f"deleting `{destination}` on the remote is refused in every spelling of the push"
+        if forced:
+            spelled = "a `+` refspec is a force push, and " if plus else ""
+            return f"{spelled}a force push to `{destination}` is refused in every spelling of the push"
         return (
             f"pushing to `{destination}` is a decision, not a step, in every "
             "spelling of the refspec"
@@ -2913,14 +2931,6 @@ def push_offence(segment):
 # says, and what it says loses work. Each message names the form that works, so
 # the remedy arrives at the refusal (`docs/harness-boundaries.md`, *Git argv
 # guard hook*).
-UNCHECKED_PUSH = (
-    "`git push` here pipes its output into another command and the pipeline "
-    "is chained with `&&` or `||`, so the chain reads the last command's exit "
-    "status, not the push's: a push that failed runs what follows as though it "
-    "landed. Put `set -o pipefail;` before the pipeline, or push unpiped and "
-    "compare `git ls-remote origin refs/heads/<branch>` with `git rev-parse "
-    "HEAD` before acting on it."
-)
 LITERAL_CACHEINFO = (
     "`git update-index --cacheinfo` with a literal mode stages that mode "
     "whatever the file had, so a hard-coded one drops or adds an executable "
@@ -2941,9 +2951,11 @@ STDIN_DATA_ROUTE = (
     "write the text to a file with `Write` and pass it as `< <path>`: this "
     "guard reads a shell's stdin as a script, quoted delimiter or not, since "
     "it cannot see what the script does with it. An issue helper is read as "
-    "taking data only as the first thing the command does, spelled "
-    "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'`, which is the "
-    "route where `Write` is denied, as in a sweep; "
+    "taking data only where nothing before it on the line but a read, a "
+    "printer or a `cd` onto a checkout's root runs, spelled "
+    "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'` or "
+    "`cat <<'DELIM' | bash .claude/scripts/gh-issue-sweep.sh <args>`, which "
+    "is the route where `Write` is denied, as in a sweep; "
     "`docs/harness/pitfalls.md`, *Shell and encoding*, lists the shapes "
     "another check refuses there too."
 )
@@ -2955,6 +2967,19 @@ REMOTE_TRACKING = re.compile(r"^(?:refs/remotes/)?origin/")
 # admitted, with a read and a removal, or `rerere.enabled` is refused with them.
 RUNNING_CONFIG_KEY = re.compile(
     r"(?i)^(?:alias\..+|core\.pager|core\.hookspath|core\.sshcommand|diff\.external|.+\.cmd)$")
+# The keys a global `-c` may set at any value: each runs no program and loads no other config. Everything else is
+# refused, `include.path`, `core.editor`, `gpg.program` and `filter.*` among them, since a list of the keys that run
+# something trails git's grammar as the push deny-list did.
+INERT_OPTION_KEY = re.compile(
+    r"(?i)^(?:user\.(?:name|email)|core\.(?:autocrlf|quotepath|longpaths|safecrlf|filemode|ignorecase|abbrev)"
+    r"|color\..+|advice\..+|apply\.whitespace|diff\.(?:suppressblankempty|renames|noprefix)|push\.default"
+    r"|rebase\.backend|init\.defaultbranch|merge\.conflictstyle|pull\.(?:rebase|ff)|gc\.auto"
+    r"|i18n\.(?:commitencoding|logoutputencoding))$")
+# Keys inert only at one literal value: an empty helper turns credentials off, an editor of `true` or `:` exits at once.
+INERT_OPTION_SETTINGS = frozenset({("credential.helper", ""), ("core.editor", "true"), ("core.editor", ":"),
+                                   ("sequence.editor", "true"), ("sequence.editor", ":")})
+# A remote's fetch refspec, which runs nothing but moves the refs `refspec_offence` holds a fetch's operands to.
+FETCH_REFSPEC_KEY = re.compile(r"(?i)^remote\..+\.fetch$")
 CONFIG_VALUE_OPTIONS = frozenset({"-f", "--file", "--blob", "--type", "--default",
                                   "--comment", "--value"})
 CONFIG_WRITE_OPTIONS = frozenset({"--add", "--replace-all"})
@@ -2964,48 +2989,6 @@ CONFIG_OTHER_OPTIONS = frozenset({
     "--rename-section", "--unset", "--unset-all"})
 CONFIG_OTHER_ACTIONS = frozenset({"edit", "get", "list", "remove-section",
                                   "rename-section", "unset"})
-
-
-def _is_push(segment):
-    """Whether `segment` is a `git push`, located as `push_offence` locates it."""
-    return push_position(segment) is not None
-
-
-def _sets_pipefail(words):
-    """Whether a `set` run's arguments turn `pipefail` on: `-o pipefail`, or a cluster such as `-euo pipefail`."""
-    return any(word.startswith("-") and "o" in word[1:] and following == "pipefail"
-               for word, following in zip(words, words[1:]))
-
-
-def unchecked_push_pipeline(tokens):
-    """Whether a `git push` is piped and its pipeline chained by `&&` or `||` with no `set -o pipefail` first."""
-    runs, current = [], []
-    for token in list(tokens) + [";"]:
-        if is_boundary(token):
-            runs.append((current, token))
-            current = []
-        else:
-            current.append(token)
-    # `|&` is a pipe too, as `pipeline_groups` reads it. A grouping token ends no
-    # pipeline's status: `(git push | tail) && x` chains on `tail`'s exit. The
-    # lexer glues punctuation (`)&&`, `|(`), so both are read inside a token.
-    def piped(separator):
-        return "|" in separator and "||" not in separator and set(separator) <= set("|&(){}")
-
-    pipefail = piped_push = False
-    for run, separator in runs:
-        if run and program_name(run[0]) == "set":
-            pipefail = pipefail or _sets_pipefail(run[1:])
-        elif run and program_name(run[0]) not in DATA_ONLY_COMMANDS and any(
-                program_name(token) == "git" and _is_push(run[index + 1:])
-                for index, token in enumerate(run)):
-            piped_push = not pipefail and piped(separator)
-            continue
-        if piped_push and ("&&" in separator or "||" in separator):
-            return True
-        if not piped(separator) and not set(separator) <= set("(){}"):
-            piped_push = False
-    return False
 
 
 def short_flag(element, subcommand, letters):
@@ -3103,6 +3086,9 @@ MAIN_FAST_FORWARD = "refs/heads/main:main"
 ORIGIN_OWN_REF = re.compile(
     r"^\+?refs/(?:heads/(?P<branch>[^:]+):refs/remotes/origin/(?P=branch)"
     r"|tags/(?P<tag>[^:]+):refs/tags/(?P=tag))$")
+# A pull request's head or merge from origin onto `refs/remotes/pr<n>` of its own number: a name no remote fetches into
+# and no sweep or review reads.
+PULL_REQUEST_REF = re.compile(r"^\+?(?:refs/)?pull/(?P<number>[0-9]+)/(?:head|merge):refs/remotes/pr(?P=number)$")
 
 
 def takes_next_word(word, kind):
@@ -3149,7 +3135,8 @@ def refspec_offence(segment):
         if destination and not destination.endswith("/") and not (
                 operands[0] == "origin" and (
                     refspec == MAIN_FAST_FORWARD
-                    or ORIGIN_OWN_REF.match(refspec))):
+                    or ORIGIN_OWN_REF.match(refspec)
+                    or PULL_REQUEST_REF.match(refspec))):
             return (
                 f"`{refspec}` writes a ref a plain fetch would not, which a "
                 "sweep or a review may then trust. Fetch without a destination "
@@ -3202,9 +3189,34 @@ def config_offence(segment):
         return None
     return (
         f"`git config {operands[0]}` writes a key git runs a program from, the "
-        "`git -c` this guard refuses, in a file that outlives this command. "
+        "key a `git -c` is refused for, in a file that outlives this command. "
         "Hand it to the owner if it is wanted; other keys stay admitted."
     )
+
+
+def running_config_option(options):
+    """The key a global `-c` / `--config-env` in `options` sets outside the inert set, or None.
+
+    Every spelling git reads: `-c k=v`, `-ck=v`, `--config-env k=V` and `--config-env=k=V`; only global options reach
+    here, so `-c` after `commit` is its own flag, and `-C` is left alone. An allow-list: running keys outgrow a list."""
+    for index, element in enumerate(options):
+        from_environment = element == "--config-env" or element.startswith("--config-env=")
+        if element in CONFIG_OPTIONS:
+            value = options[index + 1] if index + 1 < len(options) else ""
+        elif element.startswith("--config-env="):
+            value = element.split("=", 1)[1]
+        elif element.startswith("-c") and not element.startswith("--"):
+            value = element[2:]
+        else:
+            continue
+        key, _, setting = value.partition("=")
+        if INERT_OPTION_KEY.match(key):
+            continue
+        # A value read from the environment is unseen, so only a key inert at any value passes that spelling.
+        if not from_environment and (key.lower(), setting) in INERT_OPTION_SETTINGS:
+            continue
+        return key
+    return None
 
 
 def trap_offence(segment):
@@ -3496,6 +3508,25 @@ def scratch_checkout(path):
     return session is None or not beneath(path, os.path.realpath(session))
 
 
+def file_now(word, cwd, command):
+    """Whether shell `word` names one regular file, no link, glob, brace or expansion, there when the hook runs: a
+    tree only once a run on the line removes it and fills a directory in its place."""
+    literal = target_literal(word)
+    if not literal or any(mark in word for mark in "*?[{$`"):
+        return False
+    path = written_path(word, cwd, command)
+    return path is not None and not elsewhere(path) and os.path.isfile(path) and not os.path.islink(path)
+
+
+def scratch_landing(path):
+    """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
+
+    A guard starts below the temp root outside the session's checkout only once the session stands there, so a version
+    file another run on the line lands there is an accepted residual; what is on disk when the hook runs is still read.
+    """
+    return path is not None and not elsewhere(path) and scratch_checkout(os.path.realpath(path))
+
+
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
 DISPATCHED = "HARNESS_DISPATCHED"
 # Below a main checkout, the dispatcher's own state: each run's `state.json` and `handbacks.json` decide what it
@@ -3536,11 +3567,11 @@ def protected_target(path, whole=False):
     return None
 
 
-def home_target(path, cwd, command, whole=False, removing=False):
+def home_target(path, cwd, command, whole=False):
     """The name below the home that shell-written `path` reaches, or `None`.
 
     Judged as spelled and as resolved, whatever checkout holds it: containing is not owning. `whole`
-    counts `~/.claude` itself; `removing` frees a project's memory file, which no editing tool can remove.
+    counts `~/.claude` itself. A project's memory file named whole is free: the editing tools write it as well.
     """
     if whole and os.path.basename(path) == "*":
         path = os.path.dirname(path)
@@ -3556,7 +3587,7 @@ def home_target(path, cwd, command, whole=False, removing=False):
                 continue
             depth = len([part for part in re.split(r"[\\/]+", os.path.normpath(root)) if part])
             parts = [part.lower() for part in re.split(r"[\\/]+", os.path.normpath(place)) if part][depth:]
-            if removing and parts[:2] == [".claude", "projects"] and (
+            if parts[:2] == [".claude", "projects"] and (
                     len(parts) > 4 and parts[3] == "memory"
                     and not any(mark in part for part in parts for mark in "*?[{")):
                 continue
@@ -3569,11 +3600,11 @@ def home_target(path, cwd, command, whole=False, removing=False):
     return moved_config(path, cwd, whole) or registry_target(path, whole)
 
 
-def destination_offence(word, cwd, command, writer, whole=False, inside=None, removing=False, landing=True):
+def destination_offence(word, cwd, command, writer, whole=False, inside=None, landing=True):
     """The reason to refuse writing the file shell `word` names, or `None`.
 
     `inside` is the name a copy gives its source in the directory `word` names.
-    `removing` is `home_target`'s; `landing` is false for every removal, `rmdir`, `shred` and `find -delete` too.
+    `landing` is false for every removal, `rmdir`, `shred` and `find -delete` too.
     """
     path = written_path(word, cwd, command)
     if path is not None and inside is not None:
@@ -3601,8 +3632,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
-    # what an earlier run staged under its glob is not asked of it.
-    places = expanded_places(path, command if landing else None) if path is not None else []
+    # what an earlier run staged under its glob is not asked of it, nor of a scratch place.
+    staging = command if landing and not scratch_landing(path) else None
+    places = expanded_places(path, staging) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
@@ -3611,21 +3643,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
             "them, and no deny names it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
-    # The edit guard admits a dependency change to a manifest after reading the file it leaves; a shell write it never
-    # sees, so each place a glob lists is asked too.
-    manifest = None if path is None or scratch_checkout(os.path.realpath(path)) else manifest_target(
-        dict.fromkeys((path, os.path.realpath(path), *places)))
-    if manifest is not None:
-        return (
-            f"{writer} would write `{manifest}`, a dependency manifest a checkout's `.harness/config.json` names, or "
-            "one so named where that config cannot be read, which only an editing tool may change, since the edit "
-            "guard admits the change only once it has read the "
-            "file as the change leaves it and found nothing beyond dependency data. Use Edit, or hand it to the owner "
-            "(docs/harness-boundaries.md, *Dependency manifests*)."
-        )
     named = protected_target(path, whole) if path is not None else None
     if named is None:
-        home = home_target(path, cwd, command, whole, removing) if path is not None else None
+        home = home_target(path, cwd, command, whole) if path is not None else None
         if home is None:
             return None
         return (
@@ -3958,8 +3978,10 @@ def verb_offence(verb, operands, cwd, command, writer):
     for word, sources, into, (carried, from_link) in verb_destinations(verb, operands):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
-        # A source that is a file now may be a tree an earlier run on the line fills, and its read would see neither.
-        if refusal is None and carried and lands_trees(verb, operands) and line_staged(command):
+        # A source that is nothing now may be a tree an earlier run on the line fills, and its read would see neither.
+        if refusal is None and carried and lands_trees(verb, operands) and line_staged(command) and not (
+                scratch_landing(written_path(word, cwd, command))
+                or all(file_now(source, cwd, command) for source in carried)):
             refusal = unlisted_offence(carried[0], writer, True)
         if refusal is None and carried:
             refusal = source_tree_offence(carried, word, into, sources is FILLED, from_link, cwd, command, writer)
@@ -3973,7 +3995,7 @@ def verb_offence(verb, operands, cwd, command, writer):
                 return refusal
         for name in names:
             refusal = destination_offence(word, cwd, command, writer, verb in TREE_VERBS, name,
-                                          verb in ("rm", "unlink"), verb not in ("rm", "rmdir", "shred", "unlink"))
+                                          verb not in ("rm", "rmdir", "shred", "unlink"))
             if refusal is not None:
                 return refusal
     return None
@@ -4108,6 +4130,46 @@ def _restore_source(options):
         cluster = re.fullmatch(r"-[A-Za-z]*s(.*)", option)
         if cluster and not option.startswith("--"):
             return cluster.group(1) or (options[index + 1] if index + 1 < len(options) else "")
+    return None
+
+
+def output_offence(words, cwd, command):
+    """The reason to refuse a git `--output` or `--output-directory` naming a denied path, or `None`.
+
+    Judged as a `>` redirection is, by where it writes; git takes any unambiguous abbreviation, so a long option from
+    `--ou` up that begins either name counts. An unreadable value is left to the same `None` a redirection's gets.
+    """
+    literals = [target_literal(word) for word in words]
+    lead = leading_command([word or "" for word in literals])
+    if program_name(lead) != "git":
+        return None
+    position = literals.index(lead) + 1
+    while position < len(words) and (literals[position] or "").startswith("-"):
+        if literals[position] == "-C" and position + 1 < len(words):
+            cwd = written_path(words[position + 1], cwd, command)
+        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+    if cwd is None:
+        return None
+    # `-o` is `--output` on `archive` and `--output-directory` on `format-patch`, and something else elsewhere.
+    short = position < len(words) and literals[position] in ("archive", "format-patch")
+    for index in range(position, len(words)):
+        word, literal = words[index], literals[index]
+        option = literal if literal is not None else word
+        if short and short_flag(option, literals[position], "o") == "o":
+            rest = option[option.index("o") + 1:]
+            option = "--output=" + rest if rest else "--output"
+        name, joined, value = option.partition("=")
+        if len(name) < 4 or not "--output-directory".startswith(name):
+            continue
+        if joined:
+            target = shlex.quote(value) if literal is not None else value
+        elif index + 1 < len(words):
+            target = words[index + 1]
+        else:
+            continue
+        refusal = destination_offence(target, cwd, command, f"`git {name}`")
+        if refusal is not None:
+            return refusal
     return None
 
 
@@ -4333,6 +4395,7 @@ def _write_offence(command, starts):
                 if refusal is not None:
                     return refusal
             refusal = (git_path_offence(words, cwd, command)
+                       or output_offence(words, cwd, command)
                        or writing_verb_offence(words, cwd, command))
             if refusal is not None:
                 return refusal
@@ -4568,9 +4631,6 @@ def _offence(command, depth, judged, reading, starts):
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"
 
-    if unchecked_push_pipeline(tokens):
-        return UNCHECKED_PUSH
-
     if xargs_supplies_push(tokens):
         return (
             "`xargs` supplies this `git push` with arguments read from stdin, "
@@ -4585,21 +4645,21 @@ def _offence(command, depth, judged, reading, starts):
         if refusal is not None:
             return refusal
 
-        for element in global_options(segment):
-            # A compact `-c<name>=<value>` is refused as hardening: git's usage
-            # spells the option `-c <name>=<value>`. It is cheap because this
-            # loop sees only the tokens before the subcommand, where no
-            # subcommand flag can reach. The comparison is case-sensitive so
-            # `-C` is left alone.
-            if element in CONFIG_OPTIONS or element.startswith("-c") or any(
-                    element.startswith(option + "=") for option in CONFIG_OPTIONS):
-                return (
-                    "`git -c` / `--config-env` sets configuration for one "
-                    "invocation, and git EXECUTES several config keys — "
-                    "`alias.*`, `core.pager`, `core.sshCommand`, "
-                    "`core.hooksPath` and more. Nothing here passes one, so "
-                    "the option is refused rather than its value guessed at."
-                )
+        key = running_config_option(global_options(segment))
+        if key is not None and FETCH_REFSPEC_KEY.match(key):
+            return (
+                f"`git -c {key}` sets a fetch refspec for this invocation, "
+                "which moves the refs no refspec operand names past the check "
+                "a fetch's own operands get; keys in the inert set stay "
+                "admitted."
+            )
+        if key is not None:
+            return (
+                f"`git -c {key}` sets, for this invocation, a key outside the "
+                "set this guard knows to run no program and load no config; "
+                "`user.*`, `color.*`, `core.autocrlf`, `core.longpaths` and the "
+                "like stay admitted."
+            )
 
         subcommand = subcommand_of(segment)
         if subcommand in REFUSED_SUBCOMMANDS:

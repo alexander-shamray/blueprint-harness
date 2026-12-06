@@ -6,7 +6,6 @@ deny lasts the rest of the turn (`docs/harness-boundaries.md`).
 
 import importlib
 import inspect
-import json
 import re
 import sys
 import tempfile
@@ -48,6 +47,9 @@ def bash_deny_matches(rule, command):
 # Built in to Claude Code, so no profile under .claude/agents lists them and only a deny refuses a spawn of one.
 # fork inherits the parent's tools; Agent(fork) was seen refusing one from a command's list on Claude Code 2.1.316.
 BUILT_IN_AGENTS = {"general-purpose", "claude", "Explore", "Plan", "claude-code-guide", "statusline-setup", "fork"}
+# The two commands whose read-only promise is their product, and so the only ones that still deny every built-in type:
+# a writing agent in a sweep would be one planted line from acting on what it audits.
+SWEEPS = ("bug-sweep.md", "security-sweep.md")
 
 
 def profiles():
@@ -62,10 +64,11 @@ def profiles():
     return found
 
 
-def undenied_agents(text, profiles):
+def undenied_agents(text, profiles, built_ins=BUILT_IN_AGENTS):
     """The agent types a command that grants some neither grants nor denies, or None if it grants none.
 
-    A bare `Agent` or `Agent(*)` grant returns one item naming it, since it grants every type.
+    A bare `Agent` or `Agent(*)` grant returns one item naming it, since it grants every type. `built_ins` are the
+    built-in types it is held to: every one for a sweep, none for any other command.
     """
     allowed = frontmatter_list(text, "allowed-tools")
     # A bare grant admits every type, the broad grant this class exists to refuse.
@@ -75,7 +78,7 @@ def undenied_agents(text, profiles):
     if not granted:
         return None
     denied = set(frontmatter_list(text, "disallowed-tools"))
-    return sorted(n for n in (profiles | BUILT_IN_AGENTS) - granted if f"Agent({n})" not in denied)
+    return sorted(n for n in (profiles | set(built_ins)) - granted if f"Agent({n})" not in denied)
 
 
 class AnAgentIsGrantedByExactType(unittest.TestCase):
@@ -123,12 +126,14 @@ class AnAgentIsGrantedByExactType(unittest.TestCase):
 
     def test_every_other_exact_agent_grant_denies_every_other_profile(self):
         # The profiles are read from `.claude/agents/` each run, so one added tomorrow fails every command that
-        # grants a type and does not deny it, /ship included, which an allow cannot narrow to its two types.
+        # grants a type and does not deny it, /ship included, which an allow cannot narrow to its two types. A
+        # sweep is held to the built-in types too.
         names = profiles()
         self.assertLessEqual({"branch-reviewer", "check-auditor"}, names)
         granting = 0
         for path in sorted(COMMANDS.glob("*.md")):
-            missing = undenied_agents(path.read_text(encoding="utf-8"), names)
+            built_ins = BUILT_IN_AGENTS if path.name in SWEEPS else ()
+            missing = undenied_agents(path.read_text(encoding="utf-8"), names, built_ins)
             if missing is None:
                 continue
             granting += 1
@@ -145,16 +150,16 @@ class AnAgentIsGrantedByExactType(unittest.TestCase):
                 self.assertTrue(undenied_agents(f"---\nallowed-tools: {grant}\n---\n", names))
         self.assertIsNone(undenied_agents("---\nallowed-tools: Read\n---\n", names))
 
-    def test_ship_spawns_its_audits_as_the_check_auditor_and_denies_general_purpose(self):
-        # Step 2's passes read the branch under review, so a type holding Edit or Bash is one planted line from
-        # acting; general-purpose is denied rather than left for them.
+    def test_ship_spawns_its_audits_as_the_check_auditor_and_denies_the_other_profiles(self):
+        # Step 2's passes read the branch under review, so they run under the read-only profile; the sweeps' and
+        # /team's profiles are denied, since their briefs are not this step's.
         ship = (COMMANDS / "ship.md").read_text(encoding="utf-8")
         denied = set(frontmatter_list(ship, "disallowed-tools"))
         text = flat(COMMANDS / "ship.md")
         step = text[text.index("2. **Checks**"):text.index("3. **`/commit`**")]
         self.assertRegex(step, r"Spawn each pass \*Ship checks\* names as a `check-auditor`")
         self.assertNotIn("general-purpose", step)
-        for name in ("general-purpose", "bug-auditor", "security-auditor", "team-peer", "Explore", "fork"):
+        for name in ("bug-auditor", "security-auditor", "team-peer"):
             with self.subTest(agent=name):
                 self.assertIn(f"Agent({name})", denied)
 
@@ -268,17 +273,14 @@ class TheDispatcherSpawnsSessionsNotAgents(unittest.TestCase):
         self.assertTrue(allowed, "dispatch.md gave no allowed-tools entries, so nothing was checked")
         self.assertEqual([], [t for t in allowed if t == "Agent" or t.startswith("Agent(")])
         denied = set(self.frontmatter("disallowed-tools"))
-        self.assertEqual([], sorted(n for n in profiles() | BUILT_IN_AGENTS if f"Agent({n})" not in denied))
+        self.assertEqual([], sorted(n for n in profiles() if f"Agent({n})" not in denied))
 
     def test_dispatch_launches_sessions_only_through_its_helper(self):
         allowed = self.frontmatter("allowed-tools")
         self.assertEqual([], [t for t in allowed if t.startswith("Bash(claude")])
         denied = self.frontmatter("disallowed-tools")
         self.assertIn("Bash(claude:*)", denied)
-        for command in ("claude -p --model opus", "gh issue edit 1 --body x", "gh issue close 1",
-                        "gh issue create --title t"):
-            with self.subTest(refused=command):
-                self.assertTrue(any(bash_deny_matches(rule, command) for rule in denied))
+        self.assertTrue(any(bash_deny_matches(rule, "claude -p --model opus") for rule in denied))
         # The control: a deny that refused these would take the night's only launcher and writer with it.
         for command in ("py -3.12 .claude/scripts/dispatch_board.py run 20261101-220000 S1",
                         "py -3.12 .claude/scripts/issue_decisions.py record 1 --question-file q --answer-file a "
@@ -325,6 +327,15 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
                 with self.subTest(command=name, helper=command):
                     self.assertFalse(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
 
+
+    def test_each_sweep_refuses_a_push(self):
+        # A sweep's read-only promise is its product, so it keeps the push denies every other command dropped on
+        # 2026-12-06 (*Sweep push denies and chained commands*).
+        for name in self.SWEEPS:
+            for command in ("git push origin fix/a-branch", "git push -u origin fix/a-branch",
+                            "bash .claude/scripts/git-push-force.sh"):
+                with self.subTest(command=name, push=command):
+                    self.assertTrue(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
 
     def test_each_sweep_refuses_the_harness_filing_helper(self):
         # /ship alone files in the harness, and a sweep reads a tree it cannot trust; the settings do not allow
@@ -460,35 +471,6 @@ class NoCommandGrantsGhWithoutASubcommand(unittest.TestCase):
                 self.assertFalse(self.refused(entry))
 
 
-class ACommandThatDoesNotPublishCannotPush(unittest.TestCase):
-    """The settings allow `git push origin`, so a command that neither grants nor denies it reaches the push."""
-
-    PUBLISHING = ("pr.md", "ship.md")
-    # A target's own commands its Ship checks chain are declared in its `local_commands.py`, and held below.
-    CHAINED_BEFORE_A_PUSH = ("branch.md", "commit.md") + LOCAL.chained
-    # The settings allow both spellings, so a deny that refuses one alone still lets the other through.
-    PUSHES = ("git push origin fix/a-branch", "git push -u origin fix/a-branch")
-
-    def test_every_other_command_denies_push_or_the_shell(self):
-        seen = 0
-        for path in sorted(COMMANDS.glob("*.md")):
-            text = path.read_text(encoding="utf-8")
-            granted = "Bash(git push" in ", ".join(frontmatter_list(text, "allowed-tools"))
-            with self.subTest(command=path.name):
-                if path.name in self.PUBLISHING:
-                    self.assertTrue(granted, "a publishing command is expected to grant push")
-                    continue
-                self.assertFalse(granted, "only the publishing commands may grant push")
-                if path.name in self.CHAINED_BEFORE_A_PUSH:
-                    continue
-                seen += 1
-                denied = frontmatter_list(text, "disallowed-tools")
-                for push in self.PUSHES:
-                    self.assertTrue(any(bash_deny_matches(rule, push) for rule in denied),
-                                    f"neither grants nor denies {push}, so the settings allow reaches it")
-        self.assertGreaterEqual(seen, 4, "found almost no command that does not publish")
-
-
 class NothingShipChainsDeniesPush(unittest.TestCase):
     """A frontmatter deny on a command /ship runs before it pushes refuses /ship's own push a step later.
 
@@ -545,48 +527,6 @@ class NothingShipChainsDeniesPush(unittest.TestCase):
         self.assertEqual([], frontmatter_list("name: x\n", "name"))
 
 
-class AWritingCommandDeniesTheUsersMemoryAndOutputStyles(unittest.TestCase):
-    """Auto-memory and output styles are instructions to every later session, and these commands read a branch's text.
-
-    The managed commands are the subject: a target's own are its to hold (`docs/harness-boundaries.md`).
-    """
-
-    # `~/.claude/CLAUDE.md` is loaded into every later session as the owner's own rules.
-    REQUIRED = ("Edit(~/.claude/projects/**)", "Edit(~/.claude/output-styles/**)", "Edit(~/.claude/CLAUDE.md)")
-    MANIFEST = COMMANDS.parent.parent / ".harness" / "manifest.json"
-
-    @staticmethod
-    def writes(tool):
-        return re.match(r"(Write|Edit|NotebookEdit|MultiEdit)(\(|$)", tool) is not None
-
-    def writers(self):
-        manifest = json.loads(self.MANIFEST.read_text(encoding="utf-8"))
-        paths = [COMMANDS.parent.parent / name for name in manifest["files"] if name.startswith(".claude/commands/")]
-        return [path for path in paths
-                if any(self.writes(tool) for tool in frontmatter_list(path.read_text(encoding="utf-8"), "allowed-tools"))]
-
-    def test_the_writing_commands_are_found(self):
-        # The positive control: a list that found none would pass the case below.
-        names = {path.name for path in self.writers()}
-        self.assertLessEqual({"ship.md", "pr.md", "style-pass.md", "dispatch.md", "team.md"}, names)
-        self.assertNotIn("branch.md", names)
-
-    def test_a_grant_is_read_as_writing_only_when_it_is_one(self):
-        for tool in ("Write", "Edit", "Edit(artifacts/team/**)", "NotebookEdit", "MultiEdit", "MultiEdit(docs/**)"):
-            with self.subTest(tool=tool):
-                self.assertTrue(self.writes(tool))
-        for tool in ("Read", "WriteNothing", "Bash(git status:*)"):
-            with self.subTest(tool=tool):
-                self.assertFalse(self.writes(tool))
-
-    def test_every_command_granting_write_or_edit_denies_each_path(self):
-        for path in self.writers():
-            rules = frontmatter_list(path.read_text(encoding="utf-8"), "disallowed-tools")
-            for required in self.REQUIRED:
-                with self.subTest(command=path.name, rule=required):
-                    self.assertIn(required, rules)
-
-
 class ATargetDeclaresItsOwnCommandsInOneModule(unittest.TestCase):
     """The payload's classes run under `unittest discover` whatever a target subclasses, so its own commands reach
     them through `local_commands.py`, which a target keeps beside the suites and lists under `local`."""
@@ -637,7 +577,7 @@ class ATargetDeclaresItsOwnCommandsInOneModule(unittest.TestCase):
 
     def test_the_push_cases_hold_what_the_target_declares(self):
         # Read from the class bodies: LOCAL.chained is empty here, so comparing values would pass with the term gone.
-        for case in (ACommandThatDoesNotPublishCannotPush, NothingShipChainsDeniesPush):
+        for case in (NothingShipChainsDeniesPush,):
             with self.subTest(case=case.__name__):
                 self.assertRegex(inspect.getsource(case), r"(?m)^    CHAINED_BEFORE_A_PUSH = \([^)]*\) \+ LOCAL\.chained$")
                 self.assertLessEqual(set(LOCAL.chained), set(case.CHAINED_BEFORE_A_PUSH))

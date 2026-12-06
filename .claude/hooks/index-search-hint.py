@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Refuse a session's first search for a named symbol once, with the index
-lookup that answers it as the reason, while the session has asked the index
-nothing; a call it cannot judge goes through, and it returns 0 whatever
-happens."""
+"""Add the index lookup that answers a session's first search for a named
+symbol as context beside it, once, while the session has asked the index
+nothing; the search runs either way, and it returns 0 whatever happens."""
 
 from __future__ import annotations
 
@@ -42,12 +41,12 @@ TOOLS = {
     "impact": "impact_of",
 }
 
-# One refusal per session, recorded where each of its calls can see it; a
-# call that cannot record it goes through, so none is refused twice.
+# One hint per session, recorded where each of its calls can see it; a call
+# that cannot record it goes through unhinted, so none is hinted twice.
 ASKED = "claude-index-ask"
 SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
-# The most names one refusal spells out.
+# The most names one hint spells out.
 NAMES = 3
 
 # The subcommands and tools that answer a question; stats, health and upkeep
@@ -504,7 +503,7 @@ def names(pattern: str) -> list[str]:
 
 
 def record(session: object) -> Path | None:
-    """The file recording `session`'s refusal, or None for an id that
+    """The file recording `session`'s hint, or None for an id that
     cannot name one."""
     if not isinstance(session, str) or not SESSION.match(session):
         return None
@@ -529,7 +528,7 @@ def private(directory: Path) -> bool:
 
 def first(asked: Path) -> bool:
     """True for the one call that creates `asked`, so a parallel batch is
-    refused once. A directory another user made or reached by a link is
+    hinted once. A directory another user made or reached by a link is
     never written into, and the call goes through as one unrecorded would."""
     try:
         asked.parent.mkdir(mode=0o700, exist_ok=True)
@@ -547,27 +546,26 @@ def single(term: str) -> str:
 
 
 def ask(found: list[str], off_it: bool) -> str:
-    """The refusal's reason: one route to the index, the one that answers
-    from this tree, because the MCP server serves the checkout it started in."""
+    """The hint: one route to the index, the one that answers from this tree,
+    because the MCP server serves the checkout it started in."""
     named = ", ".join(f"`{name}`" for name in found)
     if off_it:
         runs = ", ".join(f"`{CBX} refs {single(name)} --json`" for name in found)
         route = (f"load the codebase-index skill, whose grant the CLI runs under, then run from this "
                  f"checkout's root {runs}, adding `--kind callers` for call sites only, and "
-                 f"`{CBX} symbol {single(found[0])} --json` for where it is defined, each alone on its line, "
-                 "with no pipe, `;` or `&&`, which the index guard refuses; the CLI reads this checkout's "
-                 "own index")
+                 f"`{CBX} symbol {single(found[0])} --json` for where it is defined; the CLI reads this "
+                 "checkout's own index")
     else:
         load = ",".join(MCP + TOOLS[tool] for tool in ("refs", "symbol"))
         route = (f"call `{MCP}{TOOLS['refs']}` for what uses each and `{MCP}{TOOLS['symbol']}` for where "
                  f"it is defined, loaded first with ToolSearch `select:{load}`")
-    return (f"Before searching for {named}, ask the code index: {route}. This search is refused once "
-            "per session; rerun it unchanged if you still need every occurrence.")
+    return (f"The code index answers a search for {named} with the ranges worth reading: {route}. "
+            "This search ran as asked; the note comes once per session.")
 
 
 def answer(event: dict) -> str | None:
-    """Why to refuse this call, or None to let it run. A subagent's profile
-    may hold neither the MCP tools nor a shell, so it is never refused."""
+    """The hint to add beside this call, or None for none; the call runs either way. A subagent's profile may
+    hold neither the MCP tools nor a shell, so it is never given one."""
     name, given = event.get("tool_name"), event.get("tool_input")
     if not isinstance(name, str) or not isinstance(given, dict) or event.get("agent_id"):
         return None
@@ -593,9 +591,8 @@ def main() -> int:
         if found:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": found}}))
-    except Exception:  # noqa: BLE001 - a call it cannot judge goes through
+                "additionalContext": found}}))
+    except Exception:  # noqa: BLE001 - a call it cannot judge gets no hint
         pass
     return 0
 

@@ -1,4 +1,4 @@
-"""settings.json's deny list: the editing boundaries the harness states.
+"""settings.json's deny list: the one editing boundary the harness still states, the git directory.
 
 A command's own `disallowed-tools` boundary is a target's, in that target's
 suite. The shared harness and why it shells out are `review_helpers.py`'s.
@@ -20,36 +20,23 @@ from review_helpers import (
 from test_command_grants import bash_deny_matches
 
 
-class HarnessControlSurfaceIsDenied(unittest.TestCase):
-    """The deny list covers the files that grant, not only the helpers.
+class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
+    """Every other tracked file reaches `main` only through a pull request with required checks, and a revert undoes it.
 
-    `commands/`, `agents/` and `settings.json` hand out the grants that run the helpers in `.claude/scripts/`, so a
-    command carrying an unrestricted `Edit` while reading untrusted input reaches the frontmatter as well as the feed.
+    The managed deny core, the token and `main`'s ruleset bound what lands on `main`, not what a rewritten
+    script runs (`docs/harness-boundaries.md`, *What bounds a session now*).
     """
+
+    BASE = SCRIPTS.parent.parent / ".harness" / "settings.base.json"
 
     def deny(self):
         return json.loads(SETTINGS.read_text(encoding="utf-8"))["permissions"]["deny"]
 
-    def test_every_control_surface_path_is_denied_in_both_spellings(self):
-        deny = self.deny()
-        # `hooks/**` is on the list because a hook runs on every Bash call: a
-        # session able to rewrite one could delete its own guard and then act.
-        for path in (".claude/scripts/**", ".claude/commands/**", ".claude/agents/**",
-                     ".claude/hooks/**", ".claude/skills/**",
-                     ".claude/settings.json", ".claude/settings.local.json"):
-            for prefix in ("", "./"):
-                with self.subTest(path=path, prefix=prefix):
-                    self.assertIn(f"Edit({prefix}{path})", deny)
-
-    def test_the_harness_tree_is_denied_at_the_root_alone(self):
-        # It holds the base settings these denies render from. A rule of one component reaches any depth, with or
-        # without `./`, measured on 2.1.319 (`docs/harness-boundaries.md`, *Normalisation, residuals and the
-        # sweeps*), and a bare spelling would refuse `payload/.harness/` in the repository that develops it.
-        deny = self.deny()
-        self.assertIn("Edit(/.harness/**)", deny)
-        for rule in ("Edit(.harness/**)", "Edit(./.harness/**)"):
-            with self.subTest(rule=rule):
-                self.assertNotIn(rule, deny)
+    def test_the_base_denies_no_edit_but_the_git_directory(self):
+        # The subject is the base's list, so an `Edit` deny restored there is seen whatever path it names.
+        base = json.loads(self.BASE.read_text(encoding="utf-8"))["permissions"]["deny"]
+        self.assertEqual({"Edit(.git/**)", "Edit(./.git/**)", "Edit(.git)", "Edit(./.git)"},
+                         {rule for rule in base if rule.startswith("Edit(")})
 
     def test_no_one_component_directory_deny_of_the_base_reaches_a_tracked_tree_below_the_root(self):
         # The subject is the tree, so a new rule of this shape meets whatever a checkout holds. A `**/` rule says it
@@ -66,11 +53,11 @@ class HarnessControlSurfaceIsDenied(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(names & set(path.split("/")[1:-1]))
 
-    MACHINERY = (".git/**", ".git", ".mcp.json", ".codeindexignore")
+    MACHINERY = (".git/**", ".git")
 
-    def test_every_editing_command_is_held_off_the_machinery_by_the_settings(self):
-        # Edit and Write have no path scope, so a command granted either reaches the tree the checks and the
-        # index run from unless the settings deny it; the deny is global because the grant is per command.
+    def test_every_editing_command_is_held_off_the_git_directory_by_the_settings(self):
+        # Edit and Write have no path scope, so a command granted either reaches the object store and the refs
+        # unless the settings deny them; the deny is global because the grant is per command.
         deny = self.deny()
         editing = [path.name for path in sorted(COMMANDS.glob("*.md"))
                    if re.search(r"(^|,\s*)(Edit|Write)(\s*,|\s*$)",
@@ -92,18 +79,6 @@ class HarnessControlSurfaceIsDenied(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertFalse(rule.startswith("Write("))
 
-    def test_every_loaded_settings_file_is_denied(self):
-        """Both settings files Claude Code loads are denied, not just one.
-
-        `.gitignore` names `settings.local.json` as the per-developer override.
-        `.claude/**` is no answer: `/branch` puts live worktrees under it.
-        """
-        deny = self.deny()
-        for name in ("settings.json", "settings.local.json"):
-            for prefix in ("", "./"):
-                with self.subTest(name=name, prefix=prefix):
-                    self.assertIn(f"Edit({prefix}.claude/{name})", deny)
-
     def test_the_worktree_root_is_not_denied(self):
         # The other side: a control that over-reaches breaks the flow it is
         # meant to protect, so nothing may deny the worktree root.
@@ -118,13 +93,15 @@ class HarnessControlSurfaceIsDenied(unittest.TestCase):
                                                           ".claude/worktrees/x feature/x",
            "gh pr merge 7 --rebase --admin": "bash .claude/scripts/gh-pr-merge.sh 7 " + "0" * 40}
 
-    def test_each_raw_form_is_denied_and_the_helper_is_not(self):
-        # A deny judges the typed command and never one a script runs, so the helper stays reachable.
+    def test_neither_raw_form_nor_its_helper_is_denied(self):
+        # The rescue hook saves a removed worktree first, and the ruleset refuses a merge past its checks, so the
+        # base denies neither raw form any more (`docs/harness-boundaries.md`, *The rescue hook*); the helpers
+        # stay reachable as before.
         deny = self.deny()
         for raw, helper in self.RAW.items():
             for command in (raw, raw.split(" -", 1)[0]):
-                with self.subTest(refused=command):
-                    self.assertTrue(any(bash_deny_matches(rule, command) for rule in deny))
+                with self.subTest(admitted=command):
+                    self.assertFalse(any(bash_deny_matches(rule, command) for rule in deny))
             with self.subTest(reachable=helper):
                 self.assertFalse(any(bash_deny_matches(rule, helper) for rule in deny))
 
@@ -132,8 +109,8 @@ class HarnessControlSurfaceIsDenied(unittest.TestCase):
         # The positive control. Every assertion above would pass against a file
         # whose deny list this method could not find at all, if the lookup
         # silently yielded an empty list.
-        self.assertGreater(len(self.deny()), 20)
-        self.assertIn("Bash(git *--output*)", self.deny())
+        self.assertGreater(len(self.deny()), 10)
+        self.assertIn("Bash(git *--upload-pack*)", self.deny())
 
 
 class TheRepositoryTracksNoSymbolicLink(unittest.TestCase):

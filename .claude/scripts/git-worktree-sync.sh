@@ -2,7 +2,7 @@
 # Open /ship's worktree on a sync pull request's branch, and nothing else:
 # `git fetch origin <branch>` into origin/<branch>, then `git worktree add
 # --track -b <branch> <path> origin/<branch>`. A prefix grant on `git worktree add` buys `-B`, which
-# resets a branch past the `git branch --force` deny; the branch is a sync head.
+# resets a branch with no rescue snapshot of its tip; the branch is a sync head.
 set -euo pipefail
 [ "$#" -eq 2 ] || { echo "usage: git-worktree-sync.sh <path> <branch>" >&2; exit 2; }
 path="$1"

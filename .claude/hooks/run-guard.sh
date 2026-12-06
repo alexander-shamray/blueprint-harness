@@ -17,11 +17,11 @@ export PYTHONNOUSERSITE
 # or uv's, reads its own site-packages whatever the variable says, and the guards import only the standard library.
 
 [ "$#" -eq 1 ] ||
-  { echo "usage: run-guard.sh <guard-git-argv.py|guard-index-argv.py|guard-helper-argv.py|guard-sed-crlf.py|guard-edit-target.py>" >&2; exit 2; }
+  { echo "usage: run-guard.sh <guard-git-argv.py|guard-sed-crlf.py|guard-edit-target.py|rescue-snapshot.py>" >&2; exit 2; }
 
 # A closed set, as every helper's: a launcher that took any path would run any script through the hook wiring.
 case "$1" in
-  guard-git-argv.py|guard-index-argv.py|guard-helper-argv.py|guard-sed-crlf.py|guard-edit-target.py) ;;
+  guard-git-argv.py|guard-sed-crlf.py|guard-edit-target.py|rescue-snapshot.py) ;;
   *) echo "run-guard.sh: not a guard this launcher runs: $1" >&2; exit 2 ;;
 esac
 

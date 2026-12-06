@@ -68,6 +68,13 @@ has moved, so what merges is what was sorted. Merges are serial, with a
 fresh list after each one tried: a merge can move every other pull request
 to stale, and a refused one says the list is already old. A refusal is
 reported with the helper's own line and not retried within the pass.
+Straight after a merge GitHub recomputes every other pull request's
+mergeability and reports it `UNKNOWN` for some seconds, so the fresh list
+would hold nothing green and each green bump would wait a whole pass.
+While a head is green but for that `UNKNOWN` and none is green yet, the
+night lists again every ten seconds, for up to a minute, and then leaves
+what is still unsettled to the next pass; a head whose checks still run
+is not waited for.
 
 Before any write the night asks `dependabot-own-read.sh` whether the pull
 request is wholly Dependabot's at that head. A foreign one, a fork's head
@@ -87,8 +94,9 @@ target that knows a question its checks cannot answer names the
 dependency in its hold instead (*A held dependency is a person's*).
 
 Settled green also stands where a review round would: the night runs none,
-the one exception to the review rule in `docs/harness/working-rules.md`,
-*Review*. A round reads what a session wrote against what the repository
+under the one exception to the review rule in
+`docs/harness/working-rules.md`, *Review*, a pull request wholly
+Dependabot's. A round reads what a session wrote against what the repository
 says it should do; a pull request wholly Dependabot's holds no line a
 session wrote, only a version moved in the files its ecosystem pins it in,
 and the one question a round could ask of that, whether the new version still
@@ -96,8 +104,11 @@ builds and passes, is the question its checks answer. The exception goes no
 wider than that ownership: a pull request with a commit by anyone else is
 never written to or merged by the night, and the repair branch a night
 opens for a red one lands through `/ship`'s usual review (*One cause, one
-repair*). Nor does it reach a dependency the target holds, where the
-question is one no check asks.
+repair*). Settled green does not stand in for a dependency the target
+holds, where the question is one no check asks: there the owner's own
+reading stands where the round would, and the owner lands it by hand
+(*A held dependency is a person's*). Those are the two landings the one
+exception names, and it covers both.
 
 A head GitHub calls `CLEAN` that shows no check at all waits, since its
 runs may not have started. After three passes of that it is reported
@@ -346,7 +357,9 @@ The script runs the repair's commands itself, as children: the board's,
 the worktree helpers, `issue_decisions.py comment` and `git pull`. None
 is a line the session types, so the command grants none of them.
 
-It denies every agent type, because a night spawns none, and `claude` as a
-shell command, because the only launcher of an executor is the script's.
-`git push` is denied for the reason above: the night never pushes to a
-Dependabot branch, and it has no branch of its own.
+It denies every profile under `.claude/agents/`, because a night spawns
+none, and `claude` as a shell command, because the only launcher of an
+executor is the script's. The night never pushes to a Dependabot branch and
+has no branch of its own; its `git push` deny went on 2026-12-06 with every
+command's but the sweeps' (`docs/harness-boundaries.md`, *Sweep push denies
+and chained commands*).

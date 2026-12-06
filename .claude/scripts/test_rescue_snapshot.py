@@ -1,0 +1,389 @@
+"""rescue-snapshot.py: each destructive class leaves a `refs/rescue/*` ref holding what it would lose.
+
+The hook runs as a process on the event a PreToolUse call carries, in a scratch repository, and the evidence is the
+ref and its tree, never the exit code alone (`docs/harness-boundaries.md`, *The rescue hook*).
+"""
+
+import importlib.util
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from review_helpers import HOOKS, setUpModule, sign_nothing, temp_root  # noqa: F401 - unittest calls setUpModule
+
+HOOK = HOOKS / "rescue-snapshot.py"
+TIMEOUT = 60
+
+
+def git(root, *arguments, check=True):
+    done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True, encoding="utf-8",
+                          timeout=TIMEOUT)
+    if check and done.returncode != 0:
+        raise AssertionError(f"git {' '.join(arguments)}: {done.stderr}")
+    return done.stdout.strip()
+
+
+def load_hook():
+    spec = importlib.util.spec_from_file_location("rescue_snapshot", HOOK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Fixture(unittest.TestCase):
+    """A repository with one commit, a modified tracked file, an untracked one and an ignored one."""
+
+    def setUp(self):
+        super().setUp()
+        sign_nothing(self)
+        self.root = Path(temp_root(self)) / "repo"
+        self.root.mkdir()
+        git(self.root, "init", "-q", "-b", "main")
+        for setting in ("user.name=t", "user.email=t@example.invalid", "core.autocrlf=false"):
+            git(self.root, "config", *setting.split("=", 1))
+        (self.root / ".gitignore").write_text("ignored.log\n.claude/worktrees/\n", encoding="utf-8")
+        (self.root / "tracked.txt").write_text("one\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "one")
+        self.base = git(self.root, "rev-parse", "HEAD")
+
+    def dirty(self, root=None):
+        root = root or self.root
+        (root / "tracked.txt").write_text("one\nmodified\n", encoding="utf-8")
+        (root / "untracked.txt").write_text("new\n", encoding="utf-8")
+        (root / "ignored.log").write_text("ignored\n", encoding="utf-8")
+
+    def fire(self, command, cwd=None, tool="Bash", project=None):
+        """`(stdout, stderr)` of the hook on `command`, after asserting it exited 0."""
+        event = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd or self.root),
+                 "tool_input": {"command": command}}
+        done = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", timeout=TIMEOUT,
+                              env={**os.environ, "CLAUDE_PROJECT_DIR": str(project or self.root)})
+        self.assertEqual(0, done.returncode, done.stderr)
+        return done.stdout, done.stderr
+
+    def rescues(self, root=None):
+        listed = git(root or self.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/rescue/")
+        return dict(line.split() for line in listed.splitlines())
+
+    def only_rescue(self, suffix, root=None):
+        refs = self.rescues(root)
+        self.assertEqual(1, len(refs), refs)
+        (name, oid), = refs.items()
+        self.assertRegex(name, r"^refs/rescue/\d{8}T\d{6}\.\d{6}Z-" + suffix + "$")
+        return name, oid
+
+    def files_in(self, ref, root=None):
+        return set(git(root or self.root, "ls-tree", "-r", "--name-only", ref).split())
+
+
+class TheWorkingTreeClasses(Fixture):
+    def test_each_class_saves_the_modified_and_the_untracked_file(self):
+        for command, klass in (
+            ("git reset --hard", "reset-hard"),
+            ("git reset --hard HEAD~0", "reset-hard"),
+            ("git clean -fd", "clean"),
+            ("git clean -fdx", "clean"),
+            ("git checkout -- tracked.txt", "checkout"),
+            ("git checkout .", "checkout"),
+            ("git restore tracked.txt", "restore"),
+            ("git restore --staged --worktree tracked.txt", "restore"),
+        ):
+            with self.subTest(command=command):
+                self.dirty()
+                stdout, stderr = self.fire(command)
+                self.assertEqual("", stdout, "the hook decided something")
+                name, oid = self.only_rescue(klass)
+                self.assertIn(name, stderr)
+                self.assertIn("git-rescue.sh restore", stderr)
+                self.assertEqual(self.base, git(self.root, "rev-parse", f"{oid}^"))
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+                self.assertEqual("one\nmodified", git(self.root, "show", f"{oid}:tracked.txt"))
+                git(self.root, "update-ref", "-d", name)
+
+    def test_an_ignored_file_is_not_captured_and_a_clean_tree_writes_no_ref(self):
+        (self.root / "ignored.log").write_text("ignored\n", encoding="utf-8")
+        _, stderr = self.fire("git reset --hard")
+        self.assertEqual({}, self.rescues())
+        self.assertNotIn("refs/rescue", stderr)
+
+    def test_the_real_index_is_byte_identical(self):
+        self.dirty()
+        git(self.root, "add", "tracked.txt")
+        index = self.root / ".git" / "index"
+        before = index.read_bytes()
+        self.fire("git reset --hard")
+        self.only_rescue("reset-hard")
+        self.assertEqual(before, index.read_bytes())
+        self.assertEqual("M  tracked.txt", git(self.root, "status", "--short", "--untracked-files=no"))
+
+    def test_a_form_that_loses_nothing_writes_no_ref(self):
+        self.dirty()
+        for command in ("git status", "git reset --soft HEAD", "git reset", "git clean -n", "git clean --dry-run -fd",
+                        "git restore --staged tracked.txt", "git checkout main", "git stash list",
+                        "git branch -v", "git push origin feature", "echo git reset --hard",
+                        "git log --grep reset"):
+            with self.subTest(command=command):
+                stdout, _ = self.fire(command)
+                self.assertEqual("", stdout)
+                self.assertEqual({}, self.rescues())
+
+    def test_a_command_with_no_class_word_never_loads_the_argv_reader(self):
+        hook = load_hook()
+        event = json.dumps({"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "git status -sb"}})
+        with mock.patch.object(hook, "guard_body", side_effect=AssertionError("loaded")), \
+                mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(event.encode("utf-8")))):
+            self.assertEqual(0, hook.main())
+
+    def test_the_directory_is_read_as_the_git_guard_reads_it(self):
+        sub = self.root / "sub"
+        sub.mkdir()
+        elsewhere = self.root.parent
+        for command, cwd in (
+            ("cd sub && git reset --hard", self.root),
+            (f"git -C {self.root.as_posix()} reset --hard", elsewhere),
+            (f"cd {self.root.as_posix()} && git reset --hard", elsewhere),
+            (f"env -C {self.root.as_posix()} git reset --hard", elsewhere),
+            ("bash -c 'git reset --hard'", self.root),
+            (f"git --git-dir={self.root.as_posix()}/.git --work-tree={self.root.as_posix()} reset --hard", elsewhere),
+        ):
+            with self.subTest(command=command):
+                self.dirty()
+                self.fire(command, cwd=cwd)
+                name, oid = self.only_rescue("reset-hard")
+                self.assertIn("untracked.txt", self.files_in(oid))
+                git(self.root, "update-ref", "-d", name)
+
+    def test_a_directory_that_is_no_repository_is_not_its_business(self):
+        outside = self.root.parent / "plain"
+        outside.mkdir()
+        stdout, _ = self.fire("git reset --hard", cwd=outside)
+        self.assertEqual("", stdout)
+
+    def test_a_repository_outside_the_project_is_never_run_in(self):
+        # Its config can name a program `git add` starts, here an fsmonitor, and the hook runs before the prompt.
+        other = self.root.parent / "other"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "main")
+        marker = self.root.parent / "fsmonitor-ran"
+        monitor = other / "monitor.sh"
+        monitor.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\n", encoding="utf-8")
+        monitor.chmod(0o755)
+        git(other, "config", "core.fsmonitor", monitor.as_posix())
+        (other / "untracked.txt").write_text("theirs\n", encoding="utf-8")
+        self.dirty()
+        stdout, _ = self.fire(f"git -C {other.as_posix()} reset --hard && git reset --hard")
+        self.assertEqual("", stdout)
+        self.assertFalse(marker.exists(), "the hook ran a program another repository's config names")
+        self.assertEqual({}, self.rescues(other))
+        self.only_rescue("reset-hard")
+
+    def test_the_project_is_the_session_directory_when_none_is_named(self):
+        self.dirty()
+        event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "git reset --hard"}}
+        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"}
+        done = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", timeout=TIMEOUT, env=env)
+        self.assertEqual(("", 0), (done.stdout, done.returncode), done.stderr)
+        self.only_rescue("reset-hard")
+
+    def test_a_path_on_another_machine_is_never_opened(self):
+        # Opening it would reach that machine before the prompt; the guard's own test of a share decides.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for command in ("git -C //host/share/r reset --hard", "git --git-dir=//host/s/.git reset --hard",
+                        "git --work-tree=//host/s reset --hard", "git worktree remove //host/s/w",
+                        "cd //host/share/r && git clean -fd"):
+            with self.subTest(command=command), mock.patch.object(guard.GRAMMAR, "WINDOWS", True):
+                self.assertEqual([], hook.read_jobs(guard, command, (str(self.root),)))
+        # The same reader finds the job when the path is this machine's, so the empty lists above are the share's.
+        local = f"git -C {self.root.as_posix()} reset --hard"
+        self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, local, (str(self.root),))])
+
+    def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
+        self.dirty()
+        hook = load_hook()
+        hook.DEADLINE[0] = 0.0
+        with self.assertRaises(hook.SnapshotError) as raised:
+            hook.git(str(self.root), (), "status")
+        self.assertIn(f"{hook.BUDGET} seconds", str(raised.exception))
+
+    def test_a_powershell_call_is_not_read(self):
+        self.dirty()
+        stdout, _ = self.fire("git reset --hard", tool="PowerShell")
+        self.assertEqual("", stdout)
+        self.assertEqual({}, self.rescues())
+
+
+class TheWorktreeClass(Fixture):
+    def test_removing_a_worktree_from_the_main_checkout_saves_that_worktree(self):
+        linked = self.root / ".claude" / "worktrees" / "x"
+        git(self.root, "worktree", "add", "-q", "-b", "x", str(linked))
+        self.dirty(linked)
+        (self.root / "main-only.txt").write_text("main\n", encoding="utf-8")
+        self.fire("git worktree remove -f .claude/worktrees/x")
+        name, oid = self.only_rescue("worktree-remove")
+        self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+        self.assertIn(name, git(linked, "for-each-ref", "--format=%(refname)", "refs/rescue/"))
+
+    def test_a_worktree_path_that_is_gone_writes_no_ref(self):
+        stdout, _ = self.fire("git worktree remove .claude/worktrees/gone")
+        self.assertEqual("", stdout)
+        self.assertEqual({}, self.rescues())
+
+
+class TheRefClasses(Fixture):
+    def setUp(self):
+        super().setUp()
+        (self.root / "tracked.txt").write_text("two\n", encoding="utf-8")
+        git(self.root, "commit", "-q", "-am", "two")
+        self.tip = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "branch", "feature", self.tip)
+        git(self.root, "branch", "other", self.base)
+
+    def test_each_branch_form_saves_the_tip_it_names(self):
+        for command, klass, tips in (
+            ("git branch -d feature", "branch-delete", [self.tip]),
+            ("git branch -D feature other", "branch-delete", [self.tip, self.base]),
+            ("git branch --delete feature", "branch-delete", [self.tip]),
+            ("git branch -m other renamed", "branch-move", [self.base]),
+            ("git branch -M feature other", "branch-move", [self.tip, self.base]),
+            ("git branch --move feature renamed", "branch-move", [self.tip]),
+            ("git branch --force other HEAD", "branch-force", [self.base]),
+            ("git branch -f other main", "branch-force", [self.base]),
+            ("git branch -C feature other", "branch-copy", [self.base]),
+            ("git branch --copy --force feature other", "branch-copy", [self.base]),
+            ("git branch -c -f feature other", "branch-copy", [self.base]),
+            ("git branch --list --no-list -C feature other", "branch-copy", [self.base]),
+            ("git branch -C other", "branch-copy", [self.base]),
+            # A copy that does not force refuses a target that exists, so it loses nothing.
+            ("git branch -c feature other", "branch-copy", []),
+        ):
+            with self.subTest(command=command):
+                stdout, stderr = self.fire(command)
+                self.assertEqual("", stdout)
+                refs = self.rescues()
+                self.assertTrue(all(klass in name for name in refs), refs)
+                self.assertEqual(sorted(tips), sorted(refs.values()))
+                for name in refs:
+                    self.assertIn(name, stderr)
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_each_push_form_saves_the_remote_tracking_tip_it_replaces(self):
+        git(self.root, "remote", "add", "origin", str(self.root.parent / "nowhere.git"))
+        git(self.root, "update-ref", "refs/remotes/origin/feature", self.base)
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.base)
+        git(self.root, "config", "branch.main.remote", "origin")
+        git(self.root, "config", "branch.main.merge", "refs/heads/main")
+        for command, klass in (
+            ("git push --force origin feature", "push-force"),
+            ("git push --force-with-lease origin feature", "push-force"),
+            ("git push --force-with-lease=feature:abc origin feature", "push-force"),
+            ("git push -f origin HEAD:feature", "push-force"),
+            ("git push origin +feature", "push-force"),
+            ("git push origin +HEAD:refs/heads/feature", "push-force"),
+            ("git push --delete origin feature", "push-delete"),
+            ("git push origin --delete feature", "push-delete"),
+            ("git push origin :feature", "push-delete"),
+            ("git push --force", "push-force"),
+            ("git push --force origin HEAD", "push-force"),
+        ):
+            with self.subTest(command=command):
+                stdout, _ = self.fire(command)
+                self.assertEqual("", stdout)
+                name, oid = self.only_rescue(klass)
+                self.assertEqual(self.base, oid)
+                git(self.root, "update-ref", "-d", name)
+        # A plain push replaces nothing it could not fast-forward.
+        self.fire("git push origin feature")
+        self.assertEqual({}, self.rescues())
+        # A branch with no remote-tracking ref has no tip here to save, so the push is refused until it is fetched.
+        for command in ("git push --force origin unknown", "git push origin :unknown"):
+            with self.subTest(command=command):
+                stdout, _ = self.fire(command)
+                reason = json.loads(stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("refs/remotes/origin/unknown", reason)
+                self.assertIn("fetch it first", reason)
+                self.assertEqual({}, self.rescues())
+
+    def test_a_stash_drop_saves_the_entry_and_a_clear_saves_every_entry(self):
+        for text in ("a\n", "b\n"):
+            (self.root / "tracked.txt").write_text(text, encoding="utf-8")
+            git(self.root, "stash", "push", "-q")
+        entries = git(self.root, "stash", "list", "--format=%H").split()
+        for command, klass, saved in (
+            ("git stash drop", "stash-drop", [entries[0]]),
+            ("git stash drop stash@{1}", "stash-drop", [entries[1]]),
+            ("git stash drop 1", "stash-drop", [entries[1]]),
+            ("git stash clear", "stash-clear", entries),
+        ):
+            with self.subTest(command=command):
+                self.fire(command)
+                refs = self.rescues()
+                self.assertTrue(all(klass in name for name in refs), refs)
+                self.assertEqual(sorted(saved), sorted(refs.values()))
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+
+class FailingClosedAndRetention(Fixture):
+    def assertRefusedWithReason(self, stdout):
+        decision = json.loads(stdout)["hookSpecificOutput"]
+        self.assertEqual("deny", decision["permissionDecision"])
+        self.assertIn("could not save first", decision["permissionDecisionReason"])
+
+    def test_a_repository_that_cannot_take_the_ref_makes_the_hook_refuse(self):
+        self.dirty()
+        # A file where the rescue namespace's directory goes: git cannot write any ref under it.
+        (self.root / ".git" / "refs" / "rescue").write_text("not a directory\n", encoding="utf-8")
+        stdout, _ = self.fire("git reset --hard")
+        self.assertRefusedWithReason(stdout)
+        self.assertEqual("one\nmodified\n", (self.root / "tracked.txt").read_text(encoding="utf-8"))
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                     "a directory's write bit binds only a non-root POSIX user")
+    def test_an_unwritable_object_store_makes_the_hook_refuse(self):
+        self.dirty()
+        objects = self.root / ".git" / "objects"
+        modes = {path: path.stat().st_mode for path in [objects, *objects.iterdir()] if path.is_dir()}
+        self.addCleanup(lambda: [path.chmod(mode) for path, mode in modes.items()])
+        for path in modes:
+            path.chmod(stat.S_IRUSR | stat.S_IXUSR)
+        stdout, _ = self.fire("git reset --hard")
+        self.assertRefusedWithReason(stdout)
+
+    def test_a_crash_while_reading_the_command_admits_it(self):
+        hook = load_hook()
+        event = json.dumps({"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "git reset --hard"}})
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(hook, "read_jobs", side_effect=RuntimeError("unreadable")), \
+                mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(event.encode("utf-8")))), \
+                redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(0, hook.main())
+        self.assertEqual("", out.getvalue())
+        self.assertIn("unreadable", err.getvalue())
+
+    def test_retention_keeps_the_newest_two_hundred(self):
+        old = [f"refs/rescue/20200101T{n // 60:02d}{n % 60:02d}00.000000Z-clean" for n in range(205)]
+        # Bytes: a text pipe on Windows ends each line with a CR, which `update-ref --stdin` refuses.
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "--stdin"], check=True, timeout=TIMEOUT,
+                       input="".join(f"create {name} {self.base}\n" for name in old).encode("utf-8"))
+        self.dirty()
+        self.fire("git reset --hard")
+        refs = sorted(self.rescues())
+        self.assertEqual(200, len(refs))
+        self.assertTrue(refs[-1].endswith("-reset-hard"), refs[-1])
+        self.assertEqual(old[6:], refs[:-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

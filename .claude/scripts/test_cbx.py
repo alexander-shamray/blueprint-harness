@@ -4,7 +4,6 @@ CI discovers this directory, not `.claude/skills/**`, so the wrappers' own
 safety boundary is asserted here with stubbed executables.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -442,7 +441,7 @@ class CbxWrapper(unittest.TestCase):
                 self.assertTrue(runs[0].startswith(f"{chosen} -I ") and runs[0].endswith("gate-index.py"), runs)
                 self.assertEqual(f"{chosen} -P -m codebase_index search X", runs[1])
 
-    def test_wrappers_guard_and_skill_share_one_allow_list(self):
+    def test_wrappers_and_skill_share_one_allow_list(self):
         bash = re.search(
             r'(?m)^ALLOWED="([^"]+)"', self.uncommented(CBX))
         self.assertIsNotNone(bash)
@@ -452,11 +451,6 @@ class CbxWrapper(unittest.TestCase):
             self.uncommented(CBX_PS1), re.S)
         self.assertIsNotNone(ps)
         ps_set = frozenset(re.findall(r'"([^"]+)"', ps.group(1)))
-        spec = importlib.util.spec_from_file_location(
-            "guard_index_argv",
-            SCRIPTS.parent / "hooks" / "guard-index-argv.py")
-        guard = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(guard)
         skill = (SCRIPTS.parent / "skills" / "codebase-index" / "SKILL.md"
                  ).read_text(encoding="utf-8")
         grants = frozenset(re.findall(
@@ -464,7 +458,6 @@ class CbxWrapper(unittest.TestCase):
             r"([^:)]+):\*\)",
             skill.split("---")[1]))
         self.assertEqual(bash_set, ps_set)
-        self.assertEqual(bash_set, frozenset(guard.ALLOWED))
         self.assertEqual(bash_set, grants)
         self.assertTrue(
             bash_set.isdisjoint({"graph", "clean", "init", "watch"}))

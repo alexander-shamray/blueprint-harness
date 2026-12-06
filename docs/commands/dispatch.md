@@ -241,7 +241,7 @@ the line.
 | `question` label, `OWNER` in a row | `waits on a human` | Runnable |
 | `edits .claude/` | Blocked | Runnable: a deny is the executor's point of failure |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
-| A resource only the owner has, a needed edit under `.claude/` | Handed back | The same, after every part that needs neither |
+| A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
 | A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
@@ -397,19 +397,9 @@ commit count and a PR number, never issue text.
 
 A session that wrote no result, met a denial, and was refused neither by a
 limit nor by the API's account check is a hand-back, since a relaunch would
-meet the deny again — unless every denial it met is the index hint's.
-`index-search-hint.py` refuses a session's first search for a named symbol
-once, and the same call rerun passes, so that refusal ended
-nothing: on blueprint-frontend's night 20261114-130647, A11 met it, ended
-its turn on `/commit`'s report for another reason, and was handed back with
-two commits unpushed (blueprint-harness#549). `result` matches each denial's
-`tool_use_id`, from the envelope the CLI writes, to the refused result the
-transcript the envelope's session id names holds for that id, a hook's
-refusal ending on the hint's own last sentence; where every denial matches,
-the session is a crash, relaunched once and handed back on a second, and its
-reason says the refusal was advisory. A denial with no id, a transcript
-that cannot be read or is not named, or one unmatched denial leaves the
-hand-back as it was.
+meet the deny again. The index hint's refusal was once the exception, read
+as a crash since a rerun passed it (blueprint-harness#549); since
+2026-12-06 the hint refuses nothing, so every denial is a deny.
 
 A `Model` cell `launch` would refuse holds its group at `board` and `wake`,
 since `launch` comes after the fork and `tasks move`, and a refusal there
@@ -528,14 +518,14 @@ second attempt, whose executor would meet the same red with the same tree.
 
 **The rest of the answers are the owner's.** `docs/harness/working-rules.md`,
 *CI*, says a rerun comes first and an issue closes on its green run. The
-dispatcher does none of it: it holds no grant for `gh run rerun`, raw `gh issue
-close` is denied, and nothing the night does widens a grant (*Grants*), while a
-revert is a landing only the fix's executor makes. So the owner
-reruns the failed jobs with `gh run rerun <run id> --failed`, comments on the
-flaky tests tracker and closes the issue on a green run, or reverts, and the
-next `wake` launches. Giving the dispatcher the rerun was the other answer, and
-it would save a night a flake holds; it is rejected because it needs a new write
-grant on a session nobody is watching.
+dispatcher does none of it: it holds no grant for `gh run rerun` or for raw `gh
+issue close`, and nothing the night does widens a grant (*Grants*), while a
+revert is a landing only the fix's executor makes. So the owner reruns the
+failed jobs with `gh run rerun <run id> --failed`, comments on the flaky tests
+tracker and closes the issue on a green run, or reverts, and the next `wake`
+launches. Giving the dispatcher the rerun was the other answer, and it would
+save a night a flake holds; it is rejected because it needs a new write grant on
+a session nobody is watching.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is
@@ -565,9 +555,7 @@ argument, which also keeps a relaunch's task file the first launch's, with
 only `run`'s own relaunch clause after it (*Waking*), and `tasks
 place` reads `place-<n>.json`. The task is written before `tasks move`, so a
 resumed night finds it wherever the dispatcher stopped. `--refused` carries
-the helper's own line, in single quotes. `guard-helper-argv.py` is the
-backstop for a session that spells any of them otherwise
-(`docs/harness-boundaries.md`, *Prefix grants and wildcard denies*).
+the helper's own line, in single quotes.
 
 ## Sync pull requests
 
@@ -745,13 +733,14 @@ night writes `report.md` again, over the first.
 **A group handed back on a denied edit resumes once the owner has run its
 script**, so the script is the owner's only step (blueprint-harness#602).
 The executor leaves `artifacts/handoff/resume.json` in its worktree beside
-the script (`docs/commands/ship.md`, *Dispatched: the one token /dispatch
-passes*), but nothing the executor writes lifts a hold by itself: an
-executor can write a record, a receipt reading `applied` and an edit of
-its own, so trusting them would let a session release its own hand-back
-and relaunch itself every wake. The record that counts is the
-dispatcher's. `tasks back`, the list's one writer, run after the executor
-exited, reads `resume.json` and keeps it in
+the script, written by `dispatch_board.py handoff`, which derives the
+receipt's name from the script's (`docs/commands/ship.md`, *Dispatched: the
+one token /dispatch passes*), but nothing the executor writes lifts a
+hold by itself: an executor can write a record, a receipt reading
+`applied` and an edit of its own, so trusting them would let a session
+release its own hand-back and relaunch itself every wake. The record that
+counts is the dispatcher's. `tasks back`, the list's one writer, run after
+the executor exited, reads `resume.json` and keeps it in
 `artifacts/dispatch/handbacks.json` in the main checkout, printing
 `resume recorded <g>: …`, only when the worktree, branch and issues are
 the ones this run's `state.json` gave the group and the tree is clean at
@@ -807,26 +796,30 @@ with a fresh record, sent back as any other.
 
 ## Grants
 
-The command grants no agent type and denies every one, the profiles under
-`.claude/agents/` and the built-ins alike, because it spawns sessions, not
-agents (spec §11); `test_command_grants.py` reads the profiles on every run,
-so one added tomorrow fails until it is denied here too. Leaving one out
+The command grants no agent type and denies every profile under
+`.claude/agents/`, because it spawns sessions, not agents (spec §11);
+`test_command_grants.py` reads the profiles on every run, so one added
+tomorrow fails until it is denied here too. Its denies of the built-in
+`general-purpose`, `Explore`, `Plan`, `claude` and `fork` went on 2026-12-06,
+with every command's but the sweeps'
+(`docs/harness-boundaries.md`, *Agent-type and push entries*). Leaving one out
 would refuse nothing: a grant only auto-approves, a tool the frontmatter
 does not list stays callable under the permission settings, and only a deny
 refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
-Raw `gh issue edit`, `close` and `create` are denied, because the issue
-writes are `issue_decisions.py`'s, which accepts only the decision entry's
-shape, and `gh-issue-hand.sh`'s.
+The issue writes are `issue_decisions.py`'s, which accepts only the decision
+entry's shape, and `gh-issue-hand.sh`'s; the raw `gh issue edit`, `close` and
+`create` denies that held the dispatcher to them went on 2026-12-06 with
+every command's but the sweeps'.
 
 The git grants that write are the fork, sync worktree, removal and
 branch-drop helpers and `git pull --ff-only`. `sync_pr.py` is granted for
 `list` and `verify`, and nothing in it writes to GitHub. `git log:*` reaches
-`--output=`, an arbitrary file
-write, which the guard hook refuses in every spelling but one the shell
-computes at run time, as `docs/harness-boundaries.md`'s *Output deny and
-shell-expansion residuals* states; the dispatcher's reads never pass it.
+`--output=`, a file write, which the guard hook refuses into a denied
+tree, in every spelling but one the shell computes at run time, and admits
+elsewhere, as `docs/harness-boundaries.md`'s *Git argv guard hook* states;
+the dispatcher's reads never pass it.
 `Edit(artifacts/dispatch/**)` is for the question, answer, rebuild, task,
 placement and report files; it also reaches the helper-owned `state.json` and
 `tasks.read.md`, which the session never edits, a gap outside the guards'

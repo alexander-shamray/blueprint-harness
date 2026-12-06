@@ -39,8 +39,7 @@ caught where it is made and not at the next sync.
 - a `.harness/config.json` that apply would refuse: an unknown key, a
   `repo` or `task_list` that is missing or not a string, a `local` or
   `exclude` that is not a list of strings, a glob with a backslash or a
-  leading slash, a `manifests` entry that is not `package.json` or
-  `Directory.Packages.props`, the names the edit guard has a rule for, or a
+  leading slash, or a
   `deps_hold` that is not a list of one-word names, the ones the `/deps`
   night matches against a pull request's title. Its
   `settings` are refused by the renderer, as apply's are;
@@ -144,8 +143,8 @@ A pull request that changes `.harness/config.json`, whether its `settings`,
 re-rendered `.claude/settings.json` and `.harness/manifest.json` with it.
 They are rendered at the commit the manifest already names, never a newer
 one. The gate fetches that commit's payload and judges the tree against it,
-and moving to a newer commit is a sync's job. The config is Edit-denied
-with the rest of `.harness/`, so the edit is the owner's to make or lift
+and moving to a newer commit is a sync's job. A session makes the edit
+itself: `.harness/` has been editable since 2026-12-06
 (`docs/harness-boundaries.md`, *Edit denies and agent self-protection*).
 From a harness checkout:
 

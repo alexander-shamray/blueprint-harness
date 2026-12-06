@@ -15,6 +15,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -1249,14 +1250,33 @@ def _read(path):
         return handle.read()
 
 
+# Windows refuses a replace while any other handle on the target withholds delete sharing, which Python's own `open`
+# always does, so a process reading the file for a moment fails the write with ERROR_ACCESS_DENIED or
+# ERROR_SHARING_VIOLATION. The replace is tried again this many times, this far apart, before that is a refusal.
+REPLACE_TRIES = 10
+REPLACE_PAUSE = 0.1
+HELD_OPEN = (5, 32)
+
+
+def _replace(source, target):
+    for attempt in range(1, REPLACE_TRIES + 1):
+        try:
+            os.replace(source, target)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in HELD_OPEN or attempt == REPLACE_TRIES:
+                raise
+        time.sleep(REPLACE_PAUSE)
+
+
 def _write(path, text):
     temporary = f"{path}.{os.getpid()}.tmp"
     try:
         with open(temporary, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
-        os.replace(temporary, path)
+        _replace(temporary, path)
     except OSError as error:
-        # Windows refuses a replace while another process holds the file open.
+        # A lock that outlasted every try, or any other failure: the target keeps its old text.
         with contextlib.suppress(OSError):
             os.remove(temporary)
         raise Refusal(f"could not write {path}: {error}") from None

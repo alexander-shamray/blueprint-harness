@@ -131,12 +131,12 @@ class TheSyncRow(unittest.TestCase):
                 self.assertIsNone(re.search(r"\bTask [0-9]", path.read_text(encoding="utf-8")), path.name)
 
     def test_the_counts_the_section_makes_false_are_qualified(self):
-        self.assertIn("three more things, beyond the sync section's own,", flat(ship()))
-        # The seven are a list of what stops the chain, and the sync section ends a run on a failed verify, a failing
-        # suite or a filed finding, none of them among the seven.
-        self.assertIn("**Seven things still stop the chain**, and nothing else does, bar the sync section's own endings",
+        self.assertIn("two more things, beyond the sync section's own,", flat(ship()))
+        # The six are a list of what stops the chain, and the sync section ends a run on a failed verify, a failing
+        # suite or a filed finding, none of them among the six.
+        self.assertIn("**Six things still stop the chain**, and nothing else does, bar the sync section's own endings",
                       flat(ship()))
-        self.assertIn("beyond the seven stops and the sync section's own", flat(ARGUMENT.read_text(encoding="utf-8")))
+        self.assertIn("beyond the six stops and the sync section's own", flat(ARGUMENT.read_text(encoding="utf-8")))
 
     def test_the_sync_row_ranks_against_the_rows_it_overlaps(self):
         table = ship().split("## Resume, don't restart", 1)[1].split("\n## ", 1)[0]
@@ -184,7 +184,7 @@ class TheSyncRow(unittest.TestCase):
         failed = bullet("A failed verify reviews nothing")
         self.assertIn("a moved head, a HEAD that differs or a dirty tree included", failed)
         self.assertIn("report its lines and end unmerged, or hand it back under --dispatched", failed)
-        self.assertIn("none of the seven stops", failed)
+        self.assertIn("none of the six stops", failed)
         # The verify comes before the worktree is opened, so a head that fails it is never checked out.
         self.assertLess(lead.index("verify <n> --head <oid>"), lead.index(HELPER))
 
