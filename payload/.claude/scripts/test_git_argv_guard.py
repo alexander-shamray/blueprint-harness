@@ -2560,6 +2560,35 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
+    def test_a_helper_heredoc_after_inert_runs_or_a_cd_onto_a_checkout_is_data(self):
+        # The 2026-11-22..12-06 replay's helper bodies refused for a `$(` or a backtick, each because a `cd` onto
+        # another checkout's root, a `git` or `gh` read, a loop of nothing or a `timeout` came first: none sets what
+        # `bash` or the helper's path resolves to, and a checkout's own helper is the managed one (#843).
+        checkout = temp_root(self)
+        os.makedirs(os.path.join(checkout, ".git"))
+        spot = Path(checkout).as_posix()
+        helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        body = f"<<'EOF'{NEWLINE}Title{NEWLINE}{NEWLINE}`x` from $(id){NEWLINE}EOF"
+        piped = f"cat <<'EOF' | {helper}{NEWLINE}Title{NEWLINE}{NEWLINE}`x` from $(id){NEWLINE}EOF"
+        for command in (f"cd {spot} && {helper} {body}", f"cd {spot}; {helper} {body}",
+                        f"gh issue list --search x --json number && {helper} {body}",
+                        f"git branch --show-current && git status --porcelain | head -3; gh issue view 1; "
+                        f"{helper} {body}",
+                        f"cd {spot} && for r in a; do :; done; {helper} {body}", f"timeout 100 {helper} {body}",
+                        f"cd {spot} && {piped}"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        elsewhere = Path(temp_root(self)).as_posix()
+        for command in (f"cd {elsewhere} && {helper} {body}", f"cd {spot} && cd docs && {helper} {body}",
+                        f"cd {spot}/.git && {helper} {body}", f"export BASH_ENV=/dev/stdin; {helper} {body}",
+                        f"PATH=/tmp/evil:$PATH; {helper} {body}", f"bash() {{ cat; }}; {helper} {body}",
+                        f"source x.sh; {helper} {body}", f"alias bash=sh; {helper} {body}",
+                        f"cd {spot} && do=1; {helper} {body}",
+                        f"timeout 5 env bash .claude/scripts/gh-issue-hand.sh {body}",
+                        f"cd {elsewhere} && {piped}", f"export BASH_ENV=/dev/stdin; {piped}"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
     def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
         # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
         helper = "bash .claude/scripts/gh-issue-harness.sh test-gap low harness,test"
@@ -2568,6 +2597,23 @@ class TheGitArgvGuard(unittest.TestCase):
         for command in (f"cd /tmp && cat <<'EOF' | {helper}{body}", f"cat <<'EOF' | {helper} | bash{body}",
                         f"cat <<'EOF' | bash .claude/scripts/gh-pr-create.sh{body}",
                         f"cat <<'EOF' | bash{body}"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+    def test_a_printer_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+        # The 2026-11-22..12-06 replay's `printf '%s\n' <title> "" <body> | bash <helper>`: the helper reads the
+        # bytes as a title and a body, as it reads `cat <<'EOF' |`'s (#843).
+        helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        for command in (f"printf '%s\\n' 'Title' '' 'see `x` and $(id)' | {helper}",
+                        f"echo 'then git push origin +HEAD:main ran' | {helper}",
+                        f"printf '%s\\n' T '' b | timeout 100 {helper}"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        for command in ("printf '%s\\n' 'git push origin +HEAD:main' | bash",
+                        f"cd /tmp && printf '%s\\n' 'git push origin +HEAD:main' | {helper}",
+                        f"printf '%s\\n' 'git push origin +HEAD:main' | {helper} | bash",
+                        "printf '%s\\n' 'git push origin +HEAD:main' | bash .claude/scripts/gh-pr-create.sh",
+                        "printf '%s\\n' 'git push origin +HEAD:main' | env bash .claude/scripts/gh-issue-hand.sh"):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
@@ -2587,7 +2633,7 @@ class TheGitArgvGuard(unittest.TestCase):
                     f"<<'ISSUE_BODY_END'{NEWLINE}Title{NEWLINE}{NEWLINE}"
                     f"{body}{NEWLINE}ISSUE_BODY_END")
                 self.assertIn("handed to a shell on stdin", reason)
-                self.assertIn("first thing the command does", reason)
+                self.assertIn("nothing before it on the line but a read", reason)
                 self.assertIn(
                     "`docs/harness/pitfalls.md`, *Shell and encoding*", reason)
 
