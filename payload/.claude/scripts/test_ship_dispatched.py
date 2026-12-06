@@ -63,7 +63,7 @@ BRANCH_GRANTS_BEFORE = (
 TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {action}:*)"
                     for action in ("start", "state", "done", "back"))
 # A dispatched hand-back's resume.json is the helper's to write, so the receipt it names is derived, never typed:
-# the one grant the hand-back added.
+# the one grant beyond section 6.2's list, which GRANTS_BEFORE's rule above otherwise holds.
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
 
 SKIP_WRITE = "Under --dispatched, skip this write"
