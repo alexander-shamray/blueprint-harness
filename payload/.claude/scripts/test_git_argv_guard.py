@@ -23,6 +23,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from test_link_skips import skip_only_without_links
 from review_helpers import (
     SCRIPTS,
     NEWLINE,
@@ -3833,18 +3834,6 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertAdmitted(command)
 
-    def test_the_hook_directory_is_a_control_surface_and_is_denied(self):
-        # The hook grants nothing but runs on every Bash call, so a
-        # session able to rewrite it could delete its own guard and
-        # then act. The deny list's reasoning is in
-        # `docs/harness-boundaries.md`, *Edit denies and agent
-        # self-protection*.
-        deny = json.loads(SETTINGS.read_text(encoding="utf-8"))["permissions"]["deny"]
-        for prefix in ("", "./"):
-            with self.subTest(prefix=prefix):
-                self.assertIn(f"Edit({prefix}.claude/hooks/**)", deny)
-
-
 
 class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
     """The classes below judge in this process, so it gives what a process started for each event gives.
@@ -3923,12 +3912,20 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     them is refused here, and each narrowing has a case that it is admitted.
     """
 
+    # The list a target's settings carried before the 2026-12-06 lift. The subject is the guard reading a target's
+    # `Edit(...)` denies, so a case judges against this fixed list rather than the base, which keeps only `.git`.
+    DENIES = (".remember/**", ".claude/scripts/**", ".claude/commands/**", ".claude/agents/**", ".claude/hooks/**",
+              ".claude/skills/**", ".claude/settings.json", ".claude/settings.local.json", ".git/**", ".git",
+              ".mcp.json", ".codeindexignore", "/.harness/**")
+
     def setUp(self):
         self.root = temp_root(self)
         for tree in (".git", ".claude", "docs", "notes", "payload", "staging"):
             os.makedirs(os.path.join(self.root, tree))
+        self.hook = self.hook_denying(*self.DENIES)
 
-    def judge(self, command, cwd=None, env=None, hook=HOOK):
+    def judge(self, command, cwd=None, env=None, hook=None):
+        hook = self.hook if hook is None else hook
         event = {"tool_name": "Bash", "tool_input": {"command": command},
                  "cwd": self.root if cwd is None else cwd}
         # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
@@ -3979,79 +3976,35 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       f"ls > {self.spelled('artifacts', 'dispatched')}/x", cwd=worktree, env=dispatched)
         self.admitted(*writes[:4], cwd=worktree)
 
-    def test_a_dependency_manifest_takes_no_shell_write(self):
-        # The edit guard admits a dependency change only once it has read the file the change leaves; a shell write
-        # it never sees, so a manifest the checkout's `.harness/config.json` names takes none, wherever it sits.
-        # A guard whose settings deny nothing: a target that also denies a manifest's `Edit` is refused by that
-        # rule first, so the checkout's own denies would decide which reason this case reads.
+    def test_a_dependency_manifest_is_an_ordinary_file_to_a_shell_write(self):
+        # The manifest rule went with the denies it narrowed, so a config still naming one decides nothing.
         hook = self.hook_denying()
         os.makedirs(os.path.join(self.root, ".harness"))
-        config = os.path.join(self.root, ".harness", "config.json")
-        with open(config, "w", encoding="utf-8") as handle:
+        with open(os.path.join(self.root, ".harness", "config.json"), "w", encoding="utf-8") as handle:
             json.dump({"repo": "o/r", "task_list": "t", "manifests": ["package.json", "Directory.Packages.props"]},
                       handle)
-        for name in ("package.json", os.path.join("notes", "package.json"), "Directory.Packages.props"):
+        stage = os.path.join(self.root, "staging", "tree", "web")
+        os.makedirs(stage)
+        for name in ("package.json", os.path.join("staging", "tree", "web", "package.json")):
             with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
                 handle.write("{}\n")
-        writes = ("echo x > package.json", "echo x >> notes/package.json", "sed -i s/a/b/ package.json",
-                  "cp /tmp/a package.json", "mv /tmp/a notes/package.json", "echo x | tee Directory.Packages.props",
-                  "echo x > DIRECTORY.PACKAGES.PROPS", "echo x > pack*.json", "echo x > 'package.json.'",
-                  "rm package.json", "perl -pi -e s/a/b/ package.json")
-        for command in writes:
-            with self.subTest(command=command):
-                self.assertIn("a dependency manifest", self.assertRefused(command, hook=hook))
-        self.admitted("cat package.json", "echo x > package-lock.json", "echo x > notes/packages.md", hook=hook)
-        # A tree a copy or a move lands is read for a manifest below it, as for a version file.
-        stage = os.path.join(self.root, "staging", "tree")
-        os.makedirs(os.path.join(stage, "web"))
-        with open(os.path.join(stage, "web", "package.json"), "w", encoding="utf-8") as handle:
-            handle.write("{}\n")
-        for command in ("cp -r staging/tree/. .", "cp -r staging/tree/web notes", "mv staging/tree/web notes"):
-            with self.subTest(command=command):
-                self.assertIn("a dependency manifest", self.assertRefused(command, hook=hook))
-        # A link elsewhere under the temp root that leads into the checkout lands the tree in it all the same.
-        outside = temp_root(self)
-        self.link(self.root, os.path.join(outside, "into"))
-        spelled = Path(outside, "into").as_posix()
-        spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
-        self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/tree/. {spelled}/", hook=hook))
-        # A file link already standing where a tree lands is judged where it leads; a host granting no file link
-        # has no subject for this half, and the directory link above stays its case.
+        self.admitted("echo x > package.json", "sed -i s/a/b/ package.json", "echo x | tee Directory.Packages.props",
+                      "cp -r staging/tree/. .", hook=hook)
+
+    def test_a_file_link_standing_where_a_tree_lands_is_judged_where_it_leads(self):
+        # A host granting no file link has no subject for this case.
+        hook = self.hook_denying()
         landing = temp_root(self)
         try:
-            os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "package.json"))
-            os.symlink(os.path.join(self.root, "package.json"), os.path.join(landing, "notes.json"))
             os.symlink(os.path.join(self.root, ".python-version"), os.path.join(landing, "tool.txt"))
-        except (OSError, NotImplementedError):
-            landing = None
-        if landing is not None:
-            spelled = Path(landing).as_posix()
-            spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
-            self.assertIn("a dependency manifest",
-                          self.assertRefused(f"cp -r staging/tree/web/. {spelled}/", hook=hook))
-            # Whatever the link is named: the tree lands its own `notes.json` through it into the manifest.
-            os.makedirs(os.path.join(self.root, "staging", "named"))
-            with open(os.path.join(self.root, "staging", "named", "notes.json"), "w", encoding="utf-8") as handle:
-                handle.write("{}\n")
-            self.assertIn("a dependency manifest", self.assertRefused(f"cp -r staging/named/. {spelled}/", hook=hook))
-            # And a version file the same way: the check by name reads where the link standing there leads.
-            os.makedirs(os.path.join(self.root, "staging", "tool"))
-            with open(os.path.join(self.root, "staging", "tool", "tool.txt"), "w", encoding="utf-8") as handle:
-                handle.write("3.12\n")
-            self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/", hook=hook))
-        # A `.git` planted beside a nested manifest does not stand its missing config in for the root's.
-        os.makedirs(os.path.join(self.root, "notes", ".git"))
-        self.assertIn("a dependency manifest", self.assertRefused("echo x > notes/package.json", hook=hook))
-        # A list that cannot be read refuses a manifest's name, and no other write.
-        with open(config, "w", encoding="utf-8") as handle:
-            handle.write("{not json")
-        self.assertIn("a dependency manifest", self.assertRefused("echo x > package.json", hook=hook))
-        self.admitted("echo x > notes/chapter.md", hook=hook)
-        # The control: the same writes, in a checkout whose config names no manifest.
-        with open(config, "w", encoding="utf-8") as handle:
-            json.dump({"repo": "o/r", "task_list": "t"}, handle)
-        self.admitted("echo x > package.json", "echo x | tee Directory.Packages.props", "cp -r staging/tree/. .",
-                      hook=hook)
+        except (OSError, NotImplementedError) as refused:
+            skip_only_without_links(refused, "file link")
+        spelled = Path(landing).as_posix()
+        spelled = f"/{spelled[0].lower()}{spelled[2:]}" if os.name == "nt" else spelled
+        os.makedirs(os.path.join(self.root, "staging", "tool"))
+        with open(os.path.join(self.root, "staging", "tool", "tool.txt"), "w", encoding="utf-8") as handle:
+            handle.write("3.12\n")
+        self.assertIn("a version file", self.assertRefused(f"cp -r staging/tool/. {spelled}/", hook=hook))
 
     def test_a_build_loads_nothing_written_above_the_checkout(self):
         # The .NET SDK and NuGet read these names from every directory above a project.
@@ -5535,27 +5488,17 @@ class TheListsTheGuardReads(unittest.TestCase):
         return [self.ROOT / name for name in manifest["files"]
                 if name.startswith(".claude/commands/")]
 
-    def test_the_protected_trees_cover_what_the_editing_commands_deny(self):
-        # A target's local read-only command denies its own trees for its own
-        # run, which no hook can see, so the managed commands are the subject.
+    def test_no_managed_command_denies_an_edit_path_and_the_shell_still_meets_the_home_names(self):
+        # The commands' path denies went on 2026-12-06, so none narrows `Edit` by path that this hook would have to
+        # match; the three home names they held stay refused to a shell write in every turn.
         module = self.guard_module()
         self.assertEqual(["docs/**"], self.command_edit_paths("disallowed-tools: Edit, Edit(docs/**), Agent(x)\n"))
-        self.assertGreater(len(module.edit_denies()), 9, "the deny list went empty")
         commands = self.managed_commands()
         self.assertGreater(len(commands), 5, "the managed commands went empty")
-        rules = [rule for path in commands
-                 for rule in self.command_edit_paths(path.read_text(encoding="utf-8"))]
-        denied = [rule for rule in rules if not rule.startswith("~/")]
-        # The commands' rules alone: `edit_denies()` is what `denied_path` reads, so asking it about its own
-        # rules matches each glob against itself and can fail on nothing.
-        for rule in denied:
-            with self.subTest(rule=rule):
-                path = rule.removeprefix("./").removesuffix("/**")
-                self.assertIsNotNone(module.denied_path(path + "/x" if rule.endswith("/**") else path))
-        home_rules = sorted({rule for rule in rules if rule.startswith("~/")})
-        self.assertGreater(len(home_rules), 1, "the home-relative denies went empty")
+        self.assertEqual([], [(path.name, rule) for path in commands
+                              for rule in self.command_edit_paths(path.read_text(encoding="utf-8"))])
         home = temp_root(self)
-        for rule in home_rules:
+        for rule in ("~/.claude/projects/**", "~/.claude/output-styles/**", "~/.claude/CLAUDE.md"):
             with self.subTest(rule=rule):
                 # A tree's rule is asked of a file in it, and a file's of the file itself, as the repository's are.
                 path = os.path.join(home, *rule[2:].removesuffix("/**").split("/"),

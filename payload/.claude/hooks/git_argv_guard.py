@@ -186,68 +186,6 @@ def denied_path(relative, whole=False):
     return None
 
 
-# ---- the dependency manifests a checkout names -----------------------------
-
-# The names the edit guard has a content rule for, folded; a checkout's `.harness/config.json` lists which it holds.
-MANIFEST_KINDS = frozenset({"package.json", "directory.packages.props"})
-
-
-@functools.lru_cache(maxsize=None)
-def manifest_names(root):
-    """The dependency manifests checkout `root`'s `.harness/config.json` names, folded; none without that file.
-
-    A config that does not parse, or names a manifest no rule reads, raises, so a caller refuses what it cannot judge.
-    """
-    try:
-        with open(os.path.join(root, ".harness", "config.json"), encoding="utf-8") as handle:
-            text = handle.read()
-    except FileNotFoundError:
-        return frozenset()
-    names = json.loads(text).get("manifests", [])
-    if not isinstance(names, list) or not all(isinstance(name, str) and name.lower() in MANIFEST_KINDS
-                                              for name in names):
-        raise ValueError(f"{root}'s .harness/config.json lists `manifests` no rule reads")
-    return frozenset(name.lower() for name in names)
-
-
-def manifest_shape(path):
-    """`path`'s folded name as Windows opens it, a `:` stream and trailing dots and spaces dropped."""
-    return re.split(r"[\\/]", path)[-1].split(":")[0].rstrip(". ").lower()
-
-
-def manifest_name(path):
-    """The dependency manifest `path` is, as a checkout holding it names one, folded, or `None`.
-
-    Every checkout above it is asked, not the nearest, so a `.git` made below one hides nothing.
-    """
-    name = manifest_shape(path)
-    if name not in MANIFEST_KINDS or elsewhere(path):
-        return None
-    root = os.path.abspath(path)
-    while True:
-        if os.path.exists(os.path.join(root, ".git")) and name in manifest_names(root):
-            return name
-        parent = os.path.dirname(root)
-        if parent == root:
-            return None
-        root = parent
-
-
-def manifest_target(places):
-    """The first of `places` a checkout names as a dependency manifest, or `None`.
-
-    Where a config cannot be read, a place named like a manifest is returned, so a broken list refuses only those.
-    """
-    for place in places:
-        try:
-            if manifest_name(place):
-                return place
-        except (OSError, ValueError, TypeError, AttributeError):
-            if manifest_shape(place) in MANIFEST_KINDS:
-                return place
-    return None
-
-
 # ---- what the home directory holds -----------------------------------------
 
 # Named rather than bounded by an allow-list, which would refuse sibling
@@ -971,14 +909,14 @@ def source_trees(source, cwd, command):
 def tree_selector(top, landed, budget):
     """The first path below directory `top` that `version_selector` refuses once `top` lands as `landed`, or `None`.
 
-    A manifest a checkout names counts too. `budget` holds the entries left to read for every tree a command lands,
+    `budget` holds the entries left to read for every tree a command lands,
     and `PAST_COUNT` answers once it is spent with an entry unread. Links are listed, not followed.
     """
     for place, directories, files in os.walk(top, followlinks=False):
         below = os.path.normpath(os.path.join(landed, os.path.relpath(place, top)))
         # Each entry is judged where its links land, as `destination_offence` judges a single write: the directory's
-        # once, and an entry's own where one already stands there, whatever it is named, may lead to a manifest or a
-        # version file, so both checks read the resolution.
+        # once, and an entry's own where one already stands there, whatever it is named, may lead to a version
+        # file, so the check reads the resolution.
         directory = os.path.realpath(below)
         for name in directories + files:
             budget[0] -= 1
@@ -987,8 +925,7 @@ def tree_selector(top, landed, budget):
             spelled = os.path.join(below, name)
             resolved = os.path.join(directory, name)
             resolved = os.path.realpath(resolved) if os.path.islink(resolved) else resolved
-            if version_selector(dict.fromkeys((spelled, resolved))) or (
-                    not scratch_checkout(resolved) and manifest_target(dict.fromkeys((spelled, resolved)))):
+            if version_selector(dict.fromkeys((spelled, resolved))):
                 return spelled
     return None
 
@@ -1031,13 +968,6 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
                     f"{SOURCE_TREE_ENTRIES} entries, past which this guard reads none for a version file or mise "
                     "config such as `.python-version`. Copy a narrower tree, or hand it to the owner "
                     "(docs/harness-boundaries.md, *The edit-target guard*)."
-                )
-            if found is not None and not version_selector((found, os.path.realpath(found))):
-                return (
-                    f"{writer} would land `{found}` from the directory `{source}`, a dependency manifest a "
-                    "checkout's `.harness/config.json` names, which only an editing tool may change, since the edit "
-                    "guard reads the file a change leaves. Copy the other files by name, or hand it to the owner "
-                    "(docs/harness-boundaries.md, *Dependency manifests*)."
                 )
             if found is not None:
                 return (
@@ -3636,18 +3566,6 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, re
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
             "them, and no deny names it. Hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
-        )
-    # The edit guard admits a dependency change to a manifest after reading the file it leaves; a shell write it never
-    # sees, so each place a glob lists is asked too.
-    manifest = None if path is None or scratch_checkout(os.path.realpath(path)) else manifest_target(
-        dict.fromkeys((path, os.path.realpath(path), *places)))
-    if manifest is not None:
-        return (
-            f"{writer} would write `{manifest}`, a dependency manifest a checkout's `.harness/config.json` names, or "
-            "one so named where that config cannot be read, which only an editing tool may change, since the edit "
-            "guard admits the change only once it has read the "
-            "file as the change leaves it and found nothing beyond dependency data. Use Edit, or hand it to the owner "
-            "(docs/harness-boundaries.md, *Dependency manifests*)."
         )
     named = protected_target(path, whole) if path is not None else None
     if named is None:

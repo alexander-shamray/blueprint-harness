@@ -135,16 +135,11 @@ def _refused_by_git_argv(row):
     return None if verdict == "refused" else verdict or "the hook admitted it"
 
 
-# Links the scratch checkout holds under `linked/`, each to the control surface
-# an `Edit(linked/<name>/…)` example spells its way into.
+# Links the scratch checkout holds under `linked/`, each to the denied tree an
+# `Edit(linked/<name>/…)` example spells its way into: the git directory, the one
+# the base still denies.
 EDIT_LINKS = {
-    "scripts": ".claude/scripts",
-    "commands": ".claude/commands",
-    "agents": ".claude/agents",
-    "hooks": ".claude/hooks",
-    "skills": ".claude/skills",
-    "claude": ".claude",
-    "remember": ".remember",
+    "git": ".git",
 }
 
 
