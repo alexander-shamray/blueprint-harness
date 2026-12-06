@@ -3213,6 +3213,16 @@ class StateLockTests(InRoot):
         self.assertEqual("verified", groups["S1"]["status"])
         self.assertIn("C1", groups)
 
+    def test_a_moves_undo_takes_back_its_own_record_and_keeps_another_writers_save(self):
+        undo = dr._record_move(self.directory, "S1", {"keys": ["#1682"], "rows": []})
+        # Another writer's save lands between the move's record and the refused list write the undo answers.
+        with held_elsewhere(self.directory, hold=0):
+            pass
+        undo()
+        groups = dr.load_state(self.directory)["groups"]
+        self.assertNotIn("S1", groups)
+        self.assertIn("C1", groups)
+
     def test_another_process_is_refused_while_the_lock_is_held_and_takes_it_once_released(self):
         with dr.state_lock(self.directory):
             refused = try_lock_elsewhere(self.directory, 0.3)
