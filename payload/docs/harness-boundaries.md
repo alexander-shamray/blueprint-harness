@@ -184,8 +184,11 @@ supports the claim; the owner's decision at the end, made with the shell
 the peers were denied, is the only check of that
 ([`docs/commands/team.md`](commands/team.md)).
 
-**No command denies the user's memory, output styles or `CLAUDE.md` any
-more.** `/ship`, `/pr`, `/style-pass`, `/dispatch` and `/team` held
+**No harness command denies the user's memory, output styles or `CLAUDE.md`
+any more.** A target's own commands may keep the denies, as
+blueprint-backend's local writing commands do, under that target's suite;
+this paragraph is about the commands the harness ships. `/ship`, `/pr`,
+`/style-pass`, `/dispatch` and `/team` held
 `Edit(~/.claude/projects/**)`, `Edit(~/.claude/output-styles/**)` and
 `Edit(~/.claude/CLAUDE.md)` in `disallowed-tools`, against a branch diff
 planting a standing instruction for later sessions; they went with the rest on
