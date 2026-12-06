@@ -59,7 +59,8 @@ checkout and removes the worktree, however the review ended.
   needs a resource only the owner has; or the issue's own text says the
   decision is the owner's and no `## Owner decisions` entry settles it. An
   edit under `.claude/` is neither: the session makes it, and only a
-  refusal of it hands back, as every refusal does.
+  refusal of it hands back, as *a dispatched hand-back on a denied edit*
+  below says.
   Every other judgement is the
   recommended option, named in the result's `decisions`. The session
   writes the task list nowhere, even when it files or closes an issue:

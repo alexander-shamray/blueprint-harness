@@ -1497,11 +1497,13 @@ and they are the questions `/ship` has no recommended option for:
 **An edit under `.claude/` was a third, and is not now.** It was handed back
 while the base denied it, since such a change could only land as a script the
 owner ran, which nobody runs at night. The Edit-deny lift lets the session
-make it (`docs/harness-boundaries.md`, *What bounds a session now*), so it is
-work like any other; what still refuses one, the managed deny core, a guard,
-Claude Code's own sensitive-file check or the auto-mode classifier
-(*Settings self-lock and permission root*), is a refusal, and a refusal hands
-back as every refusal does, with the script a denied edit leaves.
+make it (`docs/harness-boundaries.md`, *What bounds a session now*), so the
+executor makes it rather than handing it back. What can still refuse one, a
+deny or guard the harness holds, Claude Code's own sensitive-file check or the
+auto-mode classifier (`docs/harness-boundaries.md`, *Settings self-lock and
+permission root*), hands it back as the runbook's denied-edit bullet says,
+with the script that bullet leaves. The dispatcher's board still holds such a
+row on a plain night, which is its own question, not this one.
 
 Narrower would merge what the owner had to decide; wider would hand back what
 `/ship` already decides well, a review judgement or a check reconciled. So
