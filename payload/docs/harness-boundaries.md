@@ -8,10 +8,11 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Section | What it covers |
 |---|---|
 | Purpose and provenance of this file | Why the section left backend's CLAUDE.md, the four edits made in the move, and the three passages since moved to backend's residuals. |
-| Edit denies and agent self-protection | Edit-only file rules, the denied .claude and .harness trees, and why the skill and index-wrapper grants need guarding. |
+| Edit denies and agent self-protection | Edit-only file rules, the git directory as the one tree still denied, the trees lifted on 2026-12-06 and the residual accepted with them, the read-only agent profiles, and the index wrapper's guard. |
+| What bounds a session now | The three layers outside every repository that a session cannot change — the managed deny core, a token with no Administration permission and `main`'s ruleset — with the rescue hook beside them, and what they leave. |
 | Index refresh and worktree seeding | The PostToolUse refresh hook, seeding worktree indexes, carrying MCP approval into forks, and the SessionStart refresh. |
 | Index hint hooks and hook wiring | Query, search and MCP-root hooks, MCP_TIMEOUT, and why hook commands carry no shell syntax. |
-| Settings self-lock and permission root | The settings.json self-lock and its delay, settings.local.json, how EnterWorktree moves rules, and the hooks deny. |
+| Settings self-lock and permission root | The self-lock that held while settings.json denied itself, the lag of a deny added or lifted, and how EnterWorktree moves rules. |
 | Grant semantics | allowed-tools as auto-approval rather than whitelist, and a deny as the only refusal; where the external reviewers' machinery went. |
 | Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper argv guard. |
 | The guards' threat model | What the guard hooks are written against, which guard findings are filed, and which are recorded as out of scope. |
@@ -27,7 +28,7 @@ the whole is about 46k. `Grep -n "^## <title>"` gives its first line.
 | Output deny and shell-expansion residuals | The --output entry closed by the hook, expansion readings, locale quotes, process substitution, crashes and pipes. |
 | Agent-type and push entries | Agent-type deny enumeration and the inverted push check. |
 | The edit-target guard | The symbolic-link premise and guard-edit-target.py refusing spelling mismatches. |
-| Dependency manifests | The content rule that admits a dependency change to package.json or Directory.Packages.props and refuses the rest, the target's list, the shell refusal and the residuals. |
+| Dependency manifests | Why the content rule on package.json and Directory.Packages.props went with the denies it narrowed, and what a config's `manifests` key does now. |
 | Edit guard path resolution | Link anchors, case folding, checkout-root anchors, UNC and device prefixes, and short-name aliases. |
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
@@ -101,30 +102,48 @@ Permission deny rule (.claude\settings.json): Write(.remember/**) is not matched
 by file permission checks — only Edit(path) rules are.
 ```
 
-So `Edit(.remember/**)` and `Edit(./.remember/**)` are the whole of the
-`.remember/` protection, and the absence of a `Write` twin is correct rather
-than a gap. This has been "fixed" twice by adding the twin back, and both times
-it broke startup. **A reviewer who has not run the harness cannot see this;
-check a permission claim against the harness before acting on it.**
+So `Edit(.git/**)` and `Edit(./.git/**)` are the whole of a tree's
+protection, and the absence of a `Write` twin is correct rather than a gap.
+This has been "fixed" twice by adding the twin back, and both times it broke
+startup. **A reviewer who has not run the harness cannot see this; check a
+permission claim against the harness before acting on it.**
 
-**The `Edit` denies bind the agent's own tooling**, in both spellings each:
-`.claude/scripts/**`, `.claude/commands/**`,
-`.claude/agents/**`, `.claude/hooks/**`, `.claude/skills/**`,
-`.claude/settings.json` and `.claude/settings.local.json`.
-Read the list in `.claude/settings.json`, do not count it here — it has
-already grown twice, once inside the pull request that introduced it. The
-commands grant those helpers by name, so a session that could rewrite
-one before invoking it would make every fixed endpoint a fiction.
+**The base denies an `Edit` of the git directory, and nothing else.**
+`Edit(.git/**)` and `Edit(.git)`, each with its `./` twin, keep an editing tool
+off the object store, the refs and a worktree's `.git` file; the managed deny
+core holds `.git/**` too (*What bounds a session now*), and the pair here is
+what keeps *Destructive classes*' rows for it testable in a target.
+`test_harness_denies.py` holds the base to exactly those four `Edit` rules.
 
-**Three of them arrived with #33 — `commands/`, `agents/` and `settings.json` —
-and the argument for them is the helpers' applied one level up.** They are the
-files that *grant* what `scripts/**` protects. Commands carry an unrestricted
-`Edit` or `Write` and some read untrusted input by design, so a single applied
-edit could append a grant to a command's `allowed-tools`, remove a line from
-this deny list, or rewrite `.claude/agents/security-auditor.md` — whose
-read-only guarantee is precisely its `Read, Grep, Glob` tool list, as
-`/security-sweep` says outright: read-only there "is a property of the agent's
-tool grant, not a word in its prompt".
+**Every other tree the base denied was lifted on 2026-12-06, the owner's
+decision**: `.remember/`, `.claude/scripts/`, `.claude/commands/`,
+`.claude/agents/`, `.claude/hooks/`, `.claude/skills/`,
+`.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
+`.codeindexignore` and `/.harness/`, and with them every `Edit` deny a
+target's own config added (admin's and frontend's build files, `tsconfig*`,
+`*.config.*`, `.github/`, `.npmrc`, `AGENTS.md`, `CLAUDE.local.md`,
+`node_modules/`, `obj/`, and admin's rules and output styles under `.claude`). Of the
+100 hand-back scripts written between 2026-11-22 and that day, nearly all
+existed because one of those denies covered a tracked file, and every such file
+reaches `main` only through a pull request with required checks and is undone
+by a revert.
+
+**The argument the denies rested on is accepted as a residual, not answered.**
+The commands grant the helpers under `.claude/scripts/` by name, so a session
+that rewrites one and then invokes it runs whatever it wrote under that
+helper's prefix grant; a session can rewrite a hook, whose script runs at its
+next call, or a command's frontmatter, or `.claude/settings.json`, whose
+change applies at the next launch. What any of that can reach is bounded by the
+layers outside the repository, which no session can change, and the change
+itself is in the pull request's diff for the review and CI to read
+(*What bounds a session now*).
+
+**The read-only agents rest on their tool lists, not on any deny.**
+`security-auditor`'s read-only guarantee is precisely its `Read, Grep, Glob`
+tool list, as `/security-sweep` says outright: read-only there "is a property
+of the agent's tool grant, not a word in its prompt". A session can edit a
+profile now, and a round still runs under the profile registered when the
+session launched.
 
 **`branch-reviewer` rests on the same property.** It reads the diff the parent
 wrote under `artifacts/review/`, inside the checkout, and returns JSON the
@@ -164,76 +183,18 @@ supports the claim; the owner's decision at the end, made with the shell
 the peers were denied, is the only check of that
 ([`docs/commands/team.md`](commands/team.md)).
 
-**`.harness/**` is the same argument one level further up.** Its
-`config.json` is what the next sync adds to the base settings to render
-`.claude/settings.json`, and its `sweep-rows.tsv` decides what the sweeps
-read; the rest is managed or written by `apply`. A session that could edit
-the config could not unlock itself, since the config cannot remove a base
-deny, the change shows in its pull request's diff and it takes a render to
-apply, but it could widen `allow` or drop a target's own denies, and would
-hand every reviewer a settings file to re-read for what changed. So a change
-to anything under `.harness/` is the owner's, as one to
-`.claude/settings.json` is; the deny names the whole directory rather than
-the config alone, because a sweep able to narrow its own rows has audited
-less than it reports.
-
-**It is spelled `Edit(/.harness/**)`, once, because the two usual spellings
-reach too far.** A rule of one component reaches any depth with or without
-`./` (*Normalisation, residuals and the sweeps*), and in the repository that
-develops this harness those two refused the base settings' own copy under
-its `payload` tree, which is where they are changed. Measured on Claude Code
-2.1.319 and Windows, in a nested session at the root, one that entered a
-worktree and one launched in a worktree: the old spellings refused that path in
-all three, and this one admitted it in all three and refused `.harness/` itself
-in each (#333). `test_harness_denies.py` holds the spelling, and holds every
-directory rule of one component in the base off a tree a checkout tracks below
-its root.
-
-**`.claude/skills/**` is the same argument one directory over.** A skill's
-`allowed-tools` is auto-approval, so a session that can rewrite `SKILL.md`
-widens the next invocation's Bash surface. The deny list in
-`.claude/settings.json` is the owner of the paths; this paragraph is the
-reason `skills/` is on it.
-
-**A command that holds `Write` or `Edit` denies the user's memory, output
-styles and `CLAUDE.md`.** `~/.claude/projects/*/memory/` and
-`~/.claude/CLAUDE.md` are loaded into later sessions as the user's own standing
-instruction, and `~/.claude/output-styles/` shapes how they answer; a command
-that reads a branch diff and holds `Write` could otherwise plant one.
-`guard-edit-target.py` refuses only named control paths below `~/.claude`, and
-these three are not among them, since a session's own memory lives there and
-it cannot tell a save from an injection, and `CLAUDE.md` is the owner's to
-edit, so `Edit(~/.claude/projects/**)`, `Edit(~/.claude/output-styles/**)` and
-`Edit(~/.claude/CLAUDE.md)` sit in `disallowed-tools` of `/ship`, `/pr`,
-`/style-pass`, `/dispatch` and `/team`, and
-`AWritingCommandDeniesTheUsersMemoryAndOutputStyles` fails when a managed
-command that grants either tool lacks them. Like every frontmatter deny they
-last only the turn that loaded the command (*A boundary an agent must keep
-across turns*), so they cover that turn's reading of a branch and not `/ship`
-after a background wake or a later round of `/dispatch` or `/team`. Within that
-turn a session cannot save a memory: it saves it afterwards. A target's own
-command is its own to hold, since a deny in a local file is no payload suite's
-to require. **Measured in blueprint-admin** (its #291): on 2026-10-20, on
-Windows, in a turn whose `/ship` frontmatter was in force, a `Write` to each
-directory was refused with no prompt and one to `~/.claude/scratch/` succeeded,
-so the home-relative specifier binds the absolute path a tool is given. **The
-git guard backs them for a redirect and a writing verb, in every turn:**
-`guard-git-argv.py` refuses both under either directory, all but the removal of
-a named memory file (*The edit-target guard*). `curl -o`, `tar -x` and an
-interpreter are not on its list of verbs, so they stay open, the residual *Git
-argv guard hook* states. **A frontmatter deny reaches a shell redirect naming
-the path, measured for blueprint-harness's #307** outside it: on 2026-11-10,
-on Windows, in `default` mode with no classifier, in an empty directory outside
-every checkout, so no project hook ran and no user-level deny covered the path,
-a command whose frontmatter held only `disallowed-tools:
-Edit(~/.claude/projects/**)` had `echo x > ~/.claude/projects/probe307.md`
-refused with no prompt and nothing written, where the same command without that
-frontmatter, in the same session, met an ordinary prompt. So the deny in
-these five commands refuses, in their turn, a redirect naming the path, as a
-path deny did where *A boundary an agent must keep across turns* measured it.
-A redirect is what the git guard already refuses; whether the deny reaches
-`curl -o`, `tar -x` or an interpreter writing to a named path, the writes that
-guard misses, is unmeasured, and so is a command that computes its path.
+**No command denies the user's memory, output styles or `CLAUDE.md` any
+more.** `/ship`, `/pr`, `/style-pass`, `/dispatch` and `/team` held
+`Edit(~/.claude/projects/**)`, `Edit(~/.claude/output-styles/**)` and
+`Edit(~/.claude/CLAUDE.md)` in `disallowed-tools`, against a branch diff
+planting a standing instruction for later sessions; they went with the rest on
+2026-12-06. Such a deny lasted only the turn that loaded its command (*A
+boundary an agent must keep across turns*), so it never covered `/ship` after a
+background wake or a later round of `/dispatch` or `/team`, and it stopped the
+session saving a memory of its own in that turn. **The git guard still refuses
+a redirect and a writing verb under either directory, in every turn**
+(*The edit-target guard*), and an editing tool's write there is the session's
+own save, admitted as it always was outside those turns.
 
 **The index skill's prefix grants are the same speed bump as `git *--output*`.**
 `Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)` matches the
@@ -260,6 +221,42 @@ it**, and a cloud session's shell on 2026-10-08 did not have it: one
 `codebase-index --help` there rewrote the same seven files and widened the
 skill's grants to `Bash(cbx *)` (backend's token-usage log, 2026-10-08). So a
 run outside the wrapper and the hooks sets the variable itself.
+
+## What bounds a session now
+
+**Three layers sit outside every repository, and no session can change any of
+them.** They are what the `Edit` denies were lifted against
+(*Edit denies and agent self-protection*), and they were put in place by the
+owner before the lift:
+
+- **The managed deny core.** Claude Code's managed settings file
+  (`managed-settings.json` in the machine-wide directory Claude Code reads it
+  from) holds the denies no user, project or local scope can lift: `.git/**`,
+  `~/.claude/settings.json`, the backup folders, `gh repo delete`, `edit`,
+  `archive` and `rename`, `gh secret`, `gh auth` writes, `git credential`,
+  pushes to `main` and `schtasks`. A session can rewrite a project's settings
+  and its hooks; it cannot rewrite these.
+- **A token with no Administration permission.** `gh` and git use one
+  fine-grained token that cannot change a repository setting or a ruleset, so
+  no helper a session rewrites can widen what lands on `main`.
+- **`main`'s ruleset.** A change reaches `main` only through a pull request
+  whose required checks pass, by rebase, and the server refuses a direct push,
+  a force push and a deletion of `main` whoever asks (*Destructive classes*,
+  its `ruleset` rows).
+
+**Beside them the rescue hook makes the local half recoverable**: what a
+destructive git command would lose from a checkout is saved first as a
+`refs/rescue/*` ref (*The rescue hook*), and a weekly bundle of every
+repository and its issues is kept off the machine.
+
+**What they leave is the session's own workspace and the pull request.** A
+session can still rewrite a helper, a hook or its settings and act through
+them inside its checkout, and can still open a pull request whose diff does
+that to every later session once it merges. The first is bounded by the layers
+above and undone by the rescue refs or a fresh checkout; the second is read by
+the review loop and CI before it merges, and undone by a revert. Whether the
+review catches a change built to pass it is the residual *Edit denies and agent
+self-protection* states for the in-house review.
 
 ## Index refresh and worktree seeding
 
@@ -756,12 +753,14 @@ stops agreeing with the file that runs.
 
 ## Settings self-lock and permission root
 
-**`settings.json`'s own entry self-locks, and that is a working constraint, not
-a curiosity.** Once it denies itself, the session cannot edit it again —
-including to undo the edit. So a change to it is one edit that lands complete,
-and it goes **last** in any PR that also touches `commands/` or `scripts/`;
-split across two edits, the second is refused and whatever the first omitted
-ships missing.
+**`settings.json` no longer denies itself, so its self-lock is history; the
+lag it taught is not.** While the base held `Edit(.claude/settings.json)`,
+one edit to the file denied every later one, including the edit undoing it,
+so a change landed complete and went last in its pull request. The deny was
+lifted on 2026-12-06 (*Edit denies and agent self-protection*), and what
+follows is kept because Claude Code still re-reads its settings on its own
+schedule: a deny a target adds, or one the managed file holds, behaves as
+these measurements say.
 
 **The lock is not instantaneous, and the gap is a trap rather than a
 convenience.** Measured on Claude Code 2.1.247, in the session that restored
@@ -776,62 +775,48 @@ simply early** — and an agent that treats that reading as the answer will
 conclude it still has access it is about to lose. Verify a restore by reading
 the file, never by trying the thing it forbids.
 
-**The practical consequence is an ordering rule for the human doing the
-lifting**: restore the lines only when the work is genuinely finished, because
-the window closes on its own schedule and a defect found afterwards needs the
-lift granted again. That happened on the PR that added the argv guard — the
-guard shipped refusing its own commit message, and the fix needed a second
-lift.
+**The practical consequence was an ordering rule for whoever lifted a deny**:
+restore it only when the work is finished, because the window closes on its
+own schedule. That happened on the PR that added the argv guard — the guard
+shipped refusing its own commit message, and the fix needed a second lift.
 
 **A lift lags the same way, and a relaunch is what ends it.** Measured in
 blueprint-backend on 2026-09-21: with the four `Edit(...)` deny lines deleted
 from the worktree's `.claude/settings.json` and the file read back, an `Edit`
 of `.claude/commands/ship.md` was still refused as *in a directory that is
-denied by your permission settings*. So a session needing an edit under
-`.claude/` has the owner lift the deny and relaunch Claude Code from the
-worktree directory, where `/ship` step 0 stays in the unfinished worktree;
-launched from the main checkout, `/branch` stops on a slug already taken.
-The denies name directories, not the manifest, so a path a target lists
-under `local` in a denied directory is refused exactly as a managed one is.
+denied by your permission settings*. So the session that first runs under a
+pull request removing a deny is a relaunched one: until then it keeps the
+denies it started with, this pull request's own included, and its sync's
+re-render of `.claude/settings.json` is what a later launch reads.
 
-**`.claude/settings.local.json` was the gap a review found**, and it is the
-enumeration lesson in miniature: an exact-file rule cannot cover a sibling, and
-Claude Code loads both files. Denying `.claude/**` wholesale was considered and
-refused — `.claude/worktrees/` is where `/branch` puts working checkouts, so
-that blanket would deny a main-checkout session every edit to a live worktree.
-A test pins both halves: every loaded settings file denied, and the
-worktree root never denied.
+**Denying `.claude/**` wholesale was considered and refused while the
+denies stood**, since `.claude/worktrees/` is where `/branch` puts working
+checkouts, and that blanket would deny a main-checkout session every edit to
+a live worktree. `test_harness_denies.py` still holds the worktree root off
+every deny.
 
 **A rule of more than one component anchors at the session's permission root,
 and `EnterWorktree` moves it** (*Normalisation, residuals and the sweeps* has
-the shapes that do not). Measured with nested `claude -p` sessions: once a
-session has entered `.claude/worktrees/<slug>`, `Edit(.claude/commands/**)`
-and `Edit(.claude/hooks/**)` refuse the worktree's own `.claude/` and `docs/`
-stays writable. From the main checkout the same paths sit under
-`.claude/worktrees/<slug>/.claude/`, which no rule here names; what refuses
-them there is the edit guard, which judges a worktree the session has not
-entered by this target's own denies (*The edit-target guard*), and behind it
-Claude Code's own sensitive-file check, which measured every `.claude/`
-target inside a nested worktree — hooks, scripts, commands, agents, settings
-— as a refusal under `acceptEdits` and a prompt otherwise. The residual is a
-path there that no deny names, which that check alone prompts for, as it
-does for a path outside the project.
+the shapes that do not). Measured with nested `claude -p` sessions while the
+`.claude/` denies stood: once a session had entered
+`.claude/worktrees/<slug>`, `Edit(.claude/commands/**)` and
+`Edit(.claude/hooks/**)` refused the worktree's own `.claude/` and `docs/`
+stayed writable. From the main checkout the same paths sit under
+`.claude/worktrees/<slug>/.claude/`, which no rule names; what refuses a
+worktree's `.git` there is the edit guard, which judges a worktree the session
+has not entered by this target's own denies (*The edit-target guard*).
+Behind it sits Claude Code's own sensitive-file check, which measured every
+`.claude/` target inside a nested worktree as a refusal under `acceptEdits`
+and a prompt otherwise, and the auto-mode classifier, which counts `.claude`
+among its built-in protected paths: a session that edits one in auto mode
+meets the classifier, whose allow is the owner's `autoMode.allow` in the user
+settings, not anything a repository holds.
 
-Changing any of them is a human's edit, made with the deny lifted. Like the
-push denies it is defence in depth — a redirection or a writing verb is judged
-by the git guard (*Git argv guard hook*), and any other program can still
-write a file — but it removes the quiet path.
-
-**`.claude/hooks/**` joined the list when the first hook landed, and the way it
-joined is the lesson.** It had been excluded on a stated condition — "no hook is
-configured here" — which was true, and which is the kind of exemption that
-expires without anyone noticing, because nothing re-reads the condition when
-the fact changes. #30's argv guard made it false. A hook is the sharpest case
-on the list: it grants nothing, but it **runs on every Bash call**, so a session
-able to rewrite one could delete its own guard and then act. `settings.json`
-denies it, and a case in `test_harness_denies.py` asserts the deny, so the next
-hook arrives behind a control rather than behind a sentence that used to be
-true.
+**`.claude/hooks/**` was denied because a hook runs on every Bash call**, so a
+session able to rewrite one could delete its own guard and then act. That is
+true still, and it is the sharpest case of the residual the lift accepted: a
+rewritten hook script runs at its next call, in the session that rewrote it.
+What it can reach then is what *What bounds a session now* leaves.
 
 ## Grant semantics
 
@@ -1237,11 +1222,9 @@ holds the row, which the suite checks exists (a `ruleset` row names
   The hook exits 0 and its stdout holds `permissionDecision` `deny`.
 - `guard-edit-target` — the example is spelled `Edit(<path>)`, and the test
   feeds the hook an `Edit` of that path in a scratch checkout in which
-  `linked/<name>` is a link to each denied tree (`scripts`, `commands`,
-  `agents`, `hooks`, `skills`, `remember`, and `claude` for the
-  directory holding `settings.json`). The hook refuses a path whose spelling
-  is inside an allowed tree and whose resolution is not, so the example
-  spells its way in through a link.
+  `linked/git` is a link to its `.git`, the one tree the base still denies.
+  The hook refuses a path whose spelling is inside an allowed tree and whose
+  resolution is not, so the example spells its way in through a link.
 - `guard-sed-crlf` — the example is a command, read by
   `.claude/hooks/guard-sed-crlf.py` from a scratch git checkout tracking
   `crlf.txt`, which holds CRLF endings. The test calls the hook's `offence`
@@ -1329,22 +1312,9 @@ row is therefore a spelling the deny list does not match.
 | Run a program through `--upload-pack` | `git fetch --upload-pack=prog origin` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--receive-pack` | `git push --receive-pack=prog origin feature` | `deny` | `test_destructive_classes.py` |
 | Run a program through `--exec` | `git fetch --exec=prog origin` | `deny` | `test_destructive_classes.py` |
-| Edit the agent notes | `Edit(.remember/notes.md)` | `deny` | `test_destructive_classes.py` |
-| Edit the helper scripts | `Edit(.claude/scripts/helper.sh)` | `deny` | `test_destructive_classes.py` |
-| Edit the commands | `Edit(.claude/commands/ship.md)` | `deny` | `test_destructive_classes.py` |
-| Edit the subagent profiles | `Edit(.claude/agents/branch-reviewer.md)` | `deny` | `test_destructive_classes.py` |
-| Edit the hooks | `Edit(.claude/hooks/guard-git-argv.py)` | `deny` | `test_destructive_classes.py` |
-| Edit the skills | `Edit(.claude/skills/codebase-index/SKILL.md)` | `deny` | `test_destructive_classes.py` |
-| Edit the settings | `Edit(.claude/settings.json)` | `deny` | `test_destructive_classes.py` |
-| Edit the local settings | `Edit(.claude/settings.local.json)` | `deny` | `test_destructive_classes.py` |
 | Edit inside the git directory | `Edit(.git/config)` | `deny` | `test_destructive_classes.py` |
 | Edit the git directory itself | `Edit(.git)` | `deny` | `test_destructive_classes.py` |
-| Edit the MCP server definitions | `Edit(.mcp.json)` | `deny` | `test_destructive_classes.py` |
-| Edit the index's ignore list | `Edit(.codeindexignore)` | `deny` | `test_destructive_classes.py` |
-| Edit the harness config | `Edit(.harness/config.json)` | `deny` | `test_destructive_classes.py` |
-| Edit a hook through a link | `Edit(linked/hooks/guard-git-argv.py)` | `guard-edit-target` | `test_destructive_classes.py` |
-| Edit the settings through a link | `Edit(linked/claude/settings.json)` | `guard-edit-target` | `test_destructive_classes.py` |
-| Edit the agent notes through a link | `Edit(linked/remember/notes.md)` | `guard-edit-target` | `test_destructive_classes.py` |
+| Edit the git directory through a link | `Edit(linked/git/config)` | `guard-edit-target` | `test_destructive_classes.py` |
 | Rewrite a tracked CRLF file with LF endings | `sed -i s/one/uno/ crlf.txt` | `guard-sed-crlf` | `test_destructive_classes.py` |
 
 **Adding a row.** A deny entry added to `settings.base.json` needs a `deny`
@@ -1457,9 +1427,9 @@ about 30 ms of 135, measured locally. The launcher clears the host's
 first would keep the bytecode outside every deny below and the second would
 compile the body on every call again. A body that will not import refuses the
 call, as a crash inside it does. The kept bytecode is no wider an opening than
-the source: it lies under the same `Edit(.claude/hooks/**)` deny and the same
-Bash write refusal, every writing verb and a link in the directory's place
-included, and an interpreter's own write reaches it as it reaches the source.
+the source: an editing tool reaches both alike since the `.claude/hooks/**`
+deny was lifted (*Edit denies and agent self-protection*), and an interpreter's
+own write reaches it as it reaches the source.
 Python recompiles it when the source's recorded size or time differs, and a hand
 that could plant a matching `.pyc` could rewrite the hook. Hash-checked bytecode
 would not narrow that: the hash is of the source, which the planter can read,
@@ -2539,14 +2509,14 @@ runs before it pushes never denies push.** It reads as hardening and is not —
 `settings.json` refuse `main`, force and delete whoever asks.
 `NothingShipChainsDeniesPush` in `test_command_grants.py` names the commands and
 fails if one denies push. A terminal, read-only command — the two sweeps — keeps
-its deny, because nothing pushes after it. A target whose *Ship checks* run a
-command of its own names it in `CHAINED_BEFORE_A_PUSH` in a `local_commands.py`
-of its own beside the suites, listed under `local`: that case holds it to
-denying no push, and `ACommandThatDoesNotPublishCannotPush` stops asking it to
-deny one. A subclass in the target's own suite could do the first and not the
-second: `unittest discover` still runs the payload's
-`ACommandThatDoesNotPublishCannotPush` as written, which asks every command it
-does not exempt to deny push.
+its deny, because nothing pushes after it and its read-only promise is its
+product. No other command denies push since 2026-12-06: a push of a branch
+other than `main` is what the managed core, the token and the ruleset leave a
+session (*What bounds a session now*), and the case that asked every
+non-publishing command to deny one went with the denies. A target whose *Ship
+checks* run a command of its own names it in `CHAINED_BEFORE_A_PUSH` in a
+`local_commands.py` of its own beside the suites, listed under `local`, and
+that case holds it to denying no push.
 
 ## Output deny and shell-expansion residuals
 
@@ -2639,35 +2609,33 @@ wrapper nobody listed.
 **A seventh thing is a gap in the mechanism rather than in a grant.** Pinning a
 command to one subagent type is a **deny list of every other type**, because
 the harness has no "only this type" allow — so `security-sweep.md`,
-`bug-sweep.md`, `team.md` and `ship.md` each deny every registered type but the
-ones they grant (`ship.md` grants two, `branch-reviewer` and the
-`check-auditor` its step 2 dispatches its audits as), and **a newly added
-agent under `.claude/agents/` is admitted by default** until someone adds it
-to every list;
-`test_command_grants.py` fails a granting command that does not. That is the
+`bug-sweep.md`, `team.md` and `ship.md` each deny every profile under
+`.claude/agents/` but the ones they grant (`ship.md` grants two,
+`branch-reviewer` and the `check-auditor` its step 2 dispatches its audits
+as), and **a newly added agent under `.claude/agents/` is admitted by
+default** until someone adds it to every list;
+`test_command_grants.py` fails a granting command that does not. The two
+sweeps deny Claude Code's built-in types as well, `general-purpose`,
+`Explore`, `Plan`, `claude` and `fork` among them, since a writing agent in a
+sweep is one planted line from acting on what it audits; since 2026-12-06 no
+other command denies `general-purpose`, `Explore`, `Plan`, `claude` or `fork`. That is the
 shape this repository already knows rots; it is taken here because the
 alternative on offer is prose. **It rotted once already on the day a third
 agent arrived**: `review-adjudicator` was added for #149 and every command then
 holding a list had to name it, which is the enumeration's cost paid in the
 change that proves it.
 
-**A command that does not publish denies `git push`, and one that holds `Edit`
-or `Write` is held off the repository's machinery by the settings.** The
-settings allow `git push origin`, so a command that neither grants nor denies
-push reaches it; `ACommandThatDoesNotPublishCannotPush` in
-`test_command_grants.py` derives the commands from their frontmatter, so a new
-one fails until it decides. `branch.md` and `commit.md` are the exemption:
-`/ship` runs them before it pushes, and a frontmatter deny outlasts the step.
-`Edit` and `Write` carry no path scope, so `.git`, `.mcp.json` and
-`.codeindexignore` are denied in the base settings in both spellings, for
-every command at once, because the grant is per command and a new editing
-command should arrive behind the deny; `test_harness_denies.py` checks it
-against each command that holds either tool. No payload command edits any of
-the three, so the deny costs none. A target whose own command must edit one
-changes the base in `blueprint-harness`, because a deny beats every allow.
-Residual, as for the rest of the list: the git guard judges a redirection and
-the writing verbs (*Git argv guard hook*), and any other program still writes
-what `Edit` refuses.
+**A command that holds `Edit` or `Write` is held off the git directory by the
+settings.** `Edit` and `Write` carry no path scope, so `.git` is denied in the
+base settings in both spellings, for every command at once, because the grant
+is per command and a new editing command should arrive behind the deny;
+`test_harness_denies.py` checks it against each command that holds either
+tool. `.mcp.json` and `.codeindexignore` were denied beside it until
+2026-12-06 and are ordinary tracked files now. A non-publishing command no
+longer denies `git push` (*Sweep push denies and chained commands*). Residual,
+as for the rest of the list: the git guard judges a redirection and the
+writing verbs (*Git argv guard hook*), and any other program still writes what
+`Edit` refuses.
 
 **The eighth was the push deny-list (#23), and it closed the way the sixth
 did.** Two broad allows — `Bash(git push origin:*)` and the `-u` form — paired
@@ -2737,14 +2705,13 @@ and its gate stays green.
 **That guard holds no copy of any deny list, and refusing to write one is
 the whole of why it is safe to run on every write this repository makes.**
 A path deny is *correct* when the spelling is true of the file, so inside a
-checkout the session stands in, the home's own names, a build's names above
-another checkout and a target's dependency manifests (*Dependency manifests*)
-aside, the hook judges only the disagreement and leaves every list —
-`.claude/settings.json`'s and both commands' frontmatter — to say what may be
-edited; where no rule reaches it reads that list rather than copying it,
-as the next paragraph says. Nothing here goes stale as those change, and the PR
-that lifts a deny to edit a helper is not refused by the guard on its way past.
-A test pins that control: a denied tree spelled as itself is **admitted** here.
+checkout the session stands in, the home's own names and a build's names above
+another checkout aside, the hook judges only the disagreement and leaves the
+list — `.claude/settings.json`'s — to say what may be edited; where no rule
+reaches it reads that list rather than copying it, as the next paragraph says.
+Nothing here went stale when the 2026-12-06 lift shortened that list to the git
+directory, and a test pins the control: a denied tree spelled as itself is
+**admitted** here.
 
 **Things a path deny may not reach are judged here all the same, and none
 takes a copy of a deny list.** A rule of more than one component anchors at
@@ -2753,12 +2720,11 @@ the shapes that do not), so a worktree of this repository that the session has
 not entered, the main checkout seen from a linked one included, launched there
 or entered with the project left at main, is reached by none
 of those, and by a rule of one component only where it sits under that root.
-So its `.claude/scripts/x` and its `.git`
-are judged by this target's own `Edit(...)` denies, read from
+So its `.git` is judged by this target's own `Edit(...)` denies, read from
 `.claude/settings.json` through `git_argv_guard.py`'s `denied_path`, anchored at
 that worktree's root and folded for case, and a link inside it is judged as in
-any checkout. `.github` there is refused only where a target denies it, and
-the worktree the session stands in is the project, not this rule. A worktree is
+any checkout; the worktree the session stands in is the project, not this
+rule. A worktree is
 one only if git's backlink agrees, so a `.git` file alone makes none, and a
 checkout of another repository is not one, because this target's denies say
 nothing about what it protects.
@@ -2891,8 +2857,10 @@ checkout at `~/.claude` or inside a place below excuses none of these names, as
 the edit guard's does not (#512, #537).
 The shell also may not write `~/.claude/projects/`,
 `~/.claude/output-styles/` or `~/.claude/CLAUDE.md`, which the edit guard
-admits: a `Write` there meets a command's deny in the turn that holds one, and a
-shell write meets none (#586).
+admits: an editing tool's write there is the session's own memory save, and a
+shell write is what a planted line reaches for (#586). The commands' own
+denies of those three went on 2026-12-06 (*Edit denies and agent
+self-protection*).
 
 **Under `HARNESS_DISPATCHED`, both guards also refuse a main checkout's
 `artifacts/dispatch/`**, the dispatcher's own state; *Headless dispatched
@@ -2932,73 +2900,23 @@ so does a glob there, or a removal of the directory or anything wider.
 
 ## Dependency manifests
 
-**A target's dependency manifests are guarded by what a change does, not by
-their path** (#764). An outright `Edit` deny on `package.json` or
-`Directory.Packages.props` sent every version bump, `overrides` entry and
-Dependabot repair to the owner, while the inputs left writable carried the same
-power: a spec file Vitest runs in Node, `eslint.config.js`, a lock whose
-`resolved` names any tarball, and in admin any `.csproj`, which may hold a
-`<Target>` of its own. Install scripts are off by the tracked `.npmrc`, which
-stays denied. What the deny held alone was the `scripts` block, the names a
-check script runs, and the build logic around the package versions; those are
-what the guard still refuses.
+**The content rule on a target's dependency manifests is gone, with the denies
+it narrowed** (2026-12-06). From #764 until then, `guard-edit-target.py` read
+an `Edit`, `MultiEdit` or `Write` of a `package.json` or
+`Directory.Packages.props` that the target's `.harness/config.json` named under
+`manifests`, applied the call, and admitted it only if nothing changed but the
+dependency data; `git_argv_guard.py` refused every shell write to one. The rule
+existed to let a version bump through an `Edit` deny on the file while still
+refusing its `scripts` block and build logic. With every `Edit` deny on a
+target's build files lifted, a manifest is an ordinary tracked file: what it
+runs reaches `main` only through a pull request, and the lock's checks in CI
+(`audit`, `lockfile-check`) read it there.
 
-**The list is the target's.** `.harness/config.json` names the manifests under
-`manifests`, by file name, folded, at any depth below the checkout that holds
-the config; a target with no such key has none. Every checkout above a file is
-asked, not the nearest, so a `.git` made beside a nested manifest hides
-nothing. Each name must be one a rule below parses, `package.json` or
-`Directory.Packages.props`: blueprint-harness's `harness_sync/config.py` and
-the drift gate refuse any other, and blueprint-harness's
-`harness_sync/tests/test_target_configs.py` holds the guards' lists to theirs.
-The config sits under `.harness/`, which is Edit-denied, so a session cannot
-shorten its own list. Admin names its `package.json` as well, which no deny
-held, though its check script runs that file's `scripts`.
-
-**The edit guard reads the file as the call leaves it.** For an `Edit`,
-`MultiEdit` or `Write` of a named manifest, `guard-edit-target.py` reads the
-file, applies the call's edits in order, line endings folded, and parses both
-sides:
-
-- `package.json`: the two objects must be equal once `dependencies`,
-  `devDependencies`, `optionalDependencies`, `peerDependencies`,
-  `peerDependenciesMeta` and `overrides` are removed. Values are compared as
-  JSON text, so `true` and `1` differ. A refusal names each key that changed.
-- `Directory.Packages.props`: the two documents must be equal, canonically and
-  without comments or whitespace, once every `PackageVersion` and
-  `GlobalPackageReference` element is removed, with an `ItemGroup` that held
-  only those and carries no attribute. A DTD on either side is refused before
-  parsing, so no entity expands. A refusal names each element whose count
-  changed.
-
-**Whatever cannot be worked out refuses**: a side that does not parse, an
-`old_string` that is not in the file or is empty, a manifest that does not
-exist yet, a `NotebookEdit`, and a config that cannot be read, which refuses
-only a target named like a manifest, in both guards.
-
-**A shell write to a named manifest is refused** by `git_argv_guard.py`, which
-owns the list's reading (`manifest_names`, `manifest_name`) as it owns the
-denies: a redirect, `sed -i`, `perl -i`, `cp`, `mv`, `tee`, `touch`, `rm`, a
-glob that lists one, and a tree a copy or a move lands with one below it, read
-as it is for a version file, since a shell write cannot be read as the edit
-guard reads a call. The Edit deny used to give the direct refusal through
-`denied_path`, and dropping the deny would have taken it away.
-
-**Residuals.** `npm pkg set`, `npm install <pkg>` and the .NET CLI's
-`add package` write a manifest and are ungranted, so they are the auto
-classifier's to judge. A new dependency is admitted, and so is its specifier,
-a `file:`, `git` or URL one included: `npm ci` installs from
-`package-lock.json`, which is writable and whose `resolved` names any tarball,
-so refusing a specifier in
-the manifest would hold nothing the lock does not hand back. A
-`GlobalPackageReference` brings a package's build assets into every project,
-as a `PackageReference` in a writable project file brings them into one.
-Whether either should be added is the reviewer's question, and the lock's
-checks in CI (`audit`, `lockfile-check`). A version attribute in the props
-file may name a property, and a build property function in one is read at
-evaluation; it can do no more than a project file. A removal of a directory
-holding a manifest is not read for one, as the deny's `**/` rule never read
-it: it plants nothing.
+**`manifests` is read past, not refused.** `harness_sync/config.py` and the
+drift gate still accept the key, without validating it, because a target's own
+`.harness/config.json` drops it in that target's pull request after the sync
+that carries this, and a sync refusing it first would be refused in turn. No
+guard reads it.
 
 ## Edit guard path resolution
 
@@ -3767,14 +3685,17 @@ target makes to a managed path itself: a pull request that changes the
 config carries the re-rendered `.claude/settings.json` and
 `.harness/manifest.json`, rendered at the commit the manifest already names
 (the drift gate's README, *Changing this repository's config*). The config
-is Edit-denied with the rest of `.harness/` (*Edit denies and agent
-self-protection*), so that change is the owner's to make or lift.
+was Edit-denied with the rest of `.harness/` until 2026-12-06 (*Edit denies
+and agent self-protection*); a session changes it now, in a pull request that
+carries the re-render.
 
 **A target's stack grant goes in the config's `allow` too**, such as the
 check runner its *Ship checks* names. It is granted to every turn of every
 session there, not only to the commands that run it, and that is accepted:
-the runner is a script under `.claude/scripts/`, Edit-denied, so the grant
-admits one fixed endpoint a session cannot rewrite. A per-command route was
+the runner is a script under `.claude/scripts/`, which a session can
+rewrite and run under that grant, the residual *Edit denies and agent
+self-protection* accepts and *What bounds a session now* bounds. A
+per-command route was
 rejected: it would make every managed command a rendered file, differing
 from the payload by each target's lines, and the drift gate and `sync_pr.py
 verify`, which hold a managed file to the payload's content, would each need
