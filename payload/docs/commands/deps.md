@@ -68,6 +68,13 @@ has moved, so what merges is what was sorted. Merges are serial, with a
 fresh list after each one tried: a merge can move every other pull request
 to stale, and a refused one says the list is already old. A refusal is
 reported with the helper's own line and not retried within the pass.
+Straight after a merge GitHub recomputes every other pull request's
+mergeability and reports it `UNKNOWN` for some seconds, so the fresh list
+would hold nothing green and each green bump would wait a whole pass.
+While a head is green but for that `UNKNOWN` and none is green yet, the
+night lists again every ten seconds, for up to a minute, and then leaves
+what is still unsettled to the next pass; a head whose checks still run
+is not waited for.
 
 Before any write the night asks `dependabot-own-read.sh` whether the pull
 request is wholly Dependabot's at that head. A foreign one, a fork's head
