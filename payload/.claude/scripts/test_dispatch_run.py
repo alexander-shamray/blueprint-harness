@@ -24,7 +24,7 @@ from test_link_skips import skip_only_without_links
 # The run half: a run directory under a scratch root the test changes into, as the dispatcher runs from the
 # main checkout.
 
-RUN ="20261101-220000"
+RUN = "20261101-220000"
 # A dispatched executor runs this suite too, and its marker would refuse every `tasks --run` written here.
 _ENVIRONMENT = mock.patch.dict(os.environ)
 
