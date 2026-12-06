@@ -641,8 +641,8 @@ grant, whose trailing `-f` an allow rule could not exclude.
 
 **The merged branch is dropped once its worktree is gone**, by
 `git-branch-drop.sh <branch>`: after `git-worktree-remove.sh` exits 0, or, for
-an in-place branch, after the switch to `main`. Raw `git branch -d` and `-D`
-stay denied in `.claude/settings.json`; the helper is the one route, and it
+an in-place branch, after the switch to `main`. It goes through the helper,
+not a raw `git branch -d` or `-D`, because the helper checks the merge: it
 deletes only a branch a pull request merged into `main` at its tip, which
 `docs/harness-boundaries.md`, *Grant inventory and push helpers*, argues. A
 worktree whose removal was refused keeps its branch, because the branch is

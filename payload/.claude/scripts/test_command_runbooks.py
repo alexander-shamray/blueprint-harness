@@ -258,7 +258,7 @@ class StylePassReadsTheTargetsOwnLimitsAndSweepsEveryFence(unittest.TestCase):
 
 
 class BranchChangesADerivedNameByASecondBranch(unittest.TestCase):
-    """The settings deny `git branch -m`, so a runbook offering it as free sends the session into a refusal."""
+    """The runbook changes a derived name by a second branch, so offering `git branch -m` as free contradicts it."""
 
     OFFERED_AS_FREE = re.compile(r"`git branch -m[^`]*`[^.]{0,40}(?:free|costs nothing)")
 

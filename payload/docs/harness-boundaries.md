@@ -1931,9 +1931,10 @@ warns about, running the other way.
 three lease-bound helpers carry and nothing else does to rewrite a branch;
 `git-sync-head-drop.sh` carries the flag only to lease a delete, below. Branch
 updates are rebases, so a branch's published commits are rewritten, and
-`.claude/settings.json` denies `git push --force` and `--force-with-lease`
-alike. **That deny is untouched**, for every raw spelling: the helpers relax
-the client's policy and the deny list does not move. What lets the client
+the raw `git push --force` and `--force-with-lease` are admitted onto any
+branch but `main` once the rescue hook has kept the tip they replace
+(*The rescue hook*); the helpers add the lease and the checks a raw push
+lacks. What lets the client
 relax at all is the `main` ruleset on the server, read back green for every
 target, so a helper that got its guards wrong still cannot rewrite or delete
 `main` (*Destructive classes*). `git-rebase-onto-main.sh` carries the flags
