@@ -142,8 +142,9 @@ Every issue waiting on a human is asked about before the night, because
 nobody answers at night and an executor that would have asked hands back
 instead (spec §5, §7). The list of who is asked is the spec's §5, less its
 row that edits `.claude/` (*Ready and free*), and a stranger's row, which
-this file adds below; `OWNER` in *Depends on* is how step 0 records it once, so the helper's
-ready test never has to judge a wait written in prose. The test looks for
+this file adds below; `OWNER` in *Depends on* is how step 0 records it
+once, so the helper's ready test never has to judge a wait written in
+prose. The test looks for
 the bare word `OWNER` in the *Task* cell too, where a row filed as an
 owner's question often says it; a stray one there can only hold back a
 row that could have run, the safe side, so both cells are read.
@@ -784,8 +785,9 @@ kind of night, while the row still reads as `tasks back` wrote it; once
 someone has edited it, their cell stands, less only the `sent back under
 --berserk` words, so any `OWNER` the edit left is a question still open
 and an answer that removed one is kept. It changes nothing else: a date, an open
-issue, a label and the owner's authorship gate hold as they did, and so does an `OWNER` the row carried before it launched,
-which a flagged night lifted and a plain night asks about again: `board`
+issue, a label and the owner's authorship gate hold as they did, and so does
+an `OWNER` the row carried before it launched, which a flagged
+night lifted and a plain night asks about again: `board`
 prints the `resumed` line only for a group that is ready, and `resume held
 <worktree>: <g> is not ready: <why>` for one that is not, so the interview
 asks about one a restored question holds. The owner's script answers the
