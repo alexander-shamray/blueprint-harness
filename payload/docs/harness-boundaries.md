@@ -2868,7 +2868,11 @@ clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
 `mv a b && mv c d` are refused, and are admitted as two commands; a removal
 lands nothing and is still listed, and a run's own writes follow its
 globbing, so `sed -i` alone is read as before, but for a loop's next pass
-(#768).
+(#768). Where the copy, move or glob lands below the temp root, outside the
+checkout the session stands in, it is listed from disk as a lone one is: no
+guard starts there, so a version file staged there picks none's Python, and
+the 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad
+beside an `rm -rf` were refused for nothing else (#843).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever a
