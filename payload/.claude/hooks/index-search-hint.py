@@ -41,12 +41,12 @@ TOOLS = {
     "impact": "impact_of",
 }
 
-# One refusal per session, recorded where each of its calls can see it; a
-# call that cannot record it goes through, so none is refused twice.
+# One hint per session, recorded where each of its calls can see it; a call
+# that cannot record it goes through unhinted, so none is hinted twice.
 ASKED = "claude-index-ask"
 SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
-# The most names one refusal spells out.
+# The most names one hint spells out.
 NAMES = 3
 
 # The subcommands and tools that answer a question; stats, health and upkeep
@@ -503,7 +503,7 @@ def names(pattern: str) -> list[str]:
 
 
 def record(session: object) -> Path | None:
-    """The file recording `session`'s refusal, or None for an id that
+    """The file recording `session`'s hint, or None for an id that
     cannot name one."""
     if not isinstance(session, str) or not SESSION.match(session):
         return None
@@ -528,7 +528,7 @@ def private(directory: Path) -> bool:
 
 def first(asked: Path) -> bool:
     """True for the one call that creates `asked`, so a parallel batch is
-    refused once. A directory another user made or reached by a link is
+    hinted once. A directory another user made or reached by a link is
     never written into, and the call goes through as one unrecorded would."""
     try:
         asked.parent.mkdir(mode=0o700, exist_ok=True)
