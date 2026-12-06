@@ -67,9 +67,18 @@ to_lower() {
 }
 # Whether GitHub could render the line as a Class or Touch set row in any spelling: indented, quoted or listed, without
 # its leading pipe, in another case, marked up, or with `1`, `I` or `0` for a letter. The label runs to the first pipe
-# no backslash escapes, as GFM's cell scanner reads it, less tags and link destinations, then its ASCII letters and
-# digits alone. A gate that also decodes references and folds Unicode look-alikes refuses a few labels this passes.
+# no backslash escapes, as GFM's cell scanner reads it, then its ASCII letters and digits alone, judged once less tags
+# and link destinations and once with them kept, since an autolink such as `<Class:>` shows what it holds. A gate that
+# also decodes references and folds Unicode look-alikes refuses a few labels this passes.
 row_lead='^[[:space:]]*((>|[-+*]|[0123456789]{1,9}[.)])[[:space:]]*)*\|?'
+# Whether the label `$1` reads, by its ASCII letters and digits alone, as a Class or Touch set label.
+is_label() {
+  local label=${1//[[:punct:][:space:][:cntrl:]]/}
+  to_lower "$label"
+  label=${lowered//[i1]/l}
+  label=${label//0/o}
+  [ "$label" = class ] || [ "$label" = touchset ]
+}
 is_rowish() {
   local s=$1 rest label c i esc=0 end=-1
   case "$s" in *'|'*) ;; *) return 1 ;; esac
@@ -83,6 +92,7 @@ is_rowish() {
   done
   [ "$end" -ge 0 ] || return 1
   label=${rest:0:end}
+  ! is_label "$label" || return 0
   # Markup goes in one pass from the left, as the gate's alternation finds it: a comment through its first closer, a
   # tag through its first `>`, and a link's `](...)` or `][...]`.
   rest=$label label=""
@@ -98,11 +108,7 @@ is_rowish() {
     label+=${rest:0:1}
     rest=${rest:1}
   done
-  label=${label//[[:punct:][:space:][:cntrl:]]/}
-  to_lower "$label"
-  label=${lowered//[i1]/l}
-  label=${label//0/o}
-  [ "$label" = class ] || [ "$label" = touchset ]
+  is_label "$label"
 }
 # An HTML block start other than a comment, whose refusal is the open comment's below: an element, a closing tag, a
 # processing instruction, a CDATA section or a declaration. It is never closed, as the CI gate never closes one:
@@ -119,7 +125,7 @@ starts_html() { [[ "$1" =~ $html_start ]] && ! [[ "$1" =~ $autolink ]]; }
 # fence the line is read less its code spans, as `unspan` below cuts them.
 tag_open="^<([$letters][${letters}0123456789-]*)([[:blank:]/>]|\$)"
 end_tag="^</([$letters][${letters}0123456789-]*)[[:blank:]]*>"
-hiding_elements=" applet details dialog frame frameset head iframe math noembed noframes noscript object plaintext \
+hiding_elements=" applet details dialog frame frameset head iframe math noembed noframes noscript object plaintext rp \
 script select style svg template textarea title xmp "
 # The functions below read the line in `scan`, since this script takes no second argument. The index of the `>`
 # ending the tag whose name ends before `tag_from`, outside quotes, into `tag_at`, or -1.
