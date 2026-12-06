@@ -4,7 +4,7 @@ The working rules every repository on this harness shares. Each target's
 `CLAUDE.md` imports this file on a line of its own, so every session loads
 it before the first prompt; it is managed, and changed only in
 `blueprint-harness`'s `payload/`. This file owns the rules it states, but
-for the Edit-not-Write rule and the settings self-lock, which
+for the Edit-not-Write rule and the settings lag, which
 `docs/harness-boundaries.md` owns; the documents under *Where the detail
 is* hold their reasons and detail and cite this file for the rule.
 
@@ -15,10 +15,12 @@ is* hold their reasons and detail and cite this file for the rule.
 - **File permission rules take `Edit(...)`, never `Write(...)`**: a
   `Write(path)` rule matches nothing and stops Claude Code from starting
   (`docs/harness-boundaries.md`, *Edit denies and agent self-protection*).
-- **`.claude/settings.json` self-locks, not instantaneously**: a change to
-  it lands complete and goes last, and a restore is verified by reading
-  the file (`docs/harness-boundaries.md`, *Settings self-lock and
-  permission root*).
+- **A permission change applies on Claude Code's schedule, at relaunch
+  at the latest, never at the write**: a deny
+  added to or lifted from `.claude/settings.json` is verified by reading
+  the file, never by trying what it forbids
+  (`docs/harness-boundaries.md`, *Settings self-lock and permission
+  root*).
 - **A gate with a suite is tested and then run**: a green build says
   nothing about a gate the build does not run.
 - **A gate that silently stops covering the newest surface is the
@@ -41,12 +43,6 @@ is* hold their reasons and detail and cite this file for the rule.
   Managed means named in `.harness/manifest.json`; the drift gate refuses
   a managed file that differs from the payload, and the next sync
   overwrites it.
-- **A `local` path under `.claude/`, and all of `.harness/`, is
-  Edit-denied as a managed one is**:
-  editing it takes the owner's lift, and a deny lifted mid-session can
-  still refuse until Claude Code is relaunched from the worktree
-  (`docs/harness-boundaries.md`, *Settings self-lock and permission
-  root*).
 
 ## Subagents, review rounds and plans
 
@@ -87,16 +83,27 @@ loads*).
   in its files with `--tree`, not whole suites to read.
 - **One task per session**: `/clear` between tasks.
 
-## Handing over to the owner
+## Deciding and handing over
 
-- **A deny that blocks wanted work is surfaced, never routed round.** A
-  permission rule, a hook or a classifier refusal is the owner's control
-  surface: no `Write` in place of a denied `Edit`, no shell redirection
-  into a denied path, and no note in a PR body standing in for the ask.
-- **Do everything else first, then hand the denied edit over as a
-  script.** Write it to the scratchpad, or a dispatched executor to its
-  worktree's `artifacts/handoff/` (`docs/harness/working-rules.md`,
-  *Hand-back scripts*), as a script that replaces exact
+- **A tactical choice is the session's.** Naming, structure, which of
+  two equivalent fixes, whether a finding is in scope, how to resolve a
+  rebase conflict: decide, record the choice and its reason in the PR
+  body, and do not stop to ask.
+- **Work goes to the owner only when something outside the session
+  refuses it** — the managed deny core, the token or `main`'s ruleset
+  (`docs/harness-boundaries.md`, *What bounds a session now*), a deny
+  or guard hook the harness still holds, Claude Code's own checks or
+  the auto-mode classifier — when a command's
+  runbook names it a hand-back, or when it would publish a secret,
+  create a repository or act outside the workspace.
+- **A refusal is surfaced, never routed round**: no other tool or
+  spelling in place of the refused one, and no note in a PR body
+  standing in for the ask.
+- **For those cases alone, do everything else first, then hand the
+  work over as a script.** Write it to the scratchpad, or a dispatched
+  executor to its worktree's `artifacts/handoff/`
+  (`docs/harness/working-rules.md`, *Hand-back scripts*), as a script
+  that replaces exact
   anchored strings and checks every anchor before writing anything, so it
   applies all its edits or none and names the file on a miss; dry-run the
   anchors and say they matched. Name it without underscores.

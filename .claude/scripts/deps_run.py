@@ -146,6 +146,15 @@ def start_night(root, pairs: int, now: datetime) -> str:
                         deps={"asked": [], "rerun": [], "seen": {}, "events": []})
 
 
+def save_notes(directory, notes):
+    """The night's own notes written into state.json as it stands now, under the run's lock: the board commands a
+    repair runs write the groups of this same file, which a save of the night's earlier copy would erase."""
+    with runs.state_lock(directory):
+        fresh = runs.load_state(directory)
+        fresh["deps"] = notes
+        runs.save_state(directory, fresh)
+
+
 def open_deps_run(root) -> str | None:
     """The newest night with no report, which the next night resumes; None when every night reported."""
     base = Path(root) / "artifacts" / "dispatch"
@@ -234,6 +243,10 @@ def chain(checkouts: list[str], run_child, kernel32=None) -> int:
 # The pass: one reading of every open pull request, and what each state is owed.
 
 PASS_SECONDS = 300
+# After a merge GitHub recomputes every other pull request's mergeability and answers UNKNOWN for some seconds: a
+# head green but for that is listed again this often, up to this long, before it is left to the next pass.
+SETTLE_STEP = 10
+SETTLE_SECONDS = 60
 UNREAD_PASSES = 3
 # How long a state nobody saved still counts as a running night's: several passes, since each one saves it.
 HELD_SECONDS = 1800
@@ -458,9 +471,10 @@ no_repair = NoRepair()
 class _Pass:
     """One pass's bookkeeping: the events it records, the heads it remembers, and whether it wrote anything."""
 
-    def __init__(self, state, tools, dry, halted, saved):
+    def __init__(self, state, tools, dry, halted, saved, sleep=None):
         self.deps, self.tools, self.dry = state["deps"], tools, dry
         self.halted, self.saved = halted or (lambda: False), saved or (lambda: None)
+        self.sleep = sleep
         self.deps["pass"] = []
         self.changed = False
         self.red_lines = []
@@ -529,6 +543,7 @@ class _Pass:
             self.record(pr, state, "report", f"{action} refused: {line}")
         else:
             self.record(pr, state, "report", f"{action} failed (exit {code}): {line}")
+        return code == 0
 
     def merges(self, prs):
         """Merge each green pull request, one at a time, with a fresh list after every merge tried."""
@@ -543,10 +558,33 @@ class _Pass:
                 self.record(pr, "green", "report",
                             f"main is red ({'; '.join(self.red_lines)}): nothing merges onto it")
             elif self.may_write(pr, "green"):
-                self.write(pr, "green", "merge", self.tools.merge, "merged")
+                merged = self.write(pr, "green", "merge", self.tools.merge, "merged")
                 # A merge can move every other pull request, and a refused one says this list is already old.
                 prs = self.listed() if len(rows) > 1 else []
+                if merged:
+                    prs = self.settled(prs, tried)
         return [pr for pr in prs if pr["number"] not in tried]
+
+    def settled(self, prs, tried):
+        """The list once GitHub has recomputed what a merge moved: listed again every SETTLE_STEP, up to
+        SETTLE_SECONDS, while a head untried is green but for an UNKNOWN mergeability and none is green yet."""
+        left = SETTLE_SECONDS
+        while left > 0 and self.sleep and not self.halted():
+            rows = [pr for pr in prs if pr["number"] not in tried]
+            states = [self.state_of(row) for row in rows]
+            if "green" in states or not any(self.settling(row, state) for row, state in zip(rows, states)):
+                break
+            self.sleep(SETTLE_STEP)
+            left -= SETTLE_STEP
+            prs = self.listed()
+        return prs
+
+    @staticmethod
+    def settling(pr, state):
+        """Pending only on GitHub's mergeability: every check settled green, the merge state still UNKNOWN."""
+        checks = [check["state"] for check in pr["checks"]]
+        return (state == "pending" and "UNKNOWN" in (pr["mergeable"], pr["mergeStateStatus"])
+                and "success" in checks and all(word in GREEN_STATES for word in checks))
 
     def rest(self, prs, repair):
         reds = []
@@ -613,13 +651,13 @@ class _Pass:
         return f"blocked: GitHub's merge state is {pr['mergeStateStatus']}"
 
 
-def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None) -> bool:
+def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None, sleep=None) -> bool:
     """One pass over every open pull request; whether it wrote anything to GitHub.
 
     Each action is an event in `state["deps"]["events"]`, saved as it is made. A read that fails ends the pass with
-    what it had already done: an unread pull request is never green.
+    what it had already done: an unread pull request is never green. Without `sleep` no mergeability is waited out.
     """
-    run = _Pass(state, tools, dry, halted, saved)
+    run = _Pass(state, tools, dry, halted, saved, sleep)
     try:
         run.hold = tuple(tools.hold())
         run.red_lines = list(tools.main_red())
@@ -642,16 +680,13 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
         return "the stop file" if (directory / "STOP").exists() else None
 
     def saved():
-        # Only the night's own notes: the board's commands a repair runs write the groups of this same file.
-        fresh = runs.load_state(directory)
-        fresh["deps"] = state["deps"]
-        runs.save_state(directory, fresh)
+        save_notes(directory, state["deps"])
     repair.attend(state["deps"], saved, lambda: ended() is not None)
     while True:
         why = ended() or repair.ended
         if why:
             break
-        changed = one_pass(state, tools, repair, False, lambda: ended() is not None, saved)
+        changed = one_pass(state, tools, repair, False, lambda: ended() is not None, saved, sleep)
         # Saved every pass, new event or not: the file's age is how a second night tells this one is alive.
         saved()
         why = ended() or repair.ended
@@ -1416,7 +1451,7 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
             closed = "whether /dispatch is open here could not be read"
     # A resumed run keeps the heads it asked about and starts its count of unread passes again.
     notes.update(problems=problems, unread=0)
-    runs.save_state(directory, state)
+    save_notes(directory, notes)
     if not problems:
         # The dispatcher is the task list's one writer while its run is open, and a resumed repair writes it.
         earlier = [] if closed else unfinished_nights(root)

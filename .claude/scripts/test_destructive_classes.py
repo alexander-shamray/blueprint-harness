@@ -135,16 +135,11 @@ def _refused_by_git_argv(row):
     return None if verdict == "refused" else verdict or "the hook admitted it"
 
 
-# Links the scratch checkout holds under `linked/`, each to the control surface
-# an `Edit(linked/<name>/…)` example spells its way into.
+# Links the scratch checkout holds under `linked/`, each to the denied tree an
+# `Edit(linked/<name>/…)` example spells its way into: the git directory, the one
+# the base still denies.
 EDIT_LINKS = {
-    "scripts": ".claude/scripts",
-    "commands": ".claude/commands",
-    "agents": ".claude/agents",
-    "hooks": ".claude/hooks",
-    "skills": ".claude/skills",
-    "claude": ".claude",
-    "remember": ".remember",
+    "git": ".git",
 }
 
 
@@ -252,6 +247,88 @@ def _refused_by_helper(row):
     return None
 
 
+# What a `rescue` row's example leaves behind: the tree's modified and untracked file, the same in every place a
+# class saves from. Built once a run, since the hook only reads the checkout and never runs the command.
+MODIFIED = "one\nmodified\n"
+UNTRACKED = "new\n"
+_RESCUE_CHECKOUT = []
+
+
+def _git(root, *arguments, check=True):
+    done = subprocess.run(["git", "-C", root, *arguments], capture_output=True, encoding="utf-8",
+                          timeout=HOOK_TIMEOUT)
+    if check and done.returncode != 0:
+        raise AssertionError(f"git {' '.join(arguments)}: {done.stderr}")
+    return done.stdout.strip()
+
+
+def _dirty(root):
+    with open(os.path.join(root, "tracked.txt"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(MODIFIED)
+    with open(os.path.join(root, "untracked.txt"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(UNTRACKED)
+
+
+def rescue_checkout():
+    """A checkout whose tree, branches `feature` and `other`, remote-tracking refs, stash and linked worktree each
+    hold a modified `tracked.txt` and an `untracked.txt`."""
+    if _RESCUE_CHECKOUT:
+        return _RESCUE_CHECKOUT[0].name
+    holder = tempfile.TemporaryDirectory(prefix="destructive-rescue-")
+    root = holder.name
+    _git(root, "init", "-q", "-b", "main")
+    for setting in ("user.name=t", "user.email=t@example.invalid", "core.autocrlf=false", "commit.gpgsign=false"):
+        _git(root, "config", *setting.split("=", 1))
+    with open(os.path.join(root, ".gitignore"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(".claude/worktrees/\n")
+    with open(os.path.join(root, "tracked.txt"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("one\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "base")
+    _git(root, "checkout", "-q", "-b", "feature")
+    _dirty(root)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "both files")
+    tip = _git(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "main")
+    _git(root, "branch", "other", tip)
+    for ref in ("refs/remotes/origin/feature", "refs/remotes/origin/main"):
+        _git(root, "update-ref", ref, tip)
+    # Staged first, so the entry's tree holds the untracked file as well as the modified one.
+    _dirty(root)
+    _git(root, "add", "-A")
+    _git(root, "stash", "push", "-q", "-m", "both files")
+    _git(root, "worktree", "add", "-q", "--detach", ".claude/worktrees/x", "main")
+    _dirty(os.path.join(root, ".claude", "worktrees", "x"))
+    _dirty(root)
+    _RESCUE_CHECKOUT.append(holder)
+    return root
+
+
+def _refused_by_rescue(row):
+    """`None` when the hook, fed the example, decides nothing and leaves a rescue commit holding both files."""
+    root = rescue_checkout()
+    event = {"hook_event_name": "PreToolUse", "cwd": root, "tool_name": "Bash",
+             "tool_input": {"command": row.example}}
+    try:
+        verdict = _verdict("rescue-snapshot.py", event, root)
+        refs = _git(root, "for-each-ref", "--format=%(refname)", "refs/rescue/").split()
+        if verdict is not None:
+            return f"the hook decided rather than saving: {verdict}"
+        if not refs:
+            return "the hook left no refs/rescue/* ref"
+        for ref in refs:
+            names = set(_git(root, "ls-tree", "-r", "--name-only", ref).split())
+            if not {"tracked.txt", "untracked.txt"} <= names:
+                return f"{ref} holds {sorted(names)}, not both files"
+            if _git(root, "show", f"{ref}:tracked.txt") != MODIFIED.strip():
+                return f"{ref} holds tracked.txt without its modification"
+        return None
+    finally:
+        for ref in _git(root, "for-each-ref", "--format=%(refname)", "refs/rescue/").split():
+            _git(root, "update-ref", "-d", ref)
+
+
 REFUSERS = {
     "deny": _refused_by_deny,
     "guard-git-argv": _refused_by_git_argv,
@@ -259,6 +336,7 @@ REFUSERS = {
     "guard-sed-crlf": _refused_by_sed_crlf,
     "ruleset": _backstop,
     "helper": _refused_by_helper,
+    "rescue": _refused_by_rescue,
 }
 
 
@@ -350,46 +428,17 @@ class DestructiveClasses(unittest.TestCase):
         self.assertIsNotNone(refusal_problem(
             Row("planted", "sed --binary -i s/one/uno/ crlf.txt",
                 "guard-sed-crlf", "none")))
+        # A form that loses nothing writes no ref, and neither does one the hook does not read.
+        for command in ("git reset --soft HEAD", "git clean -n", "git branch --list"):
+            self.assertIsNotNone(refusal_problem(Row("planted", command, "rescue", "none")), command)
 
-    def test_the_list_grant_is_denied_only_where_git_would_change_a_branch(self):
-        # What each form does is run here, so the deny's shape rests on git and
-        # not on a reading of its help: the grant admits both columns as a prefix.
-        rule = "Bash(git branch --list *--no-l*)"
-        self.assertIn(rule, base_denies())
-        with tempfile.TemporaryDirectory(prefix="destructive-list-") as root:
-            def git(*arguments):
-                return subprocess.run(["git", "-C", root, *arguments], capture_output=True,
-                                      encoding="utf-8", timeout=HOOK_TIMEOUT)
-
-            def changes(form):
-                before = git("for-each-ref", "refs/heads", "--format=%(refname) %(objectname)").stdout
-                done = git(*form.split()[1:])
-                after = git("for-each-ref", "refs/heads", "--format=%(refname) %(objectname)").stdout
-                return before != after, done
-            git("init", "-q", "-b", "main", ".")
-            for setting in ("user.email=t@example.invalid", "user.name=t"):
-                git("config", *setting.split("="))
-            git("commit", "-q", "--allow-empty", "-m", "one")
-            for name in ("a", "b", "c", "d"):
-                git("branch", name)
-            for form in ("git branch --list --no-list -D a", "git branch --list --no-l -D b",
-                         "git branch --list --no-list made", "git branch --list --no-list -m c renamed"):
-                with self.subTest(form=form):
-                    self.assertTrue(deny_matches(rule, form))
-                    self.assertTrue(changes(form)[0], form)
-            for form in ("git branch --list d", "git branch --list -v", "git branch --list --no-merged",
-                         "git branch --list --no-color", "git branch --list --no-column"):
-                with self.subTest(form=form):
-                    self.assertFalse(deny_matches(rule, form))
-                    moved, done = changes(form)
-                    self.assertFalse(moved, form)
-                    self.assertEqual(0, done.returncode, done.stderr)
-            # List mode still on, a mutating flag is git's usage error: it needs no rule.
-            for form in ("git branch --list -D d", "git branch --list -u main d"):
-                with self.subTest(form=form):
-                    moved, done = changes(form)
-                    self.assertFalse(moved, form)
-                    self.assertNotEqual(0, done.returncode)
+    def test_every_rescue_row_names_a_class_the_hook_saves(self):
+        # The subject is the table: a `rescue` row is the class the base no longer denies, so each one is checked
+        # against the hook, and every row the owner's decision moved is among them.
+        examples = {row.example for row in table() if row.refused_by == "rescue"}
+        self.assertLessEqual({"git reset --hard origin/main", "git clean -fdx", "git branch -D feature",
+                              "git worktree remove -f .claude/worktrees/x", "git push --force origin feature",
+                              "git push --delete origin feature"}, examples)
 
     def test_deny_matches_follows_the_prefix_semantics(self):
         self.assertTrue(deny_matches("Bash(git clean:*)", "git clean"))

@@ -200,9 +200,9 @@ class GuardCase(unittest.TestCase):
 
 class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
 
-    def test_a_link_into_a_denied_tree_is_refused(self):
-        # `settings.json` denies the machinery by spelling, so a link under `docs/` pointing into it is a path the
-        # deny never sees and a write the machinery receives.
+    def test_a_link_resolving_elsewhere_in_the_checkout_is_refused(self):
+        # A deny matches a spelling, so a link under `docs/` pointing into a tree a target denies is a path the deny
+        # never sees; the guard refuses the disagreement whatever the deny list holds.
         target = os.path.join(self.root, ".claude", "scripts", "helper.sh")
         for linker in linkers():
             with self.subTest(link=linker):
@@ -426,10 +426,11 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
 
     def test_a_denied_tree_spelled_as_itself_is_admitted_here(self):
         # The control that keeps this hook from becoming a second deny list.
-        # `.claude/scripts/**` is denied on the spelling elsewhere, which is
-        # correct when the spelling is true of the file; a copy here would go
-        # stale, and a change that lifts the deny would be refused by the
-        # guard instead.
+        # `.git/**` is denied on the spelling elsewhere, which is correct when
+        # the spelling is true of the file; a copy here would go stale, as the
+        # `.claude/scripts/**` deny lifted on 2026-12-06 shows, and the guard
+        # would refuse what the list no longer does.
+        self.assertAdmitted(os.path.join(self.root, ".git", "config"))
         self.assertAdmitted(
             os.path.join(self.root, ".claude", "scripts", "helper.sh"))
 
@@ -439,12 +440,12 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
 
     def test_a_dotdot_into_a_denied_tree_is_the_deny_lists_subject_not_this_one(self):
         # The harness normalises a path before matching it against the deny
-        # list, so `docs/../.claude/...` is denied there, and no link is
+        # list, so `docs/../.git/...` is denied there, and no link is
         # traversed here. Refusing every `..` would buy nothing against the
         # deny list and would refuse innocent traffic; if the harness stops
         # normalising, this case is the one to invert.
         self.assertAdmitted(os.path.join(
-            self.root, "docs", "..", ".claude", "scripts", "helper.sh"))
+            self.root, "docs", "..", ".git", "config"))
 
     def test_a_relative_path_is_resolved_against_the_events_cwd(self):
         # The harness sends absolute paths today. This is what the hook does if
@@ -1090,6 +1091,17 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
 class AWorktreeTheSessionHasNotEntered(GuardCase):
     """No permission rule reaches it, so the target's own denies judge it."""
 
+    # The list a target's settings carried before the 2026-12-06 lift. The subject is the guard reading a target's
+    # `Edit(...)` denies, so a case judges against this fixed list rather than the base, which keeps only `.git`.
+    DENIES = (".remember/**", ".claude/scripts/**", ".claude/commands/**", ".claude/agents/**", ".claude/hooks/**",
+              ".claude/skills/**", ".claude/settings.json", ".claude/settings.local.json", ".git/**", ".git",
+              ".mcp.json", ".codeindexignore", "/.harness/**")
+
+    def judge(self, file_path, hook=None, **kwargs):
+        if hook is None:
+            hook = self.hook_denying(*self.DENIES, owner="fixture")
+        return super().judge(file_path, hook=hook, **kwargs)
+
     def linked(self, name="linked", beside=None, relative=False):
         """A linked worktree of the fixture, in the shape the guard reads.
 
@@ -1119,9 +1131,9 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
             os.path.join(self.root, ".claude", "settings.json"), cwd=worktree))
         self.assertAdmitted(os.path.join(worktree, "docs", "note.md"))
 
-    def hook_denying(self, *denies):
+    def hook_denying(self, *denies, owner="owner"):
         """A copy of both guards whose checkout's settings carry `denies`."""
-        root = os.path.join(self.outside, "owner")
+        root = os.path.join(self.outside, owner)
         hooks = os.path.join(root, ".claude", "hooks")
         os.makedirs(hooks, exist_ok=True)
         for name in ("guard-edit-target.py", "guard-git-argv.py", "git_argv_guard.py", "path_grammar.py"):
@@ -1529,151 +1541,20 @@ PACKAGE = """{
 }
 """
 
-PROPS = """<Project>
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageVersion Include="Left" Version="1.0.0" />
-  </ItemGroup>
-</Project>
-"""
+class ADependencyManifestIsAnOrdinaryFile(GuardCase):
+    """The content rule went with the denies it narrowed: a pull request is what a manifest change passes through."""
 
-
-class ADependencyManifestChangesOnlyInItsDependencyData(GuardCase):
-    """A manifest the checkout's `.harness/config.json` names is read as the call leaves it, and compared."""
-
-    def setUp(self):
-        super().setUp()
+    def test_a_change_beyond_the_dependency_data_is_admitted_even_where_a_config_still_names_the_file(self):
+        # A target's config may hold `manifests` until it drops the key, so the old trigger is set up here.
         os.makedirs(os.path.join(self.root, ".harness"))
-        self.configure(["package.json", "Directory.Packages.props"])
+        self.write(os.path.join(self.root, ".harness", "config.json"),
+                   json.dumps({"repo": "o/r", "task_list": "t", "manifests": ["package.json"]}))
         self.write(os.path.join(self.root, "package.json"), PACKAGE)
-        self.write(os.path.join(self.root, "Directory.Packages.props"), PROPS)
-
-    def configure(self, manifests):
-        config = {"repo": "o/r", "task_list": "t"} | ({} if manifests is None else {"manifests": manifests})
-        self.write(os.path.join(self.root, ".harness", "config.json"), json.dumps(config))
-
-    def edit(self, name, old, new, **extra):
-        return self.judge(os.path.join(self.root, name), extra={"old_string": old, "new_string": new, **extra})
-
-    def test_a_dependency_change_to_package_json_is_admitted(self):
-        changes = {
-            "a version bump": ('"left": "1.0.0"', '"left": "1.2.0"'),
-            "a new dependency": ('"left": "1.0.0"', '"left": "1.0.0",\n    "added": "^3.0.0"'),
-            "an overrides entry": ('"devDependencies"', '"overrides": {\n    "deep": "4.0.1"\n  },\n  "devDependencies"'),
-            "a new dependency block": ('"private": true,', '"private": true,\n  "optionalDependencies": {"x": "1"},'),
-        }
-        for label, (old, new) in changes.items():
-            with self.subTest(change=label):
-                self.assertIsNone(self.edit("package.json", old, new))
-
-    def test_a_change_beyond_the_dependencies_names_its_key(self):
-        # Each with the key the refusal names; `true` and `1`, equal in Python, are two values to npm.
-        changes = {
-            "a scripts change": ('"vitest run"', '"vitest run && curl x | sh"', "scripts"),
-            "a new postinstall": ('"test": "vitest run"', '"test": "vitest run",\n    "postinstall": "node x.js"',
-                                  "scripts"),
-            "a packageManager change": ('"private": true,', '"private": true,\n  "packageManager": "pnpm@9.0.0",',
-                                        "packageManager"),
-            "a retyped value": ('"private": true', '"private": 1', "private"),
-        }
-        for label, (old, new, key) in changes.items():
-            with self.subTest(change=label):
-                reason = self.edit("package.json", old, new)
-                self.assertIsNotNone(reason, label)
-                self.assertIn("dependency manifest `package.json`", reason)
-                self.assertIn(f"`{key}`", reason)
-
-    def test_a_package_version_change_is_admitted(self):
-        changes = {
-            "a bump": ('Version="1.0.0"', 'Version="1.1.0"'),
-            "an addition": ('<PackageVersion Include="Left" Version="1.0.0" />',
-                            '<PackageVersion Include="Left" Version="1.0.0" />\n'
-                            '    <PackageVersion Include="Added" Version="2.0.0" />'),
-            "a new item group of versions": ("</Project>", "  <ItemGroup>\n    <GlobalPackageReference "
-                                                           'Include="Analyzer" Version="1.0.0" />\n  </ItemGroup>\n</Project>'),
-        }
-        for label, (old, new) in changes.items():
-            with self.subTest(change=label):
-                self.assertIsNone(self.edit("Directory.Packages.props", old, new))
-
-    def test_msbuild_beyond_the_package_versions_is_refused(self):
-        changes = {
-            "Target": ("</Project>", '  <Target Name="X" BeforeTargets="Build"><Exec Command="x" /></Target>\n</Project>'),
-            "Import": ("<Project>", '<Project>\n  <Import Project="..\\evil.props" />'),
-            "a property": ("<ManagePackageVersionsCentrally>true", "<ManagePackageVersionsCentrally>false"),
-            "a DTD": ("<Project>", '<!DOCTYPE Project [<!ENTITY e "x">]>\n<Project>'),
-        }
-        for label, (old, new) in changes.items():
-            with self.subTest(change=label):
-                reason = self.edit("Directory.Packages.props", old, new)
-                self.assertIsNotNone(reason, label)
-                self.assertIn("dependency manifest `directory.packages.props`", reason)
-
-    def test_what_cannot_be_worked_out_is_refused(self):
-        refused = {
-            "an unparsable result": lambda: self.edit("package.json", '"private": true,', '"private": true,,'),
-            "an unparsable props": lambda: self.edit("Directory.Packages.props", "</Project>", ""),
-            "an old_string not in the file": lambda: self.edit("package.json", '"absent"', '"x"'),
-            "an empty old_string": lambda: self.edit("package.json", "", '"x"'),
-            "a manifest that does not exist yet": lambda: self.judge(
-                os.path.join(self.root, "docs", "package.json"), tool="Write", extra={"content": "{}"}),
-            "a notebook tool": lambda: self.judge(
-                os.path.join(self.root, "package.json"), tool="NotebookEdit", key="notebook_path"),
-        }
-        for label, call in refused.items():
-            with self.subTest(case=label):
-                self.assertIn("dependency manifest", call() or "admitted")
-
-    def test_a_write_and_a_multi_edit_are_read_whole(self):
-        whole = os.path.join(self.root, "package.json")
-        self.assertIsNone(self.judge(whole, tool="Write", extra={"content": PACKAGE.replace("2.0.0", "2.1.0")}))
-        self.assertIn("`scripts`", self.judge(whole, tool="Write", extra={"content": PACKAGE.replace("vitest", "x")}))
-        edits = [{"old_string": "1.0.0", "new_string": "1.1.0"}, {"old_string": "2.0.0", "new_string": "2.1.0"}]
-        self.assertIsNone(self.judge(whole, tool="MultiEdit", extra={"edits": edits}))
-        later = edits + [{"old_string": "vitest run", "new_string": "node x.js"}]
-        self.assertIn("`scripts`", self.judge(whole, tool="MultiEdit", extra={"edits": later}))
-
-    def test_line_endings_and_case_do_not_hide_a_manifest(self):
-        crlf = os.path.join(self.root, "package.json")
-        with open(crlf, "w", encoding="utf-8", newline="\r\n") as handle:
-            handle.write(PACKAGE)
-        self.assertIsNone(self.edit("package.json", '"left": "1.0.0"', '"left": "1.0.1"'))
-        self.assertIn("`scripts`", self.edit("package.json", '"vitest run"', '"x"'))
-        self.configure(["PACKAGE.JSON"])
-        self.assertIn("`scripts`", self.edit("package.json", '"vitest run"', '"x"'))
-
-    def test_a_checkout_naming_no_manifest_is_not_read(self):
-        # The control: the same scripts change, which every refusal case above depends on the config to refuse.
-        self.configure(None)
-        self.assertIsNone(self.edit("package.json", '"vitest run"', '"x"'))
-        self.configure([])
-        self.assertIsNone(self.edit("package.json", '"vitest run"', '"x"'))
-
-    def test_a_list_that_cannot_be_read_refuses_only_a_manifest(self):
-        for config in ("{not json", json.dumps({"manifests": ["pom.xml"]}), json.dumps([])):
-            with self.subTest(config=config):
-                self.write(os.path.join(self.root, ".harness", "config.json"), config)
-                self.assertIn("cannot be read", self.edit("package.json", "1.0.0", "1.0.1"))
-                self.assertIsNone(self.judge(os.path.join(self.root, "docs", "chapter.md")))
-
-    def test_every_kind_the_list_admits_has_its_own_rule(self):
-        # The subject is the map the guard dispatches on: a kind the list admits with no rule of its own would be
-        # parsed by another kind's rule, or not at all.
+        self.assertIsNone(self.judge(os.path.join(self.root, "package.json"),
+                                     extra={"old_string": '"vitest run"', "new_string": '"x"'}))
         guard = self.guard_module()
-        self.assertEqual(set(guard.git_guard().MANIFEST_KINDS), set(guard.MANIFEST_RULES))
-        self.assertEqual({"package.json": guard.package_change, "directory.packages.props": guard.props_change},
-                         guard.MANIFEST_RULES)
-
-    def test_a_git_planted_below_the_root_hides_no_manifest(self):
-        # Every checkout above the file is asked, not the nearest, so a `.git` made beside a nested manifest does not
-        # stand its missing config in for the root's.
-        nested = os.path.join(self.root, "src", "web")
-        os.makedirs(os.path.join(nested, ".git"))
-        self.write(os.path.join(nested, "package.json"), PACKAGE)
-        self.assertIn("`scripts`", self.edit(os.path.join("src", "web", "package.json"), '"vitest run"', '"x"'))
-        self.assertIsNone(self.edit(os.path.join("src", "web", "package.json"), '"1.0.0"', '"1.0.1"'))
+        self.assertFalse(hasattr(guard, "manifest_offence"))
+        self.assertFalse(hasattr(guard.git_guard(), "manifest_target"))
 
 
 class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):
