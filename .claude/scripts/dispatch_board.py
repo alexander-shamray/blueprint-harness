@@ -49,9 +49,6 @@ KNOWN_FILE = re.compile(rf"\.(?:{EXTENSIONS})$", re.IGNORECASE)
 # line, or a line opening a list item, heading or block quote. Its backticks are paired within what lies between them.
 FENCE_LINE = re.compile(r"^[ \t]*(?:`{3,}|~{3,}).*$", re.MULTILINE)
 BLOCK_BREAK = re.compile(r"\n[^\S\n]*\n|\n(?=[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|>))")
-CLAUDE_TREE = re.compile(r"(^|[^\w])\.claude([/\\]|\b)", re.IGNORECASE)
-# What the Task cell and the body name beneath .claude/: a bare `.claude/` in prose names no file to change.
-CLAUDE_PATH = re.compile(r"(^|[^\w])\.claude/[\w.-]", re.IGNORECASE)
 # An issue in Depends on is written #n, after n, waits on n or n's; a bare number is a count, not an issue.
 # Without a # it takes two digits, so a count of 3 is none; after an explicit # one digit names an issue.
 # A #n written straight after a name, `<repo>#n` or `<owner>/<repo>#n`, is another repository's: it is left as text,
@@ -422,10 +419,10 @@ def model_problem(model):
     return None if model in MODELS else f"model {model!r} is not one of {', '.join(MODELS)}"
 
 
-def _blocker(row, open_issues, today, bodies, berserk=False, restored=None):
-    """Why a row cannot launch, or None. `berserk` lifts the human wait and the .claude/ reach and nothing else;
-    `restored`, for a row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back`
-    marked it, so the lift is those marks and nothing a human wrote."""
+def _blocker(row, open_issues, today, berserk=False, restored=None):
+    """Why a row cannot launch, or None. `berserk` lifts the human wait and nothing else; `restored`, for a
+    row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back` marked it, so the lift
+    is those marks and nothing a human wrote."""
     if row.number is None:
         return "owed, not filed"
     cell = row.cells[DEPENDS] if restored is None else restored
@@ -465,20 +462,15 @@ def _blocker(row, open_issues, today, bodies, berserk=False, restored=None):
                 return f"depends on an impossible date {text}"
             if due > today:
                 return f"waits until {text}"
-    # The conflicts cell is a list of paths, so any .claude there is a claim; elsewhere only a path beneath it is.
-    prose = f"{row.cells[TASK]} {bodies.get(row.number, '')}".replace("\\", "/")
-    if not berserk and (CLAUDE_TREE.search(row.cells[CONFLICTS].replace("\\", "/")) or CLAUDE_PATH.search(prose)):
-        return "edits .claude/"
     # Here as well as at `launch`, which runs after the fork and `tasks move`: its refusal leaves an empty worktree.
     return model_problem(row.cells[MODEL])
 
 
-def ready(group, open_issues, today, bodies=None, berserk=False, kept=frozenset(), restored=None):
+def ready(group, open_issues, today, berserk=False, kept=frozenset(), restored=None):
     """Whether every row may launch, and the first that may not. A row in `kept` is one the flag does not lift;
     `restored` maps a resumed row's key to its *Depends on* before `tasks back`."""
     for row in group.rows:
-        why = _blocker(row, open_issues, today, bodies or {}, berserk and row.key not in kept,
-                       (restored or {}).get(row.key))
+        why = _blocker(row, open_issues, today, berserk and row.key not in kept, (restored or {}).get(row.key))
         if why:
             return False, why
     return True, ""
@@ -489,19 +481,18 @@ def strangers(group, owned):
     return [row.key for row in group.rows if row.number is not None and row.number not in owned]
 
 
-def runnable(group, owned, open_issues, today, bodies=None, berserk=False, kept=frozenset(), restored=None):
+def runnable(group, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None):
     """`ready`, behind the gate no flag lifts: on a public repository an issue is a work order only from the owner."""
     held = strangers(group, owned)
     if held:
         return False, f"{NOT_OWNERS}: {', '.join(held)}"
-    return ready(group, open_issues, today, bodies, berserk, kept, restored)
+    return ready(group, open_issues, today, berserk, kept, restored)
 
 
-def released(candidates, ready_map, open_issues, today, bodies, restored=None):
+def released(candidates, ready_map, open_issues, today, restored=None):
     """Each group `ready_map` holds ready that would not be without the flag, with what the flag lifted; a resumed
     row is judged with its resume, since that lift is the owner's own and not the flag's."""
-    plain = ((g.id, ready(g, open_issues, today, bodies, restored=restored))
-             for g in candidates if ready_map[g.id][0])
+    plain = ((g.id, ready(g, open_issues, today, restored=restored)) for g in candidates if ready_map[g.id][0])
     return {gid: why for gid, (ok, why) in plain if not ok}
 
 
@@ -975,17 +966,21 @@ def settle(text, issue, cells=None, new=False, owned=frozenset()):
     return _checked("\n".join(lines), text), done
 
 
-def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset()):
+def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), ends=lambda _row: None):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
     `issues` is every issue, open and closed; `merged(branch)` says whether a branch's pull request merged; `owned`
     the issues `gh-issue-owned.sh` names, the owner's and admitted workflows', whose titles alone a new row may
-    carry."""
+    carry; `ends(row)` how the run that moved a row ends it, or None while its executor still works."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
     for row in tasks.in_progress:
         if row.cells[HEADERS["In progress"].index("State")].startswith("dispatched"):
+            # An open issue's is its run's to end; a closed one's may outlive a run that stopped before ending it.
+            how = ends(row) if row.number in issues and not issues[row.number].open else None
+            if how:
+                kept.append(f"kept {row.key} in In progress: the issue is closed; {how}")
             continue
         branch = row_branch(row)
         if row.number is None:
@@ -1089,9 +1084,13 @@ def _swap(path, edit):
     raise Refusal(f"{path} changed under another writer {SWAP_TRIES} times running; nothing was written")
 
 
+def main_checkout(root):
+    return Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+
+
 def task_list(root):
     """The path `.harness/config.json` names under `task_list`, in the main checkout's parent, from any worktree."""
-    main = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+    main = main_checkout(root)
     config = main / ".harness" / "config.json"
     try:
         name = json.loads(_read(config)).get("task_list")
@@ -1136,10 +1135,13 @@ def _whole_list(args, path, issues_source, merged_source, owned_source):
         wrote = _swap(path, lambda text: rewrite_day(text, source))
         print("rewrote the list" if wrote else "the rewrite matches the list; nothing written")
         return
+    # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
+    from dispatch_run import row_end
     issues, owned, notes = issues_source(), owned_source(), []
 
     def edit(text):
-        result, done, kept = reconcile(text, issues, merged_source, owned)
+        result, done, kept = reconcile(text, issues, merged_source, owned,
+                                       lambda row: row_end(main_checkout("."), path, row))
         notes[:] = done + kept
         return result if result != text else None
     _swap(path, edit)
@@ -1284,8 +1286,8 @@ def _write(path, text):
 
 def _bodies(tasks, run, fetch, updated=None):
     """Each row's issue text, from the run's copy while the list's `updatedAt` for it is the one the copy was read
-    at, and read again once it moves: an edit made during the night, adding `.claude/` paths or a file another group
-    claims, reaches the next launch decision. A source that gives no `updatedAt` keeps the copy as it was read."""
+    at, and read again once it moves: an edit made during the night, adding a file another group claims, reaches the
+    next launch decision. A source that gives no `updatedAt` keeps the copy as it was read."""
     numbers = sorted({r.number for r in tasks.remaining + tasks.in_progress if r.number is not None})
     cache = Path(run) / "bodies" if run else None
     updated = updated or {}
@@ -1344,8 +1346,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     out, resumed, ready_resumed = [], resumed or {}, []
     for group in groups(tasks):
         claim = group_claim(group, bodies)
-        ok, why = runnable(group, owned, open_issues, today, bodies, berserk, kept, restored)
-        lifted = released([group], {group.id: (ok, why)}, open_issues, today, bodies, restored).get(group.id)
+        ok, why = runnable(group, owned, open_issues, today, berserk, kept, restored)
+        lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         by = next((c.ident or r.key for c, r in held
                    if overlaps(claim, group.id, _own_issues(group), c, c.ident or r.key, set(c.issues))), None)
         readiness = (f"released: {lifted}" if lifted else "resumed" if ok and group.id in resumed
@@ -1906,9 +1908,13 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = resumes_from(groups(tasks))
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
-            print("\n".join(board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(),
-                                  resumed=lines, restored=dispatch_run.restored(found),
-                                  held_bodies=_every_text(directory, bodies)) + holds))
+            out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
+                        restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies)) + holds
+            if resumes_source is None:
+                # Last, so nothing above can refuse once a record is dropped and leave its one line unprinted. A board
+                # with no --run is a dry run, which writes nothing.
+                out += dispatch_run.gone_records(root, directory is not None)
+            print("\n".join(out))
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":

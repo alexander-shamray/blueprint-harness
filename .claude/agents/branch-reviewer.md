@@ -35,7 +35,8 @@ review you were given.
 - **The locality verdict**, when the branch has a PR: the
   `pr-locality.sh` output beside the diff. Each `outside <path>` line is a
   finding, and so is each `outside-class <path>` line, a path the class's
-  tree set does not admit, resolved by a narrower diff, since an open pull
+  tree set does not admit, the owner's or ignored by the tree, resolved by
+  a narrower diff, since an open pull
   request's class and touch set rows are final;
   with no verdict file, or an empty one, skip that check and name
   `locality` in `skipped`.

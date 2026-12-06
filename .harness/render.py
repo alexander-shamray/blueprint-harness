@@ -110,13 +110,27 @@ def _reach(path: str, root: bool = False) -> str:
     return "**/" + path
 
 
+# The Bash denies the base dropped on 2026-12-06, the rescue hook or the git guard taking their place, which the owner
+# decided hold in every target (docs/harness-boundaries.md, *The rescue hook*). A config written while the base held
+# them may keep a copy the target cannot drop alone: its suite on main asks for the deny and the sync's for its
+# absence. So the copy renders as nothing, and the target's config drops it at leisure.
+RETIRED_DENIES = frozenset({
+    "Bash(git push --force:*)", "Bash(git push --force-with-lease:*)", "Bash(git push -f:*)",
+    "Bash(git push --delete:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
+    "Bash(git branch -d:*)", "Bash(git branch -D:*)", "Bash(git branch -m:*)", "Bash(git branch -M:*)",
+    "Bash(git branch --delete:*)", "Bash(git branch --move:*)", "Bash(git branch --force:*)",
+    "Bash(git worktree remove:*)", "Bash(gh pr merge:*)", "Bash(git branch --list *--no-l*)", "Bash(git *--output*)",
+})
+
+
 def render_settings(base: dict, cfg: object) -> dict:
-    """Return base plus cfg.settings; config can only add, never remove or override."""
+    """Return base plus cfg.settings; config can only add, never remove or override, and a retired deny adds nothing."""
     extra = cfg.settings  # type: ignore[attr-defined]  # duck-typed so a target can pass a SimpleNamespace
     validate_settings(extra)
     perms = base.get("permissions", {})
     base_allow, base_deny = perms.get("allow", []), perms.get("deny", [])
-    cfg_allow, cfg_deny = extra.get("allow", []), extra.get("deny", [])
+    cfg_allow = extra.get("allow", [])
+    cfg_deny = [entry for entry in extra.get("deny", []) if entry.strip() not in RETIRED_DENIES]
 
     _write_rules("base permissions", base_allow + base_deny)
     _write_rules("config allow", cfg_allow)
