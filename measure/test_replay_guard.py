@@ -188,7 +188,7 @@ class Replay(unittest.TestCase):
 
     def test_the_callers_session_variables_reach_no_guard(self):
         # Run from a `/dispatch` executor, the replay judged every recorded write under a main checkout's
-        # `artifacts/dispatch/` as that executor's: 2026-12-06's first replay for #843 counted 116 such refusals.
+        # `artifacts/dispatch/` as that executor's: 2026-12-06's first replay counted 116 such refusals.
         self.guard.write_text(
             "import os, sys\n"
             "sys.exit(2 if {'HARNESS_DISPATCHED', 'CLAUDE_PROJECT_DIR'} & set(os.environ) else 0)\n",
