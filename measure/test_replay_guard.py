@@ -104,6 +104,28 @@ class Replay(unittest.TestCase):
         self.assertEqual(lines[0]["count"], 1)
         self.assertIn(f"refused in {worktree}", lines[0]["reason"])
 
+    def test_each_guard_judges_in_turn_and_the_first_refusal_decides(self):
+        # The hooks a session runs on Bash are several, so a replay of what remains takes them all.
+        second = self.guard.with_name("second.py")
+        second.write_text(STUB.replace('"refuse-me" in command', '"second-me" in command'), encoding="utf-8")
+        self.transcript("s1", bash("refuse-me"), bash("second-me"), bash("git status"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
+                                      "--guard", str(second), "--root", str(self.root)])
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[-1], {"commands": 3, "refused": 2})
+        self.assertEqual({("refuse-me", "guard.py"), ("second-me", "second.py")},
+                         {(row["command"], row["reason"].split(":", 1)[0]) for row in lines[:-1]})
+
+    def test_an_unreadable_second_guard_exits_nonzero(self):
+        self.transcript("s1", bash("git status"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
+                                      "--guard", str(self.guard.with_name("absent.py")), "--root", str(self.root)])
+        self.assertEqual(code, 2)
+
     def test_it_runs_as_the_script_its_usage_names(self):
         self.transcript("s1", bash("refuse-me"))
         done = subprocess.run(
