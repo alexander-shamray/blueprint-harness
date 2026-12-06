@@ -193,10 +193,10 @@ planting a standing instruction for later sessions; they went with the rest on
 boundary an agent must keep across turns*), so it never covered `/ship` after a
 background wake or a later round of `/dispatch` or `/team`, and it stopped the
 session saving a memory of its own in that turn. **The git guard still refuses
-a redirect and a writing verb under either directory, in every turn**
-(*The edit-target guard*), and an editing tool's write there, a memory save
-under `projects/` and a visible edit elsewhere, is admitted as it always was
-outside those turns.
+a redirect and a writing verb under either directory, in every turn**, but for
+a memory file named whole (*The edit-target guard*), and an editing tool's
+write there, a memory save under `projects/` and a visible edit elsewhere, is
+admitted as it always was outside those turns.
 
 **The index skill's prefix grants match the typed string, and no hook reads
 the rest of the line any more.**
@@ -2900,11 +2900,13 @@ whatever checkout holds the target, the one the session stands in included: a
 checkout at `~/.claude` or inside a place below excuses none of these names, as
 the edit guard's does not (#512, #537).
 The shell also may not write `~/.claude/projects/`, `~/.claude/output-styles/`
-or `~/.claude/CLAUDE.md`, which the edit guard admits: an editing tool's write
-under `projects/` is the session's own memory save, and one to the output styles
-or `CLAUDE.md` is an edit the transcript shows; a shell write is what a planted
-line reaches for (#586). The commands' own denies of those three went on
-2026-12-06 (*Edit denies and agent self-protection*).
+or `~/.claude/CLAUDE.md`, which the edit guard admits: one to the output styles
+or `CLAUDE.md` is an edit the transcript shows, and a shell write is what a
+planted line reaches for (#586). A file below a project's `memory/`, named
+whole, is the exception: it is the session's own memory save, which an editing
+tool makes too, and a planted line is outside *The guards' threat model*.
+The commands' own denies of those three went on 2026-12-06 (*Edit denies
+and agent self-protection*).
 
 **Under `HARNESS_DISPATCHED`, both guards also refuse a main checkout's
 `artifacts/dispatch/`**, the dispatcher's own state; *Headless dispatched
@@ -2938,9 +2940,11 @@ the edit guard cannot load it, it refuses a name of that shape anywhere.
 a memory or an output style with a redirect or `sed -i`, most appending a line
 to `MEMORY.md`; the refusal names the editing tool, which does the same. 3 were
 `rm` of a stale memory, which no editing tool can do and which plants nothing,
-so `rm` and `unlink` of a file named below a project's `memory/` are admitted. A
-`mv` stays refused, as the 1 typed was, since the same verb plants a file, and
-so does a glob there, or a removal of the directory or anything wider.
+so `rm` and `unlink` of a file named below a project's `memory/` were admitted.
+The 2026-11-22..12-06 replay still found a memory `>>` and `sed -i` refused, so
+since #843 any shell write of a file named below a project's `memory/` is
+admitted, as the editing tools' is; a glob there, the directory itself, a
+transcript or anything wider stays refused.
 
 ## Dependency manifests
 
