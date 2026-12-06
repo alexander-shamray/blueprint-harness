@@ -1652,8 +1652,8 @@ the script spells out can be read, so a script whose only receipt is built
 in code, as `with_suffix` builds the wrong one, is refused, and so is one
 that spells the name in a comment beside a `.receipt` ending no spelled
 name, `with_suffix(".receipt")` or `f"{stem}.receipt"`, since that is the
-name it writes (blueprint-harness#848); `$0.receipt` is the script's own
-path, so it stands. A right name built in code is refused too: spelling it
+name it writes (blueprint-harness#848); in a `.sh` script `$0.receipt` is
+the script's own path, so it stands. A right name built in code is refused too: spelling it
 costs a rewrite while the executor can make one, and a wrong one holds the
 group for good. The helper is the one
 grant the hand-back adds. The record is the executor's word and lifts
