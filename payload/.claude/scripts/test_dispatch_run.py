@@ -2888,6 +2888,13 @@ class ResumeTests(InRoot):
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 "RECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
              {}, f"does not spell out its receipt's name, {own}"),
+            # Spelled in a comment, the right name hid the one the script builds and writes.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\nRECEIPT = Path(__file__).with_suffix('.receipt')\n", encoding="utf-8"),
+             {}, "builds a receipt name in code, line 2: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n', encoding="utf-8"),
+             {}, "builds a receipt name in code, line 2"),
             (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
             (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
             (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
@@ -2904,8 +2911,9 @@ class ResumeTests(InRoot):
 
     def test_a_script_that_spells_its_own_receipt_is_taken(self):
         own = f"{Path(SCRIPT).name}.receipt"
-        # A shell expansion such as $0.receipt names no file of its own, so it may sit beside the spelled name.
-        for text in (f"RECEIPT = '{own}'\n", f"# writes artifacts/handoff/{own}\nr=\"$0.receipt\"\n"):
+        # $0.receipt is the script's own path with .receipt, the spelled name however the owner runs it.
+        for text in (f"RECEIPT = '{own}'\n", f"# writes artifacts/handoff/{own}\nr=\"$0.receipt\"\n",
+                     f"# writes {own}\nr=\"${{0}}.receipt\"\n"):
             with self.subTest(text=text):
                 (self.root / RESUMED_TREE / SCRIPT).write_text(text, encoding="utf-8")
                 self.assertIn("written", self.run_handoff())
