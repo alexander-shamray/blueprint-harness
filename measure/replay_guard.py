@@ -1,8 +1,9 @@
-"""Replay the Bash commands of Claude Code transcripts through a guard hook.
+"""Replay the Bash commands of Claude Code transcripts through one or more guard hooks.
 
-Each distinct (command, cwd) runs through the hook's stdin contract; every use counts. Not refusals: a crash (exit 1),
-a refusal only a removed worktree earns, a command naming CLAUDE_PROJECT_DIR (unjudged). Exit 2: an unreadable guard
-or no --project directory. Usage: py -3.12 measure/replay_guard.py --project <glob> --since <UTC date> --guard <hook>"""
+Each distinct (command, cwd) runs through each hook's stdin contract, in order, and the first that does not admit it
+decides; every use counts. Not refusals: a crash (exit 1), a refusal only a removed worktree earns, a command naming
+CLAUDE_PROJECT_DIR (unjudged). Exit 2: an unreadable guard or no --project directory. Usage: py -3.12
+measure/replay_guard.py --project <glob> --since <UTC date> --guard <hook> [--guard <hook> ...]"""
 
 import argparse
 import concurrent.futures
@@ -157,7 +158,19 @@ def judge(guard, command, cwd, session):
     return ("gone", detail) if again[0] == "admitted" else again
 
 
-def replay(guard, uses, workers):
+def judge_all(guards, command, cwd, session):
+    """`judge`'s pair from the first of `guards` that does not admit the command, else admitted.
+
+    With more than one guard, the detail opens with the deciding hook's file name, so a row says whose verdict it is.
+    """
+    for guard in guards:
+        kind, detail = judge(guard, command, cwd, session)
+        if kind != "admitted":
+            return kind, f"{guard.name}: {detail}" if len(guards) > 1 else detail
+    return "admitted", None
+
+
+def replay(guards, uses, workers):
     """`(commands, rows)`: every use counted, one row per distinct (command, cwd)."""
     total = 0
     distinct = {}
@@ -168,7 +181,7 @@ def replay(guard, uses, workers):
     rows = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         verdicts = pool.map(
-            lambda item: judge(guard, item[0][0], item[0][1], item[1]["session"]),
+            lambda item: judge_all(guards, item[0][0], item[0][1], item[1]["session"]),
             distinct.items(),
         )
         for index, (item, verdict) in enumerate(zip(distinct.items(), verdicts), 1):
@@ -183,20 +196,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--project", required=True, help="project directory name or glob under --root")
     parser.add_argument("--since", required=True, type=datetime.date.fromisoformat)
-    parser.add_argument("--guard", required=True, type=pathlib.Path, help="the hook to run")
+    parser.add_argument("--guard", required=True, type=pathlib.Path, action="append",
+                        help="a hook to run; repeated, each runs in order and the first refusal decides")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.home() / ".claude" / "projects")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)
     require_project(parser, args.project, args.root)
-    guard = args.guard.resolve()
-    try:
-        guard.read_bytes()
-    except OSError as error:
-        print(f"replay_guard: cannot read the guard: {error}", file=sys.stderr)
-        return 2
+    guards = [guard.resolve() for guard in args.guard]
+    for guard in guards:
+        try:
+            guard.read_bytes()
+        except OSError as error:
+            print(f"replay_guard: cannot read the guard: {error}", file=sys.stderr)
+            return 2
     since = datetime.datetime.combine(args.since, datetime.time.min, datetime.UTC)
     uses = (use for path in transcripts(args.project, since, args.root) for use in bash_uses(path, since))
-    commands, rows = replay(guard, uses, args.workers)
+    commands, rows = replay(guards, uses, args.workers)
     refused = crashed = gone = unjudged = 0
     for row in rows:
         kind, detail = row.pop("verdict")
