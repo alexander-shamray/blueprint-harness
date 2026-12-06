@@ -217,7 +217,8 @@ def main(argv=None):
             return 2
     temp_root = args.temp_root
     if temp_root is not None:
-        # tempfile.gettempdir() skips a root that is missing or relative, so the guard would use the caller's.
+        # gettempdir() resolves a relative root against the guard's cwd and skips a missing one for the platform
+        # default, so neither is the recorded root.
         temp_root = os.path.abspath(temp_root)
         if not os.path.isdir(temp_root):
             print(f"replay_guard: --temp-root is not an existing directory: {temp_root}", file=sys.stderr)
