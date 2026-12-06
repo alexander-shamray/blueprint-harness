@@ -669,7 +669,7 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
         last = re.split(r"[\\/]", written)[-1]
         if last in ("", ".", ".."):
             continue
-        places = expanded_places(written_path(source, cwd, command), command)
+        places = expanded_places(written_path(source, cwd, command), None if scratch_landing(path) else command)
         if not isinstance(places, list):
             return unlisted_offence(source, writer, places is STAGED)
         # `expanded_places` expands a brace over the whole source, as bash does before it splits it; a brace it leaves
@@ -889,18 +889,19 @@ def unexpandable_source(source, path):
         UNEXPANDED_SOURCE.search(word) for word in brace_alternatives(path))
 
 
-def source_trees(source, cwd, command):
+def source_trees(source, cwd, command, staging=True):
     """The directories shell word `source` names from `cwd`, with a brace and a glob expanded as bash would.
 
-    `None` past `EXPANDED_NAMES` names, and `STAGED` as `expanded_places` gives it. Quoted whole, it is the one name it
-    spells; else each word's literal name, and the whole source's, is read beside its glob, as bash passes them as is.
+    `None` past `EXPANDED_NAMES` names, and `STAGED` as `expanded_places` gives it, but where `staging` is false.
+    Quoted whole, it is the one name it spells; else each word's literal name, and the whole source's, is read beside
+    its glob, as bash passes them as is.
     """
     path = written_path(source, cwd, command)
     if path is None or elsewhere(path):
         return []
     if quoted_whole(source):
         return [path] if os.path.isdir(path) else []
-    places = expanded_places(path, command)
+    places = expanded_places(path, command if staging else None)
     if not isinstance(places, list):
         return places
     named = dict.fromkeys([*places, *brace_alternatives(path), path])
@@ -955,7 +956,7 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
                 "as `.python-version`. Name the source outright, or hand it to the owner "
                 "(docs/harness-boundaries.md, *The edit-target guard*)."
             )
-        tops = source_trees(source, base, command)
+        tops = source_trees(source, base, command, not scratch_landing(path))
         if not isinstance(tops, list):
             return unlisted_offence(source, writer, tops is STAGED)
         for top in tops:
@@ -3443,6 +3444,15 @@ def scratch_checkout(path):
     return session is None or not beneath(path, os.path.realpath(session))
 
 
+def scratch_landing(path):
+    """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
+
+    No guard starts below the temp root outside the session's checkout, so a version file another run on the line
+    lands there picks no guard's Python; what is on disk when the hook runs is still read (#843).
+    """
+    return path is not None and not elsewhere(path) and scratch_checkout(os.path.realpath(path))
+
+
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
 DISPATCHED = "HARNESS_DISPATCHED"
 # Below a main checkout, the dispatcher's own state: each run's `state.json` and `handbacks.json` decide what it
@@ -3548,8 +3558,9 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
             "the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
-    # what an earlier run staged under its glob is not asked of it.
-    places = expanded_places(path, command if landing else None) if path is not None else []
+    # what an earlier run staged under its glob is not asked of it, nor of a scratch place.
+    staging = command if landing and not scratch_landing(path) else None
+    places = expanded_places(path, staging) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
@@ -3894,7 +3905,8 @@ def verb_offence(verb, operands, cwd, command, writer):
         refusal = removal_offence(word, cwd, command, writer) if (
             (sources is None or sources is FILLED) and verb in REMOVING_VERBS) else None
         # A source that is a file now may be a tree an earlier run on the line fills, and its read would see neither.
-        if refusal is None and carried and lands_trees(verb, operands) and line_staged(command):
+        if refusal is None and carried and lands_trees(verb, operands) and line_staged(command) and not (
+                scratch_landing(written_path(word, cwd, command))):
             refusal = unlisted_offence(carried[0], writer, True)
         if refusal is None and carried:
             refusal = source_tree_offence(carried, word, into, sources is FILLED, from_link, cwd, command, writer)

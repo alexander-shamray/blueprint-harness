@@ -4195,6 +4195,25 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertFalse(module.lands_trees("cp", ["-v", "stage", "notes/"]))
         self.assertTrue(module.lands_trees("cp", ["-pR", "stage", "notes/"]))
 
+    def test_a_staged_glob_or_tree_landing_in_scratch_is_listed_as_before(self):
+        # The 2026-11-22..12-06 replay's copies of `.claude` or `.` into a scratchpad beside an `rm -rf`, and its
+        # `sed -i` over a scratch glob beside a `cd`: below the temp root, outside the session's checkout, a version
+        # file lands below no directory a guard starts in, so the line is listed from disk as a lone copy is (#843).
+        place = Path(temp_root(self), "s").as_posix()
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        hook = self.hook_denying()
+        self.admitted(f"git clone r stage && cp -r stage {place}/", f"py -3.12 x.py && cp stage/* {place}/",
+                      f"rm -rf {place} && mkdir -p {place} && cp -r . {place}/ && cd {place} && py -3.12 t.py",
+                      f"mkdir -p {place} && cd {place} && py -3.12 fill.py && sed -i s/a/b/ *.md",
+                      f"git clone r stage && mv stage/sub {place}/x", f"py -3.12 x.py && mv {place}/a {place}/b",
+                      hook=hook)
+        # Into the checkout the same lines stay refused, and so does a version file listed in the scratch tree.
+        self.refused("git clone r stage && cp -r stage notes/", "py -3.12 x.py && cp stage/* notes/",
+                     f"py -3.12 x.py && cp -r {place} notes/", hook=hook)
+        with open(os.path.join(self.root, "stage", ".python-version"), "w", encoding="utf-8") as handle:
+            handle.write("3.9\n")
+        self.assertIn("picks the Python", self.assertRefused(f"py -3.12 x.py && cp -r stage {place}/", hook=hook))
+
     def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
         for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
