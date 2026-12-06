@@ -26,7 +26,7 @@ GUARD_SCENARIOS = {
     ("Bash", "guard-git-argv.py"): [
         ({"command": "git filter-branch --tree-filter 'touch x' HEAD"},
          "runs the shell commands its --*-filter options carry"),
-        ({"command": "git push --force origin HEAD"}, "is not one of the options this guard recognises"),
+        ({"command": "git push --force origin HEAD:main"}, "a force push to `main`"),
     ],
     ("PowerShell", "guard-git-argv.py"): [
         ({"command": "git filter-branch --tree-filter 'touch x' HEAD"},
