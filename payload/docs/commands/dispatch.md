@@ -810,8 +810,9 @@ with a fresh record, sent back as any other.
 The command grants no agent type and denies every profile under
 `.claude/agents/`, because it spawns sessions, not agents (spec §11);
 `test_command_grants.py` reads the profiles on every run, so one added
-tomorrow fails until it is denied here too. The built-in types it denied went
-on 2026-12-06 with every command's but the sweeps'
+tomorrow fails until it is denied here too. Its denies of the built-in
+`general-purpose`, `Explore`, `Plan`, `claude` and `fork` went on 2026-12-06,
+with every command's but the sweeps'
 (`docs/harness-boundaries.md`, *Agent-type and push entries*). Leaving one out
 would refuse nothing: a grant only auto-approves, a tool the frontmatter
 does not list stays callable under the permission settings, and only a deny
