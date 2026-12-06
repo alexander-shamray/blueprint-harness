@@ -237,8 +237,8 @@ unspan() {
   unspanned=$1
   [ "$spanned" -eq 0 ] || return 0
   case "$s" in *'\`'*) spanned=1; return 0 ;; esac
-  # A table row's cells split at a `|` before any span is read.
-  case "$s" in *'|'*) case "$s" in *"$bt"*) spanned=1 ;; esac; return 0 ;; esac
+  # A table row's cells split at a `|` before any span is read, and a link or span on the line may cross into the next.
+  case "$s" in *'|'*) spanned=1; return 0 ;; esac
   while [ "$at" -lt "${#s}" ]; do
     c=${s:at:1}
     case "$c${s:at+1:3}" in
