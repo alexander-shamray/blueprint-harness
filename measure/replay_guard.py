@@ -28,6 +28,7 @@ _UNJUDGED_STDERR = ("Traceback (most recent call last)", "not judging")
 _CLIMB = re.compile(r"(?<![\w.])\.\.(?![\w.])")
 _PROJECT_DIR = "CLAUDE_PROJECT_DIR"
 _SESSION_VARIABLES = frozenset({_PROJECT_DIR, "HARNESS_DISPATCHED"})
+_TEMP_VARIABLES = ("TMPDIR", "TEMP", "TMP")
 _WORKTREE = re.compile(r"(?i)^(.+?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/](.*))?$")
 
 
@@ -109,9 +110,12 @@ def read_verdict(returncode, stdout, stderr):
     return ("crashed" if _CRASHED_DENY in reason else "refused"), reason
 
 
-def run_guard(guard, command, cwd, session):
+def run_guard(guard, command, cwd, session, temp_root=None):
     # The caller's CLAUDE_PROJECT_DIR and HARNESS_DISPATCHED are this run's, not the recorded session's.
     env = {k: v for k, v in os.environ.items() if k not in _SESSION_VARIABLES}
+    if temp_root is not None:
+        # The guard places a scratch path against the temp root, which is the recorded session's and not the caller's.
+        env.update(dict.fromkeys(_TEMP_VARIABLES, temp_root))
     try:
         done = subprocess.run(
             [sys.executable, str(guard)],
@@ -141,7 +145,7 @@ def image(cwd):
     return place if os.path.isdir(place) else None
 
 
-def judge(guard, command, cwd, session):
+def judge(guard, command, cwd, session, temp_root=None):
     """`read_verdict`'s pair, `"gone"` for a refusal only a removed worktree earns, `"unjudged"` for CLAUDE_PROJECT_DIR.
 
     One whose command holds no `..` to climb out of the worktree is judged again from the same place in the main
@@ -149,28 +153,28 @@ def judge(guard, command, cwd, session):
     """
     if _PROJECT_DIR in command:
         return "unjudged", f"names {_PROJECT_DIR}, which the replay cannot set to the recorded session's root"
-    kind, detail = run_guard(guard, command, cwd, session)
+    kind, detail = run_guard(guard, command, cwd, session, temp_root)
     gone = kind == "refused" and cwd and not os.path.isdir(cwd) and not _CLIMB.search(command)
     place = image(cwd) if gone else None
     if place is None:
         return kind, detail
-    again = run_guard(guard, command, place, session)
+    again = run_guard(guard, command, place, session, temp_root)
     return ("gone", detail) if again[0] == "admitted" else again
 
 
-def judge_all(guards, command, cwd, session):
+def judge_all(guards, command, cwd, session, temp_root=None):
     """`judge`'s pair from the first of `guards` that does not admit the command, else admitted.
 
     With more than one guard, the detail opens with the deciding hook's file name, so a row says whose verdict it is.
     """
     for guard in guards:
-        kind, detail = judge(guard, command, cwd, session)
+        kind, detail = judge(guard, command, cwd, session, temp_root)
         if kind != "admitted":
             return kind, f"{guard.name}: {detail}" if len(guards) > 1 else detail
     return "admitted", None
 
 
-def replay(guards, uses, workers):
+def replay(guards, uses, workers, temp_root=None):
     """`(commands, rows)`: every use counted, one row per distinct (command, cwd)."""
     total = 0
     distinct = {}
@@ -181,7 +185,7 @@ def replay(guards, uses, workers):
     rows = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         verdicts = pool.map(
-            lambda item: judge_all(guards, item[0][0], item[0][1], item[1]["session"]),
+            lambda item: judge_all(guards, item[0][0], item[0][1], item[1]["session"], temp_root),
             distinct.items(),
         )
         for index, (item, verdict) in enumerate(zip(distinct.items(), verdicts), 1):
@@ -199,6 +203,8 @@ def main(argv=None):
     parser.add_argument("--guard", required=True, type=pathlib.Path, action="append",
                         help="a hook to run; repeated, each runs in order and the first refusal decides")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.home() / ".claude" / "projects")
+    parser.add_argument("--temp-root", help="the recorded session's temp root, set as TMPDIR, TEMP and TMP for each "
+                        "guard; without it the caller's own is inherited")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)
     require_project(parser, args.project, args.root)
@@ -211,7 +217,7 @@ def main(argv=None):
             return 2
     since = datetime.datetime.combine(args.since, datetime.time.min, datetime.UTC)
     uses = (use for path in transcripts(args.project, since, args.root) for use in bash_uses(path, since))
-    commands, rows = replay(guards, uses, args.workers)
+    commands, rows = replay(guards, uses, args.workers, args.temp_root)
     refused = crashed = gone = unjudged = 0
     for row in rows:
         kind, detail = row.pop("verdict")
