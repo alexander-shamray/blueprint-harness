@@ -914,12 +914,39 @@ def read_resume(root, worktree, record):
     return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not paths)
 
 
-def resumes(root, candidates):
-    """Each Remaining group an owner's applied script resumes, by id, and a `resume held` line for every other
-    recorded hand-back, saying why it holds."""
-    found, holds = {}, []
+def _gone(path):
+    # Only a path the file system says is not there: one it could not look at may still hold the owner's edits.
     try:
-        store = _handbacks(root)
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def _without_gone(root, store, drop):
+    """`store` less each record whose worktree is gone, which nothing could resume or spend, and a line for each; the
+    file loses them too where `drop` says so."""
+    gone = sorted(worktree for worktree in store if _gone(Path(root) / worktree))
+    kept = {worktree: record for worktree, record in store.items() if worktree not in gone}
+    if not gone or not drop:
+        return kept, [f"resume held {worktree}: its worktree is gone; board --run drops its record"
+                      for worktree in gone]
+    try:
+        _save_handbacks(root, kept)
+    except (OSError, Refusal) as why:
+        return kept, [f"resume held {worktree}: its worktree is gone and its record was not dropped: "
+                      f"{one_line(why, 200)}" for worktree in gone]
+    return kept, [f"resume dropped {worktree}: its worktree is gone, so its record is too" for worktree in gone]
+
+
+def resumes(root, candidates, drop=False):
+    """Each Remaining group an owner's applied script resumes, by id, and a `resume held` line for every other
+    recorded hand-back, saying why it holds, or `resume dropped` for one whose worktree is gone, under `drop`."""
+    found = {}
+    try:
+        store, holds = _without_gone(root, _handbacks(root), drop)
     except Refusal as why:
         return found, [f"resume held: {why}"]
     for worktree, record in sorted(store.items()):

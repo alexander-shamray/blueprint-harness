@@ -1883,7 +1883,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
     red_from = red_source or (lambda: main_red(root))
     issues_from_ = issues_source or (lambda: all_issues(root))
     merged_from = merged_source or (lambda branch: pr_merged(root, branch))
-    resumes_from = resumes_source or (lambda candidates: dispatch_run.resumes(root, candidates))
+    # A board with no --run is a dry run, which writes nothing, so only a night's drops a record.
+    resumes_from = resumes_source or (lambda candidates: dispatch_run.resumes(root, candidates, args.run is not None))
     try:
         if args.command == "tasks" and args.action == "place":
             _run_less_place(args)
