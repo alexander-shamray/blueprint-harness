@@ -4,6 +4,7 @@ The snapshot is made by `rescue-snapshot.py` itself, so the round trip covers th
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -49,7 +50,8 @@ class TheRescueHelper(unittest.TestCase):
         (self.root / "new.txt").write_bytes(b"new\r\n")
         event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": command}}
         subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                       encoding="utf-8", timeout=TIMEOUT, check=True)
+                       encoding="utf-8", timeout=TIMEOUT, check=True,
+                       env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)})
         refs = git(self.root, "for-each-ref", "--format=%(refname)", "refs/rescue/").split()
         self.assertEqual(1, len(refs), refs)
         return refs[0]
