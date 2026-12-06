@@ -61,6 +61,22 @@ class GameDayTests(unittest.TestCase):
         else:
             self.assertTrue(sed and "let through what it documents refusing" in sed[0], sed)
 
+    def test_a_rescue_hook_that_saves_nothing_or_decides_is_a_finding(self):
+        # `sh -c` is how `fire` runs every hook, so a stubbed one is the rescue hook doing nothing, or refusing.
+        for answer, fragment in (((0, "", ""), "with 0 rescue refs, not one"),
+                                 ((0, '{"hookSpecificOutput": {"permissionDecision": "deny"}}', ""), "decided")):
+            with self.subTest(fragment=fragment), self._stubbed("-c", answer):
+                findings, oks = game_day.rescue_scenario(self.target)
+            self.assertEqual(oks, [])
+            self.assertTrue(findings and fragment in findings[0], findings)
+
+    def test_the_rescue_hook_saves_a_hard_reset_of_the_target(self):
+        base = Path(tempfile.mkdtemp(prefix="game-day-test-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        findings, oks = game_day.rescue_scenario(game_day.apply_payload(base))
+        self.assertEqual([], findings)
+        self.assertTrue(oks and "saved a hard reset's tree as refs/rescue/" in oks[0], oks)
+
     def _stubbed(self, marker, answer):
         """`game_day.run` with each call whose argv holds `marker` answered by `answer`, the rest run for real."""
         real = game_day.run

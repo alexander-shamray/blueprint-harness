@@ -104,6 +104,11 @@
           },
           {
             "type": "command",
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" rescue-snapshot.py",
+            "statusMessage": "saving what git would discard"
+          },
+          {
+            "type": "command",
             "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-index-argv.py",
             "statusMessage": "checking index argv"
           },

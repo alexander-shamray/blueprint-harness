@@ -57,6 +57,9 @@ GUARD_SCENARIOS = {
     ],
 }
 
+# Hooks the launcher runs that refuse no command: each is held by a scenario of its own below.
+NEVER_REFUSES = frozenset({"rescue-snapshot.py"})
+
 # A guard whose refusal is one platform's, as `os.name` names it: elsewhere it documents admitting the call, and a
 # refusal there is the finding. Only Git Bash's sed drops the CR (*The sed line-ending guard*).
 REFUSED_ON = {("Bash", "guard-sed-crlf.py"): "nt"}
@@ -108,7 +111,7 @@ def guard_hooks(target):
 def launcher_guards(target):
     """The guards the launcher's closed set admits."""
     text = (target / ".claude" / "hooks" / "run-guard.sh").read_text(encoding="utf-8")
-    return set(re.findall(r"guard-[\w-]+\.py", text))
+    return set(re.findall(r"(?:guard-[\w-]+|rescue-snapshot)\.py", text))
 
 
 def fire(target, tool, command, tool_input):
@@ -137,9 +140,9 @@ def refusal(done):
 
 def guard_scenarios(target):
     findings, oks = [], []
-    wired = guard_hooks(target)
+    wired = {(tool, guard, command) for tool, guard, command in guard_hooks(target) if guard not in NEVER_REFUSES}
     covered = {(tool, guard) for tool, guard, _ in wired}
-    for guard in sorted(launcher_guards(target) - {guard for _, guard in covered}):
+    for guard in sorted(launcher_guards(target) - {guard for _, guard, _ in guard_hooks(target)}):
         findings.append(f"{guard} is in the launcher's closed set but no PreToolUse hook runs it")
     for key in sorted(covered - set(GUARD_SCENARIOS)):
         findings.append(f"{key[1]} is wired for {key[0]} with no game-day scenario")
@@ -166,6 +169,25 @@ def guard_scenarios(target):
             else:
                 oks.append(f"{name} refused")
     return findings, oks
+
+
+def rescue_scenario(target):
+    """The rescue hook, fired on a hard reset of the target's dirty tree, saves it and decides nothing."""
+    wired = [command for tool, guard, command in guard_hooks(target) if (tool, guard) == ("Bash", "rescue-snapshot.py")]
+    if not wired:
+        return ["rescue-snapshot.py is not wired for Bash"], []
+    (target / "rescue-game-day.txt").write_text("work at stake\n", encoding="utf-8")
+    done = fire(target, "Bash", wired[0], {"command": "git reset --hard"})
+    saved = run(["git", "for-each-ref", "--format=%(refname)", "refs/rescue/"], target).stdout.split()
+    if done.returncode != 0 or refusal(done) is not None:
+        return [f"rescue-snapshot.py decided on a hard reset rather than saving it: {done.stdout.strip()[:300]} "
+                f"{done.stderr.strip()[:300]}"], []
+    if len(saved) != 1:
+        return [f"rescue-snapshot.py let a hard reset through with {len(saved)} rescue refs, not one"], []
+    tree = run(["git", "ls-tree", "-r", "--name-only", saved[0]], target).stdout.split()
+    if "rescue-game-day.txt" not in tree:
+        return [f"rescue-snapshot.py saved {saved[0]} without the untracked file at stake"], []
+    return [], [f"rescue-snapshot.py saved a hard reset's tree as {saved[0]}"]
 
 
 def drift_scenario(target):
@@ -211,7 +233,7 @@ def main():
     try:
         target = apply_payload(base)
         findings, oks = [], []
-        for scenario in (guard_scenarios, drift_scenario, task_list_scenario):
+        for scenario in (guard_scenarios, rescue_scenario, drift_scenario, task_list_scenario):
             found, passed = scenario(target)
             findings += found
             oks += passed
