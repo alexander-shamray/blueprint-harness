@@ -3476,8 +3476,8 @@ def _line_values(command):
 
 def may_assign_unseen(literals):
     """Whether the run spelling `literals`, `""` for a word not read, may assign a name it does not spell: led by one
-    of `NAME_ASSIGNERS`, by a word not read or by one an expansion or glob computes, behind any assignment, reserved
-    word and `SHELL_WRAPPERS` word."""
+    of `NAME_ASSIGNERS`, by a word not read or by one an expansion, glob or brace computes, behind any assignment,
+    reserved word and `SHELL_WRAPPERS` word."""
     words = list(literals)
     while words and (ASSIGNMENT.match(words[0]) or words[0] in COMMAND_PREFIX_WORDS or words[0] in SHELL_WRAPPERS):
         wrapper = words.pop(0) in SHELL_WRAPPERS
@@ -3486,7 +3486,7 @@ def may_assign_unseen(literals):
     if not words:
         return False
     lead = program_name(words[0]) if words[0] else ""
-    return not lead or lead in NAME_ASSIGNERS or any(mark in words[0] for mark in "$*?[")
+    return not lead or lead in NAME_ASSIGNERS or any(mark in words[0] for mark in "$*?[{")
 
 
 def expanded_target(literal, command, word=None):
