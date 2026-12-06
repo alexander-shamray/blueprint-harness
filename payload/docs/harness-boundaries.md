@@ -515,8 +515,9 @@ the branch's own. Two residuals stand. The helper writes
 and what it writes is one key read from the main checkout's, or, under an
 approve-all, from `.mcp.json`, which the session may edit as well: a server
 it defines there runs at the next session start, before any hook, which
-*What bounds a session now* accepts as a residual of the lift. And the approval names servers
-rather than definitions, so a `.mcp.json` that reaches a worktree through
+*What bounds a session now* accepts as a residual of the lift. And the
+approval names servers rather than definitions, so a `.mcp.json` that
+reaches a worktree through
 git is found before the main checkout's and approved under the same name
 without a prompt: whatever `command`, `args` or `env` the branch gave a server
 the approval names runs at session start, before any hook. Where the target
