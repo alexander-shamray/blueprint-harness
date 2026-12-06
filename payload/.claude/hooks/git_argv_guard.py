@@ -3486,7 +3486,8 @@ def may_assign_unseen(literals):
     if not words:
         return False
     lead = program_name(words[0]) if words[0] else ""
-    return not lead or lead in NAME_ASSIGNERS or any(mark in words[0] for mark in "$*?[{")
+    # `[` alone is the test builtin, which no glob computes.
+    return not lead or lead in NAME_ASSIGNERS or words[0] != "[" and any(mark in words[0] for mark in "$*?[{")
 
 
 def expanded_target(literal, command, word=None):
