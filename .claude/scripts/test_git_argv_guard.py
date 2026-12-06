@@ -4296,6 +4296,77 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             handle.write("3.9\n")
         self.assertIn("picks the Python", self.assertRefused(f"py -3.12 x.py && cp -r stage {place}/", hook=hook))
 
+    def test_a_variable_the_line_assigns_a_literal_is_judged_as_that_value(self):
+        # The 2026-11-22..12-06 replay's scratch copies spelled their destination `$S/`, a variable the line sets itself, so the
+        # guard read no destination and refused the staged copy it admits with the same path spelled out.
+        place = Path(temp_root(self), "s").as_posix()
+        os.makedirs(os.path.join(self.root, "stage", "sub"))
+        with open(os.path.join(self.root, "stage", "a.md"), "w", encoding="utf-8"):
+            pass
+        hook = self.hook_denying()
+        self.admitted(f"S={place}; rm -rf $S && mkdir -p $S && cp -r . $S/ && cd $S && py -3.12 t.py",
+                      f'S="{place}" && git clone r stage && cp -r stage "$S/"',
+                      f"S={place}\nM={place}/m; py -3.12 x.py && cp stage/* ${{S}}/ && mv stage/sub $M",
+                      f"S={place}; [ -d $S ] || mkdir -p $S; py -3.12 x.py && cp -r . $S/",
+                      # A source named so is read as the regular file it names, as one spelled out is.
+                      'OLD=stage/a.md && py -3.12 x.py && mv "$OLD" notes/b.md', hook=hook)
+        # Any other assignment stays unreadable, so its staged copy is refused as before: a substitution's value, one
+        # behind `&&`, before a use, in a subshell, a branch, a pipeline or a command's prefix, a second one or a
+        # `read`, a name bash keeps itself, a line that sources a file, a value that expands, and a quoted `$`.
+        for command in (f"S=$(mktemp --directory); py -3.12 x.py && cp -r . $S/",
+                        f'S="$(py -c "import tempfile; print(tempfile.gettempdir())")/s"; py -3.12 x.py && cp -r . $S/',
+                        f"cd stage && S={place}; py -3.12 x.py && cp -r . $S/",
+                        f"py -3.12 x.py && cp -r . $S/; S={place}", f"(S={place}); py -3.12 x.py && cp -r . $S/",
+                        f"if true; then S={place}; fi; py -3.12 x.py && cp -r . $S/",
+                        f"if false; then\nS={place}\nfi; py -3.12 x.py && cp -r . $S/",
+                        f"(true; S={place}); py -3.12 x.py && cp -r . $S/",
+                        "S=`mktemp --directory`; py -3.12 x.py && cp -r . $S/",
+                        f"S={place} | cat; py -3.12 x.py && cp -r . $S/", f"S={place} py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; S={place}/2; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; read S; py -3.12 x.py && cp -r . $S/",
+                        f"PWD={place}; py -3.12 x.py && cp -r . $PWD/", f"S={place}; . ./x.sh && cp -r . $S/",
+                        # A name computed by an expansion, a wrapped `source` or `eval`, and `IFS` splitting the value.
+                        f'S={place}; declare "$n=x"; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; printf -v "$n" x; py -3.12 x.py && cp -r . $S/',
+                        f"S={place}; (( $n = 1 )); py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; $(echo eval) x; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; builtin source x.sh; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; command -p eval x; py -3.12 x.py && cp -r . $S/",
+                        f"IFS=/; S={place}; py -3.12 x.py && cp -r . $S/",
+                        # Arithmetic, which assigns a name an expansion computes, a trap and a wrapping `time`.
+                        f'S={place}; [[ 1 -eq "$n=1" ]]; py -3.12 x.py && cp -r . $S/',
+                        f"S={place}; echo $[ $n = 1 ]; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; echo ${{x:$n=1}}; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; a[$n=1]=x; py -3.12 x.py && cp -r . $S/",
+                        f'S={place}; trap "$t" DEBUG; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; time -p declare "$n=x"; py -3.12 x.py && cp -r . $S/',
+                        f'S={place}; time {{ declare "$n=x"; }}; py -3.12 x.py && cp -r . $S/',
+                        # A command word a variable computes, a function body, and a redirection bash opens first.
+                        f"c=source; S={place}; $c ./x.sh; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; {{eval,true}}; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; f() {{ . ./x.sh; }}; f; py -3.12 x.py && cp -r . $S/",
+                        f'S={place}; function f {{ declare -g "$n=x"; }}; f; py -3.12 x.py && cp -r . $S/',
+                        f"S={place} >$S/f; py -3.12 x.py && cp -r . $S/",
+                        # A continuation that splits `IFS` or `((`, which bash joins before it reads either.
+                        f"IF\\\nS=/; M={place}; py -3.12 x.py && cp -r . $M/",
+                        f"M={place}; (\\\n( $n = 1 )); py -3.12 x.py && cp -r . $M/",
+                        "S=$TMP/s; py -3.12 x.py && cp -r . $S/", f"S='{place}/*'; py -3.12 x.py && cp -r . $S/",
+                        f"S={place}; py -3.12 x.py && cp -r . '$S'/",
+                        'OLD=stage/sub && py -3.12 x.py && mv "$OLD" notes/b'):
+            with self.subTest(command=command):
+                refusal = self.assertRefused(command, hook=hook)
+                self.assertIn("fill it first", refusal)
+                self.assertIn("`mktemp --directory` or `gettempdir()`", refusal)
+        # The hook's own lines arrive joined; `rescue-snapshot.py` hands a raw one, where a continuation splits `IFS`.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        self.assertEqual(guard.line_values(f"M={place}; cp -r . $M/"), {"M": place})
+        self.assertEqual(guard.line_values(f"IF\\\nS=/; M={place}; cp -r . $M/"), {})
+        # A value naming a denied path is judged as that path, where it was admitted unread.
+        self.refused("F=.claude/settings.json; ls > $F", 'D=.claude && cp a "$D/settings.json"',
+                     "F=.claude/settings.json\ntee $F")
+
     def test_a_directory_copied_whole_lands_the_version_file_it_holds(self):
         # A copy, move or link of a directory lands every name below it, so the tree is read for these names.
         for relative in (("held", ".python-version"), ("deep", "sub", "lib", ".tool-versions"),
@@ -4940,9 +5011,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted('ls > "$TMPDIR/out"', "ls > ${TMPDIR}/out", "ls > '~/.claude/settings.json'",
                       env=env)
         # `> "$var…"` was typed 523 times, and a value set here is not this
-        # process's, so neither is judged.
+        # process's, so neither is judged; one the line sets a literal is
+        # judged as that literal, and `/x` is no checkout's.
         self.admitted('ls > "$out"', "ls > $1", 'ls > "$dir/.claude/settings.json"',
-                      "ls > $(make-scratch)/out", "F=.claude/settings.json; ls > $F",
+                      "ls > $(make-scratch)/out", "F=$(make-scratch); ls > $F/.claude/settings.json",
                       "HOME=/x; ls > $HOME/.claude/settings.json",
                       "ls > ~other/.claude/settings.json",
                       'cp "$a" "$b"', 'mv "$a" "$b"', 'rm -f "$out"', 'tee "$log"',

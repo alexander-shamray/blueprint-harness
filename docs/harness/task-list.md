@@ -50,7 +50,9 @@ An *In progress* row is the working session's, or a `/dispatch` run's: no
 label and no close moves it, since another session's row is never the
 helper's to drop, and it ends only through `tasks done`, or `tasks back` for
 work that ends with its issue open, which `/ship` step 6 runs.
-`tasks reconcile` names a stale one with the call that ends it.
+`tasks reconcile` names a stale one with the call that ends it, a run's
+with that run's own call, such as `tasks done --run`, read from its
+`state.json`.
 
 ## Placing a row in Remaining
 
@@ -134,7 +136,11 @@ another session changed it in between.
   each change, and each row it leaves for a person: one naming no issue
   here; an *In progress* row whose issue closed or whose owed work merged,
   with the `done` that ends it; and an open issue whose pull request merged
-  without closing it.
+  without closing it. Of the rows a `/dispatch` or `/deps` run moved it
+  names only one whose issue closed and whose executor is not running:
+  `done --run` for a merge the run verified, `verify` before it for one
+  only claimed, `back --run` for a group handed back, and otherwise the
+  run, whose `resume` names what it needs (`row_end` in `dispatch_run.py`).
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
   issue's row is still in its section: a rewrite re-cuts waves, groups and

@@ -184,8 +184,11 @@ supports the claim; the owner's decision at the end, made with the shell
 the peers were denied, is the only check of that
 ([`docs/commands/team.md`](commands/team.md)).
 
-**No command denies the user's memory, output styles or `CLAUDE.md` any
-more.** `/ship`, `/pr`, `/style-pass`, `/dispatch` and `/team` held
+**No harness command denies the user's memory, output styles or `CLAUDE.md`
+any more.** A target's own commands may keep the denies, as
+blueprint-backend's local writing commands do, under that target's suite;
+this paragraph is about the commands the harness ships. `/ship`, `/pr`,
+`/style-pass`, `/dispatch` and `/team` held
 `Edit(~/.claude/projects/**)`, `Edit(~/.claude/output-styles/**)` and
 `Edit(~/.claude/CLAUDE.md)` in `disallowed-tools`, against a branch diff
 planting a standing instruction for later sessions; they went with the rest on
@@ -1360,6 +1363,17 @@ for good is uncommitted work and unpushed commits in a local checkout.
 guard launcher runs beside `guard-git-argv.py`, makes that recoverable, and
 the base no longer denies what it saves.
 
+**Nor does a target's config.** The seventeen `Bash` denies the base dropped
+that day, these fifteen and the `*--no-l*` and `*--output*` ones *Prefix
+grants and wildcard denies* names, are `RETIRED_DENIES` in
+`.harness/render.py`, and a config that still lists
+one renders without it: blueprint-frontend's kept the raw merge and
+worktree-remove denies, its suite on `main` asked for them, the synced one
+for their absence, and the drift gate refuses a config edit the settings do
+not follow, so neither side could land first (#861). `render_settings` adds
+and never removes, but for this; the target drops the dead rows from its own
+config when it chooses, and `test_render.py` holds the list off the base.
+
 - **What it reads.** `git reset --hard`; `git clean` but a dry run;
   `git checkout -- <path>` and `git checkout .`; `git restore` of the
   working tree; `git stash drop` and `git stash clear`;
@@ -1585,7 +1599,18 @@ a copy or a move puts into a directory is judged by the name it lands under, so
 glob or brace source has no known name, and `-T` lands on the directory itself,
 so each is judged as the whole directory.
 `~` and the variables this process shares with the session are expanded and
-judged, and a literal `cd` is followed, through a subshell's end as well. A
+judged, and so is a variable the line assigns a literal path itself: once, in
+a run of assignments alone ahead of any subshell or compound command,
+starting a list, in no pipeline or background job and before any use, its own
+redirections included, with the name spelled nowhere else, in a word holding
+no single quote or backslash, so `S=/tmp/x; cp -r . $S/` is judged as
+`/tmp/x/` (#849). A line that may assign a name it never spells expands none:
+one that sources, evaluates, sets a trap, defines a function, holds
+arithmetic (`((`, `$[`, `[[`, a subscript holding an expansion or any `${`
+but a plain `${NAME}`), runs a command word it cannot read or one an
+expansion, glob or brace computes, or a builtin taking a name as a word,
+`declare`, `read` or `printf` among them, and one that names `IFS`.
+A literal `cd` is followed, through a subshell's end as well. A
 `cd` bash may not make, one that can fail before a `;`, one `||`, a branch or a
 loop can skip, one in a pipeline stage or backgrounded, `pushd -n`, or one under
 `!`, leaves the directory before it possible too, and a relative write is judged
@@ -2353,7 +2378,9 @@ ends of a move are judged as the CI gate judges them. It prints one `class`
 line whose value is letters it validated, then one line per changed path,
 where the path is the diff's own and the word is the script's:
 `outside-class` when the class's tree set does not admit it, whatever the
-touch set says, since no row may declare what its class does not admit;
+touch set says, since no row may declare what its class does not admit, and
+for a path the target's policy keeps for the owner or its ignore rules
+match, which no row can admit either (the policy is below);
 otherwise `outside` when the touch set does not, and `inside` when both
 do. The tree set is read from this checkout's
 `.github/locality-gate/classes.yml`, where the CI gate reads the map out of
@@ -2377,6 +2404,25 @@ endpoint stops short of a very large pull request, and a short list would print
 verdicts for part of the diff. A pull request with no changed file exits 3
 too, as the CI gate refuses an empty subject: a lone `class` line would read as
 a diff with nothing outside its set.
+
+**What a target's gate holds beyond its map is read from
+`.github/locality-gate/policy.yml`**, beside `classes.yml`, the owner's
+decision on blueprint-admin#833 (#852). `admit_ade: false` refuses the class
+`A+D+E`, which blueprint-admin's gate admits nowhere; `owner_only:` lists,
+one a line as `'<path>': '<reason>'`, the paths no class admits, compared
+case-folded as the gate compares them, so `.MCP.json` is `.mcp.json`. A
+target with no policy keeps `A+D+E` and has no owner's path, as
+blueprint-backend does. A path the diff leaves in the tree that its ignore
+rules match read case-folded is refused by both targets' gates too, and the
+helper asks git the same question, once: `check-ignore --no-index` with
+`core.ignorecase=true` and no user excludes file, over every path but a
+removal's, a rename's source and an owner's. An owner's path or an ignored
+one prints `outside-class`, since no row can admit it; a policy outside that
+grammar exits 3, and a `git` that cannot answer exits 1 and prints nothing.
+`gates.yml` takes `policy.yml` from the base with the gate and map, so a
+pull request is judged by the policy it would change; a base without one
+passes, unless its gate names the file, so each target adds it in a pull
+request of its own after the sync that carries this.
 
 **Its grammar refuses rather than guesses.** A body carrying neither row
 prints nothing, and the caller skips its touch-set check and says so; one
@@ -2528,7 +2574,10 @@ close it with "no `git push` is granted either, so the branch cannot move" —
 which reads an *absence* as a control, the exact rule the sentence beside it had
 just retired. `.claude/settings.json` **allows** `Bash(git push origin:*)` and
 `Bash(git push -u origin:*)` globally, so a push of the current branch does not
-prompt at all; only force-pushes and pushes to `main` are denied. Naming `git
+prompt at all; a push to `main`, forced or not, is refused, while the base
+settings no longer deny `--force`, `--force-with-lease` or `-f` and the git argv
+guard admits a forced or deleting push of any other branch once the rescue hook
+has saved its tip (*The rescue hook* holds what it still refuses). Naming `git
 push` in each sweep's `disallowed-tools` was the obvious fix and stayed
 **unverified** for a while: that key's `Bash(...)` form had never been measured
 here — the `Agent(...)` form is what was — and a nested `claude -p` probe could
@@ -2881,10 +2930,14 @@ lone one is. A guard starts there only once the session stands in that place,
 so a version file the line stages there is an accepted residual, and one
 already on disk there is still refused; the 2026-11-22..12-06 replay's copies
 of `.claude` or `.` into a scratchpad beside an `rm -rf` were refused for
-nothing else. A source named whole that
-is a regular file when the hook runs is moved or copied as before too, so `git
-mv a.cs b.cs && git mv c.cs d.cs` is admitted: it becomes a tree only once a
-run on the line removes it and fills a directory in its place (#843).
+nothing else. A place spelled through a variable the line assigns a literal
+path is read as that path, so `S=<scratch>; cp -r . $S/` lands there as the
+spelled-out copy does; a value from `mktemp -d` or `gettempdir()` cannot be
+read, and the refusal says to spell the directory out (#849). A source named
+whole, or through such a variable, that is a regular file when the hook runs
+is moved or copied as before too, so `git mv a.cs b.cs && git mv c.cs d.cs`
+is admitted: it becomes a tree only once a run on the line removes it and
+fills a directory in its place (#843).
 Windows' registry is read as well, with `winreg`, which starts no process
 (#748): the Documents and Startup
 folders that `User Shell Folders` and `Shell Folders` name, wherever a
@@ -3394,10 +3447,11 @@ hands a change back unmerged in two cases, a resource only the owner has
 and a decision the issue leaves to the owner, beside any refusal; an edit
 under `.claude/` is no longer one since the Edit-deny lift.
 `/dispatch --berserk` lifts the second for one run and releases rows that wait
-on the owner or reach `.claude/`; it lifts no deny, guard or stop.
-It also changes the executor: it never tears down its workspace, step 6 runs
-only lines 1 and 8, step 0's finished teardown is skipped, and it never
-writes the task list, not even for an issue it files or closes, which goes
+on the owner; it lifts no deny, guard or stop, and a row that reaches
+`.claude/` needs no flag (`docs/commands/dispatch.md`, *Ready and free*).
+`--dispatched` also changes the executor: it never tears down its workspace,
+step 6 runs only lines 1 and 8, step 0's finished teardown is skipped, and it
+never writes the task list, not even for an issue it files or closes, which goes
 only in its result's `filed`: `dispatch_run.py` sets `HARNESS_DISPATCHED` in
 its environment, under which every `tasks` write refuses, `--run` too, and the
 filing helper places no row. The dispatcher grants no agent type and

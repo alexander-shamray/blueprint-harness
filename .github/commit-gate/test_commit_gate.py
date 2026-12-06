@@ -694,7 +694,8 @@ def judged_paths(steps: list[str]) -> set[str]:
 def judge_inputs(steps: list[str]) -> set[str]:
     """The paths under the runner's temp directory that a judge among these steps is handed as an argument, such as
     the locality gate's map or the payload the drift gate compares the checkout with: what a judge reads besides its
-    own file, so the only paths but those a base-commit read or the payload's checkout may write."""
+    own file, so, with a YAML file beside one (`beside_an_input`), the only paths a base read or the checkout may
+    write."""
     paths = set()
     for script in (uncommented(script) for step in steps if (script := run_script(step))):
         marked = JUDGE.sub(lambda found: JUDGED if a_judge(found, script) else found.group(0), script)
@@ -742,15 +743,25 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
 def safe_target(op: str, target: str, command: list[str] | None, script: str, env: dict[str, str | None],
                 written: frozenset[str], defined: frozenset[str] = frozenset()) -> bool:
     """Whether a redirection writes nothing a later step reads: it reads, duplicates a descriptor, or writes the null
-    device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed, from `git
-    show` of a path at the base commit, `git` being no function the script defines. Any other target, `~/.gitconfig`
-    or a `.git` file under the runner's temp directory, would hand a later safe word or judge what the head wrote."""
+    device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed or a YAML file
+    beside one it is handed (`beside_an_input`), from `git show` of a path at the base commit, `git` being no function
+    the script defines. Any other target, `~/.gitconfig` or a `.git` file under the runner's temp directory, would
+    hand a later safe word or judge what the head wrote."""
     if ">" not in op or "&" in op and re.fullmatch(r"\d+|-", target) or target == "/dev/null":
         return True
     if target == LEADS + "$GITHUB_OUTPUT":
         return "GITHUB_OUTPUT" not in env and not re.search(r"(?<![\w$])GITHUB_OUTPUT\b", script)
     paths = runner_temp_paths(target, script, env)
-    return bool(paths) and set(paths) <= written and "git" not in defined and a_base_show(command, script, env)
+    return (bool(paths) and all(path in written or beside_an_input(path, written) for path in paths)
+            and "git" not in defined and a_base_show(command, script, env))
+
+
+def beside_an_input(path: str, written: frozenset[str]) -> bool:
+    """Whether a path is a YAML file in the directory of a file a judge is handed, as a gate reads a policy beside its
+    map: a data file no interpreter loads, where a `.py` there would shadow a module the judge beside it imports."""
+    folder, _, name = path.rpartition("/")
+    return (re.fullmatch(r"[\w-]+\.ya?ml", name) is not None
+            and any(not other.endswith(".py") and other.rpartition("/")[0] == folder for other in written))
 
 
 def a_base_show(command: list[str] | None, script: str, env: dict[str, str | None]) -> bool:
@@ -1354,6 +1365,22 @@ class TheReader(unittest.TestCase):
                          '          git -C "$dest" checkout -q FETCH_HEAD -- payload'):
             with self.subTest(spelling=spelling, judge="bare"):
                 self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS)))
+
+    def test_a_base_yaml_beside_a_map_a_judge_is_handed_is_not_named(self) -> None:
+        # The locality gate reads its policy beside its map; a base read of YAML there loads nothing. A module there
+        # would shadow one the judge beside it imports, and with no map handed the directory is only the judge's.
+        judges = '        run: python "$RUNNER_TEMP/gate/gate.py" --map "$RUNNER_TEMP/gate/map.yml"'
+        base = "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n        run: |\n"
+        policy = base + '          git show "$BASE_SHA:x/policy.yml" > "$RUNNER_TEMP/gate/policy.yml"'
+        self.assertEqual([], head_code_before_the_verdicts(workflow(policy, judges, REPORTS)))
+        for spelling, handed in ((base + '          git show "$BASE_SHA:x/json.py" > "$RUNNER_TEMP/gate/json.py"',
+                                  judges),
+                                 (base + '          git show "$BASE_SHA:x/.git.yml" > "$RUNNER_TEMP/gate/.git.yml"',
+                                  judges),
+                                 (base + '          git show "$BASE_SHA:x/p.yml" > "$RUNNER_TEMP/other/p.yml"', judges),
+                                 (policy, JUDGES)):
+            with self.subTest(spelling=spelling, handed=handed is judges):
+                self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(spelling, handed, REPORTS)))
 
     def test_a_path_run_by_a_nameless_step_is_named(self) -> None:
         text = ("jobs:\n  gates:\n    steps:\n"

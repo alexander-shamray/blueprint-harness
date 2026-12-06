@@ -883,14 +883,15 @@ report, since the person reading it needs the words, not a paraphrase.
 **A fix in a tree a deny covers cannot be made here, and it is filed at
 once.** Outside `--dispatched` nothing else routes it, so the finding would
 stay open to the ceiling, spend rounds carrying itself, and reach step 6 as
-open work nobody could do. The settings deny edits under `.claude/`, so such a
-finding is filed as the ceiling files it, the report says so, and the run
-continues. A fix that needs a file outside the touch set is filed the same
-way, under `--dispatched` too: no helper or grant edits an open pull
-request's body, so its class and touch set rows cannot be widened to admit
-the file, and a fix made anyway is a locality finding of its own. #806 found
-it, from blueprint-admin#902, whose first round asked for a `README.md` fix
-outside its declared class.
+open work nobody could do. So it is filed as the ceiling files it, the report
+says so, and the run continues. The base no longer denies an edit under
+`.claude/` (`docs/harness-boundaries.md`, *What bounds a session now*), so a
+finding there is fixed here like any other. A fix that needs a file outside
+the touch set is filed the same way, under `--dispatched` too: no helper or
+grant edits an open pull request's body, so its class and touch set rows
+cannot be widened to admit the file, and a fix made anyway is a locality
+finding of its own. #806 found it, from blueprint-admin#902, whose first round
+asked for a `README.md` fix outside its declared class.
 
 **Why a full pass rather than a recheck** when a fix closed a `bug`-severity
 finding or the fixes since the last full pass change more than 400 lines: a
@@ -1502,8 +1503,8 @@ executor makes it rather than handing it back. What can still refuse one, a
 deny or guard the harness holds, Claude Code's own sensitive-file check or the
 auto-mode classifier (`docs/harness-boundaries.md`, *Settings self-lock and
 permission root*), hands it back as the runbook's denied-edit bullet says,
-with the script that bullet leaves. The dispatcher's board still holds such a
-row on a plain night, which is its own question, not this one.
+with the script that bullet leaves. The dispatcher's board holds no row for
+that reach either (`docs/commands/dispatch.md`, *Ready and free*).
 
 Narrower would merge what the owner had to decide; wider would hand back what
 `/ship` already decides well, a review judgement or a check reconciled. So
@@ -1638,8 +1639,9 @@ is not, so the record goes there, under the gitignored
 executor's temp directory, which `dispatch_run.py` removes when it exits.
 The tree is committed clean first and the record names the `head` and the
 `paths`, because the dispatcher records the hand-back only from a clean
-tree at that head and resumes only that head plus exactly those edits;
-anything else is work it cannot account for. The executor writes the
+tree at that head and resumes only that head plus exactly those edits, a
+path outside the worktree aside; anything else is work it cannot account
+for. The executor writes the
 record through `dispatch_board.py handoff`, never by hand: one hand-written
 record named the receipt `<name>.receipt` for a script `<name>.py`, which
 `tasks back` refused only after the executor had exited, so the owner's

@@ -1809,7 +1809,7 @@ class BerserkTests(InRoot):
                          [text for text in self.report() if text.startswith("## ")])
 
     def test_needs_a_human_gives_a_released_groups_reason_as_its_point_of_failure(self):
-        self.state(released={"S1": "edits .claude/"})
+        self.state(released={"S1": "waits on a human"})
         record(RUN, "S1", status="returned", closed_from="handed-back", reason="tried the hook edit; a deny stopped it")
         record(RUN, "M1", status="returned", closed_from="handed-back", reason="needs a key")
         needs = self.section(self.report(), "## Needs a human")
@@ -1819,7 +1819,7 @@ class BerserkTests(InRoot):
 
     def test_every_way_a_released_group_can_end_unmerged_reaches_the_same_line(self):
         # The comment is step 3's, read off this line, so a crash, a stop and a failed verify are not three paths.
-        self.state(released={"S1": "waits on a human", "M1": "edits .claude/", "M2": "edits .claude/"})
+        self.state(released={"S1": "waits on a human", "M1": "waits on a human", "M2": "waits on a human"})
         record(RUN, "S1", status="crash-hand-back", reason="crashed twice")
         record(RUN, "M1", status="returned", closed_from="stopped", reason="the PR was closed")
         record(RUN, "M2", status="returned", reason=None)
@@ -1876,9 +1876,15 @@ class WakeTests(InRoot):
         calls.clear()
         self.assertEqual("launch: S1 S3", wake()[-1])
         self.assertEqual([], calls)
-        texts[1682], stamps[1682] = "touches .claude/settings.json", "t2"
-        self.assertNotIn("S1", wake()[-1].split())
+        texts[1682], stamps[1682] = "touches src/gateway/program.cs", "t2"
+        self.assertEqual("launch: S1 M1", wake()[-1], "S1 now claims S3's file, so the two do not run together")
         self.assertEqual([1682], calls)
+
+    def test_a_body_that_reaches_claude_launches_on_a_plain_night(self):
+        with mock.patch.dict(self.BODIES, {1682: "fix `payload/.claude/scripts/dispatch_board.py`"}):
+            lines = self.wake()
+        self.assertEqual("launch: S1 S3", lines[-1])
+        self.assertFalse([text for text in lines if text.startswith("released")], lines)
 
     def test_a_red_main_holds_beside_a_running_group_and_ends_no_night(self):
         record(RUN, "S9", status="running")
@@ -2795,12 +2801,12 @@ class ResumeTests(InRoot):
             return run_cli(["wake", NEXT, "--tasks", "todo.md", "--today", "2026-11-01"],
                            body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
 
-    def board(self, text=None):
+    def board(self, text=None, run=None):
         if text is not None:
             with open("todo.md", "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         with mock.patch.object(dr, "git", self.git):
-            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"],
+            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", *(("--run", run) if run else ())],
                            body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
 
     def held(self):
@@ -3053,6 +3059,81 @@ class ResumeTests(InRoot):
                 self.assertTrue(self.held().startswith(f"resume held {RESUMED_TREE}: "))
                 self.assertIn(why, self.held())
                 self.assertEqual("end: drained", self.wake(listed)[-1])
+
+    def outside(self, *inside):
+        """Z1 handed back with a script that edits a file beside every checkout, and `inside` in its worktree."""
+        self.write_record(paths=[str(self.root / "run-locally.md"), *inside])
+
+    def test_a_script_that_edits_only_outside_the_worktree_resumes_on_its_receipt_and_a_clean_tree(self):
+        self.outside()
+        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.status = f" M {EDITED}\0"
+        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
+        self.status = ""
+        self.assertEqual("launch: Z1", self.wake()[-1])
+        self.assertEqual("", self.relaunch("--resumed"))
+        (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
+        prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits only files outside it", prompt)
+        self.assertNotIn("uncommitted", prompt)
+
+    def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
+        # An absolute path inside the worktree is the worktree's, however the executor spelled it.
+        self.outside(str(self.root / RESUMED_TREE / EDITED))
+        self.back()
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.assertIn(f"changes nothing, not exactly the script's {EDITED}", self.held())
+        self.owner_runs_the_script()
+        self.assertEqual("launch: Z1", self.wake()[-1])
+
+    def test_a_receipt_applied_before_the_back_resumes_no_script_that_edits_only_outside(self):
+        # With no edit in the tree to come after the executor's exit, the receipt's own arrival is the one sign.
+        self.outside()
+        self.receipt(f"head {HEAD}\napplied\n\n")
+        out = self.back()
+        self.assertIn(f"resume not recorded Z1: {SCRIPT}.receipt already reads applied", out)
+        self.assertFalse((self.root / dr.HANDBACKS).exists())
+        self.assertEqual("end: drained", self.wake()[-1])
+        (self.root / RESUMED_TREE / SCRIPT).write_text(f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n", encoding="utf-8")
+        outside = str(self.root / "run-locally.md")
+        self.assertIn(f"refused: {SCRIPT}.receipt already reads applied", self.run_handoff(paths=(outside,)))
+        self.receipt(f"head {HEAD}\ndry-run\n")
+        self.assertIn("written", self.run_handoff(paths=(outside,)))
+        self.assertIn("resume recorded Z1", self.back())
+
+    def test_a_record_whose_worktree_is_gone_is_dropped_by_the_nights_board_alone(self):
+        self.back()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        self.assertEqual(f"resume held {RESUMED_TREE}: its worktree is gone; board --run drops its record", self.held())
+        self.assertEqual("end: drained", self.wake()[-1])
+        self.assertIn(RESUMED_TREE, self.store(), "a dry run's board, or a wake, wrote the store")
+        self.assertIn(f"resume dropped {RESUMED_TREE}: its worktree is gone, so its record is too",
+                      self.board(run=NEXT))
+        self.assertEqual({}, self.store())
+        self.assertFalse([t for t in self.board(run=NEXT) if t.startswith("resume ")])
+
+    def test_a_board_that_refuses_drops_no_record(self):
+        # The drop is said once, so one made before the board could print would be lost to the report.
+        self.back()
+        self.wake()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        with mock.patch.object(dr, "git", self.git):
+            out = run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", "--run", NEXT],
+                          body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH,
+                          owned_source=mock.Mock(side_effect=db.Refusal("gh-issue-owned.sh failed")))
+        self.assertEqual("refused: gh-issue-owned.sh failed\n", out)
+        self.assertIn(RESUMED_TREE, self.store())
+
+    def test_a_record_the_store_could_not_drop_stays_held(self):
+        self.back()
+        self.wake()
+        shutil.rmtree(self.root / RESUMED_TREE)
+        with mock.patch.object(dr, "_save_handbacks", side_effect=db.Refusal("could not write it")):
+            self.assertIn(f"resume held {RESUMED_TREE}: its worktree is gone and its record was not dropped: "
+                          "could not write it", self.board(run=NEXT))
+        self.assertIn(RESUMED_TREE, self.store())
 
     def test_a_crlf_receipt_and_an_unignored_handoff_still_resume(self):
         self.back()

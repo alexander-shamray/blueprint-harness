@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -18,7 +19,7 @@ import sys
 import tempfile
 import time
 import zoneinfo
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -371,6 +372,40 @@ def _holds_rows(directory, listed):
     return False, None
 
 
+def row_end(root, tasks_path, row):
+    """How the run holding `row`, a moved row whose issue closed, ends it, or None while its executor works.
+
+    The newest run that recorded the row's group with its key and has not closed it is its holder: a letter and number
+    come back in later runs, and an earlier one that sent the group back holds nothing.
+    """
+    base, gid = Path(root) / "artifacts" / "dispatch", row.group
+    for directory in sorted((p for p in base.glob("*") if RUN_NAME.fullmatch(p.name)), reverse=True):
+        try:
+            entry = load_state(directory).get("groups", {}).get(gid)
+        except (OSError, Refusal):
+            continue
+        if (isinstance(entry, dict) and entry.get("status") not in CLOSED and _texts(entry.get("keys"))
+                and row.key in entry["keys"]):
+            break
+    else:
+        return f"no run under artifacts/dispatch that can be read holds {gid}"
+    run, status = directory.name, entry.get("status")
+    named = f"--tasks {shlex.quote(Path(tasks_path).as_posix())} --run {run} {gid}"
+    if status == "verified":
+        return f"from the main checkout, tasks done {named} ends it"
+    if status == "merged-claimed":
+        return f"from the main checkout, verify {run} {gid} and then tasks done {named} end it"
+    if status in HANDED:
+        return (f"from the main checkout, tasks back {named} ends it, and the next reconcile deletes the row it "
+                "returns")
+    with contextlib.suppress(Refusal):
+        pid = _pid(directory, gid) if status in ACTIVE else None
+        if pid is not None and alive(pid):
+            return None
+    return (f"run {run} holds {gid} as {one_line(status or UNFINISHED[None], 60)}; from the main checkout, "
+            f"resume {run} names what it needs")
+
+
 def _entry(state, gid):
     entry = state.get("groups", {}).get(gid)
     if entry is None:
@@ -455,8 +490,13 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
         return sync_prompt(_field(entry, gid, "pr", _number), run)
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
-        left = (f" (resumed: the owner ran {script} in this worktree and its edits are uncommitted here; commit them, "
-                f"the body saying the owner applied them from that script, and carry on to the merge){left}")
+        if entry.get("resumed_outside") is True:
+            did = (f"the owner ran {script} in this worktree, and it edits only files outside it, so it left nothing "
+                   "here to commit; carry on to the merge, the pull request's body saying the owner applied it")
+        else:
+            did = (f"the owner ran {script} in this worktree and its edits are uncommitted here; commit them, the body "
+                   "saying the owner applied them from that script, and carry on to the merge")
+        left = f" (resumed: {did}){left}"
     return prompt(_entry_group(gid, entry), _task_text(directory, gid) + left, run, flag)
 
 
@@ -569,6 +609,8 @@ class Resumed:
     issues: frozenset
     # Each row's key, with *Depends on* as `tasks back` wrote it and as it read before.
     rows: dict
+    # Whether the script edits nothing in the worktree, so the resumed session has none of its edits to commit.
+    outside: bool = False
     # Each row's key, with *Depends on* as the lift leaves it, once `resumes` has matched the record to its group.
     cells: dict = field(default_factory=dict)
 
@@ -587,6 +629,45 @@ def _changed_paths(tree):
             i += 1
     # The record, the script and its receipt live there; a target that does not ignore artifacts/ still resumes.
     return {path for path in paths if not path.startswith(f"{HANDOFF}/")}
+
+
+def _tree_paths(tree, paths):
+    """Those of `paths` inside `tree`, as `git status` names them: a script may edit a file no checkout holds."""
+    top, found = os.path.realpath(tree), set()
+    for path in paths:
+        # A relative path is read from the tree as it is spelled; only an absolute one can reach it through a link.
+        full = (os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) if os.path.isabs(path)
+                else os.path.join(top, path))
+        try:
+            relative = os.path.relpath(full, top).replace(os.sep, "/")
+        except ValueError:
+            # Another drive, on Windows.
+            continue
+        if relative.split("/")[0] != os.pardir:
+            found.add(relative)
+    return found
+
+
+def _receipt_lines(tree, receipt):
+    return _bounded_text(Path(tree) / receipt).rstrip("\r\n").splitlines()
+
+
+def _applied_early(tree, data):
+    """Refuse a receipt that reads applied before the hand-back is recorded, where the script edits nothing in `tree`:
+    an edit there comes after the executor's exit by itself, but for such a script the receipt is the only sign, and
+    one the executor wrote, or an earlier hand-back left, would resume the group with nobody having run anything."""
+    receipt = data["receipt"]
+    if _tree_paths(tree, data["paths"]):
+        return
+    try:
+        lines = _receipt_lines(tree, receipt)
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as error:
+        raise Refusal(f"{receipt} could not be read: {one_line(error, 200)}") from None
+    if lines and lines[-1] == APPLIED:
+        raise Refusal(f"{receipt} already reads {APPLIED}, so it cannot show the owner ran {data['script']}, which "
+                      "edits nothing in this worktree; remove it")
 
 
 def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
@@ -649,6 +730,7 @@ def write_resume_record(tree, group, script, issues, paths):
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
                       f"outside {HANDOFF}/ first")
+    _applied_early(tree, data)
     _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     return data
 
@@ -751,6 +833,7 @@ def record_handback(root, run, gid, entry, text):
         changed = _changed_paths(tree)
         if changed:
             raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}")
+        _applied_early(tree, data)
         # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
         carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
         before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
@@ -794,7 +877,7 @@ def _returned_by(root, worktree, data):
 
 
 def read_resume(root, worktree, record):
-    """The recorded hand-back of `worktree`, once its receipt reads applied and the tree holds exactly its edits.
+    """The recorded hand-back of `worktree`, once its receipt reads applied and the tree holds exactly its edits there.
 
     Every miss is a Refusal naming it, which keeps the group held: the receipt's word is the owner's, the record's
     head and paths are what the script was written against, and the tree must still be what both describe.
@@ -806,7 +889,7 @@ def read_resume(root, worktree, record):
     tree = Path(root) / worktree
     head, script, receipt = data["head"], data["script"], data["receipt"]
     try:
-        lines = _bounded_text(tree / receipt).rstrip("\r\n").splitlines()
+        lines = _receipt_lines(tree, receipt)
     except (OSError, ValueError):
         raise Refusal(f"no {receipt}: the owner has not run {script}") from None
     verdict = lines[-1] if lines else ""
@@ -821,19 +904,50 @@ def read_resume(root, worktree, record):
     at = git(tree, "rev-parse", "HEAD").strip()
     if at != head:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {head}")
-    changed, paths = _changed_paths(tree), set(data["paths"])
+    changed, paths = _changed_paths(tree), _tree_paths(tree, data["paths"])
+    if changed and not paths:
+        raise Refusal(f"{worktree} changes {', '.join(sorted(changed))}, though {script} edits nothing in it")
     if changed != paths:
         raise Refusal(f"{worktree} changes {', '.join(sorted(changed)) or 'nothing'}, not exactly the script's "
                       f"{', '.join(sorted(paths))}")
-    return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"])
+    return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not paths)
+
+
+def _gone(path):
+    # Only a path the file system says is not there: one it could not look at may still hold the owner's edits.
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def gone_records(root, drop):
+    """A line for each record whose worktree is gone, which nothing could resume or spend, the store losing it too
+    where `drop` says so. A store that cannot be read is `resumes`' line."""
+    try:
+        store = _handbacks(root)
+    except Refusal:
+        return []
+    gone = sorted(worktree for worktree in store if _gone(Path(root) / worktree))
+    if not gone or not drop:
+        return [f"resume held {worktree}: its worktree is gone; board --run drops its record" for worktree in gone]
+    try:
+        _save_handbacks(root, {worktree: record for worktree, record in store.items() if worktree not in gone})
+    except (OSError, Refusal) as why:
+        return [f"resume held {worktree}: its worktree is gone and its record was not dropped: {one_line(why, 200)}"
+                for worktree in gone]
+    return [f"resume dropped {worktree}: its worktree is gone, so its record is too" for worktree in gone]
 
 
 def resumes(root, candidates):
     """Each Remaining group an owner's applied script resumes, by id, and a `resume held` line for every other
-    recorded hand-back, saying why it holds."""
+    recorded hand-back, saying why it holds, but for one whose worktree is gone, which `gone_records` names."""
     found, holds = {}, []
     try:
-        store = _handbacks(root)
+        store = {worktree: record for worktree, record in _handbacks(root).items() if not _gone(Path(root) / worktree)}
     except Refusal as why:
         return found, [f"resume held: {why}"]
     for worktree, record in sorted(store.items()):
@@ -850,8 +964,7 @@ def resumes(root, candidates):
             holds.append(f"resume held {worktree}: {found[group.id].worktree} already resumes {group.id}")
         else:
             cells = {row.key: _lifted(resumed.rows.get(row.key, {}), row.cells[DEPENDS]) for row in group.rows}
-            found[group.id] = Resumed(*(getattr(resumed, name) for name in ("worktree", "branch", "script",
-                                                                             "issues", "rows")), cells)
+            found[group.id] = replace(resumed, cells=cells)
     return found, holds
 
 
@@ -979,6 +1092,8 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
         # The cell the lift left on each moved row, an answer given since the back included, for a later back.
         entry.update(resumed=found.script,
                      restored={r.key: _lifted(found.rows.get(r.key, {}), r.cells[DEPENDS]) for r in group.rows})
+        if found.outside:
+            entry.update(resumed_outside=True)
     save_state(directory, state)
 
 
@@ -2183,8 +2298,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # A script the owner ran mid-night counts at the next wake, as one run before the night counted at `board`.
     resumed = resumes(root, candidates)[0]
     before = restored(resumed)
-    ready_map = {g.id: runnable(g, owned, open_set, today, bodies, flag, kept, before) for g in candidates}
-    lifted = released(candidates, ready_map, open_set, today, bodies, before)
+    ready_map = {g.id: runnable(g, owned, open_set, today, flag, kept, before) for g in candidates}
+    lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
     held_keys = {r.key for r in tasks.in_progress}
@@ -2402,7 +2517,7 @@ def _took_owners(entry):
     return isinstance(decisions, list) and any(isinstance(d, str) and d.startswith(OWNER_DECISION) for d in decisions)
 
 
-def report(root, run, tasks_path, today, body_source, open_source, owned_source):
+def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
     entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
@@ -2474,14 +2589,13 @@ def report(root, run, tasks_path, today, body_source, open_source, owned_source)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
     open_set = OpenIssues.of(open_source())
-    bodies = _bodies(tasks, directory, body_source, open_set.updated)
     left = []
     owned = owned_source()
     for group in groups(tasks):
-        ok, why = runnable(group, owned, open_set, today, bodies, flag, unlifted)
+        ok, why = runnable(group, owned, open_set, today, flag, unlifted)
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
         needs += [f"#{row.number}: filed overnight, waits on a human" for row in group.rows
-                  if row.number in filed and _blocker(row, open_set, today, bodies) == "waits on a human"]
+                  if row.number in filed and _blocker(row, open_set, today) == "waits on a human"]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
@@ -2598,7 +2712,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "usage":
         print(usage_line(*take_reading(run_dir(root, args.run), weekly_from)))
     elif args.command == "report":
-        print("\n".join(report(root, args.run, args.tasks, today, bodies_from, open_from, owned_from)))
+        print("\n".join(report(root, args.run, args.tasks, today, open_from, owned_from)))
     else:
         print("\n".join(resume(root, args.run)))
     return 0

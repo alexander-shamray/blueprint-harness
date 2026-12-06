@@ -386,6 +386,16 @@ jobs:
               exit 1
             fi
           done
+          # The gate's policy beside its map, taken from the base too, so a pull
+          # request is judged by the policy it would change. A base without one
+          # passes, so each target adds it in its own pull request, unless the
+          # base's gate names the file and would read nothing beside it.
+          if git cat-file -e "$BASE_SHA:$GATE_DIR/policy.yml" 2>/dev/null; then
+            git show "$BASE_SHA:$GATE_DIR/policy.yml" > "$dest/policy.yml"
+          elif grep -q 'policy\.yml' "$dest/locality_gate.py"; then
+            echo "::error::the locality gate at $BASE_SHA reads policy.yml, which its base does not carry"
+            exit 1
+          fi
           if ! git diff --quiet "$BASE_SHA" -- "$GATE_DIR/" .github/workflows/gates.yml; then
             echo "::notice::this pull request modifies the locality gate, its map or its workflow; the gate below is the copy at $BASE_SHA"
           fi
