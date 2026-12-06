@@ -2310,8 +2310,9 @@ next run of its length on the same line. The line is read raw, as before,
 from the first `<` outside a span on, since a tag or autolink may hold a
 backtick; on a line holding an escaped backtick; and, until a blank line,
 after a run with no closer on its line or any run in the part read raw,
-since a span may cross a line break. The `]:` mark counts inside a span too in a paragraph a line opening
-with `[` began, quoted or listed, since a definition's label is no span's.
+since a span may cross a line break. The `]:` mark counts inside a span
+too in a paragraph a line opening with `[` began, quoted or listed, since a
+definition's label is no span's.
 A row the row patterns do not read — indented, quoted or listed, with no
 leading pipe or a tab beside its label, in another case, emphasised,
 code-spanned or tagged, or with `1`, `I` or `0` for a letter — exits 3
