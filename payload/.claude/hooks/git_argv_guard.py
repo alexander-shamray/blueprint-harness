@@ -2415,12 +2415,9 @@ def _neighbour(command, index, step, ordinary):
 
 def forwards_to_evaluator(command, position, ordinary):
     """Whether the run at `position` writes into a shell later in its pipeline.
-    A heredoc or here-string belongs to the run that opens it and its bytes to
-    whatever is downstream: `cat <<'EOF' | bash` runs the body. Only `|` carries
-    stdout on, so `||` ends the walk, and a `)` is stepped over. A stage that is
-    a shell handed an issue helper reads the bytes as data, as its own heredoc
-    does, where the pipeline is the first thing the command does.
-    """
+    A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
+    ends the walk and a `)` is stepped over. An issue helper's shell reads them
+    as data where the pipeline opens the command, as its own heredoc does."""
     first, index = _run_bounds(command, position, ordinary)
     first = not command[:first].strip()
     while index < len(command):
@@ -3134,10 +3131,8 @@ def config_offence(segment):
 def running_config_option(options):
     """The key a global `-c` / `--config-env` in `options` sets outside the inert set, or None.
 
-    Every spelling git reads: `-c k=v`, compact `-ck=v`, `--config-env k=V` and `--config-env=k=V`. Only global
-    options reach here, so `-c` after `commit` is its own flag. Case-sensitive, so `-C` is left alone. An allow-list,
-    since the keys git runs a program from, or loads more config from, outgrow any list of them.
-    """
+    Every spelling git reads: `-c k=v`, `-ck=v`, `--config-env k=V` and `--config-env=k=V`; only global options reach
+    here, so `-c` after `commit` is its own flag, and `-C` is left alone. An allow-list: running keys outgrow a list."""
     for index, element in enumerate(options):
         from_environment = element == "--config-env" or element.startswith("--config-env=")
         if element in CONFIG_OPTIONS:
