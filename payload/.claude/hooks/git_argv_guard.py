@@ -860,8 +860,8 @@ def unlisted_offence(word, writer, staged=False):
             "can stage a version file or mise config such as `mise.toml` there, which picks the Python that pyenv, uv, "
             "asdf or mise start, the guards' own among them. Run it as a command of its own, after the one that fills "
             "it; or, copying into a scratch directory below the temp root, spell that directory as a literal path or "
-            "a variable this line sets to one, since a value from `mktemp -d` or `gettempdir()` cannot be read here; "
-            "or hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
+            "a variable this line sets to one, since a value from `mktemp --directory` or `gettempdir()` cannot be "
+            "read here; or hand it to the owner (docs/harness-boundaries.md, *The edit-target guard*)."
         )
     return (
         f"{writer} would write through `{word}`, a glob matching more than {EXPANDED_NAMES:,} names, past which the "
