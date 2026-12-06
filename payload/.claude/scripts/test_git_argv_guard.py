@@ -2583,11 +2583,16 @@ class TheGitArgvGuard(unittest.TestCase):
                         f"cd {spot}/.git && {helper} {body}", f"export BASH_ENV=/dev/stdin; {helper} {body}",
                         f"PATH=/tmp/evil:$PATH; {helper} {body}", f"bash() {{ cat; }}; {helper} {body}",
                         f"source x.sh; {helper} {body}", f"alias bash=sh; {helper} {body}",
-                        f"cd {spot} && do=1; {helper} {body}",
+                        f"cd {spot} && do=1; {helper} {body}", f"for PATH in /tmp/x; do :; done; {helper} {body}",
+                        f"for BASH_ENV in /dev/stdin; do :; done; {helper} {body}",
+                        f"for r in a; do for PATH in /tmp/x; do :; done; done; {helper} {body}",
+                        f"for https_proxy in http://x; do :; done; {helper} {body}",
                         f"timeout 5 env bash .claude/scripts/gh-issue-hand.sh {body}",
                         f"cd {elsewhere} && {piped}", f"export BASH_ENV=/dev/stdin; {piped}"):
             with self.subTest(command=command):
                 self.assertRefused(command)
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9"}):
+            self.assertRefused(f"for http_proxy in http://x; do :; done; {helper} {body}")
 
     def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
         # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
