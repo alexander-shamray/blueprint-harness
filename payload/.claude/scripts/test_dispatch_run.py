@@ -2899,6 +2899,10 @@ class ResumeTests(InRoot):
             (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
                 f"# writes {own}\f\nR = STEM + '.receipt'\n", encoding="utf-8"),
              {}, "builds a receipt name in code, line 2: \"R = STEM + '.receipt'\""),
+            # In Python `$0` is no path, so "$0.receipt" is a file of that very name.
+            (lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
+                f"# writes {own}\nR = '$0.receipt'\n", encoding="utf-8"),
+             {}, "builds a receipt name in code, line 2"),
             (lambda: setattr(self, "branch", ""), {}, "the record's branch is not a branch name"),
             (lambda: None, {"script": "../apply.py"}, f"the record's script is not a file under {dr.HANDOFF}"),
             (lambda: None, {"paths": (f"{SCRIPT}.receipt",)}, "the record's paths is not a list of the paths"),
@@ -2914,13 +2918,15 @@ class ResumeTests(InRoot):
                 self.assertFalse((self.handoff / "resume.json").exists())
 
     def test_a_script_that_spells_its_own_receipt_is_taken(self):
-        own = f"{Path(SCRIPT).name}.receipt"
-        # $0.receipt is the script's own path with .receipt, the spelled name however the owner runs it.
-        for text in (f"RECEIPT = '{own}'\n", f"# writes artifacts/handoff/{own}\nr=\"$0.receipt\"\n",
-                     f"# writes {own}\nr=\"${{0}}.receipt\"\n"):
+        shell = str(Path(SCRIPT).with_suffix(".sh").as_posix())
+        own, sh = f"{Path(SCRIPT).name}.receipt", f"{Path(shell).name}.receipt"
+        # In a shell script $0.receipt is its own path with .receipt, the spelled name however the owner runs it.
+        for script, text in ((SCRIPT, f"RECEIPT = '{own}'\n"),
+                             (shell, f"# writes artifacts/handoff/{sh}\nr=\"$0.receipt\"\n"),
+                             (shell, f"# writes {sh}\nr=\"${{0}}.receipt\"\n")):
             with self.subTest(text=text):
-                (self.root / RESUMED_TREE / SCRIPT).write_text(text, encoding="utf-8")
-                self.assertIn("written", self.run_handoff())
+                (self.root / RESUMED_TREE / script).write_text(text, encoding="utf-8")
+                self.assertIn("written", self.run_handoff(script))
 
     def test_a_back_with_no_record_drops_the_earlier_one(self):
         self.back()
