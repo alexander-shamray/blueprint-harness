@@ -98,8 +98,9 @@ checkout and removes the worktree, however the review ended.
   owner the script's line. Once
   the owner runs it, a later `/dispatch` launches this worktree again, its
   prompt saying so: the dirty-tree row commits the edits, the body saying
-  the owner applied them from the script. (why: docs/commands/ship.md,
-  *Dispatched: the one token /dispatch passes*)
+  the owner applied them from the script; one that edits only outside the
+  worktree leaves nothing to commit, and the PR body says it. (why:
+  docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
 - **The review hitting its ceiling is not a stop**: it ends the review,
   reported unconverged, and step 6 merges anyway.
 - **Never skip step 2**: this command merges, so it is the last gate before
