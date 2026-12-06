@@ -175,13 +175,12 @@ def _holding_state(step):
 
 def _record_move(directory, gid, moved):
     """Record a move before the list is written, and return how to undo the record if that write is refused."""
-    path = Path(directory) / "state.json"
     with state_lock(directory):
         state = load_state(directory)
         reason = reused(state, gid, moved["keys"])
         if reason is not None:
             raise Refusal(reason)
-        before = _read(path)
+        had_groups = "groups" in state
         # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
         # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
         old = state.get("groups", {}).get(gid)
@@ -193,9 +192,18 @@ def _record_move(directory, gid, moved):
         save_state(directory, state)
 
     def undo():
-        # A failure is the caller's to report beside the list's, never swallowed here.
+        # Only this move's record is taken back, so a save another writer made since it stays. A failure is the
+        # caller's to report beside the list's, never swallowed here.
         with state_lock(directory):
-            _write(path, before)
+            now_state = load_state(directory)
+            groups = now_state.setdefault("groups", {})
+            if old is None:
+                groups.pop(gid, None)
+            else:
+                groups[gid] = old
+            if not groups and not had_groups:
+                del now_state["groups"]
+            save_state(directory, now_state)
     return undo
 
 
