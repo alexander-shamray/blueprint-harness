@@ -469,8 +469,8 @@ def target_offence(event, spelled):
 
     # `realpath` is taken of the original spelling and `normpath` of the joined one, because `normpath` collapses
     # `..` lexically, which is wrong after a link; where the two disagree the call is refused. A `..` traversing no
-    # link is admitted: the harness normalises a path before matching it, so `docs/../.claude/scripts/x` meets the
-    # `.claude/scripts/**` deny, and refusing every `..` here would buy nothing against the deny list.
+    # link is admitted: the harness normalises a path before matching it, so `docs/../.git/config` meets the
+    # `.git/**` deny, and refusing every `..` here would buy nothing against the deny list.
     joined = spelled if os.path.isabs(spelled) else os.path.join(cwd, spelled)
     lexical = os.path.normpath(os.path.abspath(joined))
     resolved = os.path.realpath(joined)

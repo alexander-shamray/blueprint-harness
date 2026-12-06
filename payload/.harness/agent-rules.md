@@ -90,8 +90,9 @@ loads*).
   body, and do not stop to ask.
 - **Work goes to the owner only when something outside the session
   refuses it** — the managed deny core, the token or `main`'s ruleset
-  (`docs/harness-boundaries.md`, *What bounds a session now*), Claude
-  Code's own checks or the auto-mode classifier — when a command's
+  (`docs/harness-boundaries.md`, *What bounds a session now*), a deny
+  or guard hook the harness still holds, Claude Code's own checks or
+  the auto-mode classifier — when a command's
   runbook names it a hand-back, or when it would publish a secret,
   create a repository or act outside the workspace.
 - **A refusal is surfaced, never routed round**: no other tool or
