@@ -180,8 +180,8 @@ when a step behaves unexpectedly.
   that empties the path, and exits 4, naming the directory, when something
   is still in it or a process still holds it. Safe: remove last, from the
   main checkout, through the helper, and trust its exit; the raw
-  `git worktree remove` is denied in the base, since its `-f` discards
-  work. A folder an exit 4 names is removed from a fresh
+  `git worktree remove` is no route round it: its `-f` discards the
+  files, which only the rescue hook's snapshot then holds. A folder an exit 4 names is removed from a fresh
   terminal after the holder exits; a `!` line runs inside the session's
   own process tree and fails *busy*.
 
