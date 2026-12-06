@@ -528,14 +528,14 @@ second attempt, whose executor would meet the same red with the same tree.
 
 **The rest of the answers are the owner's.** `docs/harness/working-rules.md`,
 *CI*, says a rerun comes first and an issue closes on its green run. The
-dispatcher does none of it: it holds no grant for `gh run rerun` or for raw `gh issue
-close`, and nothing the night does widens a grant (*Grants*), while a
-revert is a landing only the fix's executor makes. So the owner
-reruns the failed jobs with `gh run rerun <run id> --failed`, comments on the
-flaky tests tracker and closes the issue on a green run, or reverts, and the
-next `wake` launches. Giving the dispatcher the rerun was the other answer, and
-it would save a night a flake holds; it is rejected because it needs a new write
-grant on a session nobody is watching.
+dispatcher does none of it: it holds no grant for `gh run rerun` or for raw `gh
+issue close`, and nothing the night does widens a grant (*Grants*), while a
+revert is a landing only the fix's executor makes. So the owner reruns the
+failed jobs with `gh run rerun <run id> --failed`, comments on the flaky tests
+tracker and closes the issue on a green run, or reverts, and the next `wake`
+launches. Giving the dispatcher the rerun was the other answer, and it would
+save a night a flake holds; it is rejected because it needs a new write grant on
+a session nobody is watching.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is
