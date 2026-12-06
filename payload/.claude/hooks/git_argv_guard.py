@@ -2476,8 +2476,8 @@ ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
 def helper_prefix_inert(prefix):
     """Whether the text `prefix`, before an issue helper's run, leaves its stdin data.
 
-    Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is a `cd` to one
-    absolute directory holding `.git`; not an assignment, `export`, `source`, `alias` or a function."""
+    Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is an issue
+    helper's or a `cd` to one absolute directory holding `.git`; not an assignment, `export`, `source` or a function."""
     if not prefix.strip():
         return True
     try:
@@ -2492,7 +2492,7 @@ def helper_prefix_inert(prefix):
         lead = leading_command(run)
         if lead != run[0] and run[0] != "do" or not lead:
             return False
-        if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS:
+        if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS or helper_run(run):
             continue
         operands = run[1:]
         if lead != "cd" or len(operands) != 1 or not ABSOLUTE_WORD.match(operands[0]):

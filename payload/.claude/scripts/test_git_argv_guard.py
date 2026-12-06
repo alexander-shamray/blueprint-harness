@@ -2575,7 +2575,7 @@ class TheGitArgvGuard(unittest.TestCase):
                         f"git branch --show-current && git status --porcelain | head -3; gh issue view 1; "
                         f"{helper} {body}",
                         f"cd {spot} && for r in a; do :; done; {helper} {body}", f"timeout 100 {helper} {body}",
-                        f"cd {spot} && {piped}"):
+                        f"cd {spot} && {piped}", f"cd {spot} && {helper} {body}{NEWLINE}{helper} {body}"):
             with self.subTest(command=command):
                 self.assertAdmitted(command)
         elsewhere = Path(temp_root(self)).as_posix()
