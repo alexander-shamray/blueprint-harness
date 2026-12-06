@@ -5179,7 +5179,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "tee ~/.claude/output-styles/a.md", "rm ~/.claude/output-styles/a.md",
                         "rm -rf ~/.claude", "rm -rf ~/.claude/*", "mv ~/.claude /tmp/x",
                         "find ~/.claude/projects -delete",
-                        # The owner's rules, which the writing commands deny their editing tools too.
+                        # The owner's rules, which the edit guard leaves to the editing tools alone.
                         "ls > ~/.claude/CLAUDE.md", 'echo x >> "$HOME/.claude/CLAUDE.md"',
                         "tee -a ~/.claude/CLAUDE.md", "cp a ~/.claude/CLAUDE.md", "rm ~/.claude/CLAUDE.md"):
             with self.subTest(command=command):
