@@ -2399,7 +2399,10 @@ start, which GitHub may hide`: GitHub folds a `<details>` away and drops a
 never closed, as an open comment is not, since where an element ends turns
 on nesting, quoted attributes and inline context a line reader cannot see.
 An autolink opening a line, `<https://x>` or `<a@b.c>`, whose name holds a
-`:` or `@` before a blank or angle bracket, starts none (#823). A tag opened
+`:` or `@` before a blank or angle bracket, starts none (#823), so a fenced
+row after one is an example, as it is after a lone `<` or a comment closed
+on its line: a line opening with `<` makes a fence after it the exception
+only where it starts a block this paragraph names (#834). A tag opened
 mid-line counts as a start from the next line on when its `>` is not on the
 line outside quotes, since a quoted attribute value may run past it, or when
 it is an element GitHub folds, drops or hides the content of, or carries a
