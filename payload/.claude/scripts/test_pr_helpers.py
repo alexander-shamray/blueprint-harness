@@ -66,8 +66,7 @@ class GhShim:
     def _run_helper_with_gh(self, helper, arg, script, bound=None, scripts=SCRIPTS, timeout_program=None):
         # A `gh` shim on PATH, the shape every stubbed helper test here uses. `timeout_program` names the program
         # gh-read-bound.sh looks for, so one that is not there takes the watchdog a host without `timeout` runs.
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        d = self.enterContext(tempfile.TemporaryDirectory())
         gh = Path(d) / "gh"
         gh.write_text("#!/usr/bin/env bash\n" + script, encoding="utf-8")
         gh.chmod(0o755)
@@ -262,8 +261,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         # A copy of the helper in a repository of its own, whose class map is `text`, or absent when that is None,
         # whose locality policy is `policy` and whose .gitignore is `ignore`, each absent when None. A repository,
         # since the helper asks its git which changed paths the tree ignores.
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
         subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
         scripts = d / ".claude" / "scripts"
         scripts.mkdir(parents=True)
@@ -289,8 +287,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         bound = (SCRIPTS / "gh-read-bound.sh").as_posix()
         for rc in ("0", "1", "143"):
             with self.subTest(rc=rc):
-                d = tempfile.mkdtemp()
-                self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+                d = self.enterContext(tempfile.TemporaryDirectory())
                 gh = Path(d) / "gh"
                 gh.write_text('#!/usr/bin/env bash\nprintf "out:%s" "$(cat)"\nexit "$STUB_RC"\n',
                               encoding="utf-8", newline="\n")
@@ -1241,8 +1238,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
     def _spawns_for(self, body, files, shims=COUNTING, code=0):
         # `grep` and `sed` are the tools the helper ran per item; a function logs its name and runs the real one.
         # Functions are found before any PATH entry, and `BASH_ENV` is read by a non-interactive bash first.
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
         log = d / "spawns.log"
         log.write_text("", encoding="utf-8")
         (d / "gh").write_text("#!/usr/bin/env bash\n" + self._gh_printing(body, files), encoding="utf-8")
