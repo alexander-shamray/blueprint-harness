@@ -1626,7 +1626,15 @@ executor's temp directory, which `dispatch_run.py` removes when it exits.
 The tree is committed clean first and the record names the `head` and the
 `paths`, because the dispatcher records the hand-back only from a clean
 tree at that head and resumes only that head plus exactly those edits;
-anything else is work it cannot account for. The record is the
+anything else is work it cannot account for. The executor writes the
+record through `dispatch_board.py handoff`, never by hand: one hand-written
+record named the receipt `<name>.receipt` for a script `<name>.py`, which
+`tasks back` refused only after the executor had exited, so the owner's
+run of the script resumed nothing (blueprint-harness#829). The helper reads
+the branch and head, derives the receipt from the script's name, refuses a
+script that spells out another receipt and a tree not yet clean, and holds
+the record to `tasks back`'s own checks while the executor can still mend
+it; it adds the one grant the hand-back needs. The record is the
 executor's word and lifts nothing alone: `tasks back` keeps its own copy,
 checked against the run's state, and that is what a later night reads
 (`docs/commands/dispatch.md`, *Resume*).
