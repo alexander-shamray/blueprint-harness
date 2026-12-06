@@ -181,8 +181,8 @@ when a step behaves unexpectedly.
   is still in it or a process still holds it. Safe: remove last, from the
   main checkout, through the helper, and trust its exit; the raw
   `git worktree remove` is no route round it: its `-f` discards the
-  files, which only the rescue hook's snapshot then holds. A folder an exit 4 names is removed from a fresh
-  terminal after the holder exits; a `!` line runs inside the session's
+  files, which only the rescue hook's snapshot then holds. A folder an
+  exit 4 names is removed from a fresh terminal after the holder exits; a `!` line runs inside the session's
   own process tree and fails *busy*.
 
 ## Machine and network
