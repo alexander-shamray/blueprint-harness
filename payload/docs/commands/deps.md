@@ -353,7 +353,9 @@ The script runs the repair's commands itself, as children: the board's,
 the worktree helpers, `issue_decisions.py comment` and `git pull`. None
 is a line the session types, so the command grants none of them.
 
-It denies every agent type, because a night spawns none, and `claude` as a
-shell command, because the only launcher of an executor is the script's.
-`git push` is denied for the reason above: the night never pushes to a
-Dependabot branch, and it has no branch of its own.
+It denies every profile under `.claude/agents/`, because a night spawns
+none, and `claude` as a shell command, because the only launcher of an
+executor is the script's. The night never pushes to a Dependabot branch and
+has no branch of its own; its `git push` deny went on 2026-12-06 with every
+command's but the sweeps' (`docs/harness-boundaries.md`, *Sweep push denies
+and chained commands*).
