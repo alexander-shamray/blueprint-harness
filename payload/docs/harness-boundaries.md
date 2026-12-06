@@ -2314,9 +2314,9 @@ tag, a link's label, destination or title, or an autolink may hold a
 backtick; on a line holding an escaped backtick, or a `|`, since a table
 row splits its cells before reading a span; and, until a blank line, after
 any of those, a run with no closer on its line or a line holding a `|`,
-since a span or a link may cross a line break. The `]:` mark
-counts inside a span too in a paragraph a line opening with `[` began,
-quoted or listed, since a definition's label is no span's.
+since a span or a link may cross a line break. So a link reference
+definition, whose label opens with a `[` and is no span's, has its `]:`
+mark read raw.
 A row the row patterns do not read — indented, quoted or listed, with no
 leading pipe or a tab beside its label, in another case, emphasised,
 code-spanned or tagged, or with `1`, `I` or `0` for a letter — exits 3

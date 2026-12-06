@@ -107,7 +107,7 @@ is_rowish() {
 # processing instruction, a CDATA section or a declaration. It is never closed, as the CI gate never closes one:
 # GitHub folds or drops the markdown a `<details>` or `<script>` holds past blank lines, and where it ends turns on
 # nesting, quoted attributes and inline context a line reader cannot see. An autolink, `<https://x>` or `<a@b.c>`, is
-# no element: a name holding `:` or `@` before a blank or angle bracket starts none, as blueprint-admin's gate reads it.
+# no element: a name holding `:` or `@` before a blank or angle bracket starts none, as both target gates read it.
 html_start="^ {0,3}<([$letters/?]|![$letters[])" html=0
 autolink="^ {0,3}<[$letters][^[:space:]<>]*[:@]"
 starts_html() { [[ "$1" =~ $html_start ]] && ! [[ "$1" =~ $autolink ]]; }
@@ -264,9 +264,8 @@ unspan() {
 }
 # A link reference definition's title may run across lines, and its label, destination and title may each sit in a
 # container, so every row after a line holding its `]:` mark outside a fence is refused, as the CI gate refuses it. A
-# definition's label is no code span's, so in a paragraph a line opening with `[` began, quoted or listed, the mark
-# counts inside a span too, until a blank line, since a label may cross a line break.
-blank_line='^[[:blank:]]*$' bracket_lead='^[[:blank:]>*+0123456789.)-]*\[' bracketed=0
+# definition's label is no code span's, but it opens with a `[`, from which `unspan` reads raw.
+blank_line='^[[:blank:]]*$'
 reference=0
 comment=0
 while IFS= read -r line; do
@@ -300,11 +299,9 @@ while IFS= read -r line; do
   # Outside a fence, the rows read are the ones the page shows as the table: a row after an HTML block start may be
   # hidden, and one the row patterns do not read may still be shown, so both are refused as the CI gate refuses them.
   if starts_html "$line"; then html=1; fi
-  if [[ "$line" =~ $blank_line ]]; then spanned=0 bracketed=0; fi
-  if [[ "$line" =~ $bracket_lead ]]; then bracketed=1; fi
+  if [[ "$line" =~ $blank_line ]]; then spanned=0; fi
   unspan "$line"
-  if [ "$bracketed" -eq 1 ]; then refs=$line; else refs=$unspanned; fi
-  case "$refs" in *']:'*) reference=1 ;; esac
+  case "$unspanned" in *']:'*) reference=1 ;; esac
   if is_rowish "$line"; then
     [ "$html" -eq 0 ] || refuse "a Class or Touch set row sits after an HTML block start, which GitHub may hide"
     [ "$reference" -eq 0 ] || refuse "a Class or Touch set row sits after a link reference definition, \
