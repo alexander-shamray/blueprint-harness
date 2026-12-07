@@ -27,7 +27,8 @@ listing() {
   gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" --json "$1"
 }
 refusal=$(mktemp)
-trap 'rm -f "$refusal"' EXIT
+by_head=$(mktemp)
+trap 'rm -f "$refusal" "$by_head"' EXIT
 rc=0
 rows=$(listing "$FIELDS,statusCheckRollup" 2> "$refusal") || rc=$?
 # A token refused the rollup, a fine-grained one's answer in a private repository, lists without it and reads each
@@ -38,15 +39,20 @@ if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
   heads=$(printf '%s\n' "$bare" |
     jq -r 'if type == "array" then .[].headRefOid else error("shape") end' 2> /dev/null | tr -d '\r') ||
     { echo "the listing of open pull requests did not arrive as a JSON array" >&2; exit 3; }
-  rollups='{}'
+  # Each head's rollup goes to a file, a line a head, and reaches jq from there: every head's checks on one
+  # command line would overrun a native jq's on Windows. A head whose checks cannot be read is an unread listing.
   while IFS= read -r head; do
     [ -n "$head" ] || continue
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
       { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
-    rollup=$(actions_rollup "$repo" "$head") || exit "$?"
-    rollups=$(printf '%s\n' "$rollups" | jq --arg head "$head" --argjson rollup "$rollup" '. + {($head): $rollup}')
-  done <<< "$heads"
-  rows=$(printf '%s\n' "$bare" | jq --argjson rollups "$rollups" 'map(. + {statusCheckRollup: $rollups[.headRefOid]})')
+    rollup=$(actions_rollup "$repo" "$head") ||
+      { echo "cannot read the checks of $head" >&2; exit 3; }
+    printf '%s\n' "$rollup" | jq -c --arg head "$head" '{head: $head, rollup: .}' >> "$by_head"
+  done < <(printf '%s\n' "$heads")
+  rows=$(printf '%s\n' "$bare" | jq --slurpfile heads "$by_head" '
+    (reduce $heads[] as $one ({}; .[$one.head] = $one.rollup)) as $rollups
+    | map(. + {statusCheckRollup: $rollups[.headRefOid]})') ||
+    { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
   rc=0
 fi
 [ "$rc" -eq 0 ] ||
