@@ -632,9 +632,10 @@ def return_to_remaining(text, rows, keys, sent_back=False):
     return "\n".join(lines)
 
 
-def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None):
+def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
-    waits on OWNER until someone fills it in."""
+    waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open, whose
+    row is marked whatever the caller gave: True under --berserk, as `return_to_remaining` takes it."""
     tasks = parse_tasks(text)
     key = f"#{issue}"
     for section in (tasks.in_progress, tasks.remaining, tasks.tracking, tasks.paused):
@@ -643,6 +644,8 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
     existing = next((g for g in groups(tasks) if g.id == group), None)
     cells = (str(wave), group, str(issue), task or "Filed by /dispatch; read the issue", labels or "code",
              depends or "OWNER", model or (existing.model if existing else "Opus"), conflicts or "none")
+    if sent_back is not None:
+        cells = _owner_marked(cells, sent_back)
     lines = _lines(text)
     _place(lines, _line(cells, _cr(lines)))
     result = "\n".join(lines)
@@ -1416,7 +1419,7 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, load_state,
+    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, left_open, load_state,
                               record_handback, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
@@ -1437,8 +1440,12 @@ def _tasks_command(args, today):
             reason = reused(state, args.group, [f"#{args.issue}"])
             if reason is not None:
                 raise Refusal(reason)
+            cells = _placement(directory, args.issue)
+            if left_open(state, args.issue):
+                # A merge that closed only the rest of its group sent this issue back, so it is marked as `back` marks.
+                return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0], **cells)
             after.append(lambda: _note_placed(directory, args.issue))
-            return place(text, args.wave, args.group, args.issue, **_placement(directory, args.issue))
+            return place(text, args.wave, args.group, args.issue, **cells)
         if args.action == "move":
             group = next((g for g in groups(tasks) if g.id == args.group), None)
             if group is None:

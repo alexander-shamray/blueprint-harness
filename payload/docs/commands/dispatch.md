@@ -153,10 +153,12 @@ ones. The executor therefore leaves that issue out and merges the rest, and
 nothing in the result's shape changes: `issues` is still the whole tag,
 `verify` reads the merge and not what it closed, and `tasks done` ends every
 row of the group. The issue left out is then open with no row, which is what
-step 2 places after every exit, and the runbook has it placed at `OWNER`, or
-the next `wake` would launch it into the same obstacle. `decisions` carries
-the reason to its *Merged* line, and *Needs a human* names it as left open by
-that merge rather than as filed overnight.
+step 2 places after every exit. `tasks place` marks an issue a merged group of
+the run held as `tasks back` marks a returned one, `OWNER` and, on a flagged
+run, `sent back under --berserk` (*The berserk token*), whatever the caller's
+cell says, or a later `wake` would launch it into the same obstacle. It does
+not record it as filed, so *Needs a human* names it as left open by that
+merge, and `decisions` carries the reason to its *Merged* line.
 
 The dispatcher marks the batch by opening its task `low batch:`, because the
 executor's tag holds numbers and no labels. An ordinary group is not marked

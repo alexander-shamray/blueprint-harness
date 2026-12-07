@@ -1351,6 +1351,26 @@ class WriteTests(unittest.TestCase):
         self.assertEqual((2, joined), (code, self.read()))
         self.assertIn("M1 was sent back in this run with other issues", err)
 
+    def test_an_issue_a_merge_left_open_is_placed_as_sent_back_and_not_as_filed(self):
+        for flag, depends in ((False, "OWNER; 2026-11-02"),
+                              (True, f"OWNER; {db.SENT_BACK}; 2026-11-02")):
+            with self.subTest(berserk=flag):
+                self.start()
+                self.write(FIXTURE)
+                self.assertEqual((0, ""), self.cli("move", "S1"))
+                self.verified("S1")
+                self.assertEqual((0, ""), self.cli("done", "S1"))
+                state = dr.load_state(self.run_dir)
+                dr.save_state(self.run_dir, {**state, "berserk": flag, "placed": []})
+                # The cell the dispatcher gave names no human, and the row is held all the same.
+                (self.run_dir / "place-1683.json").write_text(json.dumps({"depends": "2026-11-02"}), encoding="utf-8")
+                self.assertEqual((0, ""), self.cli("place", "1", "S9", "1683"))
+                self.assertEqual((0, ""), self.cli("place", "1", "S8", "1700"))
+                group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == "S9")
+                self.assertEqual(depends, group.rows[0].cells[db.DEPENDS])
+                self.assertFalse(db.ready(group, set(), date(2026, 11, 3), berserk=flag)[0])
+                self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
     def test_back_keeps_how_the_group_ended(self):
         self.start()
         self.write(FIXTURE)
