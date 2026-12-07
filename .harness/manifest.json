@@ -1,5 +1,5 @@
 {
-  "harness_commit": "07240eaa9e228b3337f79bef0959c74c9a295929",
+  "harness_commit": "acc1475bb6b053938079a1bfa7ac9585a750a464",
   "files": {
     ".claude/agents/branch-reviewer.md": "39317f3809a45cfaa478a97acb40f9d92763f254a693626172c8e7215689621f",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -35,7 +35,7 @@
     ".claude/scripts/deps_run.py": "ab5d0bb78ed65e959b5bc40cd93d32d6f3be12ef77203d1f490be682439837d7",
     ".claude/scripts/dispatch_board.py": "d0aa97198ca68222879401ae16fd6b00043a6e8beea1e7f724bce8ccc2c99124",
     ".claude/scripts/dispatch_run.py": "e00f9fbf5299493afcb74a334ceb92437b05b06fa0a6bf85cc7717d6e941612e",
-    ".claude/scripts/gh-checks-actions.sh": "f8cca7d7a503895af782365942c88ae7dc845c79bcd5b248938a3222af1c3637",
+    ".claude/scripts/gh-checks-actions.sh": "911612d51184325a00968f7224661e1860e053d69b60eef75932f5e6f244b30b",
     ".claude/scripts/gh-issue-create.sh": "3d3da579d796ef37095b80dd2c1fa0b9dcba812f80c84ed592221edabe30cc72",
     ".claude/scripts/gh-issue-hand.sh": "fc6527698c4895f3d4871a4d658d3c52e23784a8d10c1dd964b512be71cf9458",
     ".claude/scripts/gh-issue-harness.sh": "4dfd066154027e11d9da36b5731c2c0e2d02e672d9253cb251d4acc63da614f0",
@@ -79,7 +79,7 @@
     ".claude/scripts/pr-dependabot-list.sh": "a9bdcef9ce9b4eabd995d93a53a60cba95195d17123463f5df7253bdef41690c",
     ".claude/scripts/pr-for-branch.sh": "88f0567a34172ffdafc2d7ffe71ee82c48c076a76e87f773860c19c76f91b747",
     ".claude/scripts/pr-locality.sh": "3064d31d3c7fc73ad1a938ae9da4fe208ac147b386881c4794c881c332ca1ebc",
-    ".claude/scripts/pr-main-checks.sh": "2574ec6365c065a00e00d840489a7c62a24f3de664c57e6c8ed6e5e08c500d3c",
+    ".claude/scripts/pr-main-checks.sh": "0bd646dd208979417310e8f41149911228f7c1f2ab9f3559e0341887613a6db6",
     ".claude/scripts/pr-state.sh": "a352692e3bc2919b4c77b21aa354f7264a85134f734ae3eb9ee1e441ebd3827a",
     ".claude/scripts/review_helpers.py": "c344d3db03149821960813891e8a20fcab4db99a0081a550d80cd8d94ad22248",
     ".claude/scripts/shard-harness-suite.py": "f8d12f919b3058c7dfe17875c43fc18a5a715765d2c7590664005bc1eae8bf79",
@@ -90,7 +90,7 @@
     ".claude/scripts/system-sleep.sh": "4b4a1a5238cde67088e6d9d884baef9b483abbc3da93ae010e7b89639ef9a0de",
     ".claude/scripts/team_board.py": "6bbc9e3c43e160f883a6c75351f1ee0457a08202d7ea34d6f1b458a80b3f44ed",
     ".claude/scripts/test_cbx.py": "d01061e5a160163d9d48f017d6ddfe01a6b796bdbddce3b40b3a4e23bf0e4e7a",
-    ".claude/scripts/test_checks_token_refused.py": "e3758026ee65c7eb5111600729cd75362538d6b2ec88e743db1e5275388d1ad2",
+    ".claude/scripts/test_checks_token_refused.py": "41db3487bad724b812aeb94a2886dee19670c1ff4448c4c0a6dc0a10c43d91a2",
     ".claude/scripts/test_command_grants.py": "e91b92b9fcff80a26ed12a28e8d92167c327d4611dc921bb085e822f8b5c2348",
     ".claude/scripts/test_command_runbooks.py": "ba24c8f0f80b21e1cf144f7eb69c5dd25ead4adccca0200075f4b316139661eb",
     ".claude/scripts/test_dependabot_own.py": "6bab2b88b7af96f0c5881a3076c055584dd5b6703b98e70fb741a940439c19a2",
