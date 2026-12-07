@@ -49,7 +49,8 @@ one set of repositories, which the test names.
   `sync_pr.py` from the target's `main` and reads the required checks from
   *Ship checks*; `main` holds neither the script nor the command until this
   pull request merges, and *Ship checks* names no required check before
-  step 7. Every later sync is `/ship sync #<n>`'s.
+  step 7. A sync opened before step 7 merges is landed the same way, and
+  every one after it is `/ship sync #<n>`'s.
 - **Step 6's pull request introduces the gates.** `gates.yml` arrives in it
   and its base carries no gate. The commit, drift and comment gates say so
   and judge by the head's copy; the locality gate has nothing to judge; and
