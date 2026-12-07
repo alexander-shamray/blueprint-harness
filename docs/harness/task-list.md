@@ -67,14 +67,36 @@ with that run's own call, such as `tasks done --run`, read from its
   background, so reading it once serves all. Rows of a group sit adjacent
   and stay at about three issues or one family. A group never spans a
   wave, a dependency or a model; a row that shares nothing with its
-  neighbours is a group of one. A re-cut never reuses a letter and number
-  an *In progress* row still carries: every `tasks` write refuses a row
-  that newly takes such a letter and number, and lets through one keeping
-  the group it already had (`unheld` in `dispatch_board.py`). Nor does a
+  neighbours is a group of one, unless a low batch takes it. A re-cut never
+  reuses a letter and number an *In progress* row still carries: every
+  `tasks` write refuses a row that newly takes such a letter and number, and
+  lets through one keeping the group it already had (`unheld` in
+  `dispatch_board.py`). Nor does a
   run reuse the letter and number of a group it finished, whose record is
   the morning report's, or give one it sent back an issue that group did
   not hold: its `tasks place` and `tasks move` refuse both (`reused` in
   `dispatch_run.py`).
+- **A low batch** is a group of rows whose issues are all labelled `low`,
+  in one wave and on one model, with nothing holding them: they share it
+  even when they share no file, so one pull request, one review and one CI
+  run close several. Rows that share a file go together first and the rest
+  fill the batch, to about six issues, a starting point and not a
+  measurement. Four kinds of row stay out:
+  - one that `OWNER`, a date, another issue or an *In progress* row's files
+    hold, or whose issue the owner did not open, since one held row holds
+    its whole group;
+  - a `medium` or above;
+  - a low too large to share a session, such as a sweep's list of a dozen
+    items;
+  - where `docs/harness-local.md` *Documents* names a change contract, one
+    whose class that contract does not let a pull request join to the
+    others', which `pr-locality.sh` would refuse.
+
+  `board` prints a `low batch` line for ready, free lows cut one to a group
+  in one wave and on one model; whether they belong together is still the
+  session's judgement. An issue the batch cannot finish is left out of its
+  pull request and gets a row of its own again, marked `OWNER`
+  (`docs/commands/dispatch.md`, *Low batches*).
 - **`Depends on`** is `none`, issue references (`#n`, `after n`,
   `waits on n`), ISO dates, or `OWNER` for an owner's decision. An issue
   labelled `question` carries `OWNER`, in any case GitHub spells the

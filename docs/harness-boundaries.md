@@ -2622,10 +2622,11 @@ force push or a deletion would lose.
 `NothingShipChainsDeniesPush` in `test_command_grants.py` names the commands and
 fails if one denies push. A terminal, read-only command — the two sweeps — keeps
 its deny, because nothing pushes after it and its read-only promise is its
-product. No other command denies push since 2026-12-06: a push of a branch
-other than `main` is what the managed core, the token and the ruleset leave a
-session (*What bounds a session now*), and the case that asked every
-non-publishing command to deny one went with the denies. A target whose *Ship
+product. No other command the harness ships denies push since 2026-12-06: a
+push of a branch other than `main` is what the managed core, the token and the
+ruleset leave a session (*What bounds a session now*), and the case that asked
+every non-publishing command to deny one went with the denies. A target's own
+command outside `/ship`'s chain may keep the deny. A target whose *Ship
 checks* run a command of its own names it in `CHAINED_BEFORE_A_PUSH` in a
 `local_commands.py` of its own beside the suites, listed under `local`, and
 that case holds it to denying no push.
@@ -2733,12 +2734,12 @@ default** until someone adds it to every list;
 sweeps deny Claude Code's built-in types as well, `general-purpose`,
 `Explore`, `Plan`, `claude` and `fork` among them, since a writing agent in a
 sweep is one planted line from acting on what it audits; since 2026-12-06 no
-other command denies `general-purpose`, `Explore`, `Plan`, `claude` or
-`fork`. That is the shape this repository already knows rots; it is taken
-here because the alternative on offer is prose. **It rotted once already on the
-day a third agent arrived**: `review-adjudicator` was added for #149 and every
-command then holding a list had to name it, which is the enumeration's cost paid
-in the change that proves it.
+other command the harness ships denies `general-purpose`, `Explore`, `Plan`,
+`claude` or `fork`. That is the shape this repository already knows rots; it is
+taken here because the alternative on offer is prose. **It rotted once already
+on the day a third agent arrived**: `review-adjudicator` was added for #149 and
+every command then holding a list had to name it, which is the enumeration's
+cost paid in the change that proves it.
 
 **A command that holds `Edit` or `Write` is held off the git directory by the
 settings.** `Edit` and `Write` carry no path scope, so `.git` is denied in the
@@ -2748,11 +2749,11 @@ is per command and a new editing command should arrive behind the deny;
 tool. `.mcp.json` and `.codeindexignore` were denied beside it until
 2026-12-06, and neither the base settings nor a command the harness ships
 names either in an `Edit` deny now; whether `.mcp.json` is tracked is the
-target's choice (*Index refresh and worktree seeding*). A non-publishing
-command no longer denies `git push` (*Sweep push denies and chained
-commands*). Residual, as for the rest of the list: the git guard judges a
-redirection and the writing verbs (*Git argv guard hook*), and any other
-program still writes what `Edit` refuses.
+target's choice (*Index refresh and worktree seeding*). Of the commands the
+harness ships, only the two sweeps still deny `git push` (*Sweep push denies
+and chained commands*). Residual, as for the rest of the list: the git guard
+judges a redirection and the writing verbs (*Git argv guard hook*), and any
+other program still writes what `Edit` refuses.
 
 **The eighth was the push deny-list (#23), and it closed the way the sixth
 did.** Two broad allows — `Bash(git push origin:*)` and the `-u` form — paired

@@ -72,6 +72,11 @@ checkout and removes the worktree, however the review ended.
   do not is the auto classifier's to refuse, and a refusal hands the change
   back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
+- **A dispatched description that opens `low batch:`** leaves out, before
+  the PR opens, each issue that would hand the change back: none of its edits
+  ship, no commit or PR body closes it, and `decisions` says `#<n> left open:
+  <why>`. The rest merge; with none left, the group hands back. (why:
+  docs/commands/dispatch.md, *Low batches*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second

@@ -2517,6 +2517,25 @@ class ReportTests(InRoot):
                       "worktree .claude/worktrees/dispatch-m1 removed", needs)
         self.assertIn("#1702: filed overnight, waits on a human", needs)
 
+    def test_an_issue_a_merge_left_open_is_named_so_and_not_as_filed(self):
+        # 1440 is the open issue: M1's merge closed the rest of its batch, and the dispatcher placed this row again.
+        rows = [row for row in REMAINING_ROWS.splitlines() if "| 1440 |" not in row]
+        text = tasks_of(*rows, line(depends="OWNER", number=1440, gid="Z9", wave=3))
+        # One the interview filed is in `placed` alone, and it was filed overnight whatever its merge left open.
+        for placed, shown in (([1701], "#1701"), ([1701, 1440], "#1701, #1440")):
+            with self.subTest(placed=placed):
+                record(RUN, "M1", status="done", closed_from="verified", pr=1690, merge_oid=OID,
+                       rounds=MERGED_S1["rounds"], review_end="clean", filed=[1701], issues=[1685, 1440],
+                       decisions=["#1440 left open: needs a provider key"])
+                state = dr.load_state(state_dir())
+                state["placed"] = placed
+                dr.save_state(state_dir(), state)
+                lines = self.report(text)
+                self.assertEqual(["#1440: left open by M1's merge, waits on a human"],
+                                 self.section(lines, "## Needs a human"))
+                self.assertEqual([shown], self.section(lines, "## Filed overnight"))
+                self.assertIn("#1440 left open: needs a provider key", self.section(lines, "## Merged")[0])
+
 
     def test_each_executors_decisions_are_shown_on_its_line(self):
         # The morning report shows the decisions in place of the report nobody read (docs/commands/ship.md).

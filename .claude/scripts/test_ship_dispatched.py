@@ -331,6 +331,24 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
             dispatch_board._row("In progress", "| — | — | x | `fix/x` | started |")
 
 
+class LowBatch(unittest.TestCase):
+    """The executor's tag holds no labels, so the dispatcher's opening words are all that tells it of a batch."""
+
+    def test_the_dispatcher_writes_the_words_ship_reads(self):
+        dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
+        self.assertIn("a low batch's opening low batch:", dispatch)
+        self.assertIn("A dispatched description that opens low batch:", flat(ship()))
+
+    def test_an_issue_left_out_is_closed_by_nothing_and_returns_held(self):
+        rule = between(flat(ship()), "A dispatched description that opens low batch:", "(why:")
+        for kept in ("before the PR opens", "no commit or PR body closes it", "#<n> left open: <why>",
+                     "with none left, the group hands back"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
+        dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
+        self.assertIn("or that a low batch left open, keeps depends at OWNER", dispatch)
+
+
 class Berserk(unittest.TestCase):
     """--berserk lifts one of the two hand-backs and no stop; it reads only beside --dispatched."""
 
