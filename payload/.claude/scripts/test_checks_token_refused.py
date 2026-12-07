@@ -1,8 +1,7 @@
 """The three reads a Dependabot night makes, in a repository whose check runs the token cannot read.
 
-The stub `gh` answers as a private repository answers a fine-grained token: the rollup and the check runs are
-refused, and the Actions jobs and the statuses are not. Each helper must then answer from those, with the verdict it
-gives a rollup, and must not do so for a failure of any other kind.
+The stub `gh` refuses the rollup and the check runs as a private repository refuses a fine-grained token. Each helper
+must then answer from the Actions jobs and the statuses, and must not for a failure of any other kind.
 """
 
 import json
