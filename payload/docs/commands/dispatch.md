@@ -136,6 +136,38 @@ launch, and writes nothing to the list or GitHub, so the owner can see a
 night before starting one. It does not read a red `main`, so what it names is
 what a green one would launch (*A red main*).
 
+## Low batches
+
+A low that shares no file with another used to be a group of one, so it took
+a session, a review and a CI run to itself. Backend's run 20261207-075336 cut
+four that way in one wave on one model, and the harness's 20261205-190005 cut
+two lows on `deps_run.py` apart, which then could not even run at once
+(blueprint-harness#885). So `docs/harness/task-list.md` lets lows share a
+group on severity alone, and `board` names the ones a rebuild still cut
+apart, before anything launches. It names them and joins none: size and a
+change contract's classes are readings of the issue, which no helper makes.
+
+**One stuck issue does not hold the others.** The result has one `outcome`
+for the group, so a hand-back over one low would return up to five finished
+ones. The executor therefore leaves that issue out and merges the rest, and
+nothing in the result's shape changes: `issues` is still the whole tag,
+`verify` reads the merge and not what it closed, and `tasks done` ends every
+row of the group. The issue left out is then open with no row, which is what
+step 2 places after every exit, and the runbook has it placed at `OWNER`, or
+the next `wake` would launch it into the same obstacle. `decisions` carries
+the reason to its *Merged* line, and *Needs a human* names it as left open by
+that merge rather than as filed overnight.
+
+The dispatcher marks the batch by opening its task `low batch:`, because the
+executor's tag holds numbers and no labels. An ordinary group is not marked
+and hands back whole: its issues share files or one argument, so half of it
+is seldom a change worth landing, and its worktree is what a resume needs.
+
+What the rule does not cover is a stop. A red check or a refused push ends
+the batch as it ends any group, finished issues included, and a batch claims
+every file its rows name, so fewer groups are free beside it. Both grow with
+its size, which is why it has a ceiling.
+
 ## The interview
 
 Every issue waiting on a human is asked about before the night, because
