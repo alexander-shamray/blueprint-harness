@@ -54,8 +54,9 @@ one set of repositories, which the test names.
   and its base carries no gate. The commit, drift and comment gates say so
   and judge by the head's copy; the locality gate has nothing to judge; and
   the closure gate refuses a head copy, so `closure-gate` is red on this
-  one pull request, which step 4's ruleset does not require. Relaunch the target's sessions once it merges, as *The rendered
-  root* says of this repository.
+  one pull request, which step 4's ruleset does not require. Relaunch the
+  target's sessions once it merges, as *The rendered root* says of this
+  repository.
 - **Step 7 cannot come earlier.** The job runs
   `.claude/scripts/harness-legs.py` and
   `.claude/scripts/shard-harness-suite.py`, which the first sync delivers.
