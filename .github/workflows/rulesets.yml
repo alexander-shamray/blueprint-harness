@@ -14,8 +14,11 @@ on:
     - cron: '17 5 * * *'
   workflow_dispatch:
 
-# Read-only, and no secret: `--effective` reads the rules in force on `main`,
-# which any token can read. The one write, the issue, is in a job of its own.
+# Read-only: `--effective` reads the rules in force on `main`, which any token
+# can read of a public repository. A private target's take RULESETS_READ_TOKEN,
+# a repository secret, since a pull request's run is where the check is
+# required and an environment's secret does not reach one (README, *Changes*).
+# The one write, the issue, is in a job of its own.
 permissions:
   contents: read
 
@@ -46,7 +49,8 @@ jobs:
       - id: check
         timeout-minutes: 5
         env:
-          GH_TOKEN: ${{ github.token }}
+          # A run with no secret, Dependabot's or a fork's, reads as before.
+          GH_TOKEN: ${{ secrets.RULESETS_READ_TOKEN || github.token }}
         run: |
           set -uo pipefail
           status=0

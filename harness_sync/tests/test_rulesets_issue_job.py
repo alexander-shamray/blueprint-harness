@@ -51,6 +51,20 @@ class TheJobHearsARedScheduledRun(unittest.TestCase):
                 self.assertLess(sum(int(limit.group(1)) for limit in limits), int(job_limit.group(1)))
 
 
+class TheReadBackCarriesTheReadToken(unittest.TestCase):
+    def test_the_check_step_reads_with_the_secret_and_falls_back_to_the_workflow_token(self) -> None:
+        # A private target's rules are read by the secret alone, and a run with none (Dependabot's) must still read the
+        # public ones, so the fallback is half of the line.
+        job = _jobs(RULESETS)["rulesets"]
+        self.assertEqual(
+            ["          GH_TOKEN: ${{ secrets.RULESETS_READ_TOKEN || github.token }}"],
+            [line for line in job.splitlines() if line.lstrip().startswith("GH_TOKEN:")])
+
+    def test_only_the_read_back_names_the_secret(self) -> None:
+        # The issue job writes this repository's issues with the workflow's token; the read token is no use to it.
+        self.assertNotIn("RULESETS_READ_TOKEN", _job())
+
+
 class TheScriptFilesOneIssue(unittest.TestCase):
     def run_script(self, rows: list[dict[str, object]], status: str = "",
                    differences: str = "") -> tuple[subprocess.CompletedProcess[str], str]:

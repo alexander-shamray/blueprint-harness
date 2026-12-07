@@ -143,15 +143,13 @@ repository and gains the new one by the owner's hand.
 - **The repository's name is published.** This repository is public, and
   `targets.json`, `rulesets/main.json` and each `Sync` run's job names carry
   every target's name.
-- **The `rulesets` check cannot read it.** `rulesets.yml` runs
-  `ruleset-check --effective` over every repository in `rulesets/main.json`
-  with the workflow's own token, which reaches no other private repository.
-  So step 4 needs a change here first: a way for that read to carry a token,
-  or to leave a private repository to a run that has one. A token for a
-  `pull_request` run would be a repository secret, which a branch's workflow
-  edit can read (`README.md`, *Why an environment*); the scheduled and
-  `main` runs can take one from an environment. Which, and what scope the
-  token has, is the owner's to decide, and is the one code change #892 owes.
+- **The `rulesets` check reads it with a token of its own.** The workflow's
+  own token reaches no other private repository, so `rulesets.yml`'s read
+  carries `RULESETS_READ_TOKEN` (`README.md`, *Changes*). Before step 4 the
+  owner adds the new repository to that token's repositories, as step 2 does
+  for the sync token. A run with no secret, a Dependabot pull request's among
+  them, still reads with the workflow's token and is red on a private
+  repository's entry.
 - **Rulesets may not be offered at all.** GitHub offers rulesets on a
   private repository of a personal account only on a paid plan. Without one
   step 5 has nothing to apply, step 4's `rulesets` check stays red, and the
