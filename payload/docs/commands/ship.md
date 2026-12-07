@@ -1206,8 +1206,9 @@ permission for them, and answers `Resource not accessible by personal access
 token` (#899, met on the first private targets). The same checks are the
 jobs of the head's workflow runs, which the Actions permission reads, so the
 helper lists those and the commit statuses, and waits and exits as the watch
-does; its header owns the exit codes. It is the route for that refusal alone, run as the same one
-background task, and not a second try at a wait that answered: a list from
+does; its header owns the exit codes. It is the route for that refusal
+alone, run as the same one background task, and not a second try at a wait
+that answered: a list from
 `gh pr checks` that names a red check is the verdict. What the wait must
 show is unchanged, every required check named and `mergeable` reading
 `MERGEABLE`. It reads only what Actions and the statuses report, so a check
