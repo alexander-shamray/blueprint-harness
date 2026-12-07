@@ -24,7 +24,7 @@ one set of repositories, which the test names.
 | # | Step | Where | Who |
 |---|---|---|---|
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
-| 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with Contents, Pull requests and Workflows read-write | the token's settings | the owner |
+| 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names | the token's settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
 | 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, and a copy of the target's config as `targets/<name>.config.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
