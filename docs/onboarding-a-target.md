@@ -50,9 +50,11 @@ one set of repositories, which the test names.
   *Ship checks*; `main` holds neither the script nor the command until this
   pull request merges, and *Ship checks* names no required check before
   step 7. Every later sync is `/ship sync #<n>`'s.
-- **Step 6's pull request introduces the gates.** `gates.yml` arrives in it,
-  its base carries no gate, and each gate says so and judges by the head's
-  copy. Relaunch the target's sessions once it merges, as *The rendered
+- **Step 6's pull request introduces the gates.** `gates.yml` arrives in it
+  and its base carries no gate. The commit, drift and comment gates say so
+  and judge by the head's copy; the locality gate has nothing to judge; and
+  the closure gate refuses a head copy, so `closure-gate` is red on this
+  one pull request, which step 4's ruleset does not require. Relaunch the target's sessions once it merges, as *The rendered
   root* says of this repository.
 - **Step 7 cannot come earlier.** The job runs
   `.claude/scripts/harness-legs.py` and
