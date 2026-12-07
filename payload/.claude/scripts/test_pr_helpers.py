@@ -1388,7 +1388,7 @@ class AStalledGhReadEndsAtTheBound(GhShim, unittest.TestCase):
         helpers = sorted(p.name for p in SCRIPTS.glob("pr-*.sh"))
         # Named, so a glob that stopped finding one fails rather than passing on fewer.
         self.assertLessEqual(
-            {"pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-locality.sh",
+            {"pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-locality.sh",
              "pr-main-checks.sh", "pr-state.sh"},
             set(helpers),
         )
