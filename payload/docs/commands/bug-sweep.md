@@ -307,9 +307,7 @@ worktree this run did not mint to the drop helper, so it meets the question too
 `git-worktree-drop.sh` accepts any registered worktree of the right
 shape, including one an abandoned sweep left, which is why its refusal reads
 `sweep-shaped`, not `sweep-owned`; how the shape is checked is argued in
-`docs/commands/security-sweep.md`, *What this command does not do*. The prefix
-stays `secsweep-` because both helpers are `Edit`-denied to a command session,
-so this command cannot widen the shape to a `bugsweep-` of its own, and the
+`docs/commands/security-sweep.md`, *What this command does not do*. The
 helpers' header comments name both sweeps. A stray directory does not say which
 sweep left it, so the run summary says which command owns the one it reports.
 
