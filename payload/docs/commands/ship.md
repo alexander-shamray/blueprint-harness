@@ -1222,9 +1222,9 @@ only when the answer is that refusal read the jobs through
 `gh-checks-actions.sh`, the read `pr-checks.sh` makes. The merge judges the
 jobs with the program that judges a rollup, so green is the same verdict
 over what Actions and the statuses report; a check another app posts is left
-to the `CLEAN` merge state the merge also asks for. A failure of any other kind is still a failed
-read: a timeout answered by a narrower read would be a merge resting on less
-than was asked for.
+to the `CLEAN` merge state the merge also asks for. A failure of any other
+kind is still a failed read: a timeout answered by a narrower read would be
+a merge resting on less than was asked for.
 
 **No agent holds it, because none can.** The wait first went to a fresh
 `general-purpose` agent holding only the PR number, so that its wakes would
