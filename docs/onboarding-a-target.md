@@ -28,7 +28,7 @@ one set of repositories, which the test names.
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
 | 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, and the repository in `test_ruleset.py`'s set | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
-| 6 | Dispatch `sync.yml`; it opens the first sync pull request, which `/ship sync #<n>` takes in the target | here, then the target | a session in each |
+| 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI job that runs the harness suite, and write the *Ship checks* list of required checks | the target | a session there |
 | 8 | Open a second pull request widening the `checks` to the target's whole list, and apply it as in step 5 | here, then an admin token | a session here, then the owner |
 
@@ -45,6 +45,11 @@ one set of repositories, which the test names.
   request reports itself, since a `pull_request` run takes `gates.yml` from
   the head. Between step 5 and that merge no other pull request can land in
   the target.
+- **Step 6's pull request is not `/ship sync`'s.** That route runs
+  `sync_pr.py` from the target's `main` and reads the required checks from
+  *Ship checks*; `main` holds neither the script nor the command until this
+  pull request merges, and *Ship checks* names no required check before
+  step 7. Every later sync is `/ship sync #<n>`'s.
 - **Step 6's pull request introduces the gates.** `gates.yml` arrives in it,
   its base carries no gate, and each gate says so and judges by the head's
   copy. Relaunch the target's sessions once it merges, as *The rendered
