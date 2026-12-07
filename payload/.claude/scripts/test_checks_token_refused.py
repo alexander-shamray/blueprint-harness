@@ -162,6 +162,15 @@ class TheOpenDependabotPullRequests(APrivateRepository):
         self.assertEqual(3, r.returncode, r.stderr)
         self.assertEqual("", r.stdout)
 
+    def test_one_head_whose_runs_are_cut_is_an_unread_listing(self):
+        # The library answers a cut listing with 4, which this helper's header gives another meaning.
+        self.put("ROWS", [row(1, OID)])
+        self.put(f"RUNS.{OID}", {"total_count": 2, "workflow_runs": []})
+        r = self.helper("pr-dependabot-list.sh")
+        self.assertEqual(3, r.returncode, r.stderr)
+        self.assertIn(f"cannot read the checks of {OID}", r.stderr)
+        self.assertEqual("", r.stdout)
+
     def test_a_head_that_is_not_a_commit_is_refused(self):
         self.put("ROWS", [row(1, "main")])
         r = self.helper("pr-dependabot-list.sh")
