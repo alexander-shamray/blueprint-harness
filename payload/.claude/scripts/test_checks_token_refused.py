@@ -117,6 +117,21 @@ class TheChecksOnMain(APrivateRepository):
         self.assertEqual(3, r.returncode, r.stderr)
         self.assertEqual("", r.stdout)
 
+    def test_jobs_short_of_their_count_are_an_unread_list(self):
+        self.head(SHA, job("build"))
+        self.put(f"JOBS.{self.run_id}", {"total_count": 2, "jobs": [job("build")]})
+        r = self.helper("pr-main-checks.sh")
+        self.assertEqual(3, r.returncode, r.stderr)
+        self.assertIn(f"the jobs of run {self.run_id} did not arrive whole", r.stderr)
+        self.assertEqual("", r.stdout)
+
+    def test_workflow_runs_short_of_their_count_exit_as_a_cut_listing(self):
+        self.put(f"RUNS.{SHA}", {"total_count": 2, "workflow_runs": []})
+        r = self.helper("pr-main-checks.sh")
+        self.assertEqual(4, r.returncode, r.stderr)
+        self.assertIn(f"the workflow runs of {SHA} are short of the count", r.stderr)
+        self.assertEqual("", r.stdout)
+
 
 class TheOpenDependabotPullRequests(APrivateRepository):
 
