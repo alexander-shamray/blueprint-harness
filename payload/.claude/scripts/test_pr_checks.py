@@ -65,7 +65,7 @@ class StubbedChecks(unittest.TestCase):
         (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
 
     def checks(self, *args, runs=None, jobs=None, statuses=(), **more):
-        """Run the helper on pull request 7. `runs` is one page of runs, `jobs` maps a run id to its jobs."""
+        """Run the helper on one pull request. `runs` is one page of runs, `jobs` maps a run id to its jobs."""
         if runs is None:
             runs = [run()]
         if isinstance(runs, list):
