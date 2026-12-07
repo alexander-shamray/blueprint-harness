@@ -1351,6 +1351,26 @@ class WriteTests(unittest.TestCase):
         self.assertEqual((2, joined), (code, self.read()))
         self.assertIn("M1 was sent back in this run with other issues", err)
 
+    def test_an_issue_a_merge_left_open_is_placed_as_sent_back_and_not_as_filed(self):
+        for flag, depends in ((False, "OWNER; 2026-11-02"),
+                              (True, f"OWNER; {db.SENT_BACK}; 2026-11-02")):
+            with self.subTest(berserk=flag):
+                self.start()
+                self.write(FIXTURE)
+                self.assertEqual((0, ""), self.cli("move", "S1"))
+                self.verified("S1")
+                self.assertEqual((0, ""), self.cli("done", "S1"))
+                state = dr.load_state(self.run_dir)
+                dr.save_state(self.run_dir, {**state, "berserk": flag, "placed": []})
+                # The cell the dispatcher gave names no human, and the row is held all the same.
+                (self.run_dir / "place-1683.json").write_text(json.dumps({"depends": "2026-11-02"}), encoding="utf-8")
+                self.assertEqual((0, ""), self.cli("place", "1", "S9", "1683"))
+                self.assertEqual((0, ""), self.cli("place", "1", "S8", "1700"))
+                group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == "S9")
+                self.assertEqual(depends, group.rows[0].cells[db.DEPENDS])
+                self.assertFalse(db.ready(group, set(), date(2026, 11, 3), berserk=flag)[0])
+                self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
     def test_back_keeps_how_the_group_ended(self):
         self.start()
         self.write(FIXTURE)
@@ -2093,6 +2113,41 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(5, len(lines))
         self.assertTrue(lines[0].startswith("S1 | wave 1 | ready | free | "), lines[0])
         self.assertIn("J1 | wave 2 | not ready: waits until 2026-11-09", lines[4])
+
+    def low_batches(self, *rows, open_issues=frozenset(), berserk=False, resumed=None):
+        lines = db.board(tasks_of(*rows), TODAY, {n: f"`a/{n}.cs`" for n in range(1700, 1710)}, open_issues,
+                         berserk=berserk, owned=EveryIssue(), resumed=resumed)
+        return [text for text in lines if text.startswith("low batch: ")]
+
+    def test_board_names_the_ready_lows_cut_one_to_a_group(self):
+        rows = [line(labels="bug, low", number=1700 + k, gid=f"Z{k}") for k in range(3)]
+        self.assertEqual(["low batch: Z0, Z1, Z2 are each one ready low in wave 1 on Opus"], self.low_batches(*rows))
+        for name, other in (("alone", None), ("in another wave", line(labels="low", number=1701, gid="Z1", wave=2)),
+                            ("on another model", line(labels="low", number=1701, gid="Z1").replace("Opus", "Sonnet")),
+                            ("beside a medium", line(labels="medium", number=1701, gid="Z1")),
+                            ("beside a held low", line(labels="low", depends="OWNER", number=1701, gid="Z1")),
+                            ("beside a dated low", line(labels="low", depends="2026-11-09", number=1701, gid="Z1")),
+                            # The fixture's In progress row is an owed one naming this plan.
+                            ("beside a taken low", line(labels="low", number=1701, gid="Z1",
+                                                        task="Fix `docs/superpowers/plans/2026-11-01-dispatch.md`"))):
+            with self.subTest(name):
+                self.assertEqual([], self.low_batches(rows[0], *([other] if other else [])))
+
+    def test_lows_already_in_a_group_released_or_resumed_are_no_missed_batch(self):
+        lone = line(labels="low", number=1700, gid="Z0")
+        pair = [line(labels="low", number=n, gid="Z1") for n in (1701, 1702)]
+        self.assertEqual([], self.low_batches(lone, *pair))
+        asked = line(labels="low", depends="OWNER", number=1701, gid="Z1")
+        self.assertEqual([], self.low_batches(lone, asked, berserk=True))
+        other = line(labels="low", number=1701, gid="Z1")
+        self.assertEqual([], self.low_batches(lone, other, resumed={"Z1": ("resumed Z1: x", ".claude/worktrees/z1")}))
+
+    def test_a_low_is_read_from_github_before_the_cell(self):
+        rows = [line(labels="low", number=1700, gid="Z0"), line(labels="medium", number=1701, gid="Z1")]
+        for live, count in (({1700: {"low"}, 1701: {"low"}}, 1), ({1700: {"medium"}, 1701: {"low"}}, 0)):
+            with self.subTest(live=live):
+                listed = db.OpenIssues({1700, 1701}, labels=live)
+                self.assertEqual(count, len(self.low_batches(*rows, open_issues=listed)))
 
     def test_a_dry_run_prints_what_the_flag_releases(self):
         with open(self.path, "w", encoding="utf-8", newline="") as handle:
