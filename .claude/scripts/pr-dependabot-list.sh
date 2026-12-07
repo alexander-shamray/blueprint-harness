@@ -5,6 +5,7 @@
 # its limit.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 
 [ "$#" -eq 0 ] ||
   { echo "usage: pr-dependabot-list.sh   (no arguments)" >&2; exit 2; }
@@ -20,9 +21,42 @@ repo="${repo%$'\r'}"
 # before the filter, not returned short.
 AUTHOR='app/dependabot'
 LIMIT=200
-rows=$(gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" \
-         --json number,title,author,baseRefName,headRefName,headRefOid,headRepository,isCrossRepository,mergeable,mergeStateStatus,statusCheckRollup) ||
-  { echo "cannot list the open pull requests" >&2; exit 3; }
+FIELDS=number,title,author,baseRefName,headRefName,headRefOid,headRepository,isCrossRepository,mergeable
+FIELDS="$FIELDS,mergeStateStatus"
+listing() {
+  gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" --json "$1"
+}
+refusal=$(mktemp)
+by_head=$(mktemp)
+trap 'rm -f "$refusal" "$by_head"' EXIT
+rc=0
+rows=$(listing "$FIELDS,statusCheckRollup" 2> "$refusal") || rc=$?
+# A token refused the rollup, a fine-grained one's answer in a private repository, lists without it and reads each
+# head's checks as the Actions jobs, in the rollup's shape, so the one program below sorts either listing.
+if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
+  bare=$(listing "$FIELDS") ||
+    { echo "cannot list the open pull requests" >&2; exit 3; }
+  heads=$(printf '%s\n' "$bare" |
+    jq -r 'if type == "array" then .[].headRefOid else error("shape") end' 2> /dev/null | tr -d '\r') ||
+    { echo "the listing of open pull requests did not arrive as a JSON array" >&2; exit 3; }
+  # Each head's rollup goes to a file, a line a head, and reaches jq from there: every head's checks on one
+  # command line would overrun a native jq's on Windows. A head whose checks cannot be read is an unread listing.
+  while IFS= read -r head; do
+    [ -n "$head" ] || continue
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
+      { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
+    rollup=$(actions_rollup "$repo" "$head") ||
+      { echo "cannot read the checks of $head" >&2; exit 3; }
+    printf '%s\n' "$rollup" | jq -c --arg head "$head" '{head: $head, rollup: .}' >> "$by_head"
+  done < <(printf '%s\n' "$heads")
+  rows=$(printf '%s\n' "$bare" | jq --slurpfile heads "$by_head" '
+    (reduce $heads[] as $one ({}; .[$one.head] = $one.rollup)) as $rollups
+    | map(. + {statusCheckRollup: $rollups[.headRefOid]})') ||
+    { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
+  rc=0
+fi
+[ "$rc" -eq 0 ] ||
+  { cat "$refusal" >&2; echo "cannot list the open pull requests" >&2; exit 3; }
 count=$(printf '%s\n' "$rows" | jq 'if type == "array" then length else error("shape") end' 2> /dev/null |
   tr -d '\r') || count=""
 [[ "$count" =~ ^[0-9]+$ ]] ||
