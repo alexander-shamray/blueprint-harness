@@ -321,7 +321,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         # second read spelt `gh` directly would pass it, so every call line
         # is read too, for any subcommand. Comments are skipped, since they
         # name `gh pr view`.
-        for path in sorted(SCRIPTS.glob("pr-*.sh")):
+        # The library the helpers read a commit's checks through holds reads of its own, so it is walked by name.
+        for path in sorted([*SCRIPTS.glob("pr-*.sh"), SCRIPTS / "gh-checks-actions.sh"]):
             code = [
                 line for line in path.read_text(encoding="utf-8").splitlines()
                 if not line.lstrip().startswith("#")
