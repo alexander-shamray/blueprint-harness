@@ -45,14 +45,15 @@ script this command can run unattended.
 **This command holds no interpreter grant, and the absence is deliberate.**
 `Bash(python:*)` would be a prefix grant on a general-purpose interpreter:
 `python -c "<anything>"` would be auto-approved, and one `open(…,'w')`
-reaches every path the `Edit(…)` denies in `.claude/settings.json` cover,
-while one `subprocess.run` reaches every `git push --force` and `git switch -fC`
-the deny list and the `git-*.sh` helpers exist to keep out. A rule that
-matches `python -c` cannot see what the interpreter then does, so the whole
-control structure this repository documents would sit downstream of one line of
-frontmatter. That matters here more than in most commands because the input is
-attacker-influenced twice over: `$ARGUMENTS` is a pasted code form, and the
-sweep reads `docs/**` and `src/**`, which a PR author controls.
+reaches the git directory the `Edit(…)` denies in `.claude/settings.json`
+cover, while one `subprocess.run` reaches the push to `main` the deny list and
+the git argv guard refuse, and a forced push whose old tip the rescue hook
+never saves. A rule that matches `python -c` cannot see what the interpreter
+then does, so the whole control structure this repository documents would sit
+downstream of one line of frontmatter. That matters here more than in most
+commands because the input is attacker-influenced twice over: `$ARGUMENTS` is a
+pasted code form, and the sweep reads `docs/**` and `src/**`, which a PR author
+controls.
 
 A throwaway script is still the right tool for a genuinely structural sweep.
 Write it into the scratchpad and run it — under the default permission mode the

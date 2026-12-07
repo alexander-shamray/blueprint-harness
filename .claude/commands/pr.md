@@ -26,24 +26,25 @@ Say which of the three it was. A push is the first thing in this command that
 another person can see, so it is worth one line of report rather than
 happening silently.
 
-**Two kinds of push are denied in `.claude/settings.json`, and neither is a
-step to work around:** rewriting history (`--force`, `-f`, `--force-with-lease`,
-`--delete`) and anything landing on `main`. A branch amended or reworded since
-it was pushed, and so wanting a force push to itself, runs
-`bash .claude/scripts/git-push-force.sh`: it takes no argument, publishes the
-branch checked out under a lease, and refuses `main`, a branch origin lacks,
-and a remote carrying commits this checkout never held
-(`docs/harness-boundaries.md`). The trailer helper in *Steps* carries its own
-lease the same way. Neither is a way round the deny: a refusal from either, a
-deletion, or a push reaching `main` is raising a decision — stop and say so.
+**A push landing on `main` is refused, by `.claude/settings.json` and by the
+git argv guard, and is not a step to work around.** A branch amended or
+reworded since it was pushed, and so wanting a force push to itself, runs
+`bash .claude/scripts/git-push-force.sh`, for the checks a raw `--force`, which
+no deny names, lacks: it takes no argument, publishes the branch checked out
+under a lease, and refuses `main`, a branch origin lacks, and a remote carrying
+commits this checkout never held (`docs/harness-boundaries.md`). The trailer
+helper in *Steps* carries its own lease the same way. A refusal from either, a
+deletion, or a push reaching `main` is raising a decision — stop and say so,
+and never answer it with a raw force push.
 The create in *Steps* never pushes: it names the head, so `gh` offers no
 push that would skip the upstream check above.
 
-**The deny list is defence in depth, not the guard.** It matches on command
+**Neither refusal replaces the rule above.** The deny list matches on command
 prefixes, and a refspec has more spellings than a prefix list can hold —
 `origin main`, `origin HEAD:main` and `origin <branch>:main` are three ways to
-say one thing, and only the first two are enumerated. What actually keeps this
-safe is the rule above: push the **current branch, by name**, and nothing else.
+say one thing, and only the first two are enumerated. The guard refuses all
+three, but not a push to another session's branch. So push the **current
+branch, by name**, and nothing else.
 A push whose destination is not the branch you are on is not this step.
 
 **The allow rules do not guarantee the push runs.** A refused push comes back
