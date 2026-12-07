@@ -23,8 +23,9 @@ tool renders them into each target through an ordinary pull request.
   gains the line in plan 2), whose always-loaded bytes
   `harness_sync/tests/test_always_loaded.py` holds to a budget. Not live here:
   the root is rendered from it (see *The rendered root*).
-- `targets/` — each target's draft `.harness/config.json`, kept here until
-  the target holds its own.
+- `targets/` — a copy of each target's `.harness/config.json`, which
+  `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read as
+  the targets' configs.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
