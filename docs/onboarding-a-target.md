@@ -5,8 +5,9 @@ and what a private one changes. `README.md`, *The sync workflow*, owns what a
 sync does once a repository is one; `docs/harness-boundaries.md`, *Managed
 files*, owns what is managed afterwards. This file owns only the order, and
 who takes each step. Written for #892, on 2026-12-07, by reading the code:
-no repository has been onboarded by it yet, and every target so far is
-public, so *What a private target changes* is read from the code and not
+`darkstore-backend` and `darkstore-frontend` are the first repositories
+onboarded by it and the first private targets, and until both have taken
+every step *What a private target changes* is read from the code and not
 measured.
 
 ## The order
