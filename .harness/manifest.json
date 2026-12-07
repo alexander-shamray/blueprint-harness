@@ -1,5 +1,5 @@
 {
-  "harness_commit": "7a366b144815ebfb66e7a7b0a52976b179591256",
+  "harness_commit": "63d75127c4a0c643aa1dbdf4a36de1df68fd3eb6",
   "files": {
     ".claude/agents/branch-reviewer.md": "39317f3809a45cfaa478a97acb40f9d92763f254a693626172c8e7215689621f",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -11,10 +11,10 @@
     ".claude/commands/commit.md": "790463039bb2d5a56699815ffa488ef895175c3e5fe6327b8f176c3da3bdb46a",
     ".claude/commands/deps.md": "df3907da5991f5f30cfd362b65f2e372e384092c8a67a9db2517f15cc3ed054c",
     ".claude/commands/dispatch.md": "c178f7def8836403f4c6a8d3e88b7aaa2bc03378dc395357956c602dd023493f",
-    ".claude/commands/pr.md": "225fb41fc0757d53657755a17436ffd3971b97af3caaf6d9becc8319ad61f5d2",
+    ".claude/commands/pr.md": "8f497423dc4818039822b96ecfdd50fc61de442fafab0422df92d03c785737d7",
     ".claude/commands/security-sweep.md": "e5fe78070858f170e685b5d03d6dbf070556d3ae600df2cae90f1ccb26031dbc",
     ".claude/commands/ship.md": "42204a0d4783c316af70cd729588b388214dc63081cfda03a4fc383215de8fcd",
-    ".claude/commands/style-pass.md": "190a9b778e70b9fb43a99810f21f1da9ff4bb67148082e079fa8e5c965764f85",
+    ".claude/commands/style-pass.md": "8af37501c7745e6580e1b2296da54798f90ff1c1ae799a9da4d7ee4ca2ea1534",
     ".claude/commands/team.md": "d03853659391ac4d20e55338e171a55ef1701a40f936c0149b7e9f5f9de62e94",
     ".claude/hooks/git_argv_guard.py": "230a490fbe53be061a087369758715d057eea7662c777bb4da804e4c6980d4d4",
     ".claude/hooks/guard-edit-target.py": "fab971282a7391dfb8da3581f1aba67b3f5c09c420a3471836fb5bc0552397a0",
@@ -202,7 +202,7 @@
     "docs/commands/security-sweep.md": "7cc56c45c4a301c85629959d5bc8d16187eb910631e1037285795a8f620d6575",
     "docs/commands/ship.md": "31903321ae9a1609a3dc890cba412c13b8cec950b80312ccf451ee516b5f741e",
     "docs/commands/team.md": "63dc7e566fddd1c0389b69f28cc5d0a7c86f2c46f054e127c167b2b9bf02f0f0",
-    "docs/harness-boundaries.md": "fa3d75356429fc8f65b58a2f04ee6ac91d23569e9a56558c22c2792e2fe997f7",
+    "docs/harness-boundaries.md": "5517a376386463db7df37046a65371c8a511514cac09f01dd8fbdb98cdfa054c",
     "docs/harness/pitfalls.md": "abe2fc551cae00666798e5c6637a95ac77286130666702132f6eafb54896daca",
     "docs/harness/task-list.md": "87557803d4ce8f8bc1164b93a4f90cc8b4fe5dc9d87bed6f2f144f58e719f791",
     "docs/harness/token-rules.md": "cd83a078de693e468130242357b1eb6994df7e5beb0fad5c5dff510c6e4c7300",

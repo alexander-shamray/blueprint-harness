@@ -2495,16 +2495,31 @@ saying it `is indented, quoted, listed, marked up, in another case or in
 look-alike letters, has no leading pipe or has a tab beside its label,
 which GitHub may still show as the table`, on either side of the rows read,
 since a hidden `| Class | A |` beside a shown ` | Class | D |` was judged as
-A. These refusals mirror the strictest target gate, blueprint-backend's,
-with three differences, each a body that gate refuses and this helper
-passes: a row after a fence opened in a list item or block quote that holds
-a line less indented than its opener, since this helper has no indentation
-check; a decoy label spelled only by character references or by non-ASCII
-letters, invisible or look-alike, since the label is read here as ASCII;
-and a mid-line tag or `]:` mark inside a code span, which that gate reads
-as it reads one outside (#833). Both blueprint-backend's and
-blueprint-admin's gates read an autolink opening a line as no start, as
-this helper does (#828).
+A. These refusals follow the strictest target gate, blueprint-backend's,
+which refuses more: a body this helper passes may still fail there. The
+known cases are:
+
+- a row after a fence opened in a list item or block quote that holds a line
+  less indented than its opener, since this helper has no indentation check;
+- a row in a fence after a line opening with a `<` that starts no block, such
+  as an autolink or a closed comment, which that gate counts as a container;
+- a decoy label spelled only by character references or by non-ASCII
+  letters, invisible or look-alike, since the label is read here as ASCII;
+- a decoy label beside an autolink, whose text is kept here; in a tag whose
+  quoted attribute holds a `>`, since a label's tag is cut here at its first
+  `>`; or before an escaped pipe, since the label here runs to the first
+  unescaped one;
+- a mid-line hiding tag that is self-closed, such as `<details/>`, which that
+  gate reads as open and this helper as closed;
+- an unclosed mid-line element outside `pr-locality.sh`'s `hiding_elements`,
+  such as `<form>`, `<audio>` or `<canvas>`, since that gate refuses every
+  HTML element neither void nor in its list of those that show what they
+  hold; and
+- a mid-line tag or `]:` mark inside a code span, which that gate reads as it
+  reads one outside (#833).
+
+Both blueprint-backend's and blueprint-admin's gates read an autolink opening
+a line as no HTML block start, as this helper does (#828).
 A target whose gate predates a refusal passes a body this helper refuses
 until the gate is ported. A carriage return
 that ends no CRLF ends a line for GitHub and not for the helper, and exits 3
@@ -2731,11 +2746,13 @@ base settings in both spellings, for every command at once, because the grant
 is per command and a new editing command should arrive behind the deny;
 `test_harness_denies.py` checks it against each command that holds either
 tool. `.mcp.json` and `.codeindexignore` were denied beside it until
-2026-12-06 and are ordinary tracked files now. A non-publishing command no
-longer denies `git push` (*Sweep push denies and chained commands*). Residual,
-as for the rest of the list: the git guard judges a redirection and the
-writing verbs (*Git argv guard hook*), and any other program still writes what
-`Edit` refuses.
+2026-12-06, and neither the base settings nor a command the harness ships
+names either in an `Edit` deny now; whether `.mcp.json` is tracked is the
+target's choice (*Index refresh and worktree seeding*). A non-publishing
+command no longer denies `git push` (*Sweep push denies and chained
+commands*). Residual, as for the rest of the list: the git guard judges a
+redirection and the writing verbs (*Git argv guard hook*), and any other
+program still writes what `Edit` refuses.
 
 **The eighth was the push deny-list (#23), and it closed the way the sixth
 did.** Two broad allows — `Bash(git push origin:*)` and the `-u` form — paired
