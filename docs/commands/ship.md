@@ -1512,6 +1512,12 @@ every other judgement is taken as *It runs to the end* takes it, the
 recommended option, and named in the result's `decisions`, which the morning
 report shows in place of the report nobody read.
 
+**A low batch hands back one issue, not all of them.** Its issues share a
+severity and perhaps nothing else, so one that meets either case is left out
+and the others merge (`docs/commands/dispatch.md`, *Low batches*). That is
+settled before the PR opens, since no helper edits its body after and the
+closing lines are in it; a hand-back found later is the whole group's.
+
 **`--berserk` lifts the second of those, for one run.** A run the owner started
 with `/dispatch --berserk` asks nothing first, so a decision the issue reserves
 was left to the run on purpose: the recommended option is taken. The first is
