@@ -5,6 +5,7 @@
 # check runs short of the count GitHub gave for them.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 
 [ "$#" -eq 0 ] ||
   { echo "usage: pr-main-checks.sh   (no arguments)" >&2; exit 2; }
@@ -23,8 +24,18 @@ sha=$(gh_read api "repos/$repo/commits/heads/main" --jq .sha) ||
 sha="${sha%$'\r'}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
   { echo "the head of main did not arrive as a commit" >&2; exit 3; }
-runs=$(gh_read api "repos/$repo/commits/$sha/check-runs?per_page=100" --paginate) ||
-  { echo "cannot read the check runs on main" >&2; exit 3; }
+# A token refused the check runs, a fine-grained one's answer in a private repository, reads the same checks as the
+# Actions jobs, with the statuses; any other failure of the read is one.
+refusal=$(mktemp)
+trap 'rm -f "$refusal"' EXIT
+rc=0
+runs=$(gh_read api "repos/$repo/commits/$sha/check-runs?per_page=100" --paginate 2> "$refusal") || rc=$?
+if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
+  actions_checks "$repo" "$sha" || exit "$?"
+  exit 0
+fi
+[ "$rc" -eq 0 ] ||
+  { cat "$refusal" >&2; echo "cannot read the check runs on main" >&2; exit 3; }
 status=$(gh_read api "repos/$repo/commits/$sha/status?per_page=100" --paginate) ||
   { echo "cannot read the statuses on main" >&2; exit 3; }
 
