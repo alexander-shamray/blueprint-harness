@@ -91,8 +91,8 @@ own call, such as `tasks done --run`, read from its `state.json`.
   - a low too large to share a session, such as a sweep's list of a dozen
     items;
   - where `docs/harness-local.md` *Documents* names a change contract, one
-    whose class that contract does not let a pull request join to the
-    others', which `pr-locality.sh` would refuse.
+    that contract does not let a pull request hold with the others, by its
+    class or by a bound inside the class, such as one service's slice.
 
   `board` prints a `low batch` line for ready, free lows cut one to a group
   in one wave and on one model; whether they belong together is still the
