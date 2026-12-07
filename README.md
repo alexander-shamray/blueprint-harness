@@ -324,13 +324,27 @@ required. `py -3.12 -m harness_sync ruleset-check [--effective] [<repo>...]`
 reads each live ruleset and exits 1 with a line per difference, and
 `ruleset-apply <repo>` applies the data to one repository and then runs the
 check. `--effective` reads the rules in force on `main`, which any token can
-read, and compares rules and checks only; without it the ruleset is read whole,
+read of a public repository, and compares rules and checks only; without it
+the ruleset is read whole,
 bypass actors included, which needs admin. Both exit 2 when they refuse: a
 repository outside the data, data below the floor, or two rulesets with a name
 in the data.
 
 `rulesets.yml` runs `ruleset-check --effective` on every pull request, on pushes
-to `main` and daily. A branch that changes `rulesets/main.json` is red until the
+to `main` and daily. Its read carries `RULESETS_READ_TOKEN` where the run has
+it, and the workflow's own token where it has not, as a Dependabot pull
+request's run has not. The secret is a fine-grained token with Metadata
+read-only on the private repositories in `rulesets/main.json` and nothing
+else, and it is a secret of the repository, not of an environment: the check is
+required on pull requests, and `harness-sync`'s secret reaches only a job on
+`main`. So a branch that edits a workflow can read it, which *Why an
+environment* refuses for the sync token; it is accepted here because what the
+token reads is a private repository's name and rules, never its contents.
+The token was created on 2026-12-07 with a year's life, so it expires on
+2027-12-07. An expired one fails the read rather than falling back, which
+turns `rulesets` red on every pull request here: before that date the owner
+creates a new one with the same access and stores it under the same name. A
+branch that changes `rulesets/main.json` is red until the
 change is live, so its order is: the `/ship` loop ends with no open finding,
 `ruleset-apply <repo>` runs from the branch, the `rulesets` job is rerun, and
 the pull request merges. Between the apply and the merge the live ruleset holds
