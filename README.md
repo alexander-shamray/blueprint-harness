@@ -1,7 +1,8 @@
 # blueprint-harness
 
-The shared Claude Code harness for the three Blueprint repositories
-(`blueprint-backend`, `blueprint-frontend`, `blueprint-admin`): the hooks,
+The shared Claude Code harness for the repositories `targets.json` lists,
+the three Blueprint ones (`blueprint-backend`, `blueprint-frontend`,
+`blueprint-admin`) and those built on them: the hooks,
 scripts, commands and workflows they have in common live here once, and a sync
 tool renders them into each target through an ordinary pull request.
 
@@ -60,7 +61,7 @@ tool renders them into each target through an ordinary pull request.
 
 ## The rendered root
 
-This repository is its own fourth sync target (spec 5.1, *Self-hosting*), and
+This repository is a sync target of its own (spec 5.1, *Self-hosting*), and
 its sessions run under the harness it develops.
 
 - **Rendered from `payload/`**: `.claude/**`, `docs/commands/**`,
