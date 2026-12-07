@@ -50,7 +50,8 @@ class RulesetTests(unittest.TestCase):
         """The floor is spec 5.5 and nothing less: a repository that drops one
         of these is no longer protected, and every repository carries the
         fifth rule, its own required checks."""
-        for repo in (BACKEND, HARNESS, FRONTEND, ADMIN):
+        self.assertTrue(self.data.checks, "the data names no repository, so the loop below checks nothing")
+        for repo in sorted(self.data.checks):
             body = desired(self.data, repo)
             self.assertEqual(
                 sorted(r["type"] for r in body["rules"]),
