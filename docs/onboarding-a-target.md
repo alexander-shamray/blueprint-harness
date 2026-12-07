@@ -26,7 +26,7 @@ one set of repositories, which the test names.
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with Contents, Pull requests and Workflows read-write | the token's settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, and the repository in `test_ruleset.py`'s set | here | a session here |
+| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, and a copy of the target's config as `targets/<name>.config.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI job that runs the harness suite, and write the *Ship checks* list of required checks | the target | a session there |
@@ -61,9 +61,10 @@ one set of repositories, which the test names.
   `.claude/scripts/shard-harness-suite.py`, which the first sync delivers.
 - **Step 8 comes last** because a required check must be one the target's
   CI already reports.
-- **No draft under `targets/`.** Those hold the configs of targets that were
-  onboarded before they held their own; a new target writes its config in
-  step 3 and nothing here reads a draft of it.
+- **The copy under `targets/` is what the suites read.**
+  `test_ruleset.py` requires `harness-drift` of every repository with a
+  config there, and `test_target_configs.py` holds every config there to
+  its rules; a target with none is outside both.
 
 ## What the target holds first
 
