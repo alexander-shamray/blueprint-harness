@@ -2746,12 +2746,13 @@ base settings in both spellings, for every command at once, because the grant
 is per command and a new editing command should arrive behind the deny;
 `test_harness_denies.py` checks it against each command that holds either
 tool. `.mcp.json` and `.codeindexignore` were denied beside it until
-2026-12-06, and neither is `Edit`-denied now; whether `.mcp.json` is tracked
-is the target's choice (*Index refresh and worktree seeding*). A
-non-publishing command no longer denies `git push` (*Sweep push denies and
-chained commands*). Residual, as for the rest of the list: the git guard
-judges a redirection and the writing verbs (*Git argv guard hook*), and any
-other program still writes what `Edit` refuses.
+2026-12-06, and neither the base settings nor a command the harness ships
+denies an `Edit` of either now; whether `.mcp.json` is tracked is the target's
+choice (*Index refresh and worktree seeding*). A non-publishing command no
+longer denies `git push` (*Sweep push denies and chained commands*). Residual,
+as for the rest of the list: the git guard judges a redirection and the
+writing verbs (*Git argv guard hook*), and any other program still writes what
+`Edit` refuses.
 
 **The eighth was the push deny-list (#23), and it closed the way the sixth
 did.** Two broad allows — `Bash(git push origin:*)` and the `-u` form — paired
