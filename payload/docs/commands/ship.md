@@ -1205,10 +1205,8 @@ repository; a fine-grained token reads none of a private one, having no
 permission for them, and answers `Resource not accessible by personal access
 token` (#899, met on the first private targets). The same checks are the
 jobs of the head's workflow runs, which the Actions permission reads, so the
-helper lists those and the commit statuses as `name`, tab, `state`, polls
-once a minute, and exits as the watch does: 0 with every check settled and
-none failed, 1 at the first failure, 8 with one still pending at its
-hour's limit. It is the route for that refusal alone, run as the same one
+helper lists those and the commit statuses, and waits and exits as the watch
+does; its header owns the exit codes. It is the route for that refusal alone, run as the same one
 background task, and not a second try at a wait that answered: a list from
 `gh pr checks` that names a red check is the verdict. What the wait must
 show is unchanged, every required check named and `mergeable` reading
