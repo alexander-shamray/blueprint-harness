@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Read the checks on the head of this repository's `main` as `[{name, state}]`, in pr-dependabot-list.sh's
 # vocabulary: what tells a check a bump broke from one that is red on `main` already. Read-only, no argument, fixed
-# fields. Exit 2 is an argument or an unresolved repository, 3 a read that did not arrive as the JSON expected, 4
-# check runs short of the count GitHub gave for them.
+# fields. Exit 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their
+# count, 4 the check runs, or the workflow runs read where those are refused, short of GitHub's count.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
