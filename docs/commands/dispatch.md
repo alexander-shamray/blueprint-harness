@@ -144,8 +144,8 @@ four that way in one wave on one model, and the harness's 20261205-190005 cut
 two lows on `deps_run.py` apart, which then could not even run at once
 (blueprint-harness#885). So `docs/harness/task-list.md` lets lows share a
 group on severity alone, and `board` names the ones a rebuild still cut
-apart, before anything launches. It names them and joins none: size and a
-change contract's classes are readings of the issue, which no helper makes.
+apart, before anything launches. It names them and joins none: size and what
+a change contract admits are readings of the issue, which no helper makes.
 
 **One stuck issue does not hold the others.** The result has one `outcome`
 for the group, so a hand-back over one low would return up to five finished

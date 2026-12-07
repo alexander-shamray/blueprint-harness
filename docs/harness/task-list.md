@@ -49,10 +49,12 @@ GitHub rather than from the caller:
 An *In progress* row is the working session's, or a `/dispatch` run's: no
 label and no close moves it, since another session's row is never the
 helper's to drop, and it ends only through `tasks done`, or `tasks back` for
-work that ends with its issue open, which `/ship` step 6 runs.
-`tasks reconcile` names a stale one with the call that ends it, a run's
-with that run's own call, such as `tasks done --run`, read from its
-`state.json`.
+work that ends with its issue open, which `/ship` step 6 runs. An issue a
+dispatched merge left open is the exception: `tasks done --run` ends its row
+with its group's, and `tasks place --run` gives it a new one
+(`docs/commands/dispatch.md`, *Low batches*). `tasks reconcile` names a
+stale *In progress* row with the call that ends it, a run's with that run's
+own call, such as `tasks done --run`, read from its `state.json`.
 
 ## Placing a row in Remaining
 
@@ -89,8 +91,8 @@ with that run's own call, such as `tasks done --run`, read from its
   - a low too large to share a session, such as a sweep's list of a dozen
     items;
   - where `docs/harness-local.md` *Documents* names a change contract, one
-    whose class that contract does not let a pull request join to the
-    others', which `pr-locality.sh` would refuse.
+    that contract does not let a pull request hold with the others, by its
+    class or by a bound inside the class, such as one service's slice.
 
   `board` prints a `low batch` line for ready, free lows cut one to a group
   in one wave and on one model; whether they belong together is still the
