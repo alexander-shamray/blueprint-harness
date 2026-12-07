@@ -91,8 +91,9 @@ All of it is the target's own: no sync writes or deletes any of these.
 
 The CI job of step 7 is the target's own too. `blueprint-frontend`'s
 `harness` job in its `ci.yml` is the shape to copy: one leg per host, each
-running `shard-harness-suite.py`, after `harness-legs.py` has said whether
-the pull request reaches the leg (`docs/harness-boundaries.md`, *The suite's
+running `shard-harness-suite.py`, the Linux one on every pull request and
+the Windows and macOS ones where `harness-legs.py` says the pull request
+reaches them (`docs/harness-boundaries.md`, *The suite's
 shard runner* and *The harness legs decision*).
 
 ## Starting from a sibling
