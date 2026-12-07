@@ -1206,14 +1206,25 @@ permission for them, and answers `Resource not accessible by personal access
 token` (#899, met on the first private targets). The same checks are the
 jobs of the head's workflow runs, which the Actions permission reads, so the
 helper lists those and the commit statuses and exits as the watch does, but
-gives up at a limit where the watch waits on; its header owns the exit codes
-and the limit. It is the route for that refusal alone, run as the same one
+gives up at a limit where the watch waits on; its own comments hold the exit
+codes and the limit. It is the route for that refusal alone, run as the same one
 background task, and not a second try at a wait that answered: a list from
 `gh pr checks` that names a red check is the verdict. What the wait must
 show is unchanged, every required check named and `mergeable` reading
 `MERGEABLE`. It reads only what Actions and the statuses report, so a check
 another app posts as a check run is absent from its list, and a required
 one absent fails the wait as any absent check does.
+
+**A Dependabot night's three reads take the same route on the same
+refusal.** `pr-dependabot-list.sh`, `pr-main-checks.sh` and
+`gh-pr-merge-dependabot.sh` ask for the rollup or the check runs first, and
+only when the answer is that refusal read the jobs through
+`gh-checks-actions.sh`, the read `pr-checks.sh` makes. The merge judges the
+jobs with the program that judges a rollup, so green is the same verdict
+over what Actions and the statuses report; a check another app posts is left
+to the `CLEAN` merge state the merge also asks for. A failure of any other
+kind is still a failed read: a timeout answered by a narrower read would be
+a merge resting on less than was asked for.
 
 **No agent holds it, because none can.** The wait first went to a fresh
 `general-purpose` agent holding only the PR number, so that its wakes would
