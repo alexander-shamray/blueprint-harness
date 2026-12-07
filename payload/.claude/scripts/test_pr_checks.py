@@ -139,6 +139,12 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         self.assertEqual(8, r.returncode, r.stderr)
         self.assertEqual([("CI", "pending")], self.rows(r))
 
+    def test_a_run_still_going_is_pending_though_its_listed_jobs_settled(self):
+        # A job that waits on another is not listed until it starts: the run's own state is what says more is due.
+        r = self.checks(runs=[run(status="in_progress", conclusion=None, name="Gates")], jobs={1: [job("gates")]})
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertEqual([("Gates", "pending"), ("gates", "success")], self.rows(r))
+
     def test_a_run_that_failed_at_start_up_is_a_failed_check(self):
         r = self.checks(runs=[run(conclusion="startup_failure", name="CI")], jobs={1: []})
         self.assertEqual(1, r.returncode, r.stderr)

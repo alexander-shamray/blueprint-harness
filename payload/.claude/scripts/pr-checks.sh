@@ -6,8 +6,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 # Exit 0 is every check settled and none failed, 1 one failed, 8 one pending or none reported, as `gh pr checks`
-# answers; 2 is an argument or an unresolved repository, 3 a read not the JSON expected, 4 a listing short of
-# GitHub's count.
+# answers; 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of
+# their count, 4 the workflow runs short of GitHub's count.
 usage() { echo "usage: pr-checks.sh <pr-number> [--watch]" >&2; exit 2; }
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 pr="$1"
@@ -63,14 +63,16 @@ read_checks() {
     jobs=$(gh_read api "repos/$repo/actions/runs/$id/jobs?per_page=100" --paginate) ||
       { echo "cannot read the jobs of run $id" >&2; return 3; }
     # A run with no job yet, queued or failed at start-up, answers under its own name, so it is never a check
-    # that is simply absent.
+    # that is simply absent; and a run still going is pending under that name though every job listed so far
+    # has settled, since a job that waits on another is listed only once it starts.
     one=$(printf '%s\n' "$jobs" | jq -s --argjson run "$(printf '%s\n' "$kept" | jq --argjson id "$id" \
             '.runs[] | select(.id == $id)')" "$KNOWN"'
       if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number" or (.jobs | type) != "array")
       then error("shape") else . end
       | if .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
       | [ .[].jobs[] | {name, state: settled} ]
-      | if length == 0 then [ {name: $run.name, state: $run.state} ] else . end' 2> /dev/null) ||
+      | if length == 0 then [ {name: $run.name, state: $run.state} ]
+        elif $run.state == "pending" then . + [ {name: $run.name, state: "pending"} ] else . end' 2> /dev/null) ||
       { echo "the jobs of run $id did not arrive whole, as the JSON expected" >&2; return 3; }
     all="$all$one"$'\n'
   done < <(printf '%s\n' "$kept" | jq '.runs[].id')
