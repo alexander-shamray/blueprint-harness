@@ -4,11 +4,11 @@
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 # What GitHub answers a fine-grained token that asks for check runs, over REST and over GraphQL alike.
-TOKEN_REFUSAL='Resource not accessible by personal access token'
+READ_REFUSAL='Resource not accessible by personal access token'
 
 # `token_refused <file>`: whether the stderr a failed read left in the file is that refusal, and not a failure of
 # another kind, which no caller answers by reading elsewhere.
-token_refused() { grep -qF "$TOKEN_REFUSAL" "$1" 2> /dev/null; }
+token_refused() { grep -qF "$READ_REFUSAL" "$1" 2> /dev/null; }
 
 ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
   or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale" or . == "error"
