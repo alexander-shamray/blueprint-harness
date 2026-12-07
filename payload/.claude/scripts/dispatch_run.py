@@ -2589,13 +2589,21 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
     open_set = OpenIssues.of(open_source())
+    # A low batch merges without the issue it could not finish, and the dispatcher places that one's row again: the
+    # night did not file it, unless a result says so.
+    left_open = {n: gid for gid, entry in entries.items() if entry.get("status") == "done"
+                 for n in entry.get("issues") or [] if n in open_set}
+    reported = {n for entry in entries.values() for n in (entry.get("filed") or []) if _number(n)}
     left = []
     owned = owned_source()
     for group in groups(tasks):
         ok, why = runnable(group, owned, open_set, today, flag, unlifted)
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
-        needs += [f"#{row.number}: filed overnight, waits on a human" for row in group.rows
-                  if row.number in filed and _blocker(row, open_set, today) == "waits on a human"]
+        needs += [f"#{row.number}: " + (f"left open by {left_open[row.number]}'s merge" if row.number in left_open
+                                        else "filed overnight") + ", waits on a human" for row in group.rows
+                  if (row.number in filed or row.number in left_open)
+                  and _blocker(row, open_set, today) == "waits on a human"]
+    filed = [n for n in filed if n not in left_open or n in reported]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
