@@ -109,7 +109,8 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         env = {**os.environ, "STUB_CALLS": self.calls.as_posix(), "STUB_REFUSAL": REFUSAL}
         for argv in (["pr", "checks", "7"], ["api", "repos/acme/widgets/commits/x/check-runs"]):
             with self.subTest(argv=argv):
-                r = subprocess.run([BASH, str(self.bin / "gh"), *argv], capture_output=True, text=True, env=env)
+                r = subprocess.run([BASH, str(self.bin / "gh"), *argv], capture_output=True, text=True,
+                                   encoding="utf-8", env=env)
                 self.assertEqual(1, r.returncode)
                 self.assertIn(REFUSAL, r.stderr)
 
@@ -206,7 +207,7 @@ class AReadThatIsNotOneIsRefused(StubbedChecks):
         for args in (["--watch", "--watch"], ["--interval"], ["9"]):
             with self.subTest(args=args):
                 self.refused(self.checks(*args), 2, "usage: pr-checks.sh")
-        r = subprocess.run([BASH, str(HELPER), "seven"], capture_output=True, text=True)
+        r = subprocess.run([BASH, str(HELPER), "seven"], capture_output=True, text=True, encoding="utf-8")
         self.refused(r, 2, "pr must be a number")
 
 
