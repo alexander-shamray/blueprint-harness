@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Read the checks on a pull request's head as `name<TAB>state` lines, in pr-dependabot-list.sh's vocabulary, from the
-# Actions jobs and the commit statuses: /ship step 6's wait where `gh pr checks` is refused. That read is check runs,
-# which a fine-grained token reads of a public repository and of no private one, having no permission for them; the
-# jobs are the same checks under the Actions permission. Read-only, fixed fields. Exit 0 is every check settled and
-# none failed, 1 one failed, 8 one pending or none reported yet, as `gh pr checks` answers; 2 is an argument or an
-# unresolved repository, 3 a read that did not arrive as the JSON expected, 4 a listing short of GitHub's count.
+# Read the checks on a pull request's head as `name<TAB>state` lines, from the Actions jobs and the commit statuses:
+# /ship step 6's wait where `gh pr checks` is refused. That read is check runs, which a fine-grained token has no
+# permission for in a private repository; the jobs are the same checks under the Actions permission. Exit 0 is every
+# check settled and none failed, 1 one failed, 8 one pending or none reported, as `gh pr checks` answers; 2 is an
+# argument or an unresolved repository, 3 a read not the JSON expected, 4 a listing short of GitHub's count.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
