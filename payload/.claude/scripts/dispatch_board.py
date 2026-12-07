@@ -1328,6 +1328,13 @@ def _every_text(run, bodies):
 TEXT_BREAK = "\n\n"
 
 
+def _low(row, open_issues):
+    """Whether the row's issue is labelled `low`: by GitHub where the list gives its labels, else by the cell, which
+    is rewritten only when the row changes section."""
+    live = getattr(open_issues, "labels", {}).get(row.number)
+    return "low" in ({label.strip().casefold() for label in row.cells[LABELS].split(",")} if live is None else live)
+
+
 def _held(tasks, bodies, branch_source):
     claims = []
     for row in tasks.in_progress:
@@ -1338,12 +1345,13 @@ def _held(tasks, bodies, branch_source):
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None):
-    """One line per Remaining group, then, from `resumed` (group id to its line and its worktree), a `resumed` line
-    for each resumed group that is ready and a `resume held` line for each that is not: one a restored question
-    still holds is the interview's, as any row waiting on a human is."""
+    """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
+    ready, free and labelled `low`, may share a group, then, from `resumed` (group id to its line and its worktree), a
+    `resumed` line for each resumed group that is ready and a `resume held` line for each that is not: one a restored
+    question still holds is the interview's, as any row waiting on a human is."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source)
-    out, resumed, ready_resumed = [], resumed or {}, []
+    out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
     for group in groups(tasks):
         claim = group_claim(group, bodies)
         ok, why = runnable(group, owned, open_issues, today, berserk, kept, restored)
@@ -1354,10 +1362,14 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
                      else "ready" if ok else f"not ready: {why}")
         out.append(" | ".join((group.id, f"wave {group.wave}", readiness,
                                "free" if by is None else f"taken by {by}", f"{len(claim.paths)} paths")))
+        if readiness == "ready" and by is None and len(group.rows) == 1 and _low(group.rows[0], open_issues):
+            lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
             ready_resumed.append(line if ok else f"resume held {worktree}: {group.id} is not ready: {why}")
-    return (out or ["no groups in Remaining"]) + ready_resumed
+    batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
+               for (wave, model), ids in lows.items() if len(ids) > 1]
+    return (out or ["no groups in Remaining"]) + batches + ready_resumed
 
 
 READ_COPY = "tasks.read.md"
