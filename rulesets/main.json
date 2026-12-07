@@ -87,6 +87,12 @@
       "locality-gate",
       "closure-gate",
       "harness-drift"
+    ],
+    "alexander-shamray/darkstore-backend": [
+      "harness-drift"
+    ],
+    "alexander-shamray/darkstore-frontend": [
+      "harness-drift"
     ]
   }
 }

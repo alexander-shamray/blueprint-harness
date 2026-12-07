@@ -1,0 +1,14 @@
+{
+  "repo": "alexander-shamray/darkstore-backend",
+  "task_list": ".todo/darkstore-backend.md",
+  "settings": {
+    "env": {},
+    "allow": [],
+    "deny": [],
+    "hooks": {}
+  },
+  "local": [],
+  "exclude": [
+    ".github/output-gate/**"
+  ]
+}
