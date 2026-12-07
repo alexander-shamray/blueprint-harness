@@ -2521,13 +2521,14 @@ class ReportTests(InRoot):
         # 1440 is the open issue: M1's merge closed the rest of its batch, and the dispatcher placed this row again.
         rows = [row for row in REMAINING_ROWS.splitlines() if "| 1440 |" not in row]
         text = tasks_of(*rows, line(depends="OWNER", number=1440, gid="Z9", wave=3))
-        for filed, shown in (([1701], "#1701"), ([1701, 1440], "#1701, #1440")):
-            with self.subTest(filed=filed):
+        # One the interview filed is in `placed` alone, and it was filed overnight whatever its merge left open.
+        for placed, shown in (([1701], "#1701"), ([1701, 1440], "#1701, #1440")):
+            with self.subTest(placed=placed):
                 record(RUN, "M1", status="done", closed_from="verified", pr=1690, merge_oid=OID,
-                       rounds=MERGED_S1["rounds"], review_end="clean", filed=filed, issues=[1685, 1440],
+                       rounds=MERGED_S1["rounds"], review_end="clean", filed=[1701], issues=[1685, 1440],
                        decisions=["#1440 left open: needs a provider key"])
                 state = dr.load_state(state_dir())
-                state["placed"] = [1701, 1440]
+                state["placed"] = placed
                 dr.save_state(state_dir(), state)
                 lines = self.report(text)
                 self.assertEqual(["#1440: left open by M1's merge, waits on a human"],
