@@ -296,7 +296,8 @@ A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
 opened, the target keeps the commit its manifest names, and any sync pull
 request still open there is closed as stale. A target with no
-`.harness/config.json` is not onboarded yet and is skipped the same way.
+`.harness/config.json` is not onboarded yet and is skipped the same way;
+`docs/onboarding-a-target.md` owns the steps that make a repository one.
 
 A target's own `.gitignore` must ignore `.claude/worktrees/`: `/branch` and
 `/dispatch` fork worktrees there, and `git-worktree-fork.sh` refuses a path
