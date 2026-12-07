@@ -275,10 +275,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   request closed unmerged, or one merged without closing its issue) stays
   *In progress* while a branch remains, which holds its paths and which
   `/dispatch` names to the owner, and otherwise goes back to its wave
-  through `tasks back`. A linked worktree on an issue's branch means
-  another session is working it, unless its pull request merged or
-  `/dispatch` sent it back: its row is *In progress*. A tag
-  such as `#G1-826` names group `G1` and issue 826,
+  through `tasks back`. An issue a dispatched merge left open is the
+  exception: its row ends through `tasks done --run`, and it returns through
+  `tasks place --run` (`docs/commands/dispatch.md`, *Low batches*). A linked
+  worktree on an issue's branch means another session is working it, unless
+  its pull request merged or `/dispatch` sent it back: its row is
+  *In progress*. A tag such as `#G1-826` names group `G1` and issue 826,
   `#B1-929+930` two issues worked as one change; read the group's rows and
   each issue, never grep for the tag.
 
