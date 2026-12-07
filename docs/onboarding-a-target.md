@@ -161,7 +161,8 @@ repository and gains the new one by the owner's hand.
   private target runs is settled in step 7.
 - **The token.** `HARNESS_SYNC_TOKEN` is fine-grained, so it reaches a new
   repository only once the owner adds it (step 2). Nothing else about the
-  sync differs: both checkouts and every push already go through that token.
+  sync differs: the target's checkout and every fetch and push to it already
+  go through that token.
 - **The gates.** `gates.yml` fetches this repository's payload over plain
   HTTPS with no token, which a private target's runner can do as well as a
   public one's.
