@@ -87,8 +87,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       waits on now and GitHub shows neither `question` nor `paused` on it,
       write what else it depends on, or `none`, in place of `OWNER` and any
       `sent back under --berserk`, its labels as GitHub has them into
-      *Labels*, and no `OWNER` in *Task*. (why: docs/commands/dispatch.md,
-      *The conducted token*)
+      *Labels*, and no `OWNER` in *Task*. A row `board` prints as
+      `unanswered` keeps it all. (why: docs/commands/dispatch.md, *The
+      conducted token*)
       *In progress* is left exactly as it is: its rows change
       only through `tasks move`, `done` and `back`; step 6 names another
       session's. Write the whole list to `<dir>/tasks.rebuilt.md`, then:

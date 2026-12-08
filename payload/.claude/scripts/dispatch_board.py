@@ -1955,6 +1955,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies)) + holds
+            if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
+                out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:
                 # Last, so nothing above can refuse once a record is dropped and leave its one line unprinted. A board
                 # with no --run is a dry run, which writes nothing.
