@@ -175,12 +175,13 @@ class OverviewTests(Case):
         base = self.root / "artifacts" / "conduct"
         self.put(base / "open", f"{RUN}\n")
         self.put(base / RUN / "state.json", {"run": RUN, "sessions": [SESSION, "../x"]})
-        self.put(base / RUN / "plan.json", [{"id": "S1", "repo": "shop", "kind": "run", "status": "running"}])
+        cond = {"type": "issue-closed", "number": 7}
+        self.put(base / RUN / "plan.json", [{"id": "S1", "repo": "shop", "kind": "wait", "status": "running", "cond": cond}])
         self.put(base / RUN / "questions.json", {"Q1": {"text": "Which?", "repo": "shop", "issue": 7, "answer": None}})
         self.put(self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl", json.dumps(said("Hi")) + "\n")
         run = self.runs.overview(5)["conducts"][0]
-        self.assertEqual((True, True, "S1", "Which?"),
-                         (run["open"], run["log"], run["steps"][0]["id"], run["questions"][0]["text"]))
+        self.assertEqual((True, True, "S1", cond, "Which?"), (run["open"], run["log"], run["steps"][0]["id"],
+                                                              run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
 
 
@@ -346,6 +347,17 @@ fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
   count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
 """
+FOLD_DRIVER = r"""
+const find = (node, tag) => node.tag === tag ? node : (node.kids || []).map(kid => find(kid, tag)).find(Boolean);
+fetch = async () => ({ ok: true, json: async () => given });
+(async () => {
+  const seen = [], draw = async () => { drawn = ""; await runs(); return find($("runs"), "details"); };
+  let fold = await draw();
+  const order = $("runs").textContent, folded = fold.textContent;
+  for (const open of [true, false]) { seen.push(!!fold.open); fold.open = open; fold.ontoggle(); fold = await draw(); }
+  process.stdout.write(JSON.stringify({ order, folded, open: [...seen, !!fold.open] }));
+})();
+"""
 WIDTH_DRIVER = r"""
 const seen = [style["--side"] ?? null], note = () => seen.push([style["--side"] ?? null, kept.side ?? null]);
 let captured = false;
@@ -419,6 +431,30 @@ class LayoutTests(ScriptCase):
 
     def test_the_archive_is_closed_until_it_is_opened(self):
         self.assertIn('<details id="archive">', (rv.HERE / "page.html").read_text(encoding="utf-8"))
+
+    def test_an_open_night_shows_what_runs_first_and_folds_what_is_finished(self):
+        statuses = {"T1": "done", "T2": "handed-back", "T3": "verified", "T4": "running", "T5": "closed", "T6": "merged-claimed"}
+        night = {"repo": "shop", "run": RUN, "open": True,
+                 "groups": [{"id": key, "title": key, "status": status} for key, status in statuses.items()]}
+        shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
+        self.assertEqual(["T4", "T6", "T2", "T1", "T3", "T5"], re.findall(r"T\d", shown["order"]))
+        self.assertEqual(["T1", "T3", "T5"], re.findall(r"T\d", shown["folded"]))
+        self.assertTrue(shown["folded"].startswith("Готово: 3"), shown["folded"])
+        # The list is drawn again every few seconds, and the fold stays as the reader left it.
+        self.assertEqual([False, True, False], shown["open"])
+
+    def test_a_wait_says_what_it_waits_for(self):
+        from conduct_board import CONDITIONS
+        steps = [{"id": f"s{i}", "repo": "shop", "kind": "wait", "status": "running",
+                  "cond": {"type": kind, "number": 7, "until": "2026-12-15"}} for i, kind in enumerate(CONDITIONS)]
+        steps += [{"id": "later", "repo": "shop", "kind": "wait", "status": "pending", "cond": {"type": "issue-closed", "number": 8}},
+                  {"id": "odd", "repo": "shop", "kind": "wait", "status": "running", "cond": {"type": "new"}}]
+        text = self.drive(LIST_DRIVER, {"conducts": [{**self.conduct("x", True), "steps": steps}], "nights": []})["open"]
+        for i, kind in enumerate(CONDITIONS):
+            self.assertRegex(text, rf"⏳ s{i} ждёт \S", kind)
+        self.assertIn("ждёт закрытия shop#7 (не дольше 15.12.2026, 00:00)", text)
+        self.assertIn("○ later ожидание закрытия shop#8 — в очереди", text)
+        self.assertIn("odd shop ожидание — идёт", text)
 
     def test_the_width_of_the_list_is_set_by_hand_and_kept(self):
         first, idle, dragged, far, key, reset = self.drive(WIDTH_DRIVER, {"side": "400"})

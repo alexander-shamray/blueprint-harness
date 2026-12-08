@@ -20,7 +20,7 @@ nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--run); }
 #archive { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
-#archive > summary { cursor: pointer; font-weight: 600; } #archive > label { display: block; margin-top: 8px; }
+nav summary { cursor: pointer; } #archive > summary { font-weight: 600; } #archive > label { display: block; margin-top: 8px; }
 main { display: flex; flex-direction: column; min-height: 0; }
 button, input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 8px; }
@@ -88,10 +88,17 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"] };
 const state = s => STATES[s] || ["○", "dim", s || "не начато"];
 const KINDS = { run: "ночь", wait: "ожидание", ask: "вопрос" };
+// What a wait is for, by its condition, in the case both "ждёт" and "ожидание" take.
+const WAITS = { "pr-merged": s => `слияния PR ${s.repo}#${s.cond.number}`, "issue-closed": s => `закрытия ${s.repo}#${s.cond.number}`,
+  "checks-green": s => `зелёных проверок PR ${s.repo}#${s.cond.number}`, "sync-pr-open": s => `PR синхронизации в ${s.repo}`,
+  "dispatch-run-closed": s => `конца ночи, запущенной вами в ${s.repo}`, date: s => until(s.cond), "limit-reset": s => `сброса лимита ${until(s.cond)}` };
 const clock = at => at ? new Date(at).toLocaleTimeString("ru", { hour12: false }) : "";
 const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" }) : "";
+// A bare date is its first minute here, and a Date reads it as UTC's.
+const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T00:00` : cond.until);
 const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
+const FINISHED = ["done", "verified", "closed"], unfolded = new Set();
 let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
 
 async function ask(path) {
@@ -123,6 +130,14 @@ function groupTask(n, g) {
     title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason }, g.log);
 }
 
+function stepLine(s) {
+  const [icon, cls, word] = state(s.status), what = WAITS[s.cond?.type]?.(s);
+  if (!what) return el("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`);
+  if (s.status !== "running") return el("div", cls, `${icon} ${s.id} ожидание ${what} — ${word}`);
+  const limit = s.cond.until && !["date", "limit-reset"].includes(s.cond.type) ? ` (не дольше ${until(s.cond)})` : "";
+  return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
+}
+
 function conductPart(c) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
@@ -130,15 +145,24 @@ function conductPart(c) {
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет" }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
-  for (const s of c.steps) { const [icon, cls, word] = state(s.status);
-    box.append(el("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`)); }
+  box.append(...c.steps.map(stepLine));
   return box;
 }
 
 function nightPart(n) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
-  box.append(h, ...n.groups.map(g => groupTask(n, g)));
+  const finished = n.open ? n.groups.filter(g => FINISHED.includes(g.status)) : [];
+  const live = g => state(g.status)[1] === "run";
+  const shown = n.groups.filter(g => !finished.includes(g));
+  if (n.open) shown.sort((a, b) => live(b) - live(a));
+  box.append(h, ...shown.map(g => groupTask(n, g)));
+  if (finished.length) {
+    const fold = el("details"), head = el("summary", "dim", `Готово: ${finished.length}`), key = `finished/${n.repo}/${n.run}`;
+    head.dataset.key = key; fold.open = unfolded.has(key);
+    fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
+    fold.append(head, ...finished.map(g => groupTask(n, g))); box.append(fold);
+  }
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
   return box;
 }
