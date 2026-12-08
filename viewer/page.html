@@ -131,6 +131,16 @@ function groupTask(n, g) {
     title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason }, g.log);
 }
 
+// What is finished, under one line with its number. The list is drawn again and again, so what was opened is kept by key.
+function folded(key, rows) {
+  if (!rows.length) return [];
+  const fold = el("details"), head = el("summary", "dim", `Готово: ${rows.length}`);
+  head.dataset.key = key; fold.open = unfolded.has(key);
+  fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
+  fold.append(head, ...rows);
+  return [fold];
+}
+
 function stepLine(s) {
   const [icon, cls, word] = state(s.status), what = WAITS[s.cond?.type]?.(s);
   if (!what) return el("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`);
@@ -146,7 +156,10 @@ function conductPart(c) {
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет" }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
-  box.append(...c.steps.map(stepLine));
+  const finished = c.open ? c.steps.filter(s => FINISHED.includes(s.status)) : [];
+  const lines = c.steps.filter(s => !finished.includes(s)).map(stepLine), order = ["run", "bad", "wait", "dim"];
+  if (c.open) lines.sort((a, b) => order.indexOf(a.className) - order.indexOf(b.className));
+  box.append(...lines, ...folded(`finished/conduct/${c.run}`, finished.map(stepLine)));
   return box;
 }
 
@@ -157,13 +170,7 @@ function nightPart(n) {
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
-  box.append(h, ...shown.map(g => groupTask(n, g)));
-  if (finished.length) {
-    const fold = el("details"), head = el("summary", "dim", `Готово: ${finished.length}`), key = `finished/${n.repo}/${n.run}`;
-    head.dataset.key = key; fold.open = unfolded.has(key);
-    fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
-    fold.append(head, ...finished.map(g => groupTask(n, g))); box.append(fold);
-  }
+  box.append(h, ...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
   return box;
 }
