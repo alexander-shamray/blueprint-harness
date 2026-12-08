@@ -311,12 +311,13 @@ answered yes or no.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
 so it lets nothing through. The frontmatter grants neither `apply` nor
-`approve-merge`, and a hook in it answers `ask` for both. The missing grant alone would not do: in auto mode, the owner's default,
-the classifier decides an ungranted command and nobody is asked, while a hook's
-`ask` goes to the permission prompt, by Claude Code's documentation, read on
-2026-12-08. The channel relays that prompt to the owner's phone. The hook holds
-from the command's call until the session ends. It is the helper's own `prompt`,
-so where the hook cannot start, the approval cannot either. No run has shown it
+`approve-merge`, and a hook in it answers `ask` for both. The missing grant
+alone would not do: in auto mode, the owner's default, the classifier decides
+an ungranted command and nobody is asked, while a hook's `ask` goes to the
+permission prompt, by Claude Code's documentation, read on 2026-12-08. The
+channel relays that prompt to the owner's phone. The hook holds from the
+command's call until the session ends. It is the helper's own `prompt`, so
+where the hook cannot start, the approval cannot either. No run has shown it
 yet: the first approval is where the owner sees the prompt arrive, and one that
 runs without it is a defect.
 
@@ -340,14 +341,15 @@ a script built to hide what it runs passes it
 is behind it.
 
 **`approve-merge`** reads that the pull request is open and its checks are
-green, puts `agent-merge-ok` on the issue and plans a night whose trigger is the
-label and the question, or adds both to the trigger of one already to start
-there. The question is what counts where a night is running: that night may have
-read the issue before the label, and an issue's change is new only to a night
-that had ended. The conductor merges nothing. It calls `gh` itself rather than a script of the
-repository's: `gh-label-ensure.sh` creates a fixed set of labels this one is not
-in, and a helper there that added it would let a night approve its own merge. A
-repository without the label is a refusal, and the owner creates it.
+green, puts `agent-merge-ok` on the issue and plans a night whose trigger is
+the label and the question, or adds both to the trigger of one already to start
+there. The question is what counts where a night is running: that night may
+have read the issue before the label, and an issue's change is new only to a
+night that had ended. The conductor merges nothing. It calls `gh` itself rather
+than a script of the repository's: `gh-label-ensure.sh` creates a fixed set of
+labels this one is not in, and a helper there that added it would let a night
+approve its own merge. A repository without the label is a refusal, and the
+owner creates it.
 
 **No rule of `/dispatch` reads the label today.** Its executors merge their own
 green pull requests without it, and the cloud worker that did read it is off
