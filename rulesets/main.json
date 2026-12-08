@@ -101,7 +101,8 @@
       "commit-gate",
       "harness (ubuntu-latest)",
       "harness-drift",
-      "web"
+      "web",
+      "workflow-lint"
     ]
   }
 }
