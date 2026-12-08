@@ -53,9 +53,10 @@ tool renders them into each target through an ordinary pull request.
   anyway, and its scheduled run files an issue of its own; a red sync leaves a
   target behind until a rerun or the next scheduled run, or a copy under
   `targets/` stale, neither of which stopping landings would bring nearer, and
-  it too files one of its own (*The sync workflow*). A defect in `harness_sync` that turns either
-  red is seen in that run and is reverted as any other. A `ci.yml` GitHub cannot
-  start reports no required check, so its pull request cannot land.
+  it too files one of its own (*The sync workflow*). A defect in `harness_sync`
+  that turns either red is seen in that run and is reverted as any other. A
+  `ci.yml` GitHub cannot start reports no required check, so its pull request
+  cannot land.
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
   in each target, every four hours or on dispatch (*The sync workflow*).
 
@@ -298,9 +299,10 @@ filed.
 **A stale copy under `targets/` is red too.** A target's config changes in a
 pull request there, which touches nothing here, so each leg ends by comparing
 the target's `.harness/config.json` with the copy, as JSON. A difference fails
-the leg after its sync is open, and no rerun clears it. The session that takes the issue copies the
-target's file over `targets/<name>.config.json` in a pull request here, whose
-suites then judge the config the target really has (#894).
+the leg after its sync is open, and a rerun alone does not clear it. The
+session that takes the issue copies the target's file over
+`targets/<name>.config.json` in a pull request here, whose suites then judge
+the config the target really has (#894).
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
