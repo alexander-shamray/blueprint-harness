@@ -4,6 +4,7 @@
 # ship.md reads through this rather than holding a `gh pr view` grant, which reaches `--json reviews` and
 # `--json comments` unfiltered: text anyone can post, on a run nobody is watching.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 pr="${1:?usage: pr-state.sh <pr-number>}"
 [[ "$pr" =~ ^[0-9]+$ ]] || { echo "pr must be a number" >&2; exit 2; }
