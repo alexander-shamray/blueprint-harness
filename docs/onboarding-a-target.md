@@ -55,7 +55,8 @@ one set of repositories, which the test names.
   At step 8 the ruleset exists, and an import would add a second `main`,
   which `ruleset-apply` refuses: the owner adds the checks to the one there,
   each with GitHub Actions as its source. Either way `ruleset-check
-  --effective <repo>` from the branch says whether it matches.
+  --effective <repo>` from the branch says whether the rules and checks in
+  force match. It does not read the bypass list, which stays empty.
 - **`harness-drift` alone, at first.** The floor refuses a ruleset that
   names no check, and a ruleset naming a check no run reports leaves every
   pull request waiting. `harness-drift` is the one the first sync pull
