@@ -1006,9 +1006,8 @@ def apply(directory, qid):
     if why:
         raise Refusal(f"{asked['script']} needs the terminal: {why}")
     runner = sys.executable if record["script"].endswith(".py") else git_bash()
-    env = {name: value for name, value in os.environ.items() if name != "ANTHROPIC_API_KEY"}
     try:
-        code, out, err = run_bounded([runner, asked["script"]], tree, 4 * CHILD_TIMEOUT, env)
+        code, out, err = run_bounded([runner, asked["script"]], tree, 4 * CHILD_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refusal(f"{asked['script']} did not run to its end: {one_line(error, 200)}") from None
     verdict = _verdict(tree, record)
@@ -1187,6 +1186,8 @@ def main(argv=None):
     if args.command == "prompt":
         print(prompt(sys.stdin.buffer.read().decode("utf-8", errors="replace")))
         return 0
+    # No child gets it, a hand-back script's own included: it would outrank the subscription login in any claude started.
+    os.environ.pop("ANTHROPIC_API_KEY", None)
     try:
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
