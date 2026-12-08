@@ -13,12 +13,12 @@ from harness_sync.legs import REACH, changed_paths, reaches, should_test
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 # Where a path a leg suite spells off the rendered tree comes from, when it is not the payload's file of the same name:
-# the base renders `settings.json`, the workflow copies its copy of backend's config in, apply writes the manifest, and
-# `harness-local.md` is this repository's own, which apply leaves in place.
-RENDERED = {".claude/settings.json": "payload/.harness/settings.base.json",
-            ".harness/config.json": "targets/blueprint-backend.config.json",
-            ".harness/manifest.json": "harness_sync/apply.py",
-            "docs/harness-local.md": "docs/harness-local.md"}
+# the base renders `settings.json`, the workflow adds this root's `.claude/` locals to its copy of backend's config,
+# apply writes the manifest, and `harness-local.md` is this repository's own, which apply leaves in place.
+RENDERED = {".claude/settings.json": ("payload/.harness/settings.base.json",),
+            ".harness/config.json": ("targets/blueprint-backend.config.json", ".harness/config.json"),
+            ".harness/manifest.json": ("harness_sync/apply.py",),
+            "docs/harness-local.md": ("docs/harness-local.md",)}
 HELPERS = "payload/.claude/scripts"
 # On a leg for its fixture, so what it reads is not why it runs there: `TheShippedTree` reads the whole tree off its
 # `ROOT`, which `REACH` deliberately does not hold: Linux runs it on every pull request.
@@ -165,12 +165,12 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         self.assertLessEqual({".claude/settings.json", ".harness/config.json", "docs/harness-boundaries.md"}, spelt,
                              "the pattern stopped finding what the suites read")
         for rel in sorted(spelt):
-            path = RENDERED.get(rel, f"payload/{rel}")
-            # A file the payload does not hold is this root's own, which only its own suites spell.
-            path = path if (ROOT / path).exists() else rel
-            with self.subTest(rel=rel):
-                self.assertTrue((ROOT / path).exists(), path)
-                self.assertTrue(reaches([path]))
+            # A file neither rendered nor the payload's is this root's own, which only its own suites spell.
+            held = f"payload/{rel}" if (ROOT / "payload" / rel).exists() else rel
+            for path in RENDERED.get(rel, (held,)):
+                with self.subTest(rel=rel, path=path):
+                    self.assertTrue((ROOT / path).exists(), path)
+                    self.assertTrue(reaches([path]))
 
     def test_the_pattern_reads_each_base_a_suite_spells(self) -> None:
         # The positive control for the case above: each spelling of the rendered root, and `.claude/` off SCRIPTS.
