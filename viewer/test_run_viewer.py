@@ -445,6 +445,20 @@ class LayoutTests(ScriptCase):
         # The list is drawn again every few seconds, and the fold stays as the reader left it.
         self.assertEqual([False, True, False], shown["open"])
 
+    def test_an_open_conductor_run_orders_its_steps_and_folds_the_finished(self):
+        wait = {"kind": "wait", "cond": {"type": "issue-closed", "number": 7}}
+        steps = [{"id": "T1", "status": "done"}, {"id": "T2", "status": "pending"}, {"id": "T3", "status": "running", **wait},
+                 {"id": "T4", "status": "failed"}, {"id": "T5", "status": "done", **wait}, {"id": "T6", "status": "pending", **wait},
+                 {"id": "T7", "status": "running", "kind": "run"}]
+        run = {**self.conduct("x", True), "steps": steps}
+        shown = self.drive(FOLD_DRIVER, {"conducts": [run], "nights": []})
+        self.assertEqual(["T7", "T4", "T3", "T2", "T6", "T1", "T5"], re.findall(r"T\d", shown["order"]))
+        self.assertEqual(["T1", "T5"], re.findall(r"T\d", shown["folded"]))
+        self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
+        self.assertEqual([False, True, False], shown["open"])
+        past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
+        self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
+
     def test_a_wait_says_what_it_waits_for(self):
         from conduct_board import CONDITIONS
         steps = [{"id": f"s{i}", "repo": "shop", "kind": "wait", "status": "running",
