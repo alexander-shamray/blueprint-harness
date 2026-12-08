@@ -118,6 +118,19 @@ class TypeScriptComments(unittest.TestCase):
         text = "f({ template: `<p>${ '<!--' }</p> <!-- yes --> <p a=\"${ '\"' }\"></p> <!-- also -->` });\n"
         self.assertEqual(said(gate.typescript, text), ["yes", "also"])
 
+    def test_an_inline_literal_is_read_with_its_escapes_resolved(self):
+        for text, found in [(r"{ template: '<script>f(\'// no\'); // yes\n g();<\/script>' }", ["yes"]),
+                            (r"{ styles: 'a { content: \'/* no */\' } /* yes */' }", ["yes"]),
+                            (r'''{ styles: "a { content: \"it's\" } /* yes */" }''', ["yes"]),
+                            (r"{ styles: `a { content: '\\'/* no */' } /* yes *\/` }", ["yes"]),
+                            (r"{ template: '<p a=\'<!-- no -->\'></p><!--' }", [""])]:
+            with self.subTest(text=text):
+                self.assertEqual(said(gate.typescript, f"f({text});\n"), found)
+
+    def test_a_comment_closed_by_an_escape_is_a_whole_line_of_comment(self):
+        lines = gate.scan("a.ts", "f({ styles: `\n/* why *\\/\n` });\n")
+        self.assertEqual([line.number for line in lines if not line.comment], [1, 3])
+
     def test_a_comment_in_an_inline_template_is_judged_at_its_own_line(self):
         text = "@Component({\n  template: `\n    <p>#12</p>\n    <!-- see #12 -->\n  `,\n})\n"
         self.assertEqual(judged("src/a.ts", text),
