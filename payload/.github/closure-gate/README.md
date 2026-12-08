@@ -73,7 +73,7 @@ testable without a network. The live invocation is in
 ## How it runs
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
-gate of the pull request but the duplication gate, while the `closure-gate`
+gate of that workflow but the duplication gate, while the `closure-gate`
 leg of its `report` job, which checks nothing out, concludes as this gate did
 and is the `closure-gate` check, on every pull request with no path filter,
 and on `edited` as well as pushes, because a description edit with no push
