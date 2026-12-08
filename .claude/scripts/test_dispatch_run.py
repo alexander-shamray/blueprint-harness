@@ -1827,6 +1827,154 @@ class BerserkTests(InRoot):
         self.assertEqual(3, sum(", point of failure on #" in text for text in needs), needs)
 
 
+class ConductedTests(InRoot):
+    """--conducted's run half: where it is stored, and the night's result its conductor reads."""
+
+    def start(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = db.main(["start", "--pairs", "2", "--tasks", "todo.md", *extra])
+        return code, err.getvalue()
+
+    def test_start_stores_conducted(self):
+        self.assertEqual((0, ""), self.start("--conducted"))
+        state = dr.load_state(state_dir())
+        self.assertEqual((True, False), (state["conducted"], state["berserk"]))
+        self.assertEqual((3, f"kept with --conducted: {RUN} holds what it started with\n"), self.start())
+        self.assertIs(True, dr.load_state(state_dir())["conducted"])
+        self.assertEqual((3, ""), self.start("--conducted"))
+
+    def test_a_resumed_run_drops_the_result_of_the_night_before(self):
+        self.start("--conducted")
+        (state_dir() / "result.json").write_text("{}", encoding="utf-8")
+        self.assertEqual((3, ""), self.start("--conducted"))
+        self.assertFalse((state_dir() / "result.json").exists())
+
+    def test_a_resume_refuses_conducted_to_a_run_that_started_without_it(self):
+        self.start()
+        self.assertEqual((3, f"kept without --conducted: {RUN} holds what it started with\n"),
+                         self.start("--conducted"))
+        self.assertIs(False, dr.load_state(state_dir())["conducted"])
+
+    def result(self, *rows, open_issues, owned=OWNED, text=None, extra=()):
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(*rows) if text is None else text)
+        out = run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01", *extra],
+                      open_source=lambda: open_issues, owned_source=owned)
+        path = state_dir() / "result.json"
+        self.assertIn(f"{path.as_posix()} written: ", out)
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_each_open_issue_of_the_list_is_a_question_or_left(self):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "placed": [1703], "groups": {}})
+        data = self.result(
+            line(number=1700, gid="A1"), line(number=1701, gid="A2", depends="2026-11-09"),
+            line(number=1702, gid="A2"), line(number=1703, gid="A3", depends="OWNER", task="Pick the port"),
+            line(number=1704, gid="A4", task="Issue #1704, not opened by the repository owner"),
+            line(number=1705, gid="A5"),
+            open_issues={1700, 1701, 1702, 1703, 1704, 1406, 1677},
+            owned=lambda: frozenset({1700, 1701, 1702, 1703, 1705}))
+        self.assertEqual([{"issue": 1703, "text": "Pick the port"},
+                          {"issue": 1704, "text": "Issue #1704, not opened by the repository owner"}],
+                         data["questions"])
+        self.assertEqual([{"issue": 1700, "why": "ready, not launched before the night ended"},
+                          {"issue": 1701, "why": "waits until 2026-11-09"},
+                          {"issue": 1702, "why": "group A2 is held: waits until 2026-11-09"},
+                          {"issue": 1406, "why": "tracking"},
+                          {"issue": 1677, "why": "paused: Paused by the owner"}], data["left"],
+                         "1705 is closed, so nothing of it is left")
+        self.assertEqual([1703], data["filed"])
+
+    def test_the_rows_another_session_holds_are_left_in_progress(self):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        mine = "| — | 1710 | Fix it | `fix/it` | PR #9 open |\n"
+        text = tasks_of(line()).replace("\n\n## Remaining", f"\n{mine}\n## Remaining", 1)
+        self.assertIn({"issue": 1710, "why": "in progress: PR #9 open"},
+                      self.result(text=text, open_issues={1710})["left"])
+
+    def test_the_night_end_and_its_reset(self):
+        reset, later = "2026-11-02T01:30:00+00:00", "2026-11-06T04:00:00+00:00"
+        low = {"start": {"percent_left": 40, "resets_at": later}, "end": {"percent_left": 1, "resets_at": later}}
+        cases = (({}, {}, False, "night-end", None),
+                 ({"S1": {"status": "window", "resets_at": reset}}, {}, False, "limit", reset),
+                 ({"S1": {"status": "window", "resets_at": reset}, "M1": {"status": "week", "resets_at": later}}, {},
+                  False, "limit", later),
+                 ({"S1": {"status": "week", "resets_at": "soon"}}, {}, False, "limit", None),
+                 ({"S1": {"status": "account"}, "M1": {"status": "week", "resets_at": later}}, {}, False, "limit",
+                  None),
+                 ({}, low, False, "limit", later),
+                 ({}, {"start": low["start"]}, False, "night-end", None),
+                 ({"S1": {"status": "week", "resets_at": later}}, {}, True, "stopped", None))
+        for entries, usage, stop, ended, at in cases:
+            with self.subTest(entries=entries, usage=usage, stop=stop):
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "usage": usage, "groups": {}})
+                for gid, fields in entries.items():
+                    record(RUN, gid, **fields)
+                (state_dir() / "STOP").unlink(missing_ok=True)
+                if stop:
+                    (state_dir() / "STOP").write_text("", encoding="utf-8")
+                data = self.result(line(), open_issues=set())
+                self.assertEqual(ended, data["ended"])
+                got = data["limit_reset"]
+                self.assertEqual(at and datetime.fromisoformat(at), got and datetime.fromisoformat(got))
+                self.assertTrue(got is None or datetime.fromisoformat(got).tzinfo, got)
+
+    def test_a_limit_only_the_session_saw_is_passed_in(self):
+        # Token Weather's pause notice reaches the session and no file, so nothing in the run's state shows it.
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(("limit", None), (data["ended"], data["limit_reset"]))
+        # The notice is the week's, so a five-hour window beside it says nothing of when it lifts.
+        record(RUN, "M1", status="window", resets_at="2026-11-02T01:30:00+00:00")
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(("limit", None), (data["ended"], data["limit_reset"]))
+        record(RUN, "S1", status="week", resets_at="2026-11-06T04:00:00+00:00")
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(datetime(2026, 11, 6, 4, tzinfo=timezone.utc), datetime.fromisoformat(data["limit_reset"]))
+        self.assertIn("refused: --limit is the whole night's", run_cli(["result", RUN, "S1", "--limit"]))
+
+    def test_a_hand_back_with_no_recorded_script_has_neither_path_nor_digest(self):
+        record(RUN, "M1", status="returned", closed_from="stopped", reason="CI is\nred")
+        record(RUN, "M2", status="returned", keys=["#1702"], issues=None, reason=None)
+        record(RUN, "M3", kind="sync", keys=[], rows=[], issues=[], status="closed", closed_from="stopped",
+               reason="closed unmerged")
+        # A sync somebody closed is replaced by the next one; an issue's pull request closed unmerged is a human's.
+        record(RUN, "M4", status="returned", closed_from="stopped", reason="closed unmerged")
+        # Another run's record of the same worktree is not this group's script.
+        Path(dr.HANDBACKS).write_text(json.dumps({".claude/worktrees/dispatch-m1": {"run": NEXT, "group": "M1"}}),
+                                      encoding="utf-8")
+        self.assertEqual([{"group": "M1", "issues": [1701], "script": None, "sha256": None, "why": "CI is red"},
+                          {"group": "M2", "issues": [1702], "script": None, "sha256": None,
+                           "why": "no reason recorded"},
+                          {"group": "M4", "issues": [1704], "script": None, "sha256": None,
+                           "why": "closed unmerged"}], self.result(line(), open_issues=set())["handbacks"])
+
+    def test_the_two_forms_of_result_do_not_mix(self):
+        record(RUN, "S1", status="running")
+        self.assertIn("refused: result --run writes the whole night's result", run_cli(["result", "--run", RUN, "S1"]))
+        self.assertIn("refused: result takes <run> <group>, or --run <run>", run_cli(["result", RUN]))
+        self.assertFalse((state_dir() / "result.json").exists())
+
+    def test_the_list_is_the_configs_where_none_is_given(self):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        with open("named.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line()))
+        with mock.patch.object(dr, "task_list", return_value="named.md") as named:
+            run_cli(["result", "--run", RUN], open_source=lambda: {1700})
+        named.assert_called_once_with(".")
+        self.assertEqual([1700], [row["issue"] for row in json.loads(
+            (state_dir() / "result.json").read_text(encoding="utf-8"))["left"]])
+
+    def test_the_runbook_skips_the_interview_alone_and_ends_on_the_result(self):
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        step = runbook[runbook.index("1. **The interview.**"):runbook.index("2. **The night loop.**")]
+        self.assertIn("`interview held by the conductor`", step)
+        report = runbook[runbook.index("3. **The morning report.**"):runbook.index("## Resume")]
+        self.assertIn("dispatch_board.py result --run <run>", report)
+        self.assertIn("[--conducted]", runbook[:runbook.index("## Steps")])
+
+
 class WakeTests(InRoot):
     BODIES = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
               1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs", 1440: "docs/x.md"}
@@ -2844,6 +2992,33 @@ class ResumeTests(InRoot):
                           record["paths"]))
         self.assertEqual({"#1700": {"marked": MARKED, "before": "none"}}, record["rows"])
         self.assertIn(f"| {MARKED} |", self.listed())
+
+    def test_result_json_shape(self):
+        self.back(flag=False)
+        state = dr.load_state(state_dir())
+        state["groups"]["Z1"].update(reason="a deny refused the workflow edit", cost_usd=0.5, usage={
+            "input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4})
+        dr.save_state(state_dir(), state)
+        record(RUN, "S1", status="done", closed_from="verified", pr=1690, merge_oid=OID, filed=[1701], cost_usd=1.25,
+               usage=SESSION_USAGE)
+        later = line(number=1711, gid="Z2", depends="2026-11-09")
+        text = self.listed().replace("\n\n## Tracking", f"\n{later}\n\n## Tracking", 1)
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                open_source=lambda: {1700, 1711})
+        data = json.loads((state_dir() / "result.json").read_text(encoding="utf-8"))
+        script = data["handbacks"][0]["script"]
+        self.assertTrue(Path(script).is_absolute() and Path(script).samefile(self.root / RESUMED_TREE / SCRIPT), script)
+        self.assertEqual({
+            "run": RUN, "ended": "night-end", "limit_reset": None,
+            "merged": [{"group": "S1", "issues": [1682, 1683], "pr": 1690}],
+            "handbacks": [{"group": "Z1", "issues": [1700], "script": script,
+                           "sha256": self.store()[RESUMED_TREE]["sha256"], "why": "a deny refused the workflow edit"}],
+            "filed": [1701],
+            "questions": [{"issue": 1700, "text": "a deny refused the workflow edit"}],
+            "left": [{"issue": 1711, "why": "waits until 2026-11-09"}],
+            "tokens": {"input": 6 + 58 + 108512 + 1544936, "output": 4 + 8774, "cost_usd": 1.75}}, data)
 
     def test_an_applied_receipt_lifts_the_hold_on_either_night(self):
         resumed = f"resumed Z1: owner applied {SCRIPT} in {RESUMED_TREE} on {RESUMED_BRANCH}"
