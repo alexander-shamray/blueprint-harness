@@ -134,8 +134,9 @@ repositories `.harness/conduct.json` lists: each task's state, time, tokens and
 pull request, and the log of the chosen one as its session writes it, newest
 entry first, its subagents' logs included. An open run shows its running nights
 or tasks first and folds its finished ones; finished runs are in an archive
-section, closed until it is opened. The list's edge is dragged to set its
-width, which the browser keeps. From the main checkout:
+section, closed until it is opened. The log closes when its task leaves the
+list or is folded away. The list's edge is dragged to set its width, which the
+browser keeps. From the main checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py
