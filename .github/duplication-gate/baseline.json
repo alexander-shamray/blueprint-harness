@@ -1,0 +1,31 @@
+{
+  "slices": {
+    "production": {
+      "files": [
+        "payload/**/*.py",
+        "payload/**/*.sh",
+        "harness_sync/**/*.py",
+        "measure/**/*.py"
+      ],
+      "except": [
+        "**/test_*.py",
+        "payload/.harness/render.py"
+      ],
+      "duplicated_lines": 222
+    },
+    "tests": {
+      "files": [
+        "payload/**/test_*.py",
+        "harness_sync/**/test_*.py",
+        "measure/**/test_*.py"
+      ],
+      "duplicated_lines": 242
+    }
+  },
+  "outside": [
+    ".claude/**",
+    ".github/**",
+    ".harness/**",
+    "payload/.harness/render.py"
+  ]
+}
