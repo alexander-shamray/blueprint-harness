@@ -12,7 +12,6 @@ import subprocess
 import sys
 import time
 import unittest
-from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -67,8 +66,13 @@ class Runs(Workspace):
             self.assertEqual(1, err.getvalue().count("\n"), err.getvalue())
         return code, (err if code == 2 else out).getvalue().strip()
 
-    def run_step(self, sid="s1", said="ended"):
-        self.assertEqual((0, f"{said} {sid}"), self.helper("run", sid))
+    def run_step(self, sid="s1"):
+        self.assertEqual((0, f"ended {sid}"), self.helper("run", sid))
+
+    def stopped_waiter(self, sid="s1"):
+        self.meanwhile = mock.Mock(side_effect=KeyboardInterrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            self.helper("run", sid)
 
     def absorb(self, sid="s1"):
         code, said = self.helper("absorb", sid)
@@ -119,17 +123,16 @@ class ANight(Runs):
         self.assertEqual(set(), {"ANTHROPIC_API_KEY", "HARNESS_DISPATCHED"} & set(child["env"]))
         self.assertEqual({child["env"]["TEMP"]}, {child["env"][name] for name in ("TMP", "TEMP", "TMPDIR")})
         self.assertTrue(Path(child["env"]["TEMP"]).is_dir())
+        # Ten minutes is a `claude -p` session's own default for a background command, two hours its longest.
+        self.assertGreater(int(child["env"]["BASH_DEFAULT_TIMEOUT_MS"]), 2 * 60 * 60 * 1000)
         # A file, since the child goes on after its waiter and a pipe would not.
         self.assertEqual((subprocess.PIPE, "s1.out"), child["streams"])
         self.assertEqual({"pid": CHILD, "started": 7000.0, "repo": BACKEND, "pairs": 4},
                          {key: self.entry()[key] for key in ("pid", "started", "repo", "pairs")})
 
-    def test_a_waiter_leaves_before_its_task_is_stopped_and_the_next_goes_on_watching(self):
+    def test_a_waiter_that_was_stopped_leaves_its_night_to_the_next(self):
         self.launched()
-        self.meanwhile = lambda: None
-        clock = iter(dr.now() + timedelta(minutes=20 * i) for i in range(1000))
-        with mock.patch.object(cr, "now", lambda: next(clock)):
-            self.run_step(said="again")
+        self.stopped_waiter()
         self.assertIn("still running", self.helper("absorb", "s1")[1])
         self.meanwhile = lambda: self.table.pop(CHILD, None)
         self.run_step()
@@ -173,10 +176,7 @@ class ANight(Runs):
 class WhatANightLeft(Runs):
     def test_a_night_that_ended_with_no_waiter_has_an_end_to_judge_from(self):
         self.launched()
-        self.meanwhile = lambda: None
-        clock = iter(dr.now() + timedelta(minutes=60 * i) for i in range(1000))
-        with mock.patch.object(cr, "now", lambda: next(clock)):
-            self.run_step(said="again")
+        self.stopped_waiter()
         self.night(ended="night-end")
         del self.table[CHILD]
         self.assertEqual((0, "done s1"), self.helper("resume"))
@@ -313,7 +313,6 @@ class AWait(Runs):
                 self.meanwhile = change or (lambda: clock.append(cb.moment("2099-01-03")))
                 with mock.patch.object(cr, "_child", lambda argv, cwd: (next(codes), "", "")), \
                         mock.patch.object(cr, "now", lambda: clock[-1]), \
-                        mock.patch.object(cr, "WAITER", timedelta(days=99999)), \
                         mock.patch.object(cr, "git_bash", lambda: "/bin/bash"):
                     self.run_step(f"s{i}")
                 self.assertEqual(1, len(self.slept), "it ended before its condition came")
@@ -433,6 +432,14 @@ class AfterAStop(Runs):
         self.night(report=False)
         self.syncs.add(ADMIN)
         self.assertEqual(["relaunch s1", "relaunch s2"], self.resume())
+
+    def test_a_night_cut_short_after_its_last_merge_is_unfinished(self):
+        self.launched()
+        self.left("s1", BACKEND, 71)
+        self.issue(BACKEND, 1, is_open=False)
+        self.tasks(BACKEND, in_progress=["| A1 | 1 | Fix it | `fix/it` | started |"])
+        self.night(report=False)
+        self.assertEqual(["relaunch s1"], self.resume())
 
     def test_a_step_wake_started_and_no_waiter_ran_is_launched(self):
         self.launched(step("s1"), wait("s2", cond="date", until="2020-01-01"))
