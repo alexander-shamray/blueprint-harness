@@ -22,8 +22,8 @@ from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
                           now, session_end, state_lock)
 
-# A `claude -p` stops a background command after ten minutes unless told otherwise, and a night's executors each run in
-# one for hours, under a line that names no limit of its own.
+# The `timeout` /dispatch names on its background tasks, each of which may hold an executor for hours. A `claude -p`
+# gives one two hours at the most unless its environment raises that.
 BACKGROUND_MS = 12 * 60 * 60 * 1000
 LOOK = 15
 POLL = 300
@@ -65,13 +65,24 @@ def _alive(entry):
 
 # A night
 
-def environment(scratch):
-    """What a night inherits. A key would bill an API account, and the marker is an executor's: a dispatcher that held
-    it could not write its own task list."""
+def _limits(path):
+    """The maximum raised to what the night's runbook names; the default too where that runbook, one no sync has
+    brought up to date, names nothing and its waits would be stopped after ten minutes."""
+    limit = str(BACKGROUND_MS)
+    try:
+        named = limit in (Path(path) / ".claude/commands/dispatch.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        named = False
+    return {"BASH_MAX_TIMEOUT_MS": limit, **({} if named else {"BASH_DEFAULT_TIMEOUT_MS": limit})}
+
+
+def environment(scratch, path):
+    """What a night in the checkout at `path` inherits. A key would bill an API account, and the marker is an
+    executor's: a dispatcher that held it could not write its own task list."""
     dropped = ("ANTHROPIC_API_KEY", DISPATCHED, NO_CWD_SEARCH.upper())
     env = {name: value for name, value in os.environ.items() if name.upper() not in dropped}
     return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1",
-            "BASH_DEFAULT_TIMEOUT_MS": str(BACKGROUND_MS)}
+            **_limits(path)}
 
 
 def _night(directory, step, entry):
@@ -108,7 +119,7 @@ def _launch(directory, step, entry):
         scratch = executor_temp(repo.path, Path(directory).name, sid)
         # Files and not pipes: the child outlives this waiter, and what it prints must too.
         with open(directory / f"{sid}.out", "wb") as out, open(directory / f"{sid}.err", "wb") as err:
-            child = SPAWN([claude, "-p", "--output-format", "json"], cwd=repo.path, env=environment(scratch),
+            child = SPAWN([claude, "-p", "--output-format", "json"], cwd=repo.path, env=environment(scratch, repo.path),
                           stdin=subprocess.PIPE, stdout=out, stderr=err, creationflags=APART)
         _note(directory, sid, **_process(child.pid), launched=stamp(), scratch=str(scratch))
         with contextlib.suppress(OSError), child.stdin as prompt:

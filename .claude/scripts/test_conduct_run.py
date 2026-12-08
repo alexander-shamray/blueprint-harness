@@ -123,12 +123,28 @@ class ANight(Runs):
         self.assertEqual(set(), {"ANTHROPIC_API_KEY", "HARNESS_DISPATCHED"} & set(child["env"]))
         self.assertEqual({child["env"]["TEMP"]}, {child["env"][name] for name in ("TMP", "TEMP", "TMPDIR")})
         self.assertTrue(Path(child["env"]["TEMP"]).is_dir())
-        # Ten minutes is a `claude -p` session's own default for a background command, two hours its longest.
-        self.assertGreater(int(child["env"]["BASH_DEFAULT_TIMEOUT_MS"]), 2 * 60 * 60 * 1000)
         # A file, since the child goes on after its waiter and a pipe would not.
         self.assertEqual((subprocess.PIPE, "s1.out"), child["streams"])
         self.assertEqual({"pid": CHILD, "started": 7000.0, "repo": BACKEND, "pairs": 4},
                          {key: self.entry()[key] for key in ("pid", "started", "repo", "pairs")})
+
+    def test_a_nights_background_limit_is_the_maximum_alone_once_its_runbook_names_one(self):
+        # Ten minutes is a `claude -p` session's own default for a background command, two hours its longest.
+        limit = str(cr.BACKGROUND_MS)
+        self.assertGreater(int(limit), 2 * 60 * 60 * 1000)
+        payload = Path(cr.__file__).parents[2] / "payload" / ".claude" / "commands" / "dispatch.md"
+        runbook = self.parent / BACKEND / ".claude" / "commands" / "dispatch.md"
+        names = ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")
+        with mock.patch.dict(os.environ):
+            for name in names:
+                os.environ.pop(name, None)
+            for text, expected in ((None, [limit, limit]), ("names no timeout\n", [limit, limit]),
+                                   (payload.read_text(encoding="utf-8"), [None, limit])):
+                with self.subTest(runbook=text and text[:20]):
+                    if text is not None:
+                        self.put(runbook, text)
+                    env = cr.environment(self.parent, self.parent / BACKEND)
+                    self.assertEqual(expected, [env.get(name) for name in names])
 
     def test_a_waiter_that_was_stopped_leaves_its_night_to_the_next(self):
         self.launched()
