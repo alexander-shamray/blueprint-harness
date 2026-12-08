@@ -320,6 +320,13 @@ class TheBase(Repository):
         self.base = self.git("rev-parse", "HEAD")
         self.assertNotIn("::warning::", self.against_base())
 
+    def test_a_pull_request_repairing_a_broken_baseline_is_judged(self) -> None:
+        self.write(dg.BASELINE, "{")
+        self.git("commit", "-q", "-m", "broken")
+        self.base = self.git("rev-parse", "HEAD")
+        self.baseline()
+        self.assertIn("::warning::duplication-gate: the base commit's baseline is not compared", self.against_base())
+
     def test_a_base_that_is_not_there_is_refused(self) -> None:
         self.assertEqual(0, self.measure()[0])
         self.assertEqual(2, self.gate("check", "--base", "b" * 40)[0])

@@ -215,10 +215,15 @@ def loosened(before: list[Slice], after: list[Slice]) -> list[str]:
 
 
 def base_slices(root: Path, base: str) -> list[Slice]:
-    """The base commit's slices, none where it has no baseline."""
+    """The base commit's slices, none where it has no baseline or one the pull request may be there to repair."""
     if not git(root, "ls-tree", "--name-only", base, "--", BASELINE).strip():
         return []
-    return parse(git(root, "show", f"{base}:{BASELINE}"))[0]
+    text = git(root, "show", f"{base}:{BASELINE}")
+    try:
+        return parse(text)[0]
+    except Refused as error:
+        print(f"::warning::duplication-gate: the base commit's baseline is not compared: {error}")
+        return []
 
 
 def show(clones: list[dict], changed: set[str]) -> None:
