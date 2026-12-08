@@ -1,0 +1,10 @@
+{
+  "repos": [
+    "blueprint-harness",
+    "blueprint-backend",
+    "blueprint-frontend",
+    "blueprint-admin",
+    "darkstore-backend",
+    "darkstore-frontend"
+  ]
+}

@@ -1,0 +1,474 @@
+"""The processes of a /conduct run: each step's night or wait, what it left, and what a restart does with it.
+
+`run <step>` is the session's background task and its exit the only wake; `absorb <step>` reads what ended and is what
+moves the step on; `resume` says what each running step needs after a stop. conduct_board.py holds the state.
+"""
+
+import argparse
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import timedelta
+from pathlib import Path
+
+import conduct_watch
+from conduct_board import (CONDITIONS, IN_PROGRESS, add_question, held_here, load, moment, new_step, night_text, plan,
+                           reached, read_repo, run_dir, save, stamp, stopped)
+from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
+                            path_which)
+from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
+                          now, open_run, session_end, state_lock)
+
+# A background task is stopped after two hours at the most, so a waiter leaves before that and is started again. The
+# child it watched goes on: it is started in a process group and a console of its own.
+WAITER = timedelta(minutes=110)
+LOOK = 15
+POLL = 300
+# About an hour of reads that fail is a condition nobody can see, not one that has not come yet.
+MISSES = 12
+SLEEP = time.sleep
+SPAWN = subprocess.Popen
+APART = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
+
+
+def _step(directory, sid):
+    """(a running step, its record), or a refusal."""
+    step = next((s for s in plan(directory) if s["id"] == sid), None)
+    if step is None:
+        raise Refusal(f"{sid} is no step of this run")
+    if step["status"] != "running":
+        raise Refusal(f"{sid} is {step['status']}, not started by wake")
+    return step, load(directory, "children.json").get(sid, {})
+
+
+def _note(directory, sid, drop=(), **fields):
+    with state_lock(directory):
+        entries = load(directory, "children.json")
+        entry = {key: value for key, value in entries.get(sid, {}).items() if key not in drop}
+        entries[sid] = {**entry, **fields}
+        save(directory, "children.json", entries)
+
+
+def _process(pid):
+    """A process as the records name it. Its start time is what tells it from a later one with its pid."""
+    return {"pid": pid, "started": conduct_watch.created(pid)}
+
+
+def _alive(entry):
+    return conduct_watch.alive(entry.get("pid"), entry.get("started"))
+
+
+# A night
+
+def environment(scratch):
+    """What a night inherits. A key would bill an API account, and the marker is an executor's: a dispatcher that held
+    it could not write its own task list."""
+    dropped = ("ANTHROPIC_API_KEY", DISPATCHED, NO_CWD_SEARCH.upper())
+    env = {name: value for name, value in os.environ.items() if name.upper() not in dropped}
+    return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1"}
+
+
+def _open_night(repo):
+    """(the night open in the repository or None, whether a conductor started it)"""
+    name, _ = open_run(repo.path, repo.tasks)
+    return name, bool(name) and load_state(repo.path / "artifacts" / "dispatch" / name).get("conducted") is True
+
+
+def _night(directory, step, entry):
+    """Start the step's /dispatch, or go on watching one already started; True once it has exited."""
+    sid = step["id"]
+    if not _alive(entry):
+        if entry.get("pid"):
+            raise Refusal(f"{sid}'s night has ended; absorb it")
+        if not _launch(directory, step, entry):
+            return True
+        entry = load(directory, "children.json")[sid]
+    until = now() + WAITER
+    while _alive(entry):
+        if now() >= until:
+            return False
+        SLEEP(LOOK)
+    _note(directory, sid, ended=stamp())
+    return True
+
+
+def _launch(directory, step, entry):
+    """Start `claude -p /dispatch` in the repository; False where a night is open there that is not a conductor's."""
+    sid = step["id"]
+    _note(directory, sid, ("refused", "open_run", "run", "settled"))
+    try:
+        if stopped(directory):
+            raise Refusal("the run is stopped, so nothing more launches")
+        repo = reached(directory, step["repo"])
+        night, conducted = _open_night(repo)
+        if night and not conducted:
+            _note(directory, sid, open_run=night)
+            return False
+        claude = path_which("claude")
+        if not claude:
+            raise Refusal("no claude on PATH")
+        # This process until the child's pid replaces it, so a second `run` in between starts no second night.
+        _note(directory, sid, **_process(os.getpid()), **({"run": night} if night else {}))
+        scratch = executor_temp(repo.path, Path(directory).name, sid)
+        # Files and not pipes: the child outlives this waiter, and what it prints must too.
+        with open(directory / f"{sid}.out", "wb") as out, open(directory / f"{sid}.err", "wb") as err:
+            child = SPAWN([claude, "-p", "--output-format", "json"], cwd=repo.path, env=environment(scratch),
+                          stdin=subprocess.PIPE, stdout=out, stderr=err, creationflags=APART)
+        _note(directory, sid, **_process(child.pid), launched=stamp(), scratch=str(scratch))
+        with contextlib.suppress(OSError), child.stdin as prompt:
+            prompt.write(f"/dispatch --pairs {entry['pairs']} --lang en --conducted".encode())
+        return True
+    except (Refusal, OSError) as error:
+        # `absorb` reads why nothing started; no pid is left for it to take as a night that ran.
+        _note(directory, sid, ("pid", "started"), refused=one_line(error), ended=stamp())
+        return False
+
+
+# A wait
+
+def _pull(repo, number):
+    try:
+        return json.loads(helper(repo.path, "pr-state.sh", str(number)))["state"]
+    except (ValueError, LookupError, TypeError):
+        raise Refusal(f"pr-state.sh {number} did not print a pull request") from None
+
+
+def _sync_open(repo):
+    code, out, err = _child([sys.executable, ".claude/scripts/sync_pr.py", "list"], repo.path)
+    if code:
+        raise Refusal(f"sync_pr.py list exited {code}: {one_line(err, 200)}")
+    try:
+        return json.loads(out)["take"] is not None
+    except (ValueError, LookupError, TypeError):
+        raise Refusal("sync_pr.py list did not print its list") from None
+
+
+def condition(repo, cond):
+    """`met`, why it can no longer be, or None while it is still to come. A read that fails is a Refusal."""
+    kind, number = cond["type"], cond.get("number")
+    if CONDITIONS[kind] == "until":
+        return "met" if now() >= moment(cond["until"]) else None
+    if kind == "pr-merged":
+        return {"MERGED": "met", "CLOSED": f"PR #{number} was closed unmerged"}.get(_pull(repo, number))
+    if kind == "sync-pr-open":
+        return "met" if _sync_open(repo) else None
+    if kind == "issue-closed":
+        state = foreign_state(repo.path, repo.slug, number)
+        if state not in ("OPEN", "CLOSED"):
+            raise Refusal(state)
+        return "met" if state == "CLOSED" else None
+    if kind == "checks-green":
+        code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", str(number)], repo.path)
+        if code not in (0, 1, 8):
+            raise Refusal(f"pr-checks.sh {number} exited {code}: {one_line(err or out, 200)}")
+        return {0: "met", 1: f"a check of PR #{number} failed"}.get(code)
+    night, conducted = _open_night(repo)
+    return None if night and not conducted else "met"
+
+
+def _wait(directory, step):
+    """Watch the step's condition; True once it came or cannot."""
+    sid, cond, misses, until = step["id"], step["cond"], 0, now() + WAITER
+    repo = reached(directory, step["repo"]) if step["repo"] else None
+    limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
+    _note(directory, sid, ("outcome",), **_process(os.getpid()))
+    while True:
+        outcome = None
+        if stopped(directory):
+            outcome = "the run is stopped"
+        else:
+            try:
+                outcome, misses = condition(repo, cond), 0
+            except Refusal as error:
+                misses += 1
+                outcome = f"could not be read: {one_line(error, 200)}" if misses >= MISSES else None
+        if outcome is None and limit and now() >= limit:
+            outcome = f"had not come by {cond['until']}"
+        if outcome:
+            _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp())
+            return True
+        if now() >= until:
+            return False
+        SLEEP(POLL)
+
+
+def run(directory, sid):
+    """The background task: `ended <step>` is absorbed, `again <step>` is started again as it was."""
+    step, entry = _step(directory, sid)
+    done = _wait(directory, step) if step["kind"] == "wait" else _night(directory, step, entry)
+    return f"{'ended' if done else 'again'} {sid}"
+
+
+# What a night left
+
+def _night_run(repo, entry):
+    """The child's run: the one it resumed, or the newest conducted one opened since its launch. None where its
+    dispatcher stopped before it opened any."""
+    base = repo.path / "artifacts" / "dispatch"
+    if entry.get("run"):
+        return entry["run"]
+    launched = moment(entry.get("launched"))
+    names = [path.name for path in base.iterdir() if RUN_NAME.fullmatch(path.name)] if base.is_dir() else []
+    for name in sorted(names, reverse=True):
+        try:
+            state = load_state(base / name)
+        except Refusal:
+            continue
+        began = moment(state.get("started"))
+        if state.get("conducted") is True and began and launched and began >= launched:
+            return name
+    return None
+
+
+def night_result(repo, entry):
+    """The night's result.json, checked as the data of another session, or None where it has not reached its end."""
+    name = _night_run(repo, entry)
+    if name is None:
+        return None
+    path, launched = repo.path / "artifacts" / "dispatch" / name / NIGHT_RESULT, moment(entry.get("launched"))
+    try:
+        # A resumed run keeps its last night's result until the child's `start` removes it, which one that died sooner
+        # never did.
+        if launched and path.stat().st_mtime < launched.timestamp():
+            return None
+        data = json.loads(_read(path))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError) as error:
+        raise Refusal(f"could not read {path}: {error}") from None
+    try:
+        tokens = data["tokens"]
+        whole = (data["run"] == name and data["ended"] in ("night-end", "stopped", "limit")
+                 and all(isinstance(data[key], list) for key in RESULT_LISTS)
+                 and all(_number(number) for number in data["filed"])
+                 and all(_number(item["pr"]) for item in data["merged"])
+                 and all(isinstance(item["why"], str) and all(_number(n) for n in item["issues"])
+                         and all(item[key] is None or isinstance(item[key], str) for key in ("script", "sha256"))
+                         for item in data["handbacks"])
+                 and all(_number(item["issue"]) for item in data["questions"] + data["left"])
+                 and all(type(tokens[key]) in (int, float) for key in ("input", "output", "cost_usd"))
+                 and (data["limit_reset"] is None or moment(data["limit_reset"]) is not None))
+    except (LookupError, TypeError):
+        whole = False
+    if not whole:
+        raise Refusal(f"{path} is not a night's result")
+    return data
+
+
+def _session(directory, sid, entry):
+    """How the dispatcher's own session ended, from the files it wrote; its exit code went with its waiter."""
+    text = {}
+    for name in ("out", "err"):
+        try:
+            text[name] = (directory / f"{sid}.{name}").read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            text[name] = ""
+    try:
+        envelope = json.loads(text["out"])
+        clean, said = envelope["is_error"] is False, envelope.get("result")
+    except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
+        clean, said = False, None
+    end = session_end({"exit": 0 if clean else 1, "stdout": text["out"], "stderr": text["err"],
+                       "ended": entry.get("ended")})
+    return end, one_line(said if isinstance(said, str) and said.strip() else text["err"] or "it printed nothing", 200)
+
+
+def _numbers(numbers):
+    return ", ".join(f"#{number}" for number in numbers) or "none"
+
+
+def _move(directory, sid, status, **fields):
+    """Set a step's status; a step sent back to `pending` may take a new wait in front of it."""
+    with state_lock(directory):
+        steps = plan(directory)
+        step = next(s for s in steps if s["id"] == sid)
+        step["status"], added = status, None
+        if fields:
+            added = new_step(steps, kind="wait", **fields)
+            step["after"].append(added)
+        save(directory, "plan.json", steps)
+    return added
+
+
+def _ask(directory, sid, text):
+    """A question a helper raises itself, which holds the step it names while that step is pending."""
+    pending = [s["id"] for s in plan(directory) if s["id"] == sid and s["status"] == "pending"]
+    # "A: " is the mark an issue's record splits on, and a session's closing words may hold it.
+    return add_question(directory, one_line(text, 450).replace("A: ", "A "), blocks=pending)
+
+
+def _limited(directory, step, reset):
+    sid = step["id"]
+    if reset is None:
+        _move(directory, sid, "pending")
+        qid = _ask(directory, sid, f"{step['repo']}'s night ended on a usage limit or a refused account whose reset is "
+                                   "not known. May it go on now?")
+        return f"{sid} pending: a limit with no known reset, {qid}"
+    wait = _move(directory, sid, "pending", repo=step["repo"], why=f"{sid} met a usage limit",
+                 cond={"type": "limit-reset", "number": None, "until": reset})
+    return f"{sid} pending: a limit, {wait} waits until {reset}"
+
+
+def _died(directory, step, entry, why):
+    """A night that left no result is started once more; a second one is the owner's to judge."""
+    sid, deaths = step["id"], entry.get("deaths", 0) + 1
+    _note(directory, sid, ("pid", "started", "ended", "refused"), deaths=deaths)
+    if deaths < 2:
+        return [f"{sid} relaunch: no result, {why}"]
+    _note(directory, sid, ended=stamp())
+    _move(directory, sid, "failed")
+    qid = _ask(directory, sid, f"{step['repo']}'s night ended twice with no result. What should be done? The last "
+                               f"said: {one_line(why, 200)}")
+    return [f"{sid} failed: no result twice, {qid}", why]
+
+
+def _absorb_night(directory, step, entry):
+    sid, repo = step["id"], reached(directory, step["repo"])
+    if entry.get("open_run"):
+        wait = _move(directory, sid, "pending", repo=repo.name, why=f"night {entry['open_run']} is open there",
+                     cond={"type": "dispatch-run-closed", "number": None, "until": None})
+        return [f"{sid} pending: {repo.name} has night {entry['open_run']} open, which no conductor started; {wait} "
+                "waits on it"]
+    if entry.get("refused"):
+        if stopped(directory):
+            _move(directory, sid, "pending")
+            return [f"{sid} pending: the run is stopped"]
+        return _died(directory, step, entry, f"it did not start: {entry['refused']}")
+    night, (end, said) = night_result(repo, entry), _session(directory, sid, entry)
+    # Read before anything is written, so a refused read leaves this whole step to be absorbed again.
+    unproved = [item["pr"] for item in night["merged"] if _pull(repo, item["pr"]) != "MERGED"] if night else []
+    counts = [end.usage.get(key, 0) for key in TOKEN_KEYS]
+    earlier = entry.get("tokens") or [0, 0, 0.0]
+    spent = [earlier[0] + sum(counts[:-1]), earlier[1] + counts[-1], earlier[2] + (end.cost_usd or 0.0)]
+    _note(directory, sid, tokens=spent)
+    entry = {**entry, "tokens": spent}
+    if night is None:
+        if entry.get("settled"):
+            _move(directory, sid, "done")
+            return [f"{sid} done: no result, and GitHub shows nothing left for a night in {repo.name}"]
+        if end.rate_limited or end.account_refused:
+            reset = end.resets_at.astimezone().isoformat(timespec="seconds") if end.resets_at else None
+            # The night is still open in the repository, and the next one resumes it.
+            return [_limited(directory, step, reset)]
+        return _died(directory, step, entry, said)
+    save(directory, f"{sid}.result.json", night)
+    if entry.get("scratch"):
+        # Only here: a dispatcher that died may have left executors at work in directories of their own below it.
+        _remove_temp(Path(entry["scratch"]))
+    _note(directory, sid, ("deaths", "scratch"))
+    if night["ended"] == "limit":
+        lines = [_limited(directory, step, night["limit_reset"])]
+    else:
+        _move(directory, sid, "done")
+        lines = [f"{sid} done"]
+    lines[0] += f": {repo.name}, {night_text(night)}"
+    if night["handbacks"]:
+        lines.append("handed back: " + one_line("; ".join(
+            f"{_numbers(item['issues'])}{' with a script' if item['script'] else ''} {one_line(item['why'], 80)}"
+            for item in night["handbacks"]), 400))
+    if night["filed"]:
+        lines.append(f"filed: {_numbers(night['filed'])}")
+    if night["questions"]:
+        lines.append(f"waits on a human: {_numbers(item['issue'] for item in night['questions'])}")
+    if unproved:
+        lines.append(f"not merged on GitHub: PR {_numbers(unproved)}")
+    return lines
+
+
+def absorb(directory, sid):
+    """Read what a step's process left and move the step on, in six lines at most."""
+    step, entry = _step(directory, sid)
+    if _alive(entry):
+        raise Refusal(f"{sid} is still running; start `run {sid}` again")
+    if step["kind"] == "run":
+        return _absorb_night(directory, step, entry)
+    outcome = entry.get("outcome")
+    if outcome is None:
+        raise Refusal(f"{sid}'s wait has not ended; start `run {sid}` again")
+    if outcome == "met":
+        _move(directory, sid, "done")
+        return [f"{sid} done: {step['cond']['type']}"]
+    if stopped(directory):
+        _move(directory, sid, "pending")
+        return [f"{sid} pending: the run is stopped"]
+    _move(directory, sid, "failed")
+    return [f"{sid} failed: {step['cond']['type']} {outcome}"]
+
+
+# After a stop
+
+def _unfinished(repo):
+    """Whether a night in the repository has anything left, by GitHub and the repository's own state."""
+    found = read_repo(repo, now().date())
+    held = open_run(repo.path, repo.tasks)[0] is not None
+    return _sync_open(repo) or any(issue["class"] == "ready" or (held and issue["why"] == IN_PROGRESS)
+                                   for issue in found["issues"])
+
+
+def resume(directory):
+    """One line per running step: `rewait` and `relaunch` are both `run` again, `done` is absorbed. Every question
+    still open is asked again, since an answer may have been sent to nobody."""
+    lines = []
+    for step in plan(directory):
+        sid = step["id"]
+        if step["status"] != "running":
+            continue
+        entry = load(directory, "children.json").get(sid, {})
+        if step["kind"] == "wait":
+            lines.append(f"{'done' if entry.get('outcome') else 'rewait'} {sid}")
+            continue
+        if _alive(entry):
+            lines.append(f"rewait {sid}")
+            continue
+        repo = reached(directory, step["repo"])
+        if entry.get("open_run") or entry.get("refused") or (entry.get("pid") and night_result(repo, entry)):
+            lines.append(f"done {sid}")
+        elif _unfinished(repo):
+            # The machine stopped, not the night, so no death is counted.
+            _note(directory, sid, ("pid", "started", "ended"))
+            lines.append(f"relaunch {sid}")
+        else:
+            _note(directory, sid, settled=True)
+            lines.append(f"done {sid}")
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        for asked in questions.values():
+            if asked["answered"] is None:
+                asked["asked"] = None
+        save(directory, "questions.json", questions)
+    return lines or ["nothing was running"]
+
+
+# Command line
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="conduct_run.py")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("run", "absorb", "resume"):
+        s = sub.add_parser(name)
+        if name != "resume":
+            s.add_argument("step")
+        s.add_argument("--run", dest="name", required=True)
+    args = parser.parse_args(argv)
+    try:
+        directory = run_dir(args.name)
+        if args.command == "run":
+            print(run(directory, args.step))
+            return 0
+        held_here(directory)
+        print("\n".join(absorb(directory, args.step) if args.command == "absorb" else resume(directory)))
+    except (Refusal, OSError) as error:
+        print(f"refused: {one_line(error, 500)}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    # GitHub text and a session's closing words are UTF-8, and a piped stdout on Windows would otherwise be cp1252.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

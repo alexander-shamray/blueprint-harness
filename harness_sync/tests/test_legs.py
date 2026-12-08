@@ -13,7 +13,7 @@ from harness_sync.legs import REACH, changed_paths, reaches, should_test
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 # Where a path a leg suite spells off the rendered tree comes from, when it is not the payload's file of the same name:
-# the base renders `settings.json`, the workflow adds this root's `.claude/` locals to its copy of backend's config,
+# the base renders `settings.json`, the workflow adds this root's own locals to its copy of backend's config,
 # apply writes the manifest, and `harness-local.md` is this repository's own, which apply leaves in place.
 RENDERED = {".claude/settings.json": ("payload/.harness/settings.base.json",),
             ".harness/config.json": ("targets/blueprint-backend.config.json", ".harness/config.json"),
@@ -36,10 +36,11 @@ def _code_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
 
 
-def _own_scripts() -> list[str]:
-    """This root's own files under `.claude/scripts`, which no manifest lists and apply leaves in place."""
+def _own_files() -> list[str]:
+    """This root's own files where the suite reads a whole directory: no manifest lists them, and apply leaves them."""
     managed = json.loads((ROOT / ".harness" / "manifest.json").read_text(encoding="utf-8"))["files"]
-    return [rel for path in sorted((ROOT / ".claude" / "scripts").iterdir()) if path.is_file()
+    return [rel for directory in (".claude/commands", ".claude/scripts", "docs/commands")
+            for path in sorted((ROOT / directory).iterdir()) if path.is_file()
             and (rel := path.relative_to(ROOT).as_posix()) not in managed]
 
 
@@ -48,7 +49,7 @@ def _leg_suites() -> list[str]:
     code = "\n".join(_code_lines(CI))
     named = re.findall(r'-s (\S+) -p "(test_\w+\.py)"', code)
     whole = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / HELPERS).glob("test_*.py"))
-    own = [rel for rel in _own_scripts() if Path(rel).match("test_*.py")]
+    own = [rel for rel in _own_files() if Path(rel).match("test_*.py")]
     return whole + [f"payload/{directory}/{suite}" for directory, suite in named] + own
 
 
@@ -152,9 +153,10 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
                 self.assertTrue((ROOT / rel).is_file())
                 self.assertTrue(reaches([rel]))
 
-    def test_every_script_the_payload_does_not_hold_is_reached(self) -> None:
-        own = _own_scripts()
-        self.assertIn(".claude/scripts/conduct_watch.py", own)
+    def test_every_file_the_payload_does_not_hold_is_reached(self) -> None:
+        own = _own_files()
+        self.assertLessEqual({".claude/commands/conduct.md", ".claude/scripts/conduct_watch.py",
+                              "docs/commands/conduct.md"}, set(own))
         self.assertEqual([], [rel for rel in own if not reaches([rel])])
 
     def test_every_file_a_leg_suite_reads_beside_it_is_reached(self) -> None:
