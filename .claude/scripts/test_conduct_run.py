@@ -317,7 +317,15 @@ class AWait(Runs):
                         mock.patch.object(cr, "git_bash", lambda: "/bin/bash"):
                     self.run_step(f"s{i}")
                 self.assertEqual(1, len(self.slept), "it ended before its condition came")
+                self.assertIn("unmet", self.entry(f"s{i}"))
                 self.assertEqual([f"s{i} done: {kind}"], self.absorb(f"s{i}"))
+
+    def test_a_condition_that_held_all_along_is_recorded_as_no_change(self):
+        self.launched(wait("s1"))
+        self.syncs.add(BACKEND)
+        self.run_step()
+        self.assertEqual(["s1 done: sync-pr-open"], self.absorb())
+        self.assertNotIn("unmet", self.entry())
 
     def test_a_condition_that_can_no_longer_come_fails_the_step(self):
         self.launched(wait("s1", cond="pr-merged", number=5), wait("s2", cond="sync-pr-open", until="2020-01-01"))

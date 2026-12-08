@@ -191,6 +191,8 @@ def _wait(directory, step):
         if outcome:
             _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp())
             return True
+        # What tells a condition that came from one that had held all along.
+        _note(directory, sid, unmet=stamp())
         if now() >= until:
             return False
         SLEEP(POLL)
