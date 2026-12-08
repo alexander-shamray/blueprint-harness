@@ -2268,6 +2268,17 @@ class BoardTests(unittest.TestCase):
         self.assertIn("refused: --berserk", err.getvalue())
         self.assertEqual([], lines)
 
+    def test_conducted_is_not_berserk(self):
+        run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
+        with open(self.path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line(labels="question, code")))
+        for berserk, readiness in ((False, "not ready: waits on a human"), (True, "released: waits on a human")):
+            with self.subTest(berserk=berserk):
+                dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "berserk": berserk, "conducted": True,
+                                    "groups": {}})
+                _, lines = self.run_board([], ["--run", RUN, "--root", self.tmp.name])
+                self.assertTrue(lines[0].startswith(f"Z1 | wave 1 | {readiness} | "), lines)
+
     def test_board_caches_bodies_under_the_run(self):
         calls = []
         run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
