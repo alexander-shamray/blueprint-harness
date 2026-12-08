@@ -5,6 +5,7 @@ covers both halves; the task list's half is imported from it. Only the dispatche
 """
 
 import argparse
+import collections
 import contextlib
 import functools
 import hashlib
@@ -23,11 +24,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, ROW_GROUP, SENT_BACK, Group,
-                            OpenIssues, TASK,
+from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
+                            Group, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _every_text, _held, _number, _own_issues,
                             _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
                             parse_tasks, path_which, pick, released, row_branch, runnable, strangers, task_list)
+from issue_decisions import ENTRY_RE
 from sync_pr import SYNC_HEAD
 
 try:
@@ -216,8 +218,44 @@ def _close(directory, gid, status):
         entry = state.get("groups", {}).get(gid)
         if entry is not None:
             # The report names how a group ended, which `done` and `back` would otherwise overwrite.
-            entry.update(closed_from=entry.get("status"), status=status)
+            entry.update(closed_from=entry.get("status"), status=status, decided=_decided(directory, entry))
             save_state(directory, state)
+
+
+def _decisions(text):
+    return [line.strip() for line in text.splitlines() if ENTRY_RE.fullmatch(line.strip())]
+
+
+def _decided(directory, entry):
+    """The owner's decisions each issue of a group held when the group ended, as this run last read its text."""
+    texts = {n: Path(directory) / "bodies" / f"{n}.txt" for n in _entry_issues(entry)}
+    return {str(n): _decisions(_read(path)) for n, path in texts.items() if path.is_file()}
+
+
+def unanswered(root, tasks, bodies):
+    """One line per `OWNER` row whose issue the last run to work on it gave back and no decision has reached since.
+
+    An entry is dated to the day and a plain `OWNER` says nothing of where it came from, so without this an answer an
+    executor already worked from would read as one to the hand-back. A run from before `decided` was kept says nothing.
+    """
+    waiting = {row.number for row in tasks.remaining if row.number in bodies and OWNER.search(row.cells[DEPENDS])}
+    base, out = Path(root) / "artifacts" / "dispatch", []
+    for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
+        try:
+            entries = load_state(path).get("groups", {}).values()
+        except (OSError, Refusal):
+            continue
+        for entry in reversed([e for e in entries if isinstance(e, dict) and e.get("kind") != "sync"]):
+            for number in waiting & set(_entry_issues(entry)):
+                waiting.discard(number)
+                decided = entry.get("decided")
+                known = decided.get(str(number)) if isinstance(decided, dict) else None
+                if known is None:
+                    continue
+                if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
+                    out.append(f"unanswered #{number}: given back by run {path.name}, with no owner's decision since: "
+                               f"{one_line(entry.get('reason') or 'no reason recorded')}")
+    return sorted(out)
 
 
 def left_open(state, issue):

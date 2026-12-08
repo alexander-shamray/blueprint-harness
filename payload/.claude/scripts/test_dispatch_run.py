@@ -1974,6 +1974,36 @@ class ConductedTests(InRoot):
         self.assertIn("dispatch_board.py result --run <run>", report)
         self.assertIn("[--conducted]", runbook[:runbook.index("## Steps")])
 
+    def test_an_answer_the_executor_had_is_none_to_its_hand_back(self):
+        first = "- 2026-11-01: Q: Which side? A: The left one"
+        text = {1700: f"Title\nBody\n\n## Owner decisions\n\n{first}\n"}
+
+        def board(run):
+            return run_cli(["board", "--tasks", "todo.md", "--run", run], body_source=text.get,
+                           open_source=lambda: {1700}, branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+
+        later = "20261102-220000"
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line()))
+        board(RUN)
+        run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "Z1", "--branch", BRANCH, "--worktree", WORKTREE])
+        state = dr.load_state(state_dir())
+        state["groups"]["Z1"].update(status="handed-back", reason="the left one is denied")
+        dr.save_state(state_dir(), state)
+        run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, "Z1"])
+        held = f"unanswered #1700: given back by run {RUN}, with no owner's decision since: the left one is denied"
+        self.assertIn(held, board(later).splitlines())
+        # The same answer again on the same day is a second decision; and an ordinary night asks, so it prints none.
+        for added, conducted, shown in ((first, True, False), ("- 2026-11-02: Q: Denied? A: Lifted", True, False),
+                                        ("", False, False), ("not a decision", True, True)):
+            with self.subTest(added=added, conducted=conducted):
+                shutil.rmtree(state_dir(later) / "bodies")
+                dr.save_state(state_dir(later), {"run": later, "conducted": conducted, "groups": {}})
+                text[1700] = f"Title\nBody\n\n## Owner decisions\n\n{first}\n{added}\n"
+                self.assertEqual(shown, held in board(later).splitlines())
+
     def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
         # `reconcile` leaves a row already in Remaining as it was, so any one of these cells still holds it.
         freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}
@@ -1985,7 +2015,7 @@ class ConductedTests(InRoot):
         runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
             encoding="utf-8").split())
         rebuild = runbook[runbook.index("tasks reconcile` applies"):runbook.index("tasks rewrite --tasks")]
-        for said in ("--conducted", "gh-issue-text.sh", "`## Owner decisions`", "*Labels*", "*Task*", "`none`"):
+        for said in ("--conducted", "gh-issue-text.sh", "`## Owner decisions`", "*Labels*", "*Task*", "`none`", "`unanswered`"):
             with self.subTest(said=said):
                 self.assertIn(said, rebuild)
 
