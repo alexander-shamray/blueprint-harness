@@ -177,7 +177,7 @@ tree is under the rule; CI does not run it.
 ## How it runs
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
-gate of the pull request but the duplication gate, while the `comment-gate`
+gate of that workflow but the duplication gate, while the `comment-gate`
 leg of its `report` job concludes as this one did and is the `comment-gate`
 check; a label starts a run of the gates, which in the CI workflow would start a
 build and every suite as well.
