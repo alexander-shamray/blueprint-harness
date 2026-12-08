@@ -568,7 +568,7 @@ jobs:
         working-directory: .github/duplication-gate
         run: python -m unittest
 
-  # One leg per gate of that job, so its check run is the gate's check and
+  # One leg per gate of the `gates` job, so its check run is the gate's check and
   # sits in this run's own suite, where no other workflow's rerun reaches it.
   # It reads the line the gates job published and checks nothing out.
   # `always()`, so a red gate concludes red and a run cancelled during the
