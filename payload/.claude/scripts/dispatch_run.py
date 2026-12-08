@@ -2341,13 +2341,16 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
 
 
 @_holding_state
-def resume(root, run):
-    """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own."""
+def resume(root, run, only=None):
+    """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own.
+
+    `only` is the one group a live night asks about when its task was stopped: no other is read, or its hold lifted."""
     directory = run_dir(root, run)
     out, current = [], now()
     state = load_state(directory)
     lifted = False
-    for gid, entry in state.get("groups", {}).items():
+    entries = state.get("groups", {}) if only is None else {only: _entry(state, only)}
+    for gid, entry in entries.items():
         if not isinstance(entry, dict):
             raise Refusal(f"{gid}'s record in state.json is not an object")
         status = entry.get("status")
@@ -2745,7 +2748,9 @@ def add_commands(sub):
     w.add_argument("run")
     w.add_argument("--tasks", required=True)
     w.add_argument("--today")
-    sub.add_parser("resume").add_argument("run")
+    s = sub.add_parser("resume")
+    s.add_argument("run")
+    s.add_argument("group", nargs="?")
     h = sub.add_parser("handoff")
     h.add_argument("group")
     h.add_argument("script")
@@ -2841,5 +2846,5 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "report":
         print("\n".join(report(root, args.run, args.tasks, today, open_from, owned_from)))
     else:
-        print("\n".join(resume(root, args.run)))
+        print("\n".join(resume(root, args.run, args.group)))
     return 0
