@@ -4,7 +4,9 @@ import os
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from viewer import run_viewer as rv
 
@@ -56,6 +58,12 @@ class Case(unittest.TestCase):
         self.put(path, "".join(json.dumps(r) + "\n" for r in records))
         return path
 
+    def working(self, *records, session=SESSION, started=timedelta(0)):
+        """A transcript begun `started` after the executor's pid file, as its first entry and the file itself say."""
+        at = datetime.now(timezone.utc) + started
+        path = self.transcript({"type": "mode", "timestamp": at.isoformat()}, *records, session=session)
+        return path, at.timestamp()
+
     def group(self):
         return self.runs.overview(5)["nights"][0]["groups"][0]
 
@@ -71,17 +79,62 @@ class OverviewTests(Case):
     def test_a_running_group_shows_what_its_transcript_says_so_far(self):
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
         self.state(status="running", session_id=None)
-        path = self.transcript(called("Agent", subagent_type="branch-reviewer"), {"type": "pr-link", "prNumber": 5})
+        path, _ = self.working(called("Agent", subagent_type="branch-reviewer"), {"type": "pr-link", "prNumber": 5})
         self.assertEqual((1, 5, True), tuple(self.group()[k] for k in ("rounds", "pr", "alive")))
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(called("Agent", subagent_type="branch-reviewer")) + "\n" + json.dumps(said("Now")))
         self.assertEqual(2, self.group()["rounds"])
 
+    def test_a_relaunched_group_shows_its_new_session(self):
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        began = {self.working(said("dead"))[0]: 0.0}
+        path, at = self.working(said("alive"), session=OTHER)
+        began[path] = at
+        later, at = self.working(said("the owner's"), session=SESSION.replace("1", "2"), started=timedelta(minutes=1))
+        began[later] = at
+        self.state(status="relaunch", session_id=SESSION)
+        with mock.patch.object(rv, "_created", began.get):
+            group = self.group()
+            self.assertEqual(("running", True, "alive"), tuple(group[k] for k in ("status", "alive", "last")))
+            # The page was reading the dead session, and an agent of it.
+            got = self.runs.log({**self.ask, "session": SESSION, "agent": "agent-gone", "from": "9"})
+            self.assertEqual((OTHER, "", True, "alive"),
+                             (got["session"], got["agent"], got["reset"], got["entries"][0]["text"]))
+
+    def test_a_closed_group_shows_how_it_ended(self):
+        for status, closed_from, shown in (("returned", "handed-back", "handed-back"),
+                                           ("closed", "crash-hand-back", "crash-hand-back"),
+                                           ("returned", None, "returned"), ("done", "verified", "done")):
+            self.state(status=status, closed_from=closed_from)
+            self.assertEqual(shown, self.group()["status"])
+
+    def test_an_ended_session_with_no_id_is_found_by_its_recorded_transcript(self):
+        path = self.transcript(said("one"))
+        self.transcript(said("the owner's"), session=OTHER)
+        self.state(status="handed-back", session_id=None, transcript=str(path))
+        self.assertEqual("one", self.runs.log(self.ask)["entries"][0]["text"])
+
+    def test_an_odd_transcript_line_does_not_stop_the_page(self):
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.state(status="running")
+        path, _ = self.working({"message": "text"}, {"message": [1]}, 7)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("[" * 200_000 + "\n" + json.dumps(said("after")) + "\n")
+        self.assertEqual("after", self.group()["last"])
+
+    def test_an_unchanged_file_is_opened_once(self):
+        self.put(self.night / "A1.json", {"pr": 1})
+        self.group()
+        with mock.patch.object(Path, "read_text", side_effect=AssertionError("opened again")):
+            self.assertEqual(1, self.group()["pr"])
+        self.put(self.night / "A1.json", {"pr": 123})
+        self.assertEqual(123, self.group()["pr"])
+
     def test_files_out_of_shape_do_not_stop_the_page(self):
         for name, text in (("A1.json", '{"rounds": 3, "pr"'), ("A1.session.json", "[]"), ("A1.pid", "x")):
             self.put(self.night / name, text)
-        self.state(rows=5, usage=[], status="running", launched=4, worktree=None)
-        self.assertEqual("A1", self.group()["title"])
+        self.state(rows=5, usage=[], status="running", launched=4, worktree=None, issues=5)
+        self.assertEqual(("A1", []), tuple(self.group()[k] for k in ("title", "issues")))
         self.put(self.night / "A1.json", {"rounds": 3})
         self.assertEqual(3, self.group()["rounds"])
         self.put(self.night / "state.json", "{")
@@ -93,6 +146,11 @@ class OverviewTests(Case):
         self.assertEqual(2, len(self.runs.overview(1)["nights"]))
         self.put(self.night / "report.md", "done")
         self.assertEqual(["20260202-010101"], [n["run"] for n in self.runs.overview(1)["nights"]])
+
+    def test_a_run_directory_with_no_groups_takes_no_place(self):
+        self.put(self.night / "report.md", "done")
+        self.put(self.repo / "artifacts" / "dispatch" / "20260202-010101" / "report.md", "")
+        self.assertEqual([RUN], [n["run"] for n in self.runs.overview(1)["nights"]])
 
     def test_a_conductor_run_shows_its_steps_and_questions(self):
         base = self.root / "artifacts" / "conduct"
@@ -192,6 +250,10 @@ class ServerTests(Case):
         connection.request("GET", path, headers={"Host": host or f"127.0.0.1:{self.port}"})
         answer = connection.getresponse()
         return answer, answer.read().decode()
+
+    def test_a_port_already_taken_is_refused(self):
+        with self.assertRaises(OSError):
+            rv.serve(self.root, self.port, self.projects)
 
     def test_it_listens_on_this_machine_only(self):
         self.assertEqual("127.0.0.1", self.server.server_address[0])

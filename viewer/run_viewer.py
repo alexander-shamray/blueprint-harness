@@ -6,6 +6,7 @@ It only reads: the run directories of the checkouts .harness/conduct.json lists,
 
 import argparse
 import json
+import os
 import re
 import secrets
 import sys
@@ -18,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
-from dispatch_run import PROJECTS, RUN_NAME, alive, project_slug  # noqa: E402
+from dispatch_run import ACTIVE, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive, project_slug  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -27,18 +28,35 @@ AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 CHUNK = 4 * 1024 * 1024
 # Characters of one entry the page is given: a test run's output can be megabytes.
 CUT = 20_000
-TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+# An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
+START_SLACK = 5
 
 
 class NotFound(Exception):
     """What was asked for is not there, in words for the page."""
 
 
+READ = {}
+
+
+def read_text(path):
+    """A run's file, "" where it cannot be read. One that has not changed is not opened again: on Windows a reader
+    holding a file refuses the dispatcher's removal of it, and each relaunch removes three."""
+    try:
+        stat = os.stat(path)
+        version = (stat.st_mtime_ns, stat.st_size)
+        if READ.get(str(path), (None,))[0] != version:
+            READ[str(path)] = version, Path(path).read_text(encoding="utf-8")
+        return READ[str(path)][1]
+    except (OSError, ValueError):
+        return ""
+
+
 def read_json(path, kind=dict):
     """A run's file, empty where it is absent, half-written or out of shape: the next poll reads it again."""
     try:
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        value = json.loads(read_text(path))
+    except (ValueError, RecursionError):
         return kind()
     return value if isinstance(value, kind) else kind()
 
@@ -138,7 +156,7 @@ def records(path, start):
     for line in data.splitlines():
         try:
             found.append(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
     return found, start, start + len(data), size
 
@@ -170,7 +188,8 @@ class Progress:
     def _take(entry, record):
         if isinstance(record, dict) and record.get("type") == "pr-link":
             entry["pr"] = record.get("prNumber")
-        content = (record.get("message") or {}).get("content") if isinstance(record, dict) else None
+        message = record.get("message") if isinstance(record, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
                 entry["rounds"] += block["input"].get("subagent_type") == "branch-reviewer"
@@ -203,18 +222,31 @@ class Runs:
         found = [p.name for p in base.iterdir() if RUN_NAME.fullmatch(p.name)] if base.is_dir() else []
         return sorted(found, reverse=True)
 
-    def transcript(self, path, entry):
-        """The session file of a group: while it runs, the newest of its worktree since its launch."""
+    @staticmethod
+    def _working(directory, gid, entry):
+        """Whether the group's executor is alive. A relaunch keeps the status its last session ended with, and that
+        session's id, until it ends itself, so the status alone does not say."""
+        if entry.get("status") not in ACTIVE:
+            return False
+        try:
+            return alive(int(read_text(directory / f"{gid}.pid")))
+        except ValueError:
+            return False
+
+    def transcript(self, path, directory, gid, entry):
+        """The session file of a group: the one its record names, or while an executor works the first its worktree
+        got since that executor started; a later one there is another session's."""
         if not isinstance(entry.get("worktree"), str):
             return None
         folder = self.projects / project_slug(str(path / entry["worktree"]))
-        if entry.get("status") != "running" and SESSION.fullmatch(str(entry.get("session_id"))):
-            file = folder / f"{entry['session_id']}.jsonl"
-            return file if file.is_file() else None
-        launched = moment(entry.get("launched")) or 0
-        files = [(modified(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
-        files = [pair for pair in files if pair[0] >= launched]
-        return max(files)[1] if files else None
+        if self._working(directory, gid, entry):
+            since = (modified(directory / f"{gid}.pid") or 0) - START_SLACK
+            files = [(_created(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
+            return min((pair for pair in files if pair[0] >= since), default=(0, None))[1]
+        for named in (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem):
+            if SESSION.fullmatch(named) and (folder / f"{named}.jsonl").is_file():
+                return folder / f"{named}.jsonl"
+        return None
 
     def _group(self, path, directory, gid, entry):
         result = read_json(directory / f"{gid}.json")
@@ -223,23 +255,22 @@ class Runs:
         cells = [[c.strip() for c in row.strip().strip("|").split(" | ")] for row in rows]
         titles = [row[3] for row in cells if len(row) > 3]
         usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else {}
-        shown = {"id": gid, "status": entry.get("status"), "model": entry.get("model"), "issues": entry.get("issues"),
+        issues = entry.get("issues") if isinstance(entry.get("issues"), list) else []
+        working, status = self._working(directory, gid, entry), entry.get("status")
+        # Closing a group writes over how it ended, which is what the owner looks for.
+        if status in ("returned", "closed"):
+            status = entry.get("closed_from") or status
+        shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
                  "pr": entry.get("pr") or result.get("pr"), "rounds": count(result.get("rounds")),
                  "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
-        file = self.transcript(path, entry)
-        shown["log"] = file is not None
-        if entry.get("status") == "running":
-            try:
-                pid = int((directory / f"{gid}.pid").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pid = None
-            shown["alive"] = alive(pid)
-            if file:
-                live = self.progress.of(file)
-                shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
-                             activity=modified(file))
+        file = self.transcript(path, directory, gid, entry)
+        shown.update(log=file is not None, alive=working)
+        if working and file:
+            live = self.progress.of(file)
+            shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
+                         activity=modified(file))
         return shown
 
     def night(self, name, run):
@@ -255,10 +286,7 @@ class Runs:
         directory = self.root / "artifacts" / "conduct" / run
         state, questions = read_json(directory / "state.json"), read_json(directory / "questions.json")
         steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
-        try:
-            is_open = (directory.parent / "open").read_text(encoding="utf-8").strip() == run
-        except OSError:
-            is_open = False
+        is_open = read_text(directory.parent / "open").strip() == run
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status")} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
@@ -270,12 +298,16 @@ class Runs:
         nights = []
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
-            for place, run in enumerate(self._names(base)):
-                if place < limit or not (base / run / "report.md").is_file():
-                    nights.append(self.night(name, run))
+            taken = 0
+            for run in self._names(base):
+                if taken >= limit and (base / run / "report.md").is_file():
+                    continue
+                night = self.night(name, run)
+                # The conductor keeps its answers in a run directory with no groups, which is no night.
+                if night["groups"] or night["open"]:
+                    nights.append(night)
+                    taken += 1
         conducts = [self.conduct(run) for run in self._names(self.root / "artifacts" / "conduct")[:limit]]
-        # The conductor keeps its answers in a run directory with no groups, which is no night.
-        nights = [n for n in nights if n["groups"] or n["open"]]
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True)}
 
     def _conductor(self, run):
@@ -293,11 +325,12 @@ class Runs:
         if query.get("conduct"):
             return self._conductor(run)
         path = self._repo(query.get("repo"))
-        groups = read_json(path / "artifacts" / "dispatch" / run / "state.json").get("groups")
+        directory = path / "artifacts" / "dispatch" / run
+        groups = read_json(directory / "state.json").get("groups")
         entry = groups.get(query.get("group")) if isinstance(groups, dict) else None
         if not isinstance(entry, dict):
             raise NotFound("нет такой задачи в запуске")
-        return self.transcript(path, entry)
+        return self.transcript(path, directory, query["group"], entry)
 
     def log(self, query):
         file = self._file(query)
@@ -308,7 +341,11 @@ class Runs:
         for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: modified(p) or 0):
             about = read_json(path.with_suffix(".meta.json"))
             agents.append({"id": path.stem, "title": about.get("description") or about.get("agentType") or path.stem})
-        session, agent = file.stem, query.get("agent")
+        session, agent = file.stem, query.get("agent", "")
+        # A relaunched group has a new transcript: an offset into the old one means nothing in it, nor does its agent.
+        moved = query.get("session", "") not in ("", session)
+        if moved:
+            agent = ""
         if agent:
             if not AGENT.fullmatch(agent):
                 raise NotFound("нет такого агента")
@@ -317,14 +354,13 @@ class Runs:
             start = int(query.get("from", "0"))
         except ValueError:
             start = 0
-        # A relaunched group has a new transcript, and an offset into the old one means nothing in it.
-        if query.get("session") not in (None, "", session):
+        if moved:
             start = 0
         try:
             found, begun, after, size = records(file, start)
         except OSError:
             raise NotFound("журнал не читается") from None
-        return {"session": session, "agents": agents, "reset": begun == 0, "next": after,
+        return {"session": session, "agent": agent, "agents": agents, "reset": begun == 0, "next": after,
                 "more": begun < after < size, "entries": [e for r in found for e in entries(r)]}
 
 
@@ -377,9 +413,13 @@ def handler(runs, port):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows the option lets a second server listen on a port already taken, and the browser reaches either.
+    allow_reuse_address = os.name != "nt"
+
+
 def serve(root, port, projects=PROJECTS):
-    server = ThreadingHTTPServer(("127.0.0.1", port), None)
-    server.daemon_threads = True
+    server = Server(("127.0.0.1", port), None)
     server.RequestHandlerClass = handler(Runs(root, projects), server.server_address[1])
     return server
 
