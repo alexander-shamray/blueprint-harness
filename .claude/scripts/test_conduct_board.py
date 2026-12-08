@@ -7,6 +7,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -629,6 +631,215 @@ class TheQuestions(Workspace):
         self.assertEqual("yes", cb.load(self.run_dir, "questions.json")["Q1"]["answer"])
 
 
+HEAD = "a" * 40
+WORKTREE = ".claude/worktrees/fix-it"
+# A hand-back script as working-rules.md shapes one: its edit, and a receipt with the head and a verdict.
+SCRIPT = """from pathlib import Path
+with open("edited.txt", "a", encoding="utf-8") as out:
+    out.write("once\\n")
+Path(__file__).with_name("edit.py.receipt").write_text("head %s\\n%s\\n", encoding="utf-8")
+"""
+
+
+class TheApprovals(Workspace):
+    """What the owner's recorded yes lets the helper do, and what it still refuses."""
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.tree = self.parent / BACKEND / WORKTREE
+        patch = mock.patch.object(cb, "git", lambda _tree, *_args: HEAD + "\n")
+        patch.start()
+        self.addCleanup(patch.stop)
+        managed = self.put(self.parent / "managed-settings.json", json.dumps({"permissions": {"deny": [
+            "Edit(.git/**)", "Bash(gh secret:*)", "Bash(git push * +main*)", "Bash(schtasks:*)"]}}))
+        patch = mock.patch.object(cb, "MANAGED", managed)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def handed_back(self, text=SCRIPT % (HEAD, "applied"), answered="yes", name="edit.py", paths=("edited.txt",)):
+        script = self.put(self.tree / "artifacts" / "handoff" / name, text)
+        self.record = {"run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
+                       "script": f"artifacts/handoff/{name}", "receipt": f"artifacts/handoff/{name}.receipt",
+                       "paths": list(paths), "sha256": dr._sha256(script),
+                       "rows": {"#8": {"marked": "OWNER", "before": "none"}}}
+        dr._save_handbacks(self.parent / BACKEND, {WORKTREE: self.record})
+        self.planned(step("s1"))
+        cb.save(self.run_dir, "s1.result.json", {"handbacks": [
+            {"issues": [8], "script": script.as_posix(), "sha256": self.record["sha256"]}]})
+        self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
+        if answered:
+            self.assertEqual(0, self.answer("Q1", answered)[0])
+        return script
+
+    def apply(self, qid="Q1"):
+        return self.main("apply", qid, "--run", self.run_name)
+
+    def edits(self):
+        path = self.tree / "edited.txt"
+        return path.read_text(encoding="utf-8").split() if path.exists() else []
+
+    def refuses_to_apply(self, said):
+        code, line = self.apply()
+        self.assertEqual(2, code, line)
+        self.assertIn(said, line)
+        self.assertEqual([], self.edits())
+
+    def test_apply_refuses_changed_script(self):
+        script = self.handed_back()
+        script.write_text(script.read_text(encoding="utf-8") + "# one more line\n", encoding="utf-8")
+        self.refuses_to_apply("is not the script Q1 was asked about")
+
+    def test_apply_refuses_unanswered_or_no(self):
+        self.handed_back(answered=None)
+        self.refuses_to_apply("Q1 was not answered yes")
+        self.answer("Q1", "no")
+        self.refuses_to_apply("Q1 was not answered yes")
+
+    def test_apply_runs_once(self):
+        self.handed_back()
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+        self.assertEqual((0, "already applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+
+    def test_a_shell_script_runs_in_its_worktree(self):
+        self.handed_back(f"echo once >> edited.txt\nprintf 'head {HEAD}\\napplied\\n' > "
+                         "artifacts/handoff/edit.sh.receipt\n", name="edit.sh")
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+
+    def test_apply_drops_the_api_key(self):
+        self.handed_back()
+        seen = []
+
+        def run(_argv, cwd, _timeout, env):
+            seen.append((Path(cwd), "ANTHROPIC_API_KEY" in env))
+            return 0, b"", b""
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), mock.patch.object(cb, "run_bounded", run):
+            self.refuses_to_apply("left no receipt")
+        self.assertEqual([(self.tree, False)], seen)
+
+    def test_a_script_that_did_not_apply_is_refused_and_may_be_run_again(self):
+        self.handed_back(SCRIPT % (HEAD, "failed"))
+        for _ in range(2):
+            code, said = self.apply()
+            self.assertEqual(2, code)
+            self.assertIn("'failed'", said)
+        self.assertEqual(["once", "once"], self.edits())
+
+    def test_a_receipt_of_another_head_is_not_this_scripts(self):
+        self.handed_back(SCRIPT % ("b" * 40, "applied"))
+        self.put(self.tree / self.record["receipt"], f"head {'b' * 40}\napplied\n")
+        self.assertEqual(2, self.apply()[0])
+        self.assertEqual(["once"], self.edits())
+
+    def test_apply_refuses_a_hand_back_the_repository_no_longer_holds(self):
+        self.handed_back()
+        dr._save_handbacks(self.parent / BACKEND, {})
+        self.refuses_to_apply("records no such hand-back")
+        dr._save_handbacks(self.parent / BACKEND, {WORKTREE: {**self.record, "head": "c" * 40}})
+        self.refuses_to_apply("not the hand-back's")
+
+    def test_what_the_deny_core_refuses_needs_the_terminal(self):
+        for name, text, paths in (("out.py", SCRIPT, ("edited.txt", "../../../elsewhere.txt")),
+                                  ("git.py", SCRIPT, (".git/config",)), ("bat.cmd", "echo", ("edited.txt",)),
+                                  ("a.py", SCRIPT + 'run(["gh", "secret", "set"])\n', ("edited.txt",)),
+                                  ("b.sh", "git  push origin +main\n", ("edited.txt",)),
+                                  ("c.sh", "schtasks.exe /create\n", ("edited.txt",))):
+            with self.subTest(name=name):
+                asked = {"kind": "script", "answer": "yes", "repo": BACKEND}
+                script = self.put(self.tree / "artifacts" / "handoff" / name, text)
+                record = {"run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
+                          "script": f"artifacts/handoff/{name}", "receipt": f"artifacts/handoff/{name}.receipt",
+                          "paths": list(paths), "sha256": dr._sha256(script), "rows": {}}
+                dr._save_handbacks(self.parent / BACKEND, {WORKTREE: record})
+                cb.save(self.run_dir, "questions.json", {"Q1": {**asked, "script": script.as_posix(),
+                                                                "sha256": record["sha256"]}})
+                self.refuses_to_apply("needs the terminal")
+                # The owner ran it there, and the yes after that is only read back.
+                self.put(self.tree / record["receipt"], f"head {HEAD}\napplied\n")
+                self.assertEqual((0, "already applied"), self.apply())
+
+    def test_a_machine_with_no_deny_core_refuses_nothing_by_it_and_one_unread_refuses_all(self):
+        self.handed_back(SCRIPT % (HEAD, "applied") + "# gh secret\n")
+        cb.MANAGED.write_text("{", encoding="utf-8")
+        self.refuses_to_apply("could not read")
+        cb.MANAGED.unlink()
+        self.assertEqual((0, "applied"), self.apply())
+
+    def test_each_approval_takes_its_own_kind(self):
+        self.ask("Which one?")
+        self.answer("Q1", "yes")
+        self.assertIn("is not a script question", self.apply()[1])
+        self.assertIn("is not a merge question", self.approve("Q1")[1])
+        self.assertIn("is no question", self.apply("Q9")[1])
+
+    def approve(self, qid="Q1", checks=0, state="OPEN"):
+        """`approve-merge` over a GitHub that changes the issue when it is labelled."""
+        self.calls = []
+
+        def child(argv, cwd):
+            self.calls.append(argv[1:])
+            self.assertEqual(self.parent / BACKEND, Path(cwd))
+            if argv[1].endswith("pr-checks.sh"):
+                return checks, "tests\tfailure\n", ""
+            self.issue(BACKEND, 7, updated="2099-01-01T00:00:00Z")
+            return 0, "", ""
+        with mock.patch.object(cb, "_child", child), mock.patch.object(cb, "path_which", lambda _name: "gh"), \
+                mock.patch.object(cb, "helper", lambda *_: json.dumps({"state": state})):
+            return self.main("approve-merge", qid, "--run", self.run_name)
+
+    def merge_asked(self, answered="yes"):
+        self.issue(BACKEND, 7)
+        self.planned(step("s1"))
+        self.wake()
+        self.ended("s1")
+        self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+        if answered:
+            self.answer("Q1", answered)
+
+    def labelled(self):
+        return [call for call in self.calls if call[0] == "issue"]
+
+    def test_approve_merge_refuses_red_checks(self):
+        self.merge_asked()
+        for code in (1, 8, 3):
+            with self.subTest(code=code):
+                self.assertIn("are not green", self.approve(checks=code)[1])
+                self.assertEqual([], self.labelled())
+        self.assertIn("is MERGED, not open", self.approve(state="MERGED")[1])
+        self.assertEqual([], self.labelled())
+        self.assertEqual(["s1"], list(self.steps()))
+
+    def test_approve_merge_refuses_unanswered_or_no(self):
+        self.merge_asked(answered=None)
+        self.assertIn("Q1 was not answered yes", self.approve()[1])
+        self.answer("Q1", "no")
+        self.assertIn("Q1 was not answered yes", self.approve()[1])
+        self.assertEqual([], self.calls)
+
+    def test_approve_merge_adds_label_and_plans_a_run(self):
+        self.merge_asked()
+        self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s2 runs it"), self.approve())
+        self.assertEqual([["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
+                         self.labelled())
+        planned = self.steps()["s2"]
+        self.assertEqual(("run", BACKEND, "pending", f"label agent-merge-ok on {BACKEND}#7"),
+                         tuple(planned[key] for key in ("kind", "repo", "status", "trigger")))
+        # A second call plans nothing more, and the plan stands when the session rewrites it.
+        self.assertEqual(f"label agent-merge-ok on {BACKEND}#7, s2 runs it", self.approve()[1])
+        self.assertEqual([], self.calls)
+        self.planned(*self.steps().values())
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+
+    def test_approve_merge_leaves_a_night_already_planned_to_take_it(self):
+        self.merge_asked()
+        self.planned(*self.steps().values(), step("s2", trigger="Q1 was answered"))
+        self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s2 runs it"), self.approve())
+        self.assertEqual(["s1", "s2"], list(self.steps()))
+
+
 NIGHT = {"run": "20261208-120000", "ended": "night-end", "limit_reset": None,
          "merged": [{"group": "A1", "issues": [1], "pr": 50}], "handbacks": [], "filed": [60], "questions": [],
          "left": [], "tokens": {"input": 100, "output": 20, "cost_usd": 1.5}}
@@ -689,11 +900,38 @@ class TheCommand(unittest.TestCase):
         return frontmatter_list((COMMANDS / "conduct.md").read_text(encoding="utf-8"), key)
 
     def test_the_grants_are_the_two_helpers_the_runs_files_and_the_channel(self):
+        board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (*cb.APPROVALS, "prompt")]
         self.assertEqual(
             {"Read", "Grep", "Glob", "Edit(artifacts/conduct/**)", "Edit(./artifacts/conduct/**)",
-             "Bash(py -3.12 .claude/scripts/conduct_board.py:*)", "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
+             *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
+             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
              "mcp__plugin_telegram_telegram__reply", "mcp__plugin_telegram_telegram__edit_message"},
             set(self.frontmatter("allowed-tools")))
+
+    def test_an_approval_is_put_to_the_owner_by_claude_code_itself(self):
+        front = (COMMANDS / "conduct.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+        self.assertTrue(front.endswith("""
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell"
+      hooks:
+        - type: command
+          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt"""), front[-300:])
+
+        def decided(line):
+            event = json.dumps({"tool_name": "Bash", "tool_input": {"command": line, "description": "Apply the plan"}})
+            done = subprocess.run([sys.executable, str(SCRIPTS / "conduct_board.py"), "prompt"], input=event.encode(),
+                                  capture_output=True, timeout=60)
+            self.assertEqual((0, b""), (done.returncode, done.stderr))
+            return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout.strip() else None
+        script = "py -3.12 .claude/scripts/conduct_board.py"
+        for name in cb.APPROVALS:
+            for line in (f"{script} {name} Q1 --run r", f"cd x && {script}  {name} Q1", f'py -3.12 "{script[9:]}" {name}'):
+                with self.subTest(line=line):
+                    self.assertEqual("ask", decided(line))
+        for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status"):
+            with self.subTest(line=line):
+                self.assertIsNone(decided(line))
 
     def test_the_denies_refuse_a_session_an_agent_profile_and_an_issue_filed_by_hand(self):
         denied = self.frontmatter("disallowed-tools")
