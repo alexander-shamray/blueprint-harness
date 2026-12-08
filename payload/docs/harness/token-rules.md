@@ -51,8 +51,8 @@ about 500 tokens is noise.
 | `blueprint-frontend` | the same, and no MCP server | 38,606 |
 
 So plugins and connectors were 10.9K of that target's first request, 22%
-of it, and the `codebase-index` server about 135 tokens, which is no reason
-to remove it.
+of it. What the `codebase-index` server adds is within the noise, a
+difference of 135, so its cost is no reason to remove it.
 
 - **The setting is the user's**, in `~/.claude/settings.json`, outside every
   repository: `enabledPlugins` turns a plugin off with its skills and
