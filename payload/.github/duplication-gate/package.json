@@ -1,0 +1,8 @@
+{
+  "name": "duplication-gate",
+  "private": true,
+  "description": "Pins jscpd for the duplication gate; package-lock.json pins everything it pulls in.",
+  "dependencies": {
+    "jscpd": "4.3.0"
+  }
+}
