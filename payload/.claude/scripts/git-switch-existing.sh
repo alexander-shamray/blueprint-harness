@@ -4,6 +4,7 @@
 # the denies on their other spellings, and the flags combine (`-fC`) beyond what
 # a deny list can close, so no flags reach git: `--` ends option parsing.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 branch="${1:?usage: git-switch-existing.sh <branch>}"
 [ "$#" -eq 1 ] || { echo "exactly one argument: the branch name" >&2; exit 2; }
 # Branch names here are <type>/<kebab>, and feat(scope)/ carries parentheses.

@@ -4,6 +4,7 @@
 # checkout's .claude/worktrees/, never into the tree this runs in, so getting
 # work back can lose none (docs/harness-boundaries.md, *The rescue hook*).
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 usage() { echo "usage: git-rescue.sh list | show <ref> | restore <ref>" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "not in a git repository" >&2; exit 2; }
