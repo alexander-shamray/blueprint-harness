@@ -196,6 +196,7 @@ async function runs() {
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
       $("list").scrollTop = top;
+      settle();
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
     }
   } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
@@ -340,12 +341,23 @@ async function log() {
   timer = setTimeout(log, wait);
 }
 
+// The log goes with its task: one the list no longer holds, or holds under a closed fold, is not what is being looked at.
+function settle() {
+  const held = chosen && [...document.querySelectorAll(".task")].find(b => b.dataset.key === chosen.key);
+  if (!chosen || held && !held.closest("details:not([open])")) return;
+  // An answer still on its way finds another turn and is dropped.
+  clearTimeout(timer); turn++; chosen = null; held?.setAttribute("aria-current", "false");
+  $("agent").replaceChildren(); $("count").textContent = "";
+  $("log").replaceChildren(el("p", "dim", "Выберите задачу слева."));
+}
 function restart() { [cursor, session] = [0, ""]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
 function choose(next) {
   chosen = next; listed = ""; $("agent").replaceChildren(new Option("сама задача", ""));
   document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
   restart();
 }
+// A toggle does not bubble, so the list hears its folds on the way down.
+$("list").addEventListener("toggle", settle, true);
 $("agent").onchange = restart;
 $("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
 $("all").onchange = () => { drawn = ""; };
