@@ -373,6 +373,8 @@ class MarkdownTests(unittest.TestCase):
             "***both***": "<p><strong><em>both</em></strong></p>",
             "``b`c`` `` `d` `` ` `": "<p><code>b`c</code> <code>`d`</code> <code> </code></p>",
             "see https://a.b/c.": "<p>see <a https://a.b/c>https://a.b/c</a>.</p>",
+            "(https://a.b/c_(d)).": "<p>(<a https://a.b/c_(d)>https://a.b/c_(d)</a>).</p>",
+            "[x](https://a.b/c_(d))": "<p><a https://a.b/c_(d)>x</a></p>",
             "[`x` y](https://a.b)": "<p><a https://a.b><code>x</code> y</a></p>",
             "[https://a.b](https://c.d)": "<p><a https://c.d>https://a.b</a></p>",
         })
