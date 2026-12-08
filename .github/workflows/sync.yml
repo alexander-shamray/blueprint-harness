@@ -53,7 +53,7 @@ jobs:
     # A step past its limit fails, the plain red, so every step has one and
     # together they end first. A hang outside a step reaches this one, and the
     # job reads `cancelled` with steps, which sync-issue hears.
-    timeout-minutes: 20
+    timeout-minutes: 22
     # A pull request from a branch here gets repository secrets and runs that
     # branch's workflows, so the token is a secret of this environment alone,
     # which deploys from main only: no branch's edit to a workflow reaches it
@@ -141,6 +141,24 @@ jobs:
           commit="$(git rev-parse HEAD)"
           python -E -s -m harness_sync open-pr --payload payload --harness . --target target \
             --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL"
+
+      # The suites here read the copy as the target's config, and a change to the
+      # config in the target touches nothing here. Last, so the sync is already
+      # open; the difference is not printed, since this log is public.
+      - name: Hold the copy under targets/ to the target's config
+        if: steps.token.outputs.present == 'true'
+        timeout-minutes: 1
+        env:
+          TARGET: ${{ matrix.target.repo }}
+        run: |
+          set -euo pipefail
+          live=target/.harness/config.json
+          copy="targets/${TARGET##*/}.config.json"
+          if [ "$TARGET" = "$GITHUB_REPOSITORY" ] || [ ! -f "$live" ]; then exit 0; fi
+          want=$(jq -cS . "$live" 2> /dev/null) || { echo "::error::$TARGET's .harness/config.json is not JSON"; exit 1; }
+          have=$(jq -cS . "$copy" 2> /dev/null) || have=""
+          [ "$have" = "$want" ] ||
+            { echo "::error::$copy is not $TARGET's .harness/config.json: copy it here in a pull request"; exit 1; }
 
   # Apart from sync-issue, whose group keeps one waiting job, so that a run read
   # as having nothing red cannot take a waiting one's place. At a job's limit
@@ -246,7 +264,8 @@ jobs:
               '' \
               'A target whose job failed may have no finished sync pull request for this' \
               'payload; a rerun of the failed jobs or the next scheduled run settles it' \
-              '(README.md, *The sync workflow*). This stops no landing. Close this issue' \
+              '(README.md, *The sync workflow*). One whose last step failed has its sync, and' \
+              'its copy under `targets/` is stale. This stops no landing. Close this issue' \
               'once a `Sync` run is green.' \
               '' \
               'Filed by the sync-issue job in sync.yml, not by hand or by a sweep.' |

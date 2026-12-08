@@ -270,7 +270,7 @@ def local_scripts() -> set[str]:
     .claude/skills/codebase-index/scripts/mcp-launch.mjs; a SKILL.md or a command page is not one."""
     names = set()
     for glob in _local_globs():
-        name = glob.rsplit("/", 1)[1]
+        name = glob.rsplit("/", 1)[-1]
         if "*" in glob or name.startswith("test_") or name in PAYLOAD_DEFINED:
             continue
         if glob.startswith(".claude/scripts/") or (glob.startswith(".claude/") and name.endswith(SCRIPT_SUFFIXES)):

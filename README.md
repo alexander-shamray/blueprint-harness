@@ -24,9 +24,9 @@ tool renders them into each target through an ordinary pull request.
   gains the line in plan 2), whose always-loaded bytes
   `harness_sync/tests/test_always_loaded.py` holds to a budget. Not live here:
   the root is rendered from it (see *The rendered root*).
-- `targets/` — a copy of each target's `.harness/config.json`, which
+- `targets/` — a copy of each other target's `.harness/config.json`, which
   `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read as
-  the targets' configs.
+  the targets' configs, and which *The sync workflow* holds to the original.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
@@ -293,6 +293,13 @@ commented only for legs that failed (#560, from run 43607820850 on), so its
 filing for a leg past its limit rests on the stub in `test_sync_issue_job.py`.
 The first red `Sync` run from a job past its limit shows whether an issue was
 filed.
+
+**A stale copy under `targets/` is red too.** A target's config changes in a
+pull request there, which touches nothing here, so each leg ends by comparing
+the target's `.harness/config.json` with the copy, as JSON. A difference fails
+the leg after its sync is open. The session that takes the issue copies the
+target's file over `targets/<name>.config.json` in a pull request here, whose
+suites then judge the config the target really has (#894).
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
