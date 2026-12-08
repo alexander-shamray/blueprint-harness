@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import conduct_watch
@@ -259,6 +259,11 @@ def night_result(repo, entry):
     return data
 
 
+def _written(repo, night):
+    at = (repo.path / "artifacts" / "dispatch" / night["run"] / NIGHT_RESULT).stat().st_mtime
+    return datetime.fromtimestamp(at).astimezone().isoformat(timespec="milliseconds")
+
+
 def _session(directory, sid, entry):
     """How the dispatcher's own session ended, from the files it wrote; its exit code went with its waiter."""
     text = {}
@@ -348,6 +353,7 @@ def _absorb_night(directory, step, entry):
     entry = {**entry, "tokens": spent}
     if night is None:
         if entry.get("settled"):
+            _note(directory, sid, ended=entry.get("ended") or stamp())
             _move(directory, sid, "done")
             return [f"{sid} done: no result, and GitHub shows nothing left for a night in {repo.name}"]
         if end.rate_limited or end.account_refused:
@@ -359,7 +365,8 @@ def _absorb_night(directory, step, entry):
     if entry.get("scratch"):
         # Only here: a dispatcher that died may have left executors at work in directories of their own below it.
         _remove_temp(Path(entry["scratch"]))
-    _note(directory, sid, ("deaths", "scratch"))
+    # A child that ended with no waiter was stamped by none, and a later trigger is judged from its end.
+    _note(directory, sid, ("deaths", "scratch"), ended=entry.get("ended") or _written(repo, night))
     if night["ended"] == "limit":
         lines = [_limited(directory, step, night["limit_reset"])]
     else:
