@@ -365,9 +365,9 @@ const box = $("log"), seen = [];
 Object.defineProperty(box, "scrollHeight", { get: () => 100 * box.kids.length });
 $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 (async () => {
-  for (const { texts, follow, top } of given) {
-    $("follow").checked = follow; box.scrollTop = top;
-    fetch = async () => ({ ok: true, json: async () => ({ reset: !seen.length, next: 1, session: "s", agents: [], agent: "",
+  for (const { texts, follow, top, reset } of given) {
+    $("follow").checked = follow ?? $("follow").checked; box.scrollTop = top;
+    fetch = async () => ({ ok: true, json: async () => ({ reset, next: 1, session: "s", agents: [], agent: "",
       entries: texts.map(text => ({ kind: "say", title: "", text })) }) });
     await log();
     seen.push([box.kids.map(row => row.kids[1].textContent), box.scrollTop]);
@@ -432,10 +432,16 @@ class LayoutTests(ScriptCase):
             self.assertIsNone(self.drive(WIDTH_DRIVER, {"side": side})[0])
 
     def test_the_newest_entry_is_on_top_and_a_reader_below_keeps_the_place(self):
-        shown = self.drive(LOG_DRIVER, [{"texts": ["a", "b"], "follow": True, "top": 0},
+        shown = self.drive(LOG_DRIVER, [{"texts": ["a", "b"], "follow": True, "top": 0, "reset": True},
                                         {"texts": ["c", "d"], "follow": True, "top": 5},
                                         {"texts": ["e"], "follow": False, "top": 150}])
         self.assertEqual([[["b", "a"], 0], [["d", "c", "b", "a"], 0], [["e", "d", "c", "b", "a"], 250]], shown)
+
+    def test_a_log_that_starts_over_opens_at_its_newest_entry(self):
+        # A long log comes in several answers, and only the first of them starts it over.
+        first = {"texts": ["a", "b"], "follow": False, "top": 150, "reset": True}
+        shown = self.drive(LOG_DRIVER, [first, {"texts": ["c"], "top": 0}])
+        self.assertEqual([[["b", "a"], 0], [["c", "b", "a"], 0]], shown)
 
 
 class MarkdownTests(ScriptCase):

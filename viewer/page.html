@@ -286,7 +286,8 @@ async function log() {
     const query = new URLSearchParams({ ...chosen.query, from: cursor, session, agent: $("agent").value });
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
-    if (got.reset) { $("log").replaceChildren(); pull = ""; }
+    // Nothing of a log that starts over is being read yet.
+    if (got.reset) { $("log").replaceChildren(); pull = ""; $("follow").checked = true; }
     [cursor, session] = [got.next, got.session];
     agents(got.agents, got.agent);
     // A session records its pull request again at every push.
