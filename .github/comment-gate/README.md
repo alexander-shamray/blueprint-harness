@@ -21,25 +21,36 @@ their mechanical half.
   changes no file, a path git has to quote, or a header of a shape it does
   not know refuses the run with exit 2 rather than passing it.
 - **Each changed file as the head commit holds it**, in the languages the
-  rule names: `.cs`, TypeScript (`.ts`, `.mts`, `.cts`), `.py`, `.sh`, `.yml`
-  and `.yaml`, the MSBuild files (`.csproj`, `.props`, `.targets`) and
-  `.editorconfig`, for comments; and `.md`, for the width of its prose alone.
-  Anything else — a Dockerfile, a Helm template, PowerShell, JavaScript,
-  `.tsx`, HTML, CSS — is not read. A file that is not UTF-8, Python that does
-  not parse, or TypeScript whose strings, template literals, comments or
-  brackets do not close, refuses the run.
+  rule names: `.cs`, TypeScript (`.ts`, `.mts`, `.cts`), `.html`, `.css`,
+  `.scss`, `.py`, `.sh`, `.yml` and `.yaml`, the MSBuild files (`.csproj`,
+  `.props`, `.targets`) and `.editorconfig`, for comments; and `.md`, for the
+  width of its prose alone. Anything else — a Dockerfile, a Helm template,
+  PowerShell, a JavaScript file, `.tsx` — is not read. A file that is not
+  UTF-8, Python that does not parse, or TypeScript or an HTML file's script
+  whose strings, template literals, comments or brackets do not close, refuses
+  the run.
 - **Every comment token, and nothing inside another literal as one.** A
   trailing comment is judged as much as a whole-line one, so
   `Call(); // PR-1` fails, and a Python docstring is a comment. A string, a
   character literal, a C# directive's message, a TypeScript template literal
-  or regular expression, a shell heredoc or quoted word, a YAML quoted or
-  block scalar and an MSBuild CDATA section are code, so a comment-shaped
-  literal is not judged as a comment. An Angular inline template is a template
-  literal, so its HTML comments are not judged, and a comment inside a
-  literal's `${…}` is. The scaffold's
-  templates are Python literals for that reason: the gate judges the service
-  the scaffold renders when that service is committed, not the strings it
-  renders from.
+  or regular expression, an HTML attribute, a stylesheet's `url(…)`, a shell
+  heredoc or quoted word, a YAML quoted or block scalar and an MSBuild CDATA
+  section are code, so a comment-shaped literal is not judged as a comment. The
+  scaffold's templates are Python literals for that reason: the gate judges the
+  service the scaffold renders when that service is committed, not the strings
+  it renders from. The inside of a template literal's `${…}` is code again, so
+  a comment there is judged.
+- **An HTML file's `<script>` and `<style>` as the languages they are.** A
+  script is read as TypeScript, unless its `type` names something other than
+  JavaScript, which leaves it code, and a style is read as CSS. The text of a
+  `<title>` or a `<textarea>` is code. `//` opens a comment in `.scss` and not
+  in `.css`.
+- **An Angular component's inline `template:` as HTML and its `styles:` as
+  CSS**, because a component's markup is judged alike inline and in a file of
+  its own. The key says which literal is which: the string or template literal
+  that follows an unquoted `template:` or `styles:` in an object, or each one
+  in an array there. A tagged literal, one passed through a call, and one a
+  constant holds are code, since nothing beside them says what they are.
 - **A workflow's `run:` block as the shell it is.** It is a YAML block scalar,
   and the runner executes it, so its comments are read with the shell reader
   after the block's indentation is removed. A workflow is a file under
@@ -136,8 +147,9 @@ judging only its prose width.
 **Beside its findings, the gate prints what the added lines are made of**:
 for C#, for TypeScript, and for Python and shell together, the added lines
 that hold only comment against the added lines that hold code, blank lines in
-neither. The languages are the gate's `REPORTED`. The scripts' line fails
-nothing.
+neither. The languages are the gate's `REPORTED`, which HTML, CSS and SCSS are
+not among; an inline template's lines are its TypeScript file's, its comments
+counted as comment. The scripts' line fails nothing.
 
 **The C# line and the TypeScript line, the gate's `WEIGHED`, each fail a pull
 request whose added comment lines outnumber its added code lines in that
@@ -165,9 +177,9 @@ tree is under the rule; CI does not run it.
 ## How it runs
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
-gate of the pull request in one job, while the `comment-gate` leg of its
-`report` job concludes as this one did and is the `comment-gate` check; a
-label starts a run of the gates, which in the CI workflow would start a
+gate of that workflow but the duplication gate, while the `comment-gate`
+leg of its `report` job concludes as this one did and is the `comment-gate`
+check; a label starts a run of the gates, which in the CI workflow would start a
 build and every suite as well.
 On a pull request, **the gate that judges is read out of the base commit**,
 on the closure gate's design, so a pull request cannot loosen the rule it is

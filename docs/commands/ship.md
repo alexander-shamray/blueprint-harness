@@ -1199,6 +1199,16 @@ exit is a poll and costs a wake each time, so nothing reads it until then.
 This is `docs/harness/token-rules.md`'s *Waits*, applied where the runbook
 waits.
 
+**The wait names its `timeout`**, and so does a sync's step 2 over its suites.
+A dispatched run is a `claude -p`, which stops a background command that names
+none after ten minutes, and each stop is a wake that learned nothing
+(blueprint-harness#937). 7200000 is the longest such a session takes unless
+its environment raises it, and it is past the hour `pr-checks.sh --watch`
+gives itself, so the helper's own line is what ends that wait. A wait the
+limit stopped says nothing about the checks, so it is started once more;
+stopped again, the checks have been pending for four hours, and that is the
+gate not having run.
+
 **Where `gh pr checks` is refused, `pr-checks.sh <n> --watch` is the wait.**
 `gh pr checks` reads check runs. Any token reads those of a public
 repository; a fine-grained token reads none of a private one, having no
@@ -1522,6 +1532,16 @@ and they are the questions `/ship` has no recommended option for:
   issue's `## Owner decisions` settles it: that section is where the
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
+
+**The owner's approval of the pull request answers both.** A group handed back
+with its pull request open can be launched again on the owner's
+`agent-merge-ok` (`docs/commands/dispatch.md`, *An approved pull request*), and
+the launcher's `(approved: …)` clause names that pull request. The owner was
+asked about it as it stands, the missing resource or the reserved decision
+included, so a second hand-back on either would ask what was just answered.
+The clause settles nothing else: the review runs from a full pass, as on any
+open pull request, and every stop, gate and refusal holds. The launcher refuses
+a task text that carries the clause, as it refuses `--berserk` there.
 
 **An edit under `.claude/` was a third, and is not now.** It was handed back
 while the base denied it, since such a change could only land as a script the

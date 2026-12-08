@@ -15,12 +15,12 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 51800,
+    "ship.md": 52000,
     "bug-sweep.md": 19000,
     "security-sweep.md": 14900,
     "branch.md": 9300,
     "team.md": 6300,
-    "dispatch.md": 22000,
+    "dispatch.md": 23000,
     "deps.md": 2900,
 }
 
@@ -318,6 +318,31 @@ class ShipWaitsForCiInTheBackground(unittest.TestCase):
         for retired in ("fresh agent", "general-purpose"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, step)
+
+
+class AHeadlessSessionsWaitsNameTheirLimit(unittest.TestCase):
+    """A `claude -p` stops a background command that names no `timeout` after ten minutes."""
+
+    def test_ships_two_background_waits_name_one_past_the_checks_helpers_own(self):
+        text = collapsed(COMMANDS / "ship.md")
+        sync = text[text.index("- **Step 2** runs"):text.index("- **Steps 3 and 4** run nothing")]
+        step = text[text.index("- **Wait in the background, here.**"):text.index("- **Read `state` on every pass")]
+        helper = (COMMANDS.parent / "scripts" / "pr-checks.sh").read_text(encoding="utf-8")
+        own = int(re.search(r"PR_CHECKS_WATCH_SECONDS:-(\d+)", helper)[1]) * 1000
+        for name, rule in (("the sync's local suites", sync), ("step 6's checks", step)):
+            with self.subTest(wait=name):
+                named = re.search(r"`timeout` (\d+)", rule)
+                self.assertIsNotNone(named, "the wait names no timeout")
+                self.assertGreater(int(named[1]), own)
+
+    def test_dispatch_gives_every_background_task_one_and_says_what_a_stopped_one_leads_to(self):
+        text = collapsed(COMMANDS / "dispatch.md")
+        rule = re.search(r"Every background task names `timeout` (\d+)", text[:text.index("## Steps")])
+        self.assertIsNotNone(rule, "no rule above the steps covers every background task")
+        # An executor has run 7885 s, past a headless session's unraised maximum.
+        self.assertGreater(int(rule[1]), 7200000)
+        loop = text[text.index("2. **The night loop.**"):text.index("3. **The morning report.**")]
+        self.assertIn("dispatch_board.py resume <run> <g>", loop)
 
 
 class DispatchSendsAStoppedWindowGroupBack(unittest.TestCase):
