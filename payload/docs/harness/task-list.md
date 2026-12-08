@@ -103,8 +103,9 @@ own call, such as `tasks done --run`, read from its `state.json`.
   `waits on n`), another repository's issue as `<owner>/<repo>#n`, ISO
   dates, or `OWNER` for an owner's decision. An issue
   labelled `question` carries `OWNER`, in any case GitHub spells the
-  label. A row's *Labels* cell is rewritten only when the row changes
-  section, so the board also reads each issue's live labels: a
+  label. The helper rewrites a row's *Labels* cell only when the row changes
+  section, and a conducted night's rebuild does for a row an answer frees,
+  so the board also reads each issue's live labels: a
   `question`, `paused` or `tracking` added on GitHub to a row that stays
   where it is holds the row as one in the cell does (`_blocker` in
   `dispatch_board.py`). Other free text holds the

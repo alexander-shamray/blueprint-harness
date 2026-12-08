@@ -431,7 +431,7 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     cell = row.cells[DEPENDS] if restored is None else restored
     # GitHub's label names are case-insensitive: `Question` asks as `question` does.
     labels = {label.strip().casefold() for label in row.cells[LABELS].split(",")}
-    # The cell is rewritten only when the row changes section; a label added on GitHub since holds it all the same.
+    # The helper rewrites the cell only when the row changes section; a label added on GitHub since still holds it.
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
     if not berserk and ("question" in labels or OWNER.search(f"{row.cells[TASK]} {cell}")):
         return "waits on a human"
@@ -1347,7 +1347,7 @@ TEXT_BREAK = "\n\n"
 
 def _low(row, open_issues):
     """Whether the row's issue is labelled `low`: by GitHub where the list gives its labels, else by the cell, which
-    is rewritten only when the row changes section."""
+    the helper rewrites only when the row changes section."""
     live = getattr(open_issues, "labels", {}).get(row.number)
     return "low" in ({label.strip().casefold() for label in row.cells[LABELS].split(",")} if live is None else live)
 
