@@ -10,12 +10,17 @@
   --run: light-dark(#1559b7, #7ab4ff); --ok: light-dark(#1b7037, #6fce8b); --bad: light-dark(#b3261e, #ff8f86);
   --wait: light-dark(#8a5a00, #f0bd5a); --pick: light-dark(#e6effc, #263449); }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid: auto minmax(0, 1fr) / minmax(300px, 420px) minmax(0, 1fr);
+body { margin: 0; height: 100vh; display: grid;
+  grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
-nav { overflow: auto; padding: 0 12px 16px; border-right: 1px solid var(--line); }
+nav { overflow: auto; padding: 0 12px 16px; }
+#split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
+#split:is(:hover, :active, :focus-visible) { background: var(--run); }
+#archive { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
+#archive > summary { cursor: pointer; font-weight: 600; } #archive > label { display: block; margin-top: 8px; }
 main { display: flex; flex-direction: column; min-height: 0; }
 button, input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 8px; }
@@ -29,7 +34,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); } #search { flex: 1; min-width: 140px; }
-#log { flex: 1; overflow: auto; padding: 8px 12px; }
+#log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 12px; }
 .entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; padding: 3px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .entry pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, Consolas, monospace; }
@@ -43,13 +48,19 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .say code { padding: 0 4px; font: 12px ui-monospace, Consolas, monospace; } .say pre { padding: 6px 8px; }
 [hidden] { display: none !important; }
 @media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
-  nav { border-right: 0; border-bottom: 1px solid var(--line); } }
+  nav { border-bottom: 1px solid var(--line); } #split { display: none; } }
 </style>
 </head>
 <body>
-<header><h1>Ход задач</h1><span id="sum"></span><label><input type="checkbox" id="all"> старые запуски</label>
+<header><h1>Ход задач</h1><span id="sum"></span>
   <span id="net" class="bad" role="status"></span></header>
-<nav id="runs" aria-label="Запуски и задачи"></nav>
+<nav id="list" aria-label="Запуски и задачи">
+  <div id="runs"></div>
+  <details id="archive" hidden><summary>Архив <small id="pastcount"></small></summary>
+    <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
+</nav>
+<div id="split" role="separator" aria-orientation="vertical" aria-controls="list" aria-label="Ширина списка" tabindex="0"
+  title="Потяните, чтобы изменить ширину; двойной щелчок вернёт исходную"></div>
 <main>
   <div id="bar">
     <select id="agent" aria-label="Чей журнал"></select>
@@ -57,7 +68,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
       <option value="">всё</option><option value="say prompt pr">сообщения</option>
       <option value="tool">команды</option><option value="error">ошибки</option></select>
     <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
-    <label><input type="checkbox" id="follow" checked> следить за концом</label><span id="count" class="dim"></span>
+    <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span>
   </div>
   <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
 </main>
@@ -124,6 +135,14 @@ function conductPart(c) {
   return box;
 }
 
+function nightPart(n) {
+  const box = document.createDocumentFragment();
+  const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
+  box.append(h, ...n.groups.map(g => groupTask(n, g)));
+  if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
+  return box;
+}
+
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
@@ -137,16 +156,14 @@ async function runs() {
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
-      const box = document.createDocumentFragment();
-      all.conducts.forEach(c => box.append(conductPart(c)));
-      for (const n of all.nights) {
-        const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
-        box.append(h, ...n.groups.map(g => groupTask(n, g)));
-        if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
-      }
-      if (!box.childNodes.length) box.append(el("p", "dim", "Запусков нет."));
-      const held = document.activeElement?.dataset?.key, top = $("runs").scrollTop;
-      $("runs").replaceChildren(box); $("runs").scrollTop = top;
+      const parts = open => [...all.conducts.filter(c => c.open === open).map(conductPart),
+        ...all.nights.filter(n => n.open === open).map(nightPart)];
+      const now = parts(true), past = parts(false);
+      const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
+      $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
+      $("past").replaceChildren(...past);
+      $("pastcount").textContent = String(past.length); $("archive").hidden = !past.length;
+      $("list").scrollTop = top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
     }
   } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
@@ -274,9 +291,11 @@ async function log() {
     agents(got.agents, got.agent);
     // A session records its pull request again at every push.
     const rows = got.entries.filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
-    $("log").append(...rows);
+    const tall = $("log").scrollHeight, top = $("log").scrollTop;
+    $("log").prepend(...rows.toReversed());
     if (rows.length || got.reset) sift(rows);
-    if (rows.length && $("follow").checked) $("log").scrollTop = $("log").scrollHeight;
+    // What is being read stays where it is while newer entries come in above it.
+    if (rows.length) $("log").scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
     if (got.more) wait = 0;
   } catch (e) {
     if (mine !== turn) return;
@@ -297,9 +316,27 @@ function choose(next) {
 $("agent").onchange = restart;
 $("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
 $("all").onchange = () => { drawn = ""; };
-// Scrolling up to read stops the jumps to the end; coming back to the end starts them again.
-$("log").onscroll = () => { const l = $("log"); $("follow").checked = l.scrollHeight - l.scrollTop - l.clientHeight < 40; };
-$("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = $("log").scrollHeight; };
+// Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
+// less than an entry's height, so one that comes in above the reader does not start them.
+$("log").onscroll = () => { $("follow").checked = $("log").scrollTop < 10; };
+$("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = 0; };
+
+// What is kept is the width the list came out at, since the window bounds it.
+function widen(width) {
+  document.body.style.setProperty("--side", `${width}px`);
+  localStorage.setItem("side", $("list").offsetWidth);
+}
+const split = $("split"), side = Number(localStorage.getItem("side"));
+if (side) document.body.style.setProperty("--side", `${side}px`);
+split.onpointerdown = e => { if (!e.button) split.setPointerCapture(e.pointerId); };
+split.onpointermove = e => { if (split.hasPointerCapture(e.pointerId)) widen(e.clientX); };
+split.ondblclick = () => { document.body.style.removeProperty("--side"); localStorage.removeItem("side"); };
+split.onkeydown = e => {
+  const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+  if (step) { e.preventDefault(); widen($("list").offsetWidth + step); }
+};
+// A separator that takes the focus has to say where it stands.
+split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
 runs();
 </script>
 </body>

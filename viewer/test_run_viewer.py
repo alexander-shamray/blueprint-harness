@@ -315,34 +315,132 @@ DOCUMENT = r"""
 class Node {
   constructor(tag) { this.tag = tag; this.kids = []; this.dataset = {}; }
   append(...kids) { this.kids.push(...kids); }
+  prepend(...kids) { this.kids.unshift(...kids); }
+  replaceChildren(...kids) { this.kids = kids; }
+  querySelectorAll() { return this.kids; }
+  setAttribute() {}
   set textContent(text) { this.kids = [text]; }
   get textContent() { return this.kids.map(k => k.textContent ?? k).join(""); }
   toString() { return `<${this.tag}${this.href ? ` ${this.href}` : ""}>${this.kids.join("")}</${this.tag}>`; }
 }
-const held = {}, setTimeout = () => {}, fetch = () => { throw new Error("no server"); };
-const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id) };
+const given = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const held = {}, setTimeout = () => {}, kept = { side: given.side }, innerWidth = 1000;
+let fetch = () => { throw new Error("no server"); };
+const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
+  removeItem: key => { delete kept[key]; } };
+const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
+const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
+  createDocumentFragment: () => new Node("part"), body: { style } };
+// The list is as wide as it was last set, within the bounds its window gives it.
+Object.defineProperty(document.getElementById("list"), "offsetWidth",
+  { get: () => Math.min(Math.max(parseFloat(style["--side"] ?? 560), 240), 680) });
 """
 DRIVER = r"""
-process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(e => {
+process.stdout.write(JSON.stringify(given.map(e => {
   const row = entryRow({ title: "", ...e });
   return { body: row.kids[1].toString(), search: row.dataset.text };
 })));
 """
+LIST_DRIVER = r"""
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
+  count: $("pastcount").textContent, hidden: $("archive").hidden, net: $("net").textContent })));
+"""
+WIDTH_DRIVER = r"""
+const seen = [style["--side"] ?? null], note = () => seen.push([style["--side"] ?? null, kept.side ?? null]);
+let captured = false;
+split.setPointerCapture = () => { captured = true; };
+split.hasPointerCapture = () => captured;
+split.onpointermove({ clientX: 500 }); note();
+split.onpointerdown({ button: 0, pointerId: 1 });
+split.onpointermove({ clientX: 500 }); note();
+split.onpointermove({ clientX: 5000 }); note();
+split.onkeydown({ key: "ArrowLeft", preventDefault() {} }); note();
+split.ondblclick(); note();
+process.stdout.write(JSON.stringify(seen));
+"""
+LOG_DRIVER = r"""
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+const box = $("log"), seen = [];
+Object.defineProperty(box, "scrollHeight", { get: () => 100 * box.kids.length });
+$("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
+(async () => {
+  for (const { texts, follow, top } of given) {
+    $("follow").checked = follow; box.scrollTop = top;
+    fetch = async () => ({ ok: true, json: async () => ({ reset: !seen.length, next: 1, session: "s", agents: [], agent: "",
+      entries: texts.map(text => ({ kind: "say", title: "", text })) }) });
+    await log();
+    seen.push([box.kids.map(row => row.kids[1].textContent), box.scrollTop]);
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 
 
-# A runner without Node would pass over the renderer unseen, so only a machine outside CI may skip this.
+# A runner without Node would pass over the page's script unseen, so only a machine outside CI may skip this.
 @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "needs Node")
-class MarkdownTests(unittest.TestCase):
-    def rows(self, *entries):
+class ScriptCase(unittest.TestCase):
+    def drive(self, driver, given):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         script = re.search(r'<script nonce="NONCE">(.*)</script>', page, re.S)[1]
         with tempfile.TemporaryDirectory() as held:
             path = Path(held) / "page.js"
-            path.write_text(DOCUMENT + script + DRIVER, encoding="utf-8")
-            done = subprocess.run([shutil.which("node") or "node", str(path)], input=json.dumps(entries),
+            path.write_text(DOCUMENT + script + driver, encoding="utf-8")
+            done = subprocess.run([shutil.which("node") or "node", str(path)], input=json.dumps(given),
                                   capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(0, done.returncode, done.stderr)
         return json.loads(done.stdout)
+
+
+class LayoutTests(ScriptCase):
+    def night(self, repo, is_open):
+        return {"repo": repo, "run": RUN, "open": is_open, "groups": [{"id": "A1", "title": f"{repo} task", "status": "done"}]}
+
+    def conduct(self, step, is_open):
+        return {"run": RUN, "open": is_open, "questions": [], "steps": [{"id": step, "status": "done"}]}
+
+    def test_a_finished_run_is_in_the_archive_and_an_open_one_is_not(self):
+        shown = self.drive(LIST_DRIVER, {"conducts": [self.conduct("new", True), self.conduct("old", False)],
+                                         "nights": [self.night("shop", True), self.night("shed", False)]})
+        self.assertEqual(("", "2", False), (shown["net"], shown["count"], shown["hidden"]))
+        for here, there, names in (("open", "past", ("new", "shop task")), ("past", "open", ("old", "shed task"))):
+            for name in names:
+                self.assertIn(name, shown[here])
+                self.assertNotIn(name, shown[there])
+
+    def test_a_list_with_nothing_open_says_so_above_the_archive(self):
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})
+        self.assertEqual(("Открытых запусков нет.", False), (shown["open"], shown["hidden"]))
+
+    def test_an_empty_archive_is_not_shown(self):
+        self.assertTrue(self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})["hidden"])
+
+    def test_the_archive_is_closed_until_it_is_opened(self):
+        self.assertIn('<details id="archive" hidden>', (rv.HERE / "page.html").read_text(encoding="utf-8"))
+
+    def test_the_width_of_the_list_is_set_by_hand_and_kept(self):
+        first, idle, dragged, far, key, reset = self.drive(WIDTH_DRIVER, {"side": "400"})
+        self.assertEqual(("400px", ["400px", "400"]), (first, idle))
+        self.assertEqual(["500px", "500"], dragged)
+        # What is kept is the width the window allowed, not where the pointer went.
+        self.assertEqual("680", far[1])
+        self.assertEqual(["660px", "660"], key)
+        self.assertEqual([None, None], reset)
+
+    def test_a_kept_width_that_is_no_number_is_passed_over(self):
+        for side in (None, "wide"):
+            self.assertIsNone(self.drive(WIDTH_DRIVER, {"side": side})[0])
+
+    def test_the_newest_entry_is_on_top_and_a_reader_below_keeps_the_place(self):
+        shown = self.drive(LOG_DRIVER, [{"texts": ["a", "b"], "follow": True, "top": 0},
+                                        {"texts": ["c", "d"], "follow": True, "top": 5},
+                                        {"texts": ["e"], "follow": False, "top": 150}])
+        self.assertEqual([[["b", "a"], 0], [["d", "c", "b", "a"], 0], [["e", "d", "c", "b", "a"], 250]], shown)
+
+
+class MarkdownTests(ScriptCase):
+    def rows(self, *entries):
+        return self.drive(DRIVER, entries)
 
     def shows(self, cases):
         rows = self.rows(*({"kind": "say", "text": text} for text in cases))
