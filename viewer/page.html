@@ -161,7 +161,7 @@ function inline(box, text) {
   for (const m of text.matchAll(INLINE)) {
     const g = m.groups;
     box.append(text.slice(at, m.index)); at = m.index + m[0].length;
-    if (g.code) { box.append(el("code", "", g.code.replace(/^ (.*\S.*) $/s, "$1"))); continue; }
+    if (g.code) { box.append(el("code", "", g.code.trim() && /^ .* $/s.test(g.code) ? g.code.slice(1, -1) : g.code)); continue; }
     if (g.url && box.href) { box.append(g.url); continue; }
     if (g.url || g.href) {
       const a = el("a", "", g.url); a.href = g.url || g.href; a.target = "_blank"; a.rel = "noreferrer";
@@ -175,10 +175,10 @@ function inline(box, text) {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})([^`]*)$/, HEAD = /^ {0,3}(#{1,6})\s+(\S[^]*)$/, RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
-const QUOTE = /^ {0,3}> ?/, ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(?=\S)/, SPLIT = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const QUOTE = /^ {0,3}> ?/, ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(?=\S)/;
 const cells = line => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replaceAll("\\|", "|"));
-const table = (lines, i) => lines[i].includes("|") && (lines[i + 1] || "").includes("|") && SPLIT.test(lines[i + 1])
-  && cells(lines[i]).length === cells(lines[i + 1]).length;
+const table = (lines, i) => lines[i].includes("|") && (lines[i + 1] || "").includes("|")
+  && cells(lines[i + 1]).every(c => /^:?-+:?$/.test(c)) && cells(lines[i]).length === cells(lines[i + 1]).length;
 const starts = (lines, i) => [FENCE, HEAD, RULE, QUOTE, ITEM].some(r => r.test(lines[i])) || table(lines, i);
 
 // The Markdown a session writes: what is not recognised stays the text it was, and so does what is nested past any
