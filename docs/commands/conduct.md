@@ -264,10 +264,12 @@ a finished night and never resumes it.
 The script is run with `HARNESS_DISPATCHED` set. It edits the issue, lifts the
 label or closes it, and its task-list write refuses, so the list keeps its one
 writer. The next night's `tasks reconcile` moves a row whose `paused` label was
-lifted. A row in *Remaining* keeps its `OWNER`, and no step of a conducted night
-takes it out yet (#936), so an answer to one is on the issue and launches
-nothing. An issue answered since its repository's last night counts to `wake`
-as work left rather than as waiting.
+lifted, and its rebuild reads the answers of a row in *Remaining* and takes the
+`OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
+token*). A row whose `question` label was not lifted stays held, so an answer
+that settles the issue is given with `--unblock question`. An issue answered
+since its repository's last night counts to `wake` as work left rather than as
+waiting.
 
 Questions about private repositories go to Telegram like the others, so their
 text passes through Telegram's servers.
