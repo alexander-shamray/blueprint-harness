@@ -307,14 +307,51 @@ assumes two-step verification on it.
 Two kinds of question carry what they approve, so that a later act can be held
 to it: `merge`, with its pull request, and `script`, with the hand-back's path
 and digest copied from the night's result and never from the session. Both are
-answered yes or no. Nothing acts on either yet: a script is run by the owner
-in a terminal, after which a later night resumes its group
-(`docs/commands/dispatch.md`, *Resume*), and #929 adds the rest.
+answered yes or no.
 
-Whatever is added, the conductor's word that the owner approved lets nothing
-through. A step that needs a permission the session lacks raises Claude Code's
-own prompt, which the channel relays, and that prompt is the enforcement. What
-the managed deny core refuses cannot be approved from a chat.
+**The prompt is the enforcement.** The answer on record is the session's word,
+so it lets nothing through. `apply` and `approve-merge` are the two
+subcommands the frontmatter does not grant, and a hook in it answers `ask` for
+both. The missing grant alone would not do: in auto mode, the owner's default,
+the classifier decides an ungranted command and nobody is asked, while a hook's
+`ask` goes to the permission prompt, by Claude Code's documentation, read on
+2026-12-08. The channel relays that prompt to the owner's phone. The hook holds
+from the command's call until the session ends. It is the helper's own `prompt`,
+so where the hook cannot start, the approval cannot either. No run has shown it
+yet: the first approval is where the owner sees the prompt arrive, and one that
+runs without it is a defect.
+
+**`apply`** runs a hand-back script in its worktree. The digest has to be the
+one the question carries, so a script edited after the owner was asked is
+refused. The repository's own record of the hand-back places the script and
+names the head it was written against; any launch in the worktree spends that
+record, and `apply` refuses then, since the tree is an executor's. Whether a
+script has run is read from its receipt and nowhere else, so a second call, or
+one after the owner ran it in a terminal, prints `already applied` and runs
+nothing. A later night then resumes the group (`docs/commands/dispatch.md`,
+*Resume*).
+
+**What the managed deny core refuses cannot be approved from a chat.** The core
+binds the commands a session issues and not what a script runs, so `apply` would
+be a way round it. It refuses as `needs the terminal` a script whose recorded
+paths are not files of its worktree, one that names a command the core denies,
+and one that is neither Python nor shell. It reads words, as the guards do, and
+a script built to hide what it runs passes it
+(`docs/harness-boundaries.md`, *The guards' threat model*); the owner's prompt
+is behind it.
+
+**`approve-merge`** reads that the pull request is open and its checks are
+green, puts `agent-merge-ok` on the issue, reads the repository again and plans
+a night whose trigger is the label, unless one is already to start there. The
+conductor merges nothing. It calls `gh` itself rather than a script of the
+repository's: `gh-label-ensure.sh` creates a fixed set of labels this one is not
+in, and a helper there that added it would let a night approve its own merge. A
+repository without the label is a refusal, and the owner creates it.
+
+**No rule of `/dispatch` reads the label today.** Its executors merge their own
+green pull requests without it, and the cloud worker that did read it is off
+(#721). So the label records the approval and starts the night, and whether that
+night merges the pull request is its own rules' to say.
 
 ## Resume
 
@@ -375,10 +412,11 @@ session did. The first real run's figures replace the estimate here.
 
 ## Grants
 
-The frontmatter grants the two helpers, the run's own files and the channel's
-two tools. It denies `claude` as a shell command, since `conduct_run.py run` is
-the only launcher, every agent profile, since it starts sessions and not
-agents, and the issue-filing helpers, since an issue is filed by the
-repository's own night. `Edit(artifacts/conduct/**)` is for the plan, question
-and answer files; it also reaches the helpers' JSON, which the session never
-edits, the gap `docs/commands/dispatch.md` states for its own in *Grants*.
+The frontmatter grants the two helpers but for the two approvals (*Approvals*),
+the run's own files and the channel's two tools. It denies `claude` as a shell
+command, since `conduct_run.py run` is the only launcher, every agent profile,
+since it starts sessions and not agents, and the issue-filing helpers, since an
+issue is filed by the repository's own night. `Edit(artifacts/conduct/**)` is
+for the plan, question and answer files; it also reaches the helpers' JSON,
+which the session never edits, the gap `docs/commands/dispatch.md` states for
+its own in *Grants*.
