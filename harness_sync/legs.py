@@ -1,8 +1,7 @@
 """Whether a run of `payload-suites` tests on its windows and macos legs: prints `test=true` or `test=false`.
 
-They run the whole `.claude/scripts` suite, so the payload, `.gitignore`, `docs/harness-local.md`, this root's config
-and its own scripts reach them. Only a pull request whose merge commit reads cleanly and reaches none of that skips; a
-wrong skip loses a run.
+They run the whole `.claude/scripts` suite, so what it reads reaches them, this root's own scripts included. Only a
+pull request whose merge commit reads cleanly and reaches none of that skips; a wrong skip loses a run.
 """
 
 import subprocess
