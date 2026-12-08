@@ -34,6 +34,13 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .entry pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, Consolas, monospace; }
 .entry summary { cursor: pointer; overflow-wrap: anywhere; } .say { white-space: pre-wrap; overflow-wrap: anywhere; }
+.say > * { margin: 0 0 8px; } .say > :last-child { margin-bottom: 0; } .say :is(li, blockquote) > * { margin: 0; }
+.say :is(h3, h4, h5, h6) { font-size: 15px; } .say :is(ul, ol) { padding-left: 22px; } .say a { color: var(--run); }
+.say blockquote { padding-left: 10px; border-left: 3px solid var(--line); color: var(--dim); }
+.say table { display: block; overflow-x: auto; border-collapse: collapse; } .say hr { border: 0; border-top: 1px solid var(--line); }
+.say :is(th, td) { border: 1px solid var(--line); padding: 3px 8px; text-align: left; overflow-wrap: normal; }
+.say :is(code, pre) { background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.say code { padding: 0 4px; font: 12px ui-monospace, Consolas, monospace; } .say pre { padding: 6px 8px; }
 [hidden] { display: none !important; }
 @media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
   nav { border-right: 0; border-bottom: 1px solid var(--line); } }
@@ -145,18 +152,93 @@ async function runs() {
   setTimeout(runs, 5000);
 }
 
+const INLINE = new RegExp([/(?<!`)(?<tick>`+)(?!`)(?<code>.+?)(?<!`)\k<tick>(?!`)/,
+  /(?<!\*)\*\*(?=\S)(?!\*\*)(?<strong>(?:`[^`]*`|[^`])+?)(?<=\S)\*\*(?!\*)/, /(?<![\w*])\*(?=[^\s*])(?<em>(?:`[^`]*`|[^`*])+?)(?<=\S)\*(?![\w*])/,
+  /~~(?=\S)(?<del>[^~]+)~~/, /\[(?<label>(?:`[^`]*`|[^\[\]`])+)\]\((?<href>https?:\/\/[^\s()]+)\)/,
+  /(?<url>https?:\/\/[^\s<>()|`*]*[^\s<>()|`*.,:;!?"'])/].map(r => r.source).join("|"), "gsu");
+function inline(box, text) {
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    const g = m.groups;
+    box.append(text.slice(at, m.index)); at = m.index + m[0].length;
+    if (g.code) { box.append(el("code", "", g.code.replace(/^ (.*\S.*) $/s, "$1"))); continue; }
+    if (g.url && box.href) { box.append(g.url); continue; }
+    if (g.url || g.href) {
+      const a = el("a", "", g.url); a.href = g.url || g.href; a.target = "_blank"; a.rel = "noreferrer";
+      box.append(g.label ? inline(a, g.label) : a); continue;
+    }
+    const tag = ["strong", "em", "del"].find(name => g[name]);
+    box.append(inline(el(tag), g[tag]));
+  }
+  box.append(text.slice(at));
+  return box;
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})([^`]*)$/, HEAD = /^ {0,3}(#{1,6})\s+(\S[^]*)$/, RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
+const QUOTE = /^ {0,3}> ?/, ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(?=\S)/, SPLIT = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const cells = line => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replaceAll("\\|", "|"));
+const table = (lines, i) => lines[i].includes("|") && (lines[i + 1] || "").includes("|") && SPLIT.test(lines[i + 1])
+  && cells(lines[i]).length === cells(lines[i + 1]).length;
+const starts = (lines, i) => [FENCE, HEAD, RULE, QUOTE, ITEM].some(r => r.test(lines[i])) || table(lines, i);
+
+// The Markdown a session writes: what is not recognised stays the text it was, and so does what is nested past any
+// reader's use, since a log can nest deeper than the stack goes.
+function markdown(box, lines, depth = 0) {
+  if (depth > 20) { box.append(lines.join("\n")); return box; }
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i], from = i;
+    let m;
+    if (!line.trim()) i++;
+    else if (m = FENCE.exec(line)) {
+      const end = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`);
+      while (++i < lines.length && !end.test(lines[i]));
+      box.append(el("pre", "", lines.slice(from + 1, i++).join("\n")));
+    } else if (m = HEAD.exec(line)) { box.append(inline(el(`h${Math.min(m[1].length + 2, 6)}`), m[2].trimEnd().replace(/\s#+$/, ""))); i++; }
+    else if (RULE.test(line)) { box.append(el("hr")); i++; }
+    else if (QUOTE.test(line)) {
+      while (i < lines.length && QUOTE.test(lines[i])) i++;
+      box.append(markdown(el("blockquote"), lines.slice(from, i).map(l => l.replace(QUOTE, "")), depth + 1));
+    } else if (m = ITEM.exec(line)) {
+      const ordered = /\d/.test(m[2]), list = el(ordered ? "ol" : "ul");
+      if (ordered) list.start = parseInt(m[2], 10);
+      while (i < lines.length && (m = ITEM.exec(lines[i])) && /\d/.test(m[2]) === ordered && !RULE.test(lines[i])) {
+        const deep = m[0].length, inner = [lines[i++].slice(deep)], indent = l => l.search(/\S|$/);
+        // An item holds what is indented under it, and a line that only goes on with its text.
+        while (i < lines.length && (lines[i].trim() ? indent(lines[i]) > m[1].length || lines[i - 1].trim() && !starts(lines, i)
+          : indent(lines[i + 1] || "") > m[1].length)) inner.push(lines[i].slice(Math.min(deep, indent(lines[i++]))));
+        list.append(markdown(el("li"), inner, depth + 1));
+        if (!lines[i]?.trim() && ITEM.test(lines[i + 1] || "")) i++;
+      }
+      box.append(list);
+    } else if (table(lines, i)) {
+      const t = el("table"), row = (tag, l) => { const r = el("tr"); r.append(...cells(l).map(c => inline(el(tag), c))); return r; };
+      t.append(row("th", line));
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) t.append(row("td", lines[i]));
+      box.append(t);
+    } else {
+      while (++i < lines.length && lines[i].trim() && !starts(lines, i));
+      box.append(inline(el("p"), lines.slice(from, i).join("\n")));
+    }
+  }
+  return box;
+}
+
 function entryRow(e) {
   const row = el("div", "entry"); row.dataset.kind = e.kind;
   row.dataset.text = `${e.tool || ""} ${e.title} ${e.text}`.toLowerCase();
+  // The search finds the text as it was written and as it is shown.
+  const shown = (cls, text) => { const box = markdown(el("div", cls), text.split("\n"));
+    row.dataset.text += ` ${box.textContent.toLowerCase()}`; return box; };
   let body;
-  if (e.kind === "say" || e.kind === "pr") body = el("div", `say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
+  if (e.kind === "say" || e.kind === "pr") body = shown(`say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
   else {
     const name = { tool: e.tool, prompt: "Задание", error: "✗ Ошибка", result: "Вывод" }[e.kind];
     const first = e.title || e.text.split("\n", 1)[0].slice(0, 200);
     const cls = { tool: "run", error: "bad" }[e.kind] || "dim";
     if (e.text && (e.title || e.text !== first)) {
       body = el("details"); const s = el("summary");
-      s.append(el("span", cls, `${name} `), first); body.append(s, el("pre", "", e.text)); body.open = e.kind === "error";
+      s.append(el("span", cls, `${name} `), first); body.append(s, e.kind === "prompt" ? shown("say", e.text) : el("pre", "", e.text));
+      body.open = e.kind === "error";
     } else { body = el("div"); body.append(el("span", cls, `${name} `), first || "пусто"); }
   }
   row.append(el("span", "dim", clock(e.at)), body);
