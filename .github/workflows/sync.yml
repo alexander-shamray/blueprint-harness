@@ -222,9 +222,9 @@ jobs:
             echo "::notice::every cancelled job here ran no steps and was superseded by a newer run"
           fi
 
-  # A target that failed stays behind the payload with nothing else saying so, and
-  # the title is not `main is red`'s, which stops every landing (README, The sync
-  # workflow). Only a sync-red that read red files: one that did not finish read
+  # A target that failed stays behind the payload, or its copy here stale, with
+  # nothing else saying so, and the title is not `main is red`'s, which stops
+  # every landing (README, The sync workflow). Only a sync-red that read red files: one that did not finish read
   # nothing, so an issue from it could be for a run with nothing red, and its own
   # failure is what makes that run red.
   sync-issue:
