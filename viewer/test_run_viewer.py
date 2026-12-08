@@ -358,7 +358,8 @@ class MarkdownTests(unittest.TestCase):
             "> q\n> - i": "<blockquote><p>q</p><ul><li><p>i</p></li></ul></blockquote>",
             "- a\n  - b\n\n  c\n- d":
                 "<ul><li><p>a</p><ul><li><p>b</p></li></ul><p>c</p></li><li><p>d</p></li></ul>",
-            "1. x\n2. y": "<ol><li><p>x</p></li><li><p>y</p></li></ol>",
+            "1. x\n\n\n2. y\n\n": "<ol><li><p>x</p></li><li><p>y</p></li></ol>",
+            "- x\n  ```\n  a\n\n\n  b\n  ```\n\n\nafter": "<ul><li><p>x</p><pre>a\n\n\nb</pre></li></ul><p>after</p>",
             "```py\n# **x**\n```\nafter": "<pre># **x**</pre><p>after</p>",
             "```\ncut off": "<pre>cut off</pre>",
             "| a | b |\n|---|:-:|\n| `x\\|y` | z |\nafter":

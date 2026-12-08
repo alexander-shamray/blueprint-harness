@@ -201,13 +201,14 @@ function markdown(box, lines, depth = 0) {
     } else if (m = ITEM.exec(line)) {
       const ordered = /\d/.test(m[2]), list = el(ordered ? "ol" : "ul");
       if (ordered) list.start = parseInt(m[2], 10);
+      const indent = l => l.search(/\S|$/), next = j => { while (j < lines.length && !lines[j].trim()) j++; return j; };
       while (i < lines.length && (m = ITEM.exec(lines[i])) && /\d/.test(m[2]) === ordered && !RULE.test(lines[i])) {
-        const deep = m[0].length, inner = [lines[i++].slice(deep)], indent = l => l.search(/\S|$/);
+        const deep = m[0].length, inner = [lines[i++].slice(deep)];
         // An item holds what is indented under it, and a line that only goes on with its text.
-        while (i < lines.length && (lines[i].trim() ? indent(lines[i]) > m[1].length || lines[i - 1].trim() && !starts(lines, i)
-          : indent(lines[i + 1] || "") > m[1].length)) inner.push(lines[i].slice(Math.min(deep, indent(lines[i++]))));
+        for (let to; (to = next(i)) < lines.length && (indent(lines[to]) > m[1].length || to === i && !starts(lines, i));)
+          while (i <= to) inner.push(lines[i].slice(Math.min(deep, indent(lines[i++]))));
         list.append(markdown(el("li"), inner, depth + 1));
-        if (!lines[i]?.trim() && ITEM.test(lines[i + 1] || "")) i++;
+        if (ITEM.test(lines[next(i)] || "")) i = next(i);
       }
       box.append(list);
     } else if (table(lines, i)) {
