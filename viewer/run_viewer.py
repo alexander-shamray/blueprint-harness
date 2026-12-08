@@ -1,0 +1,406 @@
+"""A local page that follows /conduct and /dispatch runs by their logs.
+
+Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
+It only reads: the run directories of the checkouts .harness/conduct.json lists, and the sessions' transcripts.
+"""
+
+import argparse
+import json
+import re
+import secrets
+import sys
+import threading
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
+
+from dispatch_run import PROJECTS, RUN_NAME, alive, project_slug  # noqa: E402
+
+PORT = 5310
+SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
+# One answer reads this much of a transcript at most, and the page asks again from where it stopped.
+CHUNK = 4 * 1024 * 1024
+# Characters of one entry the page is given: a test run's output can be megabytes.
+CUT = 20_000
+TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+
+class NotFound(Exception):
+    """What was asked for is not there, in words for the page."""
+
+
+def read_json(path, kind=dict):
+    """A run's file, empty where it is absent, half-written or out of shape: the next poll reads it again."""
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return kind()
+    return value if isinstance(value, kind) else kind()
+
+
+def count(value):
+    """How many review rounds a result names: a list of them, or in older runs their number."""
+    return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
+
+
+def moment(text):
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def modified(path):
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+# Transcripts
+
+def cut(text):
+    return text if len(text) <= CUT else text[:CUT] + f"\n… ещё {len(text) - CUT} символов"
+
+
+def flat(content):
+    """A tool result's content as text: a string, or a list of blocks."""
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    return "\n".join(b["text"] if isinstance(b.get("text"), str) else f"[{b.get('type')}]"
+                     for b in blocks if isinstance(b, dict))
+
+
+def headline(name, given):
+    """What a tool call is about, on one line, and its whole input where that line does not hold it."""
+    for key in ("command", "file_path", "pattern", "skill", "description", "query", "url"):
+        if isinstance(given.get(key), str):
+            first, *rest = given[key].strip().splitlines() or [""]
+            break
+    else:
+        first, rest = "", [1] if given else []
+    if key == "command" and rest and isinstance(given.get("description"), str):
+        first = given["description"]
+    whole = given["command"] if key == "command" else json.dumps(given, ensure_ascii=False, indent=1)
+    more = bool(rest) or key != "command" and len(given) > 1
+    return first[:300], cut(whole) if more or len(first) > 300 else ""
+
+
+def entries(record):
+    """What one transcript line shows on the page: nothing for the bookkeeping lines."""
+    if not isinstance(record, dict):
+        return []
+    kind, at = record.get("type"), record.get("timestamp")
+    if kind == "pr-link":
+        return [{"at": at, "kind": "pr", "title": f"PR #{record.get('prNumber')}", "text": ""}]
+    message = record.get("message")
+    if kind not in ("user", "assistant") or not isinstance(message, dict):
+        return []
+    content = message.get("content")
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+    found = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict):
+            continue
+        shape = block.get("type")
+        if shape == "text" and str(block.get("text") or "").strip():
+            found.append({"at": at, "kind": "say" if kind == "assistant" else "prompt", "title": "",
+                          "text": cut(str(block["text"]).strip())})
+        elif shape == "tool_use":
+            given = block.get("input") if isinstance(block.get("input"), dict) else {}
+            title, text = headline(block.get("name"), given)
+            found.append({"at": at, "kind": "tool", "tool": str(block.get("name")), "id": block.get("id"),
+                          "title": title, "text": text})
+        elif shape == "tool_result":
+            found.append({"at": at, "kind": "error" if block.get("is_error") else "result",
+                          "id": block.get("tool_use_id"), "title": "", "text": cut(flat(block.get("content")).strip())})
+    return found
+
+
+def records(path, start):
+    """(the whole lines from byte `start`, parsed; where this read began; where the next one does; the file's size)."""
+    with open(path, "rb") as handle:
+        size = handle.seek(0, 2)
+        # A file shorter than what was read is another file: start over.
+        start = start if 0 <= start <= size else 0
+        handle.seek(start)
+        data = handle.read(CHUNK)
+        if b"\n" not in data and len(data) == CHUNK:
+            data += handle.readline()
+    data = data[:data.rfind(b"\n") + 1]
+    found = []
+    for line in data.splitlines():
+        try:
+            found.append(json.loads(line))
+        except ValueError:
+            continue
+    return found, start, start + len(data), size
+
+
+class Progress:
+    """What a running session's transcript says so far, read on from where the last poll stopped."""
+
+    def __init__(self):
+        self.seen, self.lock = {}, threading.Lock()
+
+    def of(self, path):
+        with self.lock:
+            entry = self.seen.setdefault(str(path), {"next": 0, "rounds": 0, "pr": None, "last": ""})
+            while True:
+                try:
+                    found, begun, after, size = records(path, entry["next"])
+                except OSError:
+                    break
+                if begun < entry["next"]:
+                    entry.update(rounds=0, pr=None, last="")
+                for record in found:
+                    self._take(entry, record)
+                entry["next"] = after
+                if after == begun or after >= size:
+                    break
+            return {key: entry[key] for key in ("rounds", "pr", "last")}
+
+    @staticmethod
+    def _take(entry, record):
+        if isinstance(record, dict) and record.get("type") == "pr-link":
+            entry["pr"] = record.get("prNumber")
+        content = (record.get("message") or {}).get("content") if isinstance(record, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
+                entry["rounds"] += block["input"].get("subagent_type") == "branch-reviewer"
+        for shown in entries(record):
+            if shown["kind"] in ("say", "tool"):
+                entry["last"] = (shown["title"] or shown["text"]).splitlines()[0][:200] if (
+                    shown["title"] or shown["text"]) else shown.get("tool", "")
+
+
+# Runs
+
+class Runs:
+    def __init__(self, root, projects=PROJECTS):
+        self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
+
+    def repos(self):
+        names = read_json(self.root / ".harness" / "conduct.json").get("repos")
+        beside = self.root.parent
+        return {name: beside / name for name in names if isinstance(name, str) and (beside / name).is_dir()
+                } if isinstance(names, list) else {}
+
+    def _repo(self, name):
+        path = self.repos().get(name)
+        if path is None:
+            raise NotFound(f"нет репозитория {name}")
+        return path
+
+    @staticmethod
+    def _names(base):
+        found = [p.name for p in base.iterdir() if RUN_NAME.fullmatch(p.name)] if base.is_dir() else []
+        return sorted(found, reverse=True)
+
+    def transcript(self, path, entry):
+        """The session file of a group: while it runs, the newest of its worktree since its launch."""
+        if not isinstance(entry.get("worktree"), str):
+            return None
+        folder = self.projects / project_slug(str(path / entry["worktree"]))
+        if entry.get("status") != "running" and SESSION.fullmatch(str(entry.get("session_id"))):
+            file = folder / f"{entry['session_id']}.jsonl"
+            return file if file.is_file() else None
+        launched = moment(entry.get("launched")) or 0
+        files = [(modified(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
+        files = [pair for pair in files if pair[0] >= launched]
+        return max(files)[1] if files else None
+
+    def _group(self, path, directory, gid, entry):
+        result = read_json(directory / f"{gid}.json")
+        session = read_json(directory / f"{gid}.session.json")
+        rows = [r for r in entry.get("rows") if isinstance(r, str)] if isinstance(entry.get("rows"), list) else []
+        cells = [[c.strip() for c in row.strip().strip("|").split(" | ")] for row in rows]
+        titles = [row[3] for row in cells if len(row) > 3]
+        usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else {}
+        shown = {"id": gid, "status": entry.get("status"), "model": entry.get("model"), "issues": entry.get("issues"),
+                 "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
+                 "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
+                 "pr": entry.get("pr") or result.get("pr"), "rounds": count(result.get("rounds")),
+                 "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
+        file = self.transcript(path, entry)
+        shown["log"] = file is not None
+        if entry.get("status") == "running":
+            try:
+                pid = int((directory / f"{gid}.pid").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pid = None
+            shown["alive"] = alive(pid)
+            if file:
+                live = self.progress.of(file)
+                shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
+                             activity=modified(file))
+        return shown
+
+    def night(self, name, run):
+        path = self._repo(name)
+        directory = path / "artifacts" / "dispatch" / run
+        state = read_json(directory / "state.json")
+        groups = state.get("groups") if isinstance(state.get("groups"), dict) else {}
+        return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
+                "open": (directory / "state.json").is_file() and not (directory / "report.md").is_file(),
+                "groups": [self._group(path, directory, gid, e) for gid, e in groups.items() if isinstance(e, dict)]}
+
+    def conduct(self, run):
+        directory = self.root / "artifacts" / "conduct" / run
+        state, questions = read_json(directory / "state.json"), read_json(directory / "questions.json")
+        steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
+        try:
+            is_open = (directory.parent / "open").read_text(encoding="utf-8").strip() == run
+        except OSError:
+            is_open = False
+        return {"run": run, "started": state.get("started"), "open": is_open,
+                "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status")} for s in steps],
+                "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
+                              for q, v in questions.items() if isinstance(v, dict)],
+                "log": self._conductor(run) is not None}
+
+    def overview(self, limit):
+        """The newest `limit` runs of each repository, and any older one still open."""
+        nights = []
+        for name, path in self.repos().items():
+            base = path / "artifacts" / "dispatch"
+            for place, run in enumerate(self._names(base)):
+                if place < limit or not (base / run / "report.md").is_file():
+                    nights.append(self.night(name, run))
+        conducts = [self.conduct(run) for run in self._names(self.root / "artifacts" / "conduct")[:limit]]
+        # The conductor keeps its answers in a run directory with no groups, which is no night.
+        nights = [n for n in nights if n["groups"] or n["open"]]
+        return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True)}
+
+    def _conductor(self, run):
+        sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")
+        for session in reversed(sessions if isinstance(sessions, list) else []):
+            file = self.projects / project_slug(str(self.root)) / f"{session}.jsonl"
+            if SESSION.fullmatch(str(session)) and file.is_file():
+                return file
+        return None
+
+    def _file(self, query):
+        run = query.get("run", "")
+        if not RUN_NAME.fullmatch(run):
+            raise NotFound("нет такого запуска")
+        if query.get("conduct"):
+            return self._conductor(run)
+        path = self._repo(query.get("repo"))
+        groups = read_json(path / "artifacts" / "dispatch" / run / "state.json").get("groups")
+        entry = groups.get(query.get("group")) if isinstance(groups, dict) else None
+        if not isinstance(entry, dict):
+            raise NotFound("нет такой задачи в запуске")
+        return self.transcript(path, entry)
+
+    def log(self, query):
+        file = self._file(query)
+        if file is None:
+            raise NotFound("журнала ещё нет")
+        folder = file.with_suffix("") / "subagents"
+        agents = []
+        for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: modified(p) or 0):
+            about = read_json(path.with_suffix(".meta.json"))
+            agents.append({"id": path.stem, "title": about.get("description") or about.get("agentType") or path.stem})
+        session, agent = file.stem, query.get("agent")
+        if agent:
+            if not AGENT.fullmatch(agent):
+                raise NotFound("нет такого агента")
+            file = folder / f"{agent}.jsonl"
+        try:
+            start = int(query.get("from", "0"))
+        except ValueError:
+            start = 0
+        # A relaunched group has a new transcript, and an offset into the old one means nothing in it.
+        if query.get("session") not in (None, "", session):
+            start = 0
+        try:
+            found, begun, after, size = records(file, start)
+        except OSError:
+            raise NotFound("журнал не читается") from None
+        return {"session": session, "agents": agents, "reset": begun == 0, "next": after,
+                "more": begun < after < size, "entries": [e for r in found for e in entries(r)]}
+
+
+# The page
+
+def handler(runs, port):
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version, sys_version = "run-viewer", ""
+
+        def log_message(self, *args):
+            pass
+
+        def _send(self, status, kind, body, policy="default-src 'none'"):
+            self.send_response(status)
+            for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))),
+                                ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                                ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "same-origin"),
+                                ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'")):
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status, value):
+            self._send(status, "application/json", json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))
+
+        def do_GET(self):
+            # A page elsewhere whose name was rebound to this address still sends its own name.
+            if self.headers.get("Host") not in hosts:
+                return self._json(403, {"error": "чужой адрес"})
+            url = urlsplit(self.path)
+            query = {key: values[0] for key, values in parse_qs(url.query).items()}
+            try:
+                if url.path == "/":
+                    nonce = secrets.token_urlsafe(16)
+                    page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce)
+                    return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
+                                      f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'")
+                if url.path == "/api/runs":
+                    return self._json(200, runs.overview(50 if query.get("all") else 5))
+                if url.path == "/api/log":
+                    return self._json(200, runs.log(query))
+                return self._json(404, {"error": "нет такой страницы"})
+            except NotFound as missing:
+                return self._json(404, {"error": str(missing)})
+            except (BrokenPipeError, ConnectionError):
+                return None
+
+    return Handler
+
+
+def serve(root, port, projects=PROJECTS):
+    server = ThreadingHTTPServer(("127.0.0.1", port), None)
+    server.daemon_threads = True
+    server.RequestHandlerClass = handler(Runs(root, projects), server.server_address[1])
+    return server
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--root", type=Path, default=HERE.parent, help="blueprint-harness's main checkout")
+    args = parser.parse_args(argv)
+    if not (args.root / ".harness" / "conduct.json").is_file():
+        parser.error(f"{args.root} holds no .harness/conduct.json")
+    try:
+        server = serve(args.root, args.port)
+    except OSError as error:
+        parser.error(f"port {args.port} is not free: {error}")
+    print(f"http://127.0.0.1:{server.server_address[1]}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

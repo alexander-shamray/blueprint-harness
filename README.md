@@ -13,6 +13,8 @@ tool renders them into each target through an ordinary pull request.
   tests are in `harness_sync/tests/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
   November baseline it produced.
+- `viewer/` — the local page that follows runs by their logs, and its tests
+  (*The run viewer*).
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
@@ -78,8 +80,8 @@ its sessions run under the harness it develops.
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
   `.harness/config.json` is the one input written by hand.
-- **Its own**: `payload/**`, `harness_sync/**`, `measure/**`, `targets/`, the
-  rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
+- **Its own**: `payload/**`, `harness_sync/**`, `measure/**`, `viewer/**`,
+  `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
   `.github/duplication-gate/baseline.json`, `.gitattributes` and
@@ -125,11 +127,29 @@ minutes while they are signed in, from the main checkout:
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watch-install.ps1
 ```
 
+## The run viewer
+
+A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
+repositories `.harness/conduct.json` lists: each task's state, time, tokens and
+pull request, and the log of the chosen one as its session writes it, its
+subagents' logs included. From the main checkout:
+
+```bash
+py -3.12 viewer/run_viewer.py
+```
+
+Then open `http://127.0.0.1:5310`. It only reads the run directories and the
+sessions' transcripts: an answer goes through Telegram or the terminal, and so
+does a stop. A log can hold a secret a command printed, so the server listens
+on this machine alone, refuses a request made under another host name, and
+sends no header that lets another site read it.
+
 ## Tests
 
 ```bash
 py -3.12 -m unittest discover -s harness_sync/tests -t .
 py -3.12 -m unittest discover -s measure -t .
+py -3.12 -m unittest discover -s viewer -t .
 ```
 
 Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ход задач</title>
+<style nonce="NONCE">
+:root { color-scheme: light dark; --bg: light-dark(#fafafa, #16181c); --card: light-dark(#fff, #1e2127);
+  --line: light-dark(#d9dce1, #343941); --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
+  --run: light-dark(#1559b7, #7ab4ff); --ok: light-dark(#1b7037, #6fce8b); --bad: light-dark(#b3261e, #ff8f86);
+  --wait: light-dark(#8a5a00, #f0bd5a); --pick: light-dark(#e6effc, #263449); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid: auto minmax(0, 1fr) / minmax(300px, 420px) minmax(0, 1fr);
+  background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: var(--card); }
+h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
+nav { overflow: auto; padding: 0 12px 16px; border-right: 1px solid var(--line); }
+main { display: flex; flex-direction: column; min-height: 0; }
+button, input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; }
+:focus-visible { outline: 2px solid var(--run); outline-offset: 1px; }
+.task { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 10px; cursor: pointer; }
+.task[aria-current="true"] { background: var(--pick); border-color: var(--run); }
+.task:disabled { cursor: default; }
+.top { display: flex; gap: 8px; } .top b { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
+.dim, small { color: var(--dim); font-size: 12px; } .last { display: block; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
+#bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); } #search { flex: 1; min-width: 140px; }
+#log { flex: 1; overflow: auto; padding: 8px 12px; }
+.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; padding: 3px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.entry pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, Consolas, monospace; }
+.entry summary { cursor: pointer; overflow-wrap: anywhere; } .say { white-space: pre-wrap; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
+  nav { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header><h1>Ход задач</h1><span id="sum"></span><label><input type="checkbox" id="all"> старые запуски</label>
+  <span id="net" class="bad" role="status"></span></header>
+<nav id="runs" aria-label="Запуски и задачи"></nav>
+<main>
+  <div id="bar">
+    <select id="agent" aria-label="Чей журнал"></select>
+    <select id="kind" aria-label="Что показывать">
+      <option value="">всё</option><option value="say prompt pr">сообщения</option>
+      <option value="tool">команды</option><option value="error">ошибки</option></select>
+    <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
+    <label><input type="checkbox" id="follow" checked> следить за концом</label><span id="count" class="dim"></span>
+  </div>
+  <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
+</main>
+<script nonce="NONCE">
+"use strict";
+const $ = id => document.getElementById(id);
+// Every text from a log goes in through textContent: a log can hold any markup.
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
+  if (text != null) e.textContent = text; return e; };
+const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "готово"], verified: ["✓", "ok", "слито"],
+  "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
+  returned: ["↩", "dim", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
+  window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
+  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"],
+  stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
+  pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"] };
+const state = s => STATES[s] || ["○", "dim", s || "не начато"];
+const KINDS = { run: "ночь", wait: "ожидание", ask: "вопрос" };
+const clock = at => at ? new Date(at).toLocaleTimeString("ru", { hour12: false }) : "";
+const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" }) : "";
+const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
+  return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
+let chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
+
+async function ask(path) {
+  const answer = await fetch(path);
+  const value = await answer.json();
+  if (!answer.ok) throw Object.assign(new Error(value.error), { told: true });
+  return value;
+}
+
+function task(key, query, parts, hasLog) {
+  const b = el("button", "task");
+  b.dataset.key = key; b.disabled = !hasLog; b.setAttribute("aria-current", String(chosen?.key === key));
+  const top = el("span", "top");
+  top.append(el("span", parts.cls, parts.icon), el("b", "", parts.title), el("span", "dim", parts.time));
+  b.append(top, el("span", "dim", parts.info));
+  if (parts.last) b.append(el("span", "dim last", parts.last));
+  b.onclick = () => { choose({ key, query }); };
+  return b;
+}
+
+function groupTask(n, g) {
+  let [icon, cls, word] = state(g.status);
+  if (g.status === "running" && g.alive === false) [icon, cls, word] = ["✗", "bad", "процесс не найден"];
+  const over = g.status !== "running";
+  const info = [word, (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`,
+    g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model,
+    g.activity && `запись ${spent(g.activity * 1000)} назад`].filter(Boolean).join(" · ");
+  return task(`${n.repo}/${n.run}/${g.id}`, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
+    title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason }, g.log);
+}
+
+function conductPart(c) {
+  const box = document.createDocumentFragment();
+  const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
+  box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
+    title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет" }, c.log));
+  for (const q of c.questions.filter(q => q.answer == null))
+    box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
+  for (const s of c.steps) { const [icon, cls, word] = state(s.status);
+    box.append(el("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`)); }
+  return box;
+}
+
+async function runs() {
+  try {
+    const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
+    $("net").textContent = "";
+    const groups = all.nights.filter(n => n.open).flatMap(n => n.groups);
+    const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
+    const count = (...names) => groups.filter(g => names.includes(g.status)).length;
+    $("sum").textContent = groups.length || waiting ? `Открытые запуски: идут ${count("running")}, готово ` +
+      `${count("done", "verified")}, ждут вас ${count("handed-back", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
+      : "Сейчас ничего не идёт";
+    const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
+    if (text !== drawn) {
+      drawn = text;
+      const box = document.createDocumentFragment();
+      all.conducts.forEach(c => box.append(conductPart(c)));
+      for (const n of all.nights) {
+        const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
+        box.append(h, ...n.groups.map(g => groupTask(n, g)));
+        if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
+      }
+      if (!box.childNodes.length) box.append(el("p", "dim", "Запусков нет."));
+      const held = document.activeElement?.dataset?.key, top = $("runs").scrollTop;
+      $("runs").replaceChildren(box); $("runs").scrollTop = top;
+      if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
+    }
+  } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
+  setTimeout(runs, 5000);
+}
+
+function entryRow(e) {
+  const row = el("div", "entry"); row.dataset.kind = e.kind;
+  row.dataset.text = `${e.tool || ""} ${e.title} ${e.text}`.toLowerCase();
+  let body;
+  if (e.kind === "say" || e.kind === "pr") body = el("div", `say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
+  else {
+    const name = { tool: e.tool, prompt: "Задание", error: "✗ Ошибка", result: "Вывод" }[e.kind];
+    const first = e.title || e.text.split("\n", 1)[0].slice(0, 200);
+    const cls = { tool: "run", error: "bad" }[e.kind] || "dim";
+    if (e.text && (e.title || e.text !== first)) {
+      body = el("details"); const s = el("summary");
+      s.append(el("span", cls, `${name} `), first); body.append(s, el("pre", "", e.text)); body.open = e.kind === "error";
+    } else { body = el("div"); body.append(el("span", cls, `${name} `), first || "пусто"); }
+  }
+  row.append(el("span", "dim", clock(e.at)), body);
+  return row;
+}
+
+function sift(rows) {
+  const kinds = $("kind").value.split(" ").filter(Boolean), want = $("search").value.trim().toLowerCase();
+  for (const row of rows) row.hidden = kinds.length && !kinds.includes(row.dataset.kind) || !row.dataset.text.includes(want);
+  const all = $("log").querySelectorAll(".entry");
+  $("count").textContent = `${[...all].filter(r => !r.hidden).length} из ${all.length}`;
+}
+
+function agents(list) {
+  const pick = $("agent"), was = pick.value;
+  if (pick.options.length === list.length + 1) return;
+  pick.replaceChildren(new Option("сама задача", ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
+  pick.value = was;
+}
+
+async function log() {
+  clearTimeout(timer);
+  const mine = ++turn;
+  let wait = 2000;
+  try {
+    const query = new URLSearchParams({ ...chosen.query, from: cursor, session, agent: $("agent").value });
+    const got = await ask(`/api/log?${query}`);
+    if (mine !== turn) return;
+    if (got.reset) { $("log").replaceChildren(); pull = ""; }
+    [cursor, session] = [got.next, got.session];
+    agents(got.agents);
+    // A session records its pull request again at every push.
+    const rows = got.entries.filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
+    $("log").append(...rows);
+    if (rows.length || got.reset) sift(rows);
+    if (rows.length && $("follow").checked) $("log").scrollTop = $("log").scrollHeight;
+    if (got.more) wait = 0;
+  } catch (e) {
+    if (mine !== turn) return;
+    if (e.told) $("log").replaceChildren(el("p", "dim", e.message));
+    [cursor, session, wait] = e.told ? [0, "", 5000] : [cursor, session, 5000];
+  }
+  timer = setTimeout(log, wait);
+}
+
+function restart() { [cursor, session] = [0, ""]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
+function choose(next) {
+  chosen = next; $("agent").replaceChildren(new Option("сама задача", ""));
+  document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
+  restart();
+}
+$("agent").onchange = restart;
+$("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
+$("all").onchange = () => { drawn = ""; };
+// Scrolling up to read stops the jumps to the end; coming back to the end starts them again.
+$("log").onscroll = () => { const l = $("log"); $("follow").checked = l.scrollHeight - l.scrollTop - l.clientHeight < 40; };
+$("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = $("log").scrollHeight; };
+runs();
+</script>
+</body>
+</html>
