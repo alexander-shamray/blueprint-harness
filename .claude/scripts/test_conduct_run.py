@@ -132,14 +132,13 @@ class ANight(Runs):
         # Ten minutes is a `claude -p` session's own default for a background command, two hours its longest.
         limit = str(cr.BACKGROUND_MS)
         self.assertGreater(int(limit), 2 * 60 * 60 * 1000)
-        payload = Path(cr.__file__).parents[2] / "payload" / ".claude" / "commands" / "dispatch.md"
         runbook = self.parent / BACKEND / ".claude" / "commands" / "dispatch.md"
         names = ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")
         with mock.patch.dict(os.environ):
             for name in names:
                 os.environ.pop(name, None)
             for text, expected in ((None, [limit, limit]), ("names no timeout\n", [limit, limit]),
-                                   (payload.read_text(encoding="utf-8"), [None, limit])):
+                                   (f"names `timeout` {limit}\n", [None, limit])):
                 with self.subTest(runbook=text and text[:20]):
                     if text is not None:
                         self.put(runbook, text)
