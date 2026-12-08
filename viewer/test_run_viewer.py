@@ -370,6 +370,7 @@ class MarkdownTests(unittest.TestCase):
         self.shows({
             "snake_case_name 2*3*4": "<p>snake_case_name 2*3*4</p>",
             "**b `c**` d** *e* ~~f~~": "<p><strong>b <code>c**</code> d</strong> <em>e</em> <del>f</del></p>",
+            r"\*a\* \**b** *c\* C:\d\*.py": r"<p>\*a\* \**b** *c\* C:\d\*.py</p>",
             "***both***": "<p><strong><em>both</em></strong></p>",
             "``b`c`` `` `d` `` ` `": "<p><code>b`c</code> <code>`d`</code> <code> </code></p>",
             "see https://a.b/c.": "<p>see <a https://a.b/c>https://a.b/c</a>.</p>",
