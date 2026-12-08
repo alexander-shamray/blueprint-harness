@@ -18,7 +18,8 @@ files*; this file is the repository's own and no sync writes it.
 
 This repository's plans and specs live in `blueprint-backend`'s
 `docs/superpowers/`, so it keeps no roadmap of its own, and the token
-figures behind `docs/harness/token-rules.md` are backend's measurements.
+figures behind `docs/harness/token-rules.md` are backend's measurements,
+but for those its *What the user's settings load* holds.
 
 ## Ship checks
 
