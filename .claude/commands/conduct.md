@@ -64,7 +64,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `wake`,
    - Nothing else waits: repositories with no such tie start at once.
    - A wait on GitHub takes an `until`, so a change that never comes ends it.
    - `why` says the reason for the place, and a `run`'s `trigger` the change it
-     answers. (why: docs/commands/conduct.md, *No idle relaunch*)
+     answers: beside a wait, the step or issue behind it too. (why:
+     docs/commands/conduct.md, *No idle relaunch*)
 
 3. **The opening interview**, in the terminal: each issue the survey classes
    `owner` or `paused`, the set `/dispatch` step 1 asks about, and none in a
@@ -92,6 +93,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `wake`,
    |---|---|
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`, `timeout` 7200000): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
+   | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `end` | Step 6 |

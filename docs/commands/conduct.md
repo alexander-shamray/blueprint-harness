@@ -168,13 +168,20 @@ run there before it:
 
 | Spelling | Counts as a change when |
 |---|---|
-| `s<n>` | The step is one this one is `after`, is no night of the same repository, and ended, or will end, after that night started |
+| `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, an `ask` was answered |
 | `Q<n>` | It was answered after that night started, or is open and in this step's `blocked_by` |
 | `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
 
 The last is judged from the night's end because a dispatcher reads its issues
 until then, and from the survey, so one is owed before the plan is rewritten.
 Everything around the spellings is free text.
+
+A step that has not ended may yet bring something, so a plan may name it, and
+`wake` judges the trigger again when the night is due. One that came to nothing
+is printed as `skip` and ends unstarted, and the steps after it go on. Without
+that, two repositories could each be started because the other's night ended,
+for ever. The price is a change that came before its wait was started, which
+the wait did not see: name the step or the issue behind it beside the wait.
 
 ## Budget
 
