@@ -363,7 +363,7 @@ holds:
 | Key | What it holds |
 |---|---|
 | `ended` | `stopped` where the stop file exists; `limit` where a group waits on a window or the week, the week's reading is spent, the API refused the account or the session passed `--limit`; otherwise `night-end` |
-| `limit_reset` | When the last of those limits resets; `null` where none is known, and for a refused account, which no reset mends |
+| `limit_reset` | When the last of those limits resets; `null` where one's reset is not known, and for a refused account, which no reset mends |
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
 | `handbacks` | Each group that ended unmerged and waits on a human. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
@@ -372,7 +372,8 @@ holds:
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
 
 `--limit` is for Token Weather's pause notice (*When the night ends*), which
-reaches the session and no file, so the helper cannot see it.
+reaches the session and no file, so the helper cannot see it. It is the week's
+limit, so only a weekly reset the run recorded gives it a time.
 
 An open issue the list holds is in exactly one of `questions` and `left`, so a
 conductor can account for each without reading the list. An `owed (not filed)`

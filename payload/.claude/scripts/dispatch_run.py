@@ -2629,21 +2629,21 @@ NIGHT_RESULT = "result.json"
 
 
 def _night_end(directory, state, entries, limit):
-    """How the night ended, and when its limit lifts, None where no reset is known or an account was refused; `limit`
-    is one only the dispatcher's session saw."""
+    """How the night ended, and when its limit lifts, None where a reset is unknown or an account was refused; `limit`
+    is the week's, seen by the dispatcher's session alone."""
     if (directory / "STOP").exists():
         return "stopped", None
-    statuses = [entry.get("status") for entry in entries.values()]
-    resets = [_parse_stamp(entry.get("resets_at")) for entry in entries.values()
-              if entry.get("status") in ("window", "week")]
+    if any(entry.get("status") == "account" for entry in entries.values()):
+        return "limit", None
+    windows, weeks = ([_parse_stamp(entry.get("resets_at")) for entry in entries.values()
+                       if entry.get("status") == status] for status in ("window", "week"))
     usage = state.get("usage") if isinstance(state.get("usage"), dict) else {}
     week = usage.get("end") or usage.get("start")
     if isinstance(week, dict) and week.get("percent_left", 100) <= WEEKLY_STOP_PERCENT_LEFT:
-        resets.append(_parse_stamp(week.get("resets_at")))
-    if "account" in statuses:
-        return "limit", None
+        weeks.append(_parse_stamp(week.get("resets_at")))
+    resets = windows + (weeks or [None] * limit)
     if not resets:
-        return ("limit" if limit else "night-end"), None
+        return "night-end", None
     return "limit", max(resets).astimezone().isoformat(timespec="seconds") if all(resets) else None
 
 
