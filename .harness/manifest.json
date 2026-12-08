@@ -1,5 +1,5 @@
 {
-  "harness_commit": "84c6fd94939fc21d288575f5b1eb096e796ede1c",
+  "harness_commit": "0cc9ea47cff621321877d87a37637389439034f0",
   "files": {
     ".claude/agents/branch-reviewer.md": "39317f3809a45cfaa478a97acb40f9d92763f254a693626172c8e7215689621f",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -110,7 +110,7 @@
     ".claude/scripts/test_gh_pr_create.py": "e87ea4467d3fda27247819baa493e0759a58ed56be3195dafb4fa91cad87090d",
     ".claude/scripts/test_gh_pr_dependabot_writes.py": "333455ca51a72dff941836644234285a97ac68546611b1f65d1c4f857eec6707",
     ".claude/scripts/test_gh_pr_merge_dependabot.py": "6d91b21f1cb7df4c0b1b1b6852d88f61ca99756262cb70151a2bfd5bb03c2ed9",
-    ".claude/scripts/test_git_argv_guard.py": "6b1f752cf314146a16dce17921974ae41f6f3635eab2c96ad18b988d96325c90",
+    ".claude/scripts/test_git_argv_guard.py": "61258db3e3560fa65f8b6dcac1d34b0a6d41fd02c5ce10de6ad71cfd27174a21",
     ".claude/scripts/test_git_branch_drop.py": "969465663e2dbdf2bdc836c795d449951b1375fdec4c3a7453b77d34b310133c",
     ".claude/scripts/test_git_pr_trailer_helpers.py": "59f94d8448dc1101499aa9971e608844f180055aea09a5f24172622855fbdb86",
     ".claude/scripts/test_git_push_force.py": "a50f433be9e54fd350c0c465888926a48b2b3208a5e20f8ac3ceaa6d991dad51",
@@ -178,9 +178,9 @@
     ".github/closure-gate/README.md": "a3daefa146b9b8c3eb626273ff8bdaab2d429578bb1e68d3c1155ee4780d5c2e",
     ".github/closure-gate/closure_gate.py": "2e35a95faf624e0756e18226a452a6bf820aa375c8fdca334d1642a5edfa5fed",
     ".github/closure-gate/test_closure_gate.py": "10bf74f2152fa0a997dc711fedd40a5091e43038fc8c327a3c194edeea42d3fd",
-    ".github/comment-gate/README.md": "fb004a8801d55d0f941d416e6ea88260134590c61c16542219e976e5654d04e6",
-    ".github/comment-gate/comment_gate.py": "f23bccb9561eba42ead759586f3df1fb22728c5aab6ce22416ad507f677a7e62",
-    ".github/comment-gate/test_comment_gate.py": "83f6cc8b129373614e5471f9b872ffc6f5d779e054a0e018ed1d034c3aa57f51",
+    ".github/comment-gate/README.md": "53e27117482e494c621e407603501e434484fdbd33aa26ec19d979640c9dede9",
+    ".github/comment-gate/comment_gate.py": "375b0e39cf8abcd7739a971f010d8c02a9a42253a9bea84d08b531d34441441c",
+    ".github/comment-gate/test_comment_gate.py": "e11d3649abbc49a72f94465fa349d912a1346b9089653d4dd7ebcaf4bc5ec074",
     ".github/commit-gate/README.md": "6ef77fe56fa972f7890427735035996d012d87bf3515bd653a1359d2f99fac13",
     ".github/commit-gate/commit_gate.py": "7c126e5484ac099760f05d7a0b18de14ef58b8109d0517baaff841a1db3977ad",
     ".github/commit-gate/test_commit_gate.py": "6b740704801a8c93b7efc70bb57bb90801d69c27d0abefe7f43a4f6e3371e12c",
@@ -196,7 +196,7 @@
     ".github/workflow-lint/README.md": "806413dfb94bf31575f641e96a554e5f3a6e25218d02c766b0cd3ad00d24791b",
     ".github/workflow-lint/broken-reference.yml": "1c277e1b5b960ed6d05707695759ae3ab658b667a587a06194d29ac6601217d2",
     ".github/workflows/gates.yml": "9777ad7e8646b575817822f19fa041cadd7b32ab4fd520a1f26875eedf248bce",
-    ".harness/agent-rules.md": "70f1b6556965e0925489a9b497ac013253388fcfc695e32712f0cc60a1abf36f",
+    ".harness/agent-rules.md": "7eaa1d810eeaa0f04bae27d4c6abc86f339ab51f09a470c3f605443b4b8d012f",
     ".harness/render.py": "df2c001f3e27a830f9d7804e7289f873d81b58fa4a94b440240c012499131f23",
     ".harness/settings.base.json": "fdaae6c309d95b28223fa76292528fa443cde1d46a762b646c4dc52f66ef6ed9",
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
@@ -209,7 +209,7 @@
     "docs/harness-boundaries.md": "74785c9c982f190f5a6451c2d78fda4f969ca72484ea51c7f2cde3629b3f4b8d",
     "docs/harness/pitfalls.md": "25473908b1193179af271b3d5a19cdaf2144598fbf5aade3255ea8266ba42a8b",
     "docs/harness/task-list.md": "ff32beebf2a896d48059bb36f525ec521eb8ffacd2bdf61878b14168ee4e903a",
-    "docs/harness/token-rules.md": "cd83a078de693e468130242357b1eb6994df7e5beb0fad5c5dff510c6e4c7300",
-    "docs/harness/working-rules.md": "4e0e4060830511ebe70355fccedaa4f499834ffab521c6b65c5757175a3c4f01"
+    "docs/harness/token-rules.md": "883ea6b471f320b1e0d3f1c2fe8308f142d3e0135efa5f1ceeb234e16120ba56",
+    "docs/harness/working-rules.md": "119ae9741b0b8450b5b9abc435ad63d7d60aab59d0031df5cce067da0cb80074"
   }
 }

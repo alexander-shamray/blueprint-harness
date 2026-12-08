@@ -4,9 +4,9 @@
 row, a reviewer or a history, stresses a word, sits in a comment block
 longer than `BLOCK_LIMIT`, or is part of a C# `<remarks>` that cites no
 section, ADR or `cref`; no pull request but a docs one or a sweep adds
-more lines of C# comment than of C# code; no line it adds to a C# file
-runs past `WIDTH_LIMIT` columns; and no prose line it adds to a Markdown
-file runs past `PROSE_LIMIT`.**
+more lines of comment than of code in C# or in TypeScript; no line it adds
+to a C# file runs past `WIDTH_LIMIT` columns; and no prose line it adds to a
+Markdown file runs past `PROSE_LIMIT`.**
 The style guide `docs/harness-local.md` *Documents* names owns the rule:
 its section on comments, and the widths of code and of prose; this gate is
 their mechanical half.
@@ -21,17 +21,22 @@ their mechanical half.
   changes no file, a path git has to quote, or a header of a shape it does
   not know refuses the run with exit 2 rather than passing it.
 - **Each changed file as the head commit holds it**, in the languages the
-  rule names: `.cs`, `.py`, `.sh`, `.yml` and `.yaml`, the MSBuild files
-  (`.csproj`, `.props`, `.targets`) and `.editorconfig`, for comments; and
-  `.md`, for the width of its prose alone. Anything else — a Dockerfile, a
-  Helm template, PowerShell — is not read. A file that is not UTF-8, or
-  Python that does not parse, refuses the run.
+  rule names: `.cs`, TypeScript (`.ts`, `.mts`, `.cts`), `.py`, `.sh`, `.yml`
+  and `.yaml`, the MSBuild files (`.csproj`, `.props`, `.targets`) and
+  `.editorconfig`, for comments; and `.md`, for the width of its prose alone.
+  Anything else — a Dockerfile, a Helm template, PowerShell, JavaScript,
+  `.tsx`, HTML, CSS — is not read. A file that is not UTF-8, Python that does
+  not parse, or TypeScript whose strings, template literals, comments or
+  brackets do not close, refuses the run.
 - **Every comment token, and nothing inside another literal as one.** A
   trailing comment is judged as much as a whole-line one, so
   `Call(); // PR-1` fails, and a Python docstring is a comment. A string, a
-  character literal, a C# directive's message, a shell heredoc or quoted
-  word, a YAML quoted or block scalar and an MSBuild CDATA section are code,
-  so a comment-shaped literal is not judged as a comment. The scaffold's
+  character literal, a C# directive's message, a TypeScript template literal
+  or regular expression, a shell heredoc or quoted word, a YAML quoted or
+  block scalar and an MSBuild CDATA section are code, so a comment-shaped
+  literal is not judged as a comment. An Angular inline template is a template
+  literal, so its HTML comments are not judged, and a comment inside a
+  literal's `${…}` is. The scaffold's
   templates are Python literals for that reason: the gate judges the service
   the scaffold renders when that service is committed, not the strings it
   renders from.
@@ -129,12 +134,14 @@ judging only its prose width.
 ## What it reports, and the ratio it refuses
 
 **Beside its findings, the gate prints what the added lines are made of**:
-for C#, and for Python and shell together, the added lines that hold only
-comment against the added lines that hold code, blank lines in neither. The
-languages are the gate's `REPORTED`. The scripts' line fails nothing.
+for C#, for TypeScript, and for Python and shell together, the added lines
+that hold only comment against the added lines that hold code, blank lines in
+neither. The languages are the gate's `REPORTED`. The scripts' line fails
+nothing.
 
-**The C# line fails a pull request whose added comment lines outnumber its
-added code lines**, as one finding naming both counts; equal counts pass.
+**The C# line and the TypeScript line, the gate's `WEIGHED`, each fail a pull
+request whose added comment lines outnumber its added code lines in that
+language**, as one finding naming both counts; equal counts pass.
 Two pull requests are excepted, and the run prints the exception it took:
 one whose title is of the `docs` type, as the gate's `DOCS_TITLE` reads it,
 because rewording a comment adds comment and no code; and one labelled
@@ -151,7 +158,7 @@ not a list of names refuses the run.
 
 **`--tree` judges every line of the tracked files under the paths it is
 given**, as the working tree holds them, instead of a diff, and prints the
-same two lines for the whole tree, failing neither. It reads the files `--base`
+same report for the whole tree, failing no ratio. It reads the files `--base`
 reads, Markdown prose at its width included. It is how a sweep shows that a
 tree is under the rule; CI does not run it.
 
