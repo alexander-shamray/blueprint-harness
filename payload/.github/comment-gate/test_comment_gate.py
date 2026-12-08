@@ -123,6 +123,10 @@ class TypeScriptComments(unittest.TestCase):
                             (r"{ styles: 'a { content: \'/* no */\' } /* yes */' }", ["yes"]),
                             (r'''{ styles: "a { content: \"it's\" } /* yes */" }''', ["yes"]),
                             (r"{ styles: `a { content: '\\'/* no */' } /* yes *\/` }", ["yes"]),
+                            (r"{ template: '<script>f(a=>{\n\treturn /\'/.test(a); // yes\r\n})</script>' }", ["yes"]),
+                            (r"{ styles: 'a { content: \u0027/*no*/\x27 \u{27}/*no*/\u{0027} } /* yes */' }", ["yes"]),
+                            (r"{ template: '<script>f(); // yes\x0Ag();</script>' }", ["yes"]),
+                            (r"{ template: '\u{FFFFFFFF}<!-- yes -->' }", ["yes"]),
                             (r"{ template: '<p a=\'<!-- no -->\'></p><!--' }", [""])]:
             with self.subTest(text=text):
                 self.assertEqual(said(gate.typescript, f"f({text});\n"), found)

@@ -366,6 +366,17 @@ def _ts_template(text, start, found, holes):
     raise _ts_lost(text, start, "an unclosed template literal")
 
 
+_TS_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|\r\n|[\s\S])")
+_TS_NAMED = {"b": "\b", "f": "\f", "n": "\r", "r": "\r", "t": "\t", "v": "\v"}
+
+
+def _ts_escaped(match):
+    digits = match[1] or match[2] or match[3]
+    if digits is None:
+        return _TS_NAMED.get(match[0][1:], match[0][-1])
+    return chr(min(int(digits, 16), sys.maxunicode)).replace("\n", "\r")
+
+
 def _ts_inline(reader, text, i, end, holes):
     """The comments in a literal's value: each escape is the character it stands for, and each hole is one character.
 
@@ -374,9 +385,13 @@ def _ts_inline(reader, text, i, end, holes):
     value = [_blank(text[:i])]
     where = list(range(i))
     while i < end:
-        close = holes.get(i, i + 2 if text[i] == "\\" else i + 1)
-        c = "x" if i in holes else text[close - 1]
-        value.append("\r" if text[i:close] == "\\n" else c)
+        if i in holes:
+            c, close = "x", holes[i]
+        elif escape := _TS_ESCAPE.match(text, i, end):
+            c, close = _ts_escaped(escape), escape.end()
+        else:
+            c, close = text[i], i + 1
+        value.append(c)
         where.append(close - 1)
         i = close
     where.append(end)
