@@ -77,8 +77,9 @@ py -3.12 .github/duplication-gate/duplication_gate.py record --reports "$tool/re
 
 `record` writes each measured count that is lower than its baseline, or that
 has none. It writes nothing and exits 1 when a slice is over, unless
-`--raise <slice>` says the rise is meant. The same two `measure` and `check`
-lines judge a branch locally.
+`--raise <slice>` says the rise is meant. With `check` in place of `record`,
+and `--base origin/main` to compare the baselines, the same lines judge a
+branch locally.
 
 ## How it runs
 
