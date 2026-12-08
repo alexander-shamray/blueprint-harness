@@ -3,6 +3,7 @@
 # sweep deciding whether a finding is a duplicate. Why a fixed field set:
 # `docs/harness-boundaries.md`, *Pull request reads and the locality verdict*.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 [ "$#" -eq 1 ] ||
   { echo "usage: gh-issue-text.sh <issue-number>" >&2; exit 2; }

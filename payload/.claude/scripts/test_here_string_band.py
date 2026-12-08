@@ -107,9 +107,10 @@ class NoToolFedByProcessSubstitution(unittest.TestCase):
             'IFS=, read -r -a a < <(printf x)\n  done < <(printf "$m")\n# jq length < <(printf x)\n'))
 
 
-# A letter range in a bracket expression that `=~` matches with, outside a comment, on its own line or in a variable it
-# names; and the assignment that makes it C's, for the rest of the script or `local` to the function that matches.
-RANGE = r"\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z])"
+# A letter or digit range in a bracket expression that `=~` matches with, outside a comment, on its own line or in a
+# variable it names; and the assignment that makes it C's, for the rest of the script or `local` to the function that
+# matches.
+RANGE = r"\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])"
 RANGE_MATCH = re.compile(rf"^(?!\s*#).*=~.*{RANGE}")
 # Every name assigned ahead of a range on its line: a value's end is bash's to parse, and one name too many is harmless.
 ASSIGNED = re.compile(rf"\b(\w+)=(?=.*{RANGE})")
@@ -117,16 +118,20 @@ NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
 C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
 C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
 # The scripts that held one when the rule was set, so a walk that stops reaching them fails.
-RANGED = ("dependabot-own.sh", "gh-pr-merge.sh", "git-branch-create.sh", "git-branch-drop.sh", "git-push-url.sh",
-          "git-rebase-onto-main.sh", "git-rescue.sh", "git-switch-existing.sh", "git-sync-head-drop.sh",
+RANGED = ("dependabot-own.sh", "gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-suppresses.sh",
+          "gh-issue-text.sh", "gh-pr-dependabot-rerun.sh", "gh-pr-merge.sh", "git-branch-create.sh",
+          "git-branch-drop.sh", "git-push-url.sh", "git-rebase-onto-main.sh", "git-rescue.sh", "git-revert-pr.sh",
+          "git-stage-hunks.sh", "git-switch-existing.sh", "git-sync-head-drop.sh", "git-trailer-pr.sh",
           "git-worktree-detach.sh", "git-worktree-fork.sh", "git-worktree-remove.sh", "git-worktree-sync.sh",
-          "pr-checks.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-main-checks.sh", "sweep-mark.sh")
+          "pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-main-checks.sh",
+          "pr-state.sh", "sweep-mark.sh")
 UPPER = "A" * 40
 SYNC_UPPER = "chore/harness-sync-AAAAAAA"
+SUPERSCRIPT = "1\u00b2"
 
 
 def ranges(text):
-    """(line, whether the locale is C's there) for every letter range the script matches with."""
+    """(line, whether the locale is C's there) for every range the script matches with."""
     found, script, function = [], False, False
     held = {name for line in text.splitlines() if not line.lstrip().startswith("#")
             for name in ASSIGNED.findall(line)}
@@ -140,8 +145,8 @@ def ranges(text):
 
 
 class NoRangeFollowsTheLocale(unittest.TestCase):
-    """Under `en_US.UTF-8` Git Bash's `[a-f]` admits upper case and its `[A-Za-z]` an accent. On a host without that
-    locale the helper cases pass whatever the scripts say, and the walk is what holds."""
+    """Under `en_US.UTF-8` Git Bash's `[a-f]` admits upper case, its `[A-Za-z]` an accent and its `[0-9]` a superscript.
+    On a host without that locale the helper cases pass whatever the scripts say, and the walk is what holds."""
 
     def test_every_range_is_matched_in_the_c_locale(self):
         offenders = {path.name: lines for path in shell_scripts()
@@ -159,7 +164,8 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         self.assertEqual([(2, True)], ranges("LC_ALL=C  # why\n" + match))
         self.assertEqual([(3, True), (5, False)],
                          ranges("f() {\n  local a=1 LC_ALL=C\n  " + match + "}\n" + match))
-        self.assertEqual([], ranges('[[ "$1" =~ ^[0-9]+$ ]]\n# [[ "$1" =~ ^[a-f]$ ]]\n'))
+        self.assertEqual([(1, False)], ranges('[[ "$1" =~ ^[1-9][0-9]*$ ]]\n# [[ "$1" =~ ^[a-f]$ ]]\n'))
+        self.assertEqual([], ranges('[[ "$1" =~ ^[0123456789]+$ ]]\n'))
 
     def test_a_range_held_in_a_variable_is_seen_where_it_is_matched(self):
         held = "hex='^[0-9a-f]{40}$'\n" + '[[ "$1" =~ $hex ]]\n'
@@ -168,7 +174,8 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         for before in ("open='' ", "local a=1 ", "a=1; ", "a=1;"):
             self.assertEqual([(2, False)], ranges(before + held), before)
         self.assertEqual([(2, False)], ranges("hex='^'\"$prefix\"'[0-9a-f]{7}$'\n" + '[[ "$1" =~ $hex ]]\n'))
-        self.assertEqual([], ranges("digits='^[0-9]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
+        self.assertEqual([(2, False)], ranges("digits='^[0-9]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
+        self.assertEqual([], ranges("digits='^[0123456789]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
 
     def test_a_helper_refuses_the_argument_a_locale_would_admit(self):
         root = Path(temp_root(self))
@@ -179,12 +186,18 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         gh.chmod(0o755)
         env = {**os.environ, "LC_ALL": "en_US.UTF-8", "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
         sha, name = "must be a full 40-character sha", "not a branch name this helper will take"
+        issue, pr = "issue must be a positive number", "pr must be a number"
         for script, args, message in (
                 ("gh-pr-merge.sh", ("7", UPPER), sha), ("gh-pr-merge-dependabot.sh", ("7", UPPER), sha),
                 ("git-worktree-detach.sh", (UPPER,), sha), ("sweep-mark.sh", ("bug", UPPER), sha),
                 ("git-sync-head-drop.sh", (SYNC_UPPER,), "not a sync head"),
                 ("git-worktree-sync.sh", (".claude/worktrees/x", SYNC_UPPER), "not a sync branch"),
-                ("git-branch-drop.sh", ("fix/n\u00e9",), name), ("pr-for-branch.sh", ("fix/n\u00e9",), name)):
+                ("git-branch-drop.sh", ("fix/n\u00e9",), name), ("pr-for-branch.sh", ("fix/n\u00e9",), name),
+                ("gh-issue-suppresses.sh", (SUPERSCRIPT,), issue), ("gh-issue-text.sh", (SUPERSCRIPT,), issue),
+                ("git-revert-pr.sh", (SUPERSCRIPT,), pr), ("git-trailer-pr.sh", (SUPERSCRIPT,), pr),
+                ("git-stage-hunks.sh", ("a.txt", SUPERSCRIPT), "hunk numbers are"),
+                ("pr-closure-input.sh", (SUPERSCRIPT,), pr), ("pr-locality.sh", (SUPERSCRIPT,), pr),
+                ("pr-state.sh", (SUPERSCRIPT,), pr)):
             with self.subTest(script=script):
                 done = subprocess.run([BASH, str(SCRIPTS / script), *args], cwd=root, env=env, capture_output=True,
                                       text=True, encoding="utf-8")
