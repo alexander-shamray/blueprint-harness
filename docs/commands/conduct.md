@@ -243,7 +243,9 @@ A question belongs to the run, not to a step: `question add` puts its id in
 `blocked_by` of the steps it names and gives it to the next `wake` to send.
 Where it is about an issue, the question and the answer are recorded on it in
 English through that repository's `issue_decisions.py`, so `question add`
-refuses at once a line that script would refuse later.
+refuses at once a line that script would refuse later. Both are read only from
+files under the run's own directory, since they may be posted to a public
+issue.
 
 That script takes its text only from a `/dispatch` run's directory, and there
 may be no run, or a live one that is not the conductor's. So the conductor
