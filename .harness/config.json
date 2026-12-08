@@ -11,6 +11,7 @@
     "payload/**",
     "harness_sync/**",
     "measure/**",
+    "viewer/**",
     ".claude/commands/conduct.md",
     ".claude/scripts/conduct-watch-install.ps1",
     ".claude/scripts/conduct_board.py",
