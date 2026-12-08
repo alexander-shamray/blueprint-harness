@@ -73,7 +73,7 @@ const clock = at => at ? new Date(at).toLocaleTimeString("ru", { hour12: false }
 const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" }) : "";
 const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
-let chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
+let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
 
 async function ask(path) {
   const answer = await fetch(path);
@@ -170,11 +170,11 @@ function sift(rows) {
   $("count").textContent = `${[...all].filter(r => !r.hidden).length} из ${all.length}`;
 }
 
-function agents(list) {
-  const pick = $("agent"), was = pick.value;
-  if (pick.options.length === list.length + 1) return;
-  pick.replaceChildren(new Option("сама задача", ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
-  pick.value = was;
+function agents(list, shown) {
+  const pick = $("agent");
+  if (listed !== (listed = JSON.stringify(list)))
+    pick.replaceChildren(new Option("сама задача", ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
+  pick.value = shown;
 }
 
 async function log() {
@@ -187,7 +187,7 @@ async function log() {
     if (mine !== turn) return;
     if (got.reset) { $("log").replaceChildren(); pull = ""; }
     [cursor, session] = [got.next, got.session];
-    agents(got.agents);
+    agents(got.agents, got.agent);
     // A session records its pull request again at every push.
     const rows = got.entries.filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
     $("log").append(...rows);
@@ -204,7 +204,7 @@ async function log() {
 
 function restart() { [cursor, session] = [0, ""]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
 function choose(next) {
-  chosen = next; $("agent").replaceChildren(new Option("сама задача", ""));
+  chosen = next; listed = ""; $("agent").replaceChildren(new Option("сама задача", ""));
   document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
   restart();
 }
