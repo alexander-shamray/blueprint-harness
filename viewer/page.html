@@ -62,7 +62,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
   if (text != null) e.textContent = text; return e; };
 const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "готово"], verified: ["✓", "ok", "слито"],
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
-  returned: ["↩", "dim", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
+  returned: ["↩", "wait", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
   window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
   account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
@@ -124,7 +124,7 @@ async function runs() {
     const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
     const count = (...names) => groups.filter(g => names.includes(g.status)).length;
     $("sum").textContent = groups.length || waiting ? `Открытые запуски: идут ${count("running")}, готово ` +
-      `${count("done", "verified")}, ждут вас ${count("handed-back", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
+      `${count("done", "verified")}, ждут вас ${count("handed-back", "returned", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
       : "Сейчас ничего не идёт";
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
@@ -197,7 +197,9 @@ async function log() {
   } catch (e) {
     if (mine !== turn) return;
     if (e.told) $("log").replaceChildren(el("p", "dim", e.message));
-    [cursor, session, wait] = e.told ? [0, "", 5000] : [cursor, session, 5000];
+    // The session stays: the next answer may be a relaunch's, and the server tells one by it.
+    if (e.told) cursor = 0;
+    wait = 5000;
   }
   timer = setTimeout(log, wait);
 }

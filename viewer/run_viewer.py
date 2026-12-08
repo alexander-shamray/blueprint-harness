@@ -11,7 +11,6 @@ import re
 import secrets
 import sys
 import threading
-from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -19,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
-from dispatch_run import ACTIVE, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive, project_slug  # noqa: E402
+from dispatch_run import ACTIVE, HANDED, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive, project_slug  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -64,13 +63,6 @@ def read_json(path, kind=dict):
 def count(value):
     """How many review rounds a result names: a list of them, or in older runs their number."""
     return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
-
-
-def moment(text):
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except (TypeError, ValueError):
-        return None
 
 
 def modified(path):
@@ -234,19 +226,23 @@ class Runs:
             return False
 
     def transcript(self, path, directory, gid, entry):
-        """The session file of a group: the one its record names, or while an executor works the first its worktree
-        got since that executor started; a later one there is another session's."""
+        """The session file of a group: the one its record names, or the first its worktree got since the executor
+        started where the record does not name that executor's session yet, or never will; a later one there is
+        another session's."""
         if not isinstance(entry.get("worktree"), str):
             return None
         folder = self.projects / project_slug(str(path / entry["worktree"]))
-        if self._working(directory, gid, entry):
-            since = (modified(directory / f"{gid}.pid") or 0) - START_SLACK
-            files = [(_created(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
-            return min((pair for pair in files if pair[0] >= since), default=(0, None))[1]
-        for named in (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem):
-            if SESSION.fullmatch(named) and (folder / f"{named}.jsonl").is_file():
-                return folder / f"{named}.jsonl"
-        return None
+        pid = modified(directory / f"{gid}.pid")
+        ended = read_json(directory / f"{gid}.session.json").get("started")
+        # `result` takes a session into the record by its start, and until then the record names the one before it.
+        if pid is None or entry.get("status") not in ACTIVE or ended and ended == entry.get("absorbed"):
+            for named in (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem):
+                if SESSION.fullmatch(named) and (folder / f"{named}.jsonl").is_file():
+                    return folder / f"{named}.jsonl"
+        if pid is None:
+            return None
+        files = [(_created(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
+        return min((pair for pair in files if pair[0] >= pid - START_SLACK), default=(0, None))[1]
 
     def _group(self, path, directory, gid, entry):
         result = read_json(directory / f"{gid}.json")
@@ -257,9 +253,10 @@ class Runs:
         usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else {}
         issues = entry.get("issues") if isinstance(entry.get("issues"), list) else []
         working, status = self._working(directory, gid, entry), entry.get("status")
-        # Closing a group writes over how it ended, which is what the owner looks for.
-        if status in ("returned", "closed"):
-            status = entry.get("closed_from") or status
+        # Closing a group writes over how it ended, which is what the owner looks for. One closed while it waited for
+        # a limit had not ended.
+        if status in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
+            status = entry["closed_from"]
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
@@ -338,7 +335,7 @@ class Runs:
             raise NotFound("журнала ещё нет")
         folder = file.with_suffix("") / "subagents"
         agents = []
-        for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: modified(p) or 0):
+        for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: (_created(p) or 0, p.stem)):
             about = read_json(path.with_suffix(".meta.json"))
             agents.append({"id": path.stem, "title": about.get("description") or about.get("agentType") or path.stem})
         session, agent = file.stem, query.get("agent", "")

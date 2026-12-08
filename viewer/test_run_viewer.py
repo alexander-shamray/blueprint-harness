@@ -104,9 +104,24 @@ class OverviewTests(Case):
     def test_a_closed_group_shows_how_it_ended(self):
         for status, closed_from, shown in (("returned", "handed-back", "handed-back"),
                                            ("closed", "crash-hand-back", "crash-hand-back"),
+                                           ("returned", "window", "returned"), ("closed", "window", "closed"),
                                            ("returned", None, "returned"), ("done", "verified", "done")):
             self.state(status=status, closed_from=closed_from)
             self.assertEqual(shown, self.group()["status"])
+
+    def test_an_executor_that_died_keeps_its_log(self):
+        self.put(self.night / "A1.pid", "0")
+        self.transcript(said("the launch before"))
+        path, at = self.working(said("last words"), session=OTHER)
+        with mock.patch.object(rv, "_created", {path: at}.get):
+            for status, session in (("running", None), ("relaunch", SESSION), ("crash-hand-back", None)):
+                self.state(status=status, session_id=session, absorbed="then")
+                with self.subTest(status):
+                    self.assertFalse(self.group()["alive"])
+                    self.assertEqual("last words", self.runs.log(self.ask)["entries"][0]["text"])
+            self.put(self.night / "A1.session.json", {"started": "then"})
+            self.state(status="relaunch", session_id=SESSION)
+            self.assertEqual("the launch before", self.runs.log(self.ask)["entries"][0]["text"])
 
     def test_an_ended_session_with_no_id_is_found_by_its_recorded_transcript(self):
         path = self.transcript(said("one"))
