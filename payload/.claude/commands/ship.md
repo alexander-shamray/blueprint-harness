@@ -57,7 +57,8 @@ checkout and removes the worktree, however the review ended.
 - **Under the standalone token `--dispatched <run-dir>`**, two more
   things, beyond the sync section's own, hand the change back unmerged: it
   needs a resource only the owner has; or the issue's own text says the
-  decision is the owner's and no `## Owner decisions` entry settles it. An
+  decision is the owner's and no `## Owner decisions` entry settles it. The
+  launcher's `(approved: …)` clause settles both for the PR it names. An
   edit under `.claude/` is neither: the session makes it, and only a
   refusal of it hands back, as *a dispatched hand-back on a denied edit*
   below says.

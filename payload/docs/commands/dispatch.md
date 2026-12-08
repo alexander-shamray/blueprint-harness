@@ -263,7 +263,8 @@ is the anti-goal it prevents (spec §2).
 The earliest wave goes first and table order breaks a tie; a later wave's
 group runs beside an earlier one when it is ready and free, since the wave
 is an order and the dependency is the rule (spec §6.1). A group the
-owner's script resumed (*Resume*) goes before every other, whatever its
+owner's script resumed (*Resume*), or whose pull request the owner approved
+(*An approved pull request*), goes before every other, whatever its
 wave: its work is all but done, and its worktree holds that work, with the
 script's uncommitted edit where it made one there, which only its own
 executor can carry to a merge.
@@ -488,8 +489,9 @@ balance is too low*.
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
 §6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
-not retried (spec §2), but once the owner has run its script (*Resume*); a
-crash is relaunched once (spec §6.4).
+not retried (spec §2), but once the owner has run its script (*Resume*) or
+approved its pull request (*An approved pull request*); a crash is relaunched
+once (spec §6.4).
 
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
@@ -943,6 +945,56 @@ say, can be neither resumed nor spent by a launch, so `board --run` drops
 it and prints `resume dropped <worktree>: …` once. A board without `--run`
 is a dry run's and writes nothing, so it prints `resume held` for it.
 
+## An approved pull request
+
+An executor that stops or hands back can leave its pull request open and
+green. Its row reads `OWNER`, and the owner's answer may be no more than "merge
+it". The label `agent-merge-ok` on the issue is that answer. `/conduct`'s
+`approve-merge` puts it there on the owner's yes, and the owner can by hand. No
+rule read it before (blueprint-harness#940), so the approved pull request
+stayed open.
+
+**The group is launched again on the branch it left**, not merged by the
+dispatcher: the executor runs `/ship`'s open-PR row, so the head that lands has
+been reviewed and passed step 6 as any other has. The label lifts the hold and
+the two questions an executor hands back on (`docs/commands/ship.md`,
+*Dispatched: the one token /dispatch passes*), and no gate.
+
+**The label names an issue and no pull request**, so the dispatcher's own
+record says which one is meant: `board` and `wake` take the worktree and branch
+that a run's `state.json` says a group of exactly these issues was sent back
+from. One label is enough for a group of several, since the pull request is
+one. They print `approved <g>: …` only when all of these hold, and otherwise
+`board` prints `approval held …` with the reason:
+
+- exactly one pull request into `main` is open from those branches;
+- the worktree is still on its branch, clean, and at that pull request's head:
+  the owner approved what GitHub shows, not work left unpushed beside it;
+- `pr-checks.sh` exits 0 on it;
+- the group is ready once `OWNER` and `sent back under --berserk` are taken
+  out of *Depends on*. A date, an open issue, other text, a `question`,
+  `paused` or `tracking` label and the authorship gate hold as they did.
+
+A worktree the owner has removed therefore holds the approval, and `git
+worktree add` on that branch at the same path releases it. A helper that opened
+one on any branch of origin was rejected: the night keeps every worktree it
+hands back, so the case is the owner's own doing.
+
+**One label is one launch.** `launch --approved` reads all of it again in code
+and then takes the label off, so a group handed back a second time waits on the
+owner instead of launching on every wake, and a conductor sees an issue without
+the label and may ask again. The issue's timeline keeps who added it and when.
+A refused launch leaves the label, and that run does not name the group again;
+a later night does.
+
+**What is accepted.** Nothing reads when the label was added or by whom, so one
+put on an issue before its pull request existed counts for it once. Only an
+account with triage access can add it, which is the owner and the owner's own
+sessions, and no helper does. An executor that labelled its own issue would buy
+one more launch, through the same review and checks; that is a session setting
+out to defeat the rule, which `docs/harness-boundaries.md`, *The guards' threat
+model*, leaves to the layers outside the repository.
+
 ## Grants
 
 The command grants no agent type and denies every profile under
@@ -958,8 +1010,9 @@ refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
 The issue writes are `issue_decisions.py`'s, which accepts only the decision
-entry's shape, and `gh-issue-hand.sh`'s; the raw `gh issue edit`, `close` and
-`create` denies that held the dispatcher to them went on 2026-12-06 with
+entry's shape, `gh-issue-hand.sh`'s, and `launch --approved`'s, which takes one
+fixed label off (*An approved pull request*); the raw `gh issue edit`, `close`
+and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.
 
 The git grants that write are the fork, sync worktree, removal and
