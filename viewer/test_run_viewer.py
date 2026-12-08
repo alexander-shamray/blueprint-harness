@@ -370,7 +370,7 @@ class MarkdownTests(unittest.TestCase):
             "snake_case_name 2*3*4": "<p>snake_case_name 2*3*4</p>",
             "**b `c**` d** *e* ~~f~~": "<p><strong>b <code>c**</code> d</strong> <em>e</em> <del>f</del></p>",
             "***both***": "<p><strong><em>both</em></strong></p>",
-            "``b`c``": "<p><code>b`c</code></p>",
+            "``b`c`` `` `d` `` ` `": "<p><code>b`c</code> <code>`d`</code> <code> </code></p>",
             "see https://a.b/c.": "<p>see <a https://a.b/c>https://a.b/c</a>.</p>",
             "[`x` y](https://a.b)": "<p><a https://a.b><code>x</code> y</a></p>",
             "[https://a.b](https://c.d)": "<p><a https://c.d>https://a.b</a></p>",
@@ -379,6 +379,11 @@ class MarkdownTests(unittest.TestCase):
     def test_a_link_goes_to_the_web_only(self):
         for text in ("[a](javascript:x)", "[a](data:text/html,x)", "[a](file:///c:/x)"):
             self.shows({text: f"<p>{text}</p>"})
+
+    def test_a_long_line_is_shown_at_once(self):
+        # A pattern that tries every way to divide a run of spaces would still be at it when `rows` gives up.
+        third = " " * (rv.CUT // 3)
+        self.assertEqual(1, len(self.rows({"kind": "say", "text": f"|\n{third}-{third}x|"})))
 
     def test_any_nesting_is_shown(self):
         # An entry that throws takes every other entry of its answer with it.
