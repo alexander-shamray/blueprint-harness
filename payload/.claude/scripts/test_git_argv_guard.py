@@ -5737,7 +5737,8 @@ class TheListsTheGuardReads(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=self.ROOT, capture_output=True,
                                  encoding="utf-8", check=True).stdout.splitlines()
         names = [name for name in tracked if "/" not in name]
-        self.assertGreater(len(names), 3, "the root listing went empty")
+        # A name every target holds, not a count: a new target may track only three root files.
+        self.assertIn("CLAUDE.md", names, "the root listing went empty")
         for name in names:
             with self.subTest(name=name):
                 self.assertEqual(self.named_at_root(name.lower(), paths),
