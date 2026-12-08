@@ -169,7 +169,7 @@ run there before it:
 | Spelling | Counts as a change when |
 |---|---|
 | `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, an `ask` was answered |
-| `Q<n>` | It was answered after that night started, or is open and in this step's `blocked_by` |
+| `Q<n>` | It was answered, or its merge approved, after that night started, or is open and in this step's `blocked_by` |
 | `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
 
 The last is judged from the night's end because a dispatcher reads its issues
@@ -341,9 +341,11 @@ a script built to hide what it runs passes it
 is behind it.
 
 **`approve-merge`** reads that the pull request is open and its checks are
-green, puts `agent-merge-ok` on the issue, reads the repository again and plans
-a night whose trigger is the label, unless one is already to start there. The
-conductor merges nothing. It calls `gh` itself rather than a script of the
+green, puts `agent-merge-ok` on the issue and plans a night whose trigger is the
+label and the question, or adds both to the trigger of one already to start
+there. The question is what counts where a night is running: that night may have
+read the issue before the label, and an issue's change is new only to a night
+that had ended. The conductor merges nothing. It calls `gh` itself rather than a script of the
 repository's: `gh-label-ensure.sh` creates a fixed set of labels this one is not
 in, and a helper there that added it would let a night approve its own merge. A
 repository without the label is a refusal, and the owner creates it.

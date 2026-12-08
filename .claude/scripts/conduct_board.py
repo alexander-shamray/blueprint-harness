@@ -506,7 +506,9 @@ def _newer(ref, step, earlier, known):
             return False
         if asked["answered"] is None:
             return ref in step["blocked_by"] and ref not in earlier["blocked_by"]
-        return later(asked["answered"], night.get("launched"))
+        # An approved merge changes its issue only when `approve-merge` runs, which may be after the night that followed
+        # the answer had started.
+        return later(asked.get("approved") or asked["answered"], night.get("launched"))
     name, number = ref.rsplit("#", 1)
     # A night reads its issues until its end, so only a change after that is one it did not see.
     return later(known.read.get(name, {}).get("updated", {}).get(number), night.get("ended"))
@@ -1039,16 +1041,19 @@ def approve_merge(directory, qid):
         code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
         if code:
             raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
-        # The new night's trigger is judged by when GitHub last changed the issue, as the survey read it.
-        survey(directory, [repo.name])
         with state_lock(directory):
             steps, questions = plan(directory), load(directory, "questions.json")
-            # A night still to start there will read the label, and a second one after it would find nothing new.
-            planned = [s["id"] for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", repo.name, "pending")]
-            asked["night"] = planned[0] if planned else new_step(
-                steps, kind="run", repo=repo.name, why=f"the owner approved the merge of PR #{pr} in {qid}",
-                trigger=change)
-            questions[qid]["night"] = asked["night"]
+            # The question beside the issue, since a night running now counts no issue's change as new to it.
+            trigger = f"{change}, {qid}"
+            planned = [s for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", repo.name, "pending")]
+            if planned:
+                # Its own trigger may come to nothing, and the label is a reason to start it all the same.
+                planned[0]["trigger"] += f"; {trigger}"
+                asked["night"] = planned[0]["id"]
+            else:
+                asked["night"] = new_step(steps, kind="run", repo=repo.name, trigger=trigger,
+                                          why=f"the owner approved the merge of PR #{pr} in {qid}")
+            questions[qid].update(night=asked["night"], approved=stamp())
             save(directory, "plan.json", steps)
             save(directory, "questions.json", questions)
     return f"{change}, {asked['night']} runs it"
