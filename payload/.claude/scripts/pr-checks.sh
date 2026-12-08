@@ -3,6 +3,7 @@
 # /ship step 6's wait where `gh pr checks` is refused. That read is check runs, which a fine-grained token has no
 # permission for in a private repository; the jobs are the same checks under the Actions permission.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 

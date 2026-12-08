@@ -3,6 +3,7 @@
 # of that kind reads only what changed since; sweep-slices.sh reads it back.
 # The ref is local: a checkout without it sweeps in full, never less.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 usage="usage: sweep-mark.sh <bug|security> <commit-sha>"
 [ "$#" -eq 2 ] || { echo "$usage" >&2; exit 2; }
 kind="$1" commit="$2"
