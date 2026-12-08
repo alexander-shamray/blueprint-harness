@@ -1199,6 +1199,16 @@ exit is a poll and costs a wake each time, so nothing reads it until then.
 This is `docs/harness/token-rules.md`'s *Waits*, applied where the runbook
 waits.
 
+**The wait names its `timeout`**, and so does a sync's step 2 over its suites.
+A dispatched run is a `claude -p`, which stops a background command that names
+none after ten minutes, and each stop is a wake that learned nothing
+(blueprint-harness#937). 7200000 is the longest such a session takes unless
+its environment raises it, and it is past the hour `pr-checks.sh --watch`
+gives itself, so the helper's own line is what ends that wait. A wait the
+limit stopped says nothing about the checks, so it is started once more;
+stopped again, the checks have been pending for four hours, and that is the
+gate not having run.
+
 **Where `gh pr checks` is refused, `pr-checks.sh <n> --watch` is the wait.**
 `gh pr checks` reads check runs. Any token reads those of a public
 repository; a fine-grained token reads none of a private one, having no

@@ -2210,6 +2210,17 @@ class WakeTests(InRoot):
                 self.assertIn("relaunch S9", run_cli(["resume", RUN]))
                 self.assertEqual(lifted, group_state(RUN, "S9")["status"])
 
+    def test_resume_of_one_group_reads_and_lifts_no_other(self):
+        # A live night asks about the one task that was stopped: another group's hold on the account is not its to lift.
+        record(RUN, "S8", status="account", account_from="running")
+        record(RUN, "S9", status="running")
+        self.assertEqual(["relaunch S9"], run_cli(["resume", RUN, "S9"]).splitlines())
+        self.assertEqual("account", group_state(RUN, "S8")["status"])
+        with mock.patch.object(dr, "_pid", return_value=os.getpid()):
+            self.assertEqual(["refused S9: its executor is still running"],
+                             run_cli(["resume", RUN, "S9"]).splitlines())
+        self.assertIn("refused: ", run_cli(["resume", RUN, "S7"]))
+
     def test_an_unreadable_week_reset_holds_under_a_moving_clock(self):
         ticks = iter(NOW + timedelta(seconds=n) for n in range(100))
         record(RUN, "S9", status="week", resets_at="whenever")
