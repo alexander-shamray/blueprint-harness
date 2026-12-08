@@ -10,6 +10,7 @@
 *	^(\.claude|\.github|\.harness)/	tooling	the rendered harness: hooks, scripts, commands, agents, skills, CI and the gates, and `.harness/`
 *	^harness_sync/	sync	the sync tool and its suites: apply, render, check, the ruleset and sync-PR reads
 *	^measure/	measure	the stop counter and its suites
+*	^viewer/	viewer	the local page that follows runs by their logs, and its suite
 *	^payload/docs/	samples	fenced code in the payload's documents, audited as code but excerpt-aware
 *	^payload/	payload	the harness as every target receives it: what a defect here ships to each
 *	^rulesets/	rulesets	the ruleset data the sync tool applies to each repository's `main`
