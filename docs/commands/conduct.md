@@ -214,11 +214,16 @@ Code 2.1.339.
 **A night's own waits are limited, and the conductor's are not.** Claude Code
 gives a background command in a terminal session no time limit. In a `claude
 -p` it is ten minutes unless the command names its own, two hours at the most,
-and a conducted dispatcher waits on each executor in one. So the child is
-given `BASH_DEFAULT_TIMEOUT_MS`, which by the documentation raises both, at
-twelve hours; no real night has shown it yet. Its executors inherit it, so a
-foreground command that hangs in one is held as long. #937 has `/dispatch` name
-its own limits, after which the maximum alone is raised.
+and a conducted dispatcher waits on each executor in one. `/dispatch` names
+twelve hours on those waits, so the child is given `BASH_MAX_TIMEOUT_MS` at the
+same value, which raises the maximum and no default; no real night has shown it
+yet.
+
+A repository has that runbook only once a sync has brought it. Until then its
+waits name nothing, so a child whose checkout holds a `dispatch.md` without the
+value is given `BASH_DEFAULT_TIMEOUT_MS` as well, which by the documentation
+raises the default too. Its executors inherit that, so a foreground command that
+hangs in one is held as long, and it is passed nowhere it is not needed.
 
 A child is started otherwise as `dispatch_run.py` starts an executor: its own
 temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and
