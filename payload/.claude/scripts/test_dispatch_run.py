@@ -3248,7 +3248,7 @@ class ResumeTests(InRoot):
                                       "--branch", RESUMED_BRANCH, "--worktree", RESUMED_TREE]))
         with mock.patch.object(dr, "git", self.git):
             self.assertEqual("", run_cli(["launch", RUN, "Z1", "--tasks", "todo.md", "--branch", RESUMED_BRANCH,
-                                          "--worktree", RESUMED_TREE, "--resumed"]))
+                                          "--worktree", RESUMED_TREE, "--resumed"], open_source=set))
         self.assertEqual(SCRIPT, group_state(RUN, "Z1")["resumed"])
 
     def test_a_resumed_group_handed_back_again_is_recorded_against_its_first_cell(self):
@@ -3392,7 +3392,7 @@ class ResumeTests(InRoot):
         self.status = f" M {EDITED}\0?? {SCRIPT}\0?? artifacts/handoff/resume.json\0"
         self.assertEqual("launch: Z1", self.wake()[-1])
 
-    def relaunch(self, *extra, red=list):
+    def relaunch(self, *extra, red=list, opened=frozenset({1440})):
         """A later night's move and launch of the group `back` returned; the move only once."""
         state = state_dir(NEXT) / "state.json"
         if not state.is_file() or "Z1" not in dr.load_state(state_dir(NEXT))["groups"]:
@@ -3401,7 +3401,7 @@ class ResumeTests(InRoot):
                                           "--branch", RESUMED_BRANCH, "--worktree", RESUMED_TREE]))
         with mock.patch.object(dr, "git", self.git):
             return run_cli(["launch", NEXT, "Z1", "--tasks", "todo.md", "--branch", RESUMED_BRANCH,
-                            "--worktree", RESUMED_TREE, *extra], red_source=red)
+                            "--worktree", RESUMED_TREE, *extra], red_source=red, open_source=lambda: opened)
 
     def test_launch_resumed_reuses_the_worktree_spends_the_record_and_tells_the_executor(self):
         self.back()
@@ -3416,6 +3416,21 @@ class ResumeTests(InRoot):
                          f"applied them from that script, and carry on to the merge) --dispatched "
                          f"artifacts/dispatch/{NEXT} --berserk",
                          dr._prompt_for(state_dir(NEXT), "Z1", entry, NEXT, True))
+
+    def test_launch_resumed_spends_the_approval_label_before_the_record(self):
+        # Left on, it would approve whatever this executor pushed before handing back again.
+        self.back()
+        self.owner_runs_the_script()
+        opened, calls, code = db.OpenIssues({1700}, labels={1700: {dr.MERGE_OK}}), [], 1
+        with mock.patch.object(dr, "path_which", lambda name: name), \
+                mock.patch.object(dr, "_child", lambda argv, cwd: (calls.append(argv), (code, "", "HTTP 500"))[1]):
+            self.assertIn(f"refused: {dr.MERGE_OK} was not taken off #1700",
+                          self.relaunch("--resumed", opened=opened))
+            self.assertIn(RESUMED_TREE, self.store(), "a refused launch spent the hand-back's record")
+            code = 0
+            self.assertEqual("", self.relaunch("--resumed", opened=opened))
+        self.assertEqual([["gh", "issue", "edit", "1700", "--remove-label", dr.MERGE_OK]] * 2, calls)
+        self.assertNotIn("approved", group_state(NEXT, "Z1"))
 
     def test_a_refused_back_or_any_launch_of_the_worktree_leaves_no_record(self):
         self.back()
