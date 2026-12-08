@@ -254,6 +254,9 @@ HELD_SECONDS = 1800
 # take: a fork or a removal of a large tree, not an executor, which is never run through `call`.
 CHILD_SECONDS = 30
 REPAIR_TIMEOUT = 600
+# How long the listing may take. A token refused the rollup has every head's checks read one head after another, some
+# seconds each, and the helper lists up to 199; half of HELD_SECONDS, so a night still listing is not taken for dead.
+LIST_TIMEOUT = 900
 # How many passes a head GitHub calls clean may show no check at all before it stops counting as waiting.
 BARE_PASSES = 3
 # How many passes a head Dependabot was asked to rebase may stay the listed one before it stops counting as waiting.
@@ -312,8 +315,8 @@ class Tools:
         except Refusal as error:
             return -1, "", str(error)
 
-    def _read(self, script):
-        code, out, err = self._run(script)
+    def _read(self, script, limit=board.CHILD_TIMEOUT):
+        code, out, err = self.call(script, limit=limit)
         if code:
             raise Unread(f"{script} exited {code}: {_last_line(err or out)}")
         try:
@@ -325,7 +328,7 @@ class Tools:
         return rows
 
     def list_prs(self) -> list[dict]:
-        rows = self._read("pr-dependabot-list.sh")
+        rows = self._read("pr-dependabot-list.sh", LIST_TIMEOUT)
         for row in rows:
             problem = _row_problem(row)
             if problem:
@@ -394,18 +397,18 @@ class Tools:
             return [sys.executable, f".claude/scripts/{argv[0]}", *argv[1:]]
         return [board.git_bash(), f".claude/scripts/{argv[0]}", *argv[1:]]
 
-    def call(self, *argv, stdin=None, env=None) -> tuple[int, str, str]:
-        """One of the repair's command lines, `git`, a `.py` or a bash helper by its first word, run to its end."""
+    def call(self, *argv, stdin=None, env=None, limit=REPAIR_TIMEOUT) -> tuple[int, str, str]:
+        """One command line, `git`, a `.py` or a bash helper by its first word, run to its end or its limit."""
         if env is not None:
             env = {**os.environ, **env}
         try:
             # Through `run_bounded` with its input too: a Python timeout alone does not end a hung Git Bash.
-            code, out, err = board.run_bounded(self._argv(argv), self.root, REPAIR_TIMEOUT, env,
+            code, out, err = board.run_bounded(self._argv(argv), self.root, limit, env,
                                                None if stdin is None else stdin.encode("utf-8"))
         except Refusal as error:
             return -1, "", str(error)
         except subprocess.TimeoutExpired:
-            return -1, "", f"{argv[0]} took over {REPAIR_TIMEOUT} s"
+            return -1, "", f"{argv[0]} took over {limit} s"
         except OSError as error:
             return -1, "", f"could not start {argv[0]}: {error}"
         return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
@@ -503,6 +506,9 @@ class _Pass:
             self.deps["seen"].setdefault(str(pr["number"]), board.one_line(pr["title"], 120))
         # What is still open, for the report: one seen earlier and gone from here was closed or merged elsewhere.
         self.deps["listed"] = sorted(pr["number"] for pr in prs)
+        # A pass may list several times, each up to LIST_TIMEOUT, and the saved state's age is how a night reads alive.
+        if not self.dry:
+            self.saved()
         return prs
 
     def state_of(self, pr):
