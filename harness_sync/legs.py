@@ -1,7 +1,7 @@
 """Whether a run of `payload-suites` tests on its windows and macos legs: prints `test=true` or `test=false`.
 
-They run the whole `.claude/scripts` suite, so the payload, root `.gitignore` and `docs/harness-local.md` reach them.
-Only a pull request whose merge commit reads cleanly and reaches none of that skips; a wrong skip loses a run.
+They run the whole `.claude/scripts` suite: the payload, `.gitignore`, `docs/harness-local.md` and this root's own
+scripts reach them. Only a pull request whose merge commit reads cleanly and reaches none skips; a wrong skip loses a run.
 """
 
 import subprocess
@@ -9,6 +9,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 REACH = (
+    ".claude/scripts/conduct-watch-install.ps1",
+    ".claude/scripts/conduct_watch.py",
+    ".claude/scripts/test_conduct_watch.py",
     ".gitattributes",
     ".github/workflows/ci.yml",
     ".gitignore",

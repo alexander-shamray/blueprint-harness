@@ -1,5 +1,6 @@
 """The skip on `payload-suites`' windows and macos legs: real merge commits, and the workflow as it is written."""
 
+import json
 import os
 import re
 import subprocess
@@ -142,6 +143,14 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
             with self.subTest(suite=rel):
                 self.assertTrue((ROOT / rel).is_file())
                 self.assertTrue(reaches([rel]))
+
+    def test_every_script_the_payload_does_not_hold_is_reached(self) -> None:
+        # Apply leaves this repository's own scripts in place, so the legs run their suites beside the payload's.
+        managed = json.loads((ROOT / ".harness" / "manifest.json").read_text(encoding="utf-8"))["files"]
+        own = [rel for path in sorted((ROOT / ".claude" / "scripts").iterdir()) if path.is_file()
+               and (rel := path.relative_to(ROOT).as_posix()) not in managed]
+        self.assertIn(".claude/scripts/conduct_watch.py", own)
+        self.assertEqual([], [rel for rel in own if not reaches([rel])])
 
     def test_every_file_a_leg_suite_reads_beside_it_is_reached(self) -> None:
         # The subject is what the suites spell, so a suite that starts reading a file `REACH` misses fails here

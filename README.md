@@ -65,7 +65,8 @@ tool renders them into each target through an ordinary pull request.
 This repository is a sync target of its own (spec 5.1, *Self-hosting*), and
 its sessions run under the harness it develops.
 
-- **Rendered from `payload/`**: `.claude/**`, `docs/commands/**`,
+- **Rendered from `payload/`**: `.claude/**` but the files named below,
+  `docs/commands/**`,
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
@@ -82,7 +83,9 @@ its sessions run under the harness it develops.
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
   `.github/duplication-gate/baseline.json`, `.gitattributes` and
-  `.gitignore`.
+  `.gitignore`, and, under `.claude/scripts/`, the conduct watchdog:
+  `conduct_watch.py`, its suite and `conduct-watch-install.ps1`, which
+  `.harness/config.json` lists as `local`.
 - **Change a harness file under `payload/`**, never at the root. The root copy
   reaches `main` only through a sync pull request (`py -3.12 -m harness_sync
   apply --payload payload --target . --commit <main sha>`), never as a direct
@@ -90,6 +93,20 @@ its sessions run under the harness it develops.
   at the commit the manifest names.
 - **Relaunch the session** after a sync merges: hooks, denies and commands are
   read at launch, so a running session keeps the harness it started with.
+
+## The conduct watchdog
+
+`/conduct` (#928, not built yet) is one session that runs each repository's
+`/dispatch`, and a dead session reports nothing. So
+`.claude/scripts/conduct_watch.py` sends the owner one Telegram message per
+stop of an open run, when neither the session nor any child it started is
+alive, with the bot token the Telegram channel plugin stores. It starts
+nothing and costs no tokens. The owner registers its scheduled task, every ten
+minutes while they are signed in, from the main checkout:
+
+```bash
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watch-install.ps1
+```
 
 ## Tests
 
