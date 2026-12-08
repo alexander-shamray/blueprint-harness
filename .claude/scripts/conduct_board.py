@@ -40,6 +40,7 @@ ISSUE = re.compile(r"(?P<repo>[A-Za-z0-9][\w.-]*)#(?P<number>[1-9][0-9]{0,6})", 
 NAMED = re.compile(rf"\b(?:{STEP_ID.pattern}|{QUESTION_ID.pattern})\b|{ISSUE.pattern}", re.ASCII)
 BLOCKER = re.compile(r"(?<![\w/.-])#([0-9]+)")
 IN_PROGRESS = "in progress"
+GROUPED = "grouped with "
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 TITLE = 60
@@ -260,6 +261,18 @@ def _class(row, issue, owned, open_set, today):
     return CLASSES.get(why, "blocked"), why
 
 
+def _group_class(row, remaining, judged):
+    """(class, why) of a ready row by the rest of its group, which a night launches whole or not at all."""
+    for mate in remaining:
+        if mate.group != row.group or mate is row:
+            continue
+        if mate.number is None:
+            return "owner", "grouped with a row not filed yet"
+        if judged.get(mate.number, ("ready",))[0] != "ready":
+            return "blocked", f"{GROUPED}#{mate.number}"
+    return "ready", ""
+
+
 def read_repo(repo, today):
     """A repository's open issues with their classes, and when GitHub last changed each one it holds."""
     if repo.held:
@@ -272,10 +285,15 @@ def read_repo(repo, today):
         tasks = parse_tasks(_read(repo.tasks))
     except (OSError, ValueError) as error:
         raise Refusal(f"{repo.name}'s task list could not be read: {error}") from None
-    rows = {row.number: row for row in tasks.remaining + tasks.tracking + tasks.paused + tasks.in_progress}
+    # A row in Tracking or Paused counts by its issue's label: one that has lost it is the next reconcile's to move.
+    rows = {row.number: row for row in tasks.remaining + tasks.in_progress}
+    current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
+    judged = {number: _class(rows.get(number), issue, owned, open_set, today) for number, issue in current.items()}
     issues = []
-    for issue in sorted((i for i in listed.values() if i.open), key=lambda i: i.number):
-        kind, why = _class(rows.get(issue.number), issue, owned, open_set, today)
+    for number, issue in current.items():
+        kind, why = judged[number]
+        if kind == "ready" and number in rows:
+            kind, why = _group_class(rows[number], tasks.remaining, judged)
         issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
     return {"held": None, "updated": {str(n): at for n, at in open_set.updated.items()}, "issues": issues}
 
@@ -340,7 +358,7 @@ def movable(read, slugs, answered=()):
             return False
         if issue["class"] != "blocked":
             return issue["class"] in SETTLED
-        if not issue["why"].startswith("depends on open"):
+        if not issue["why"].startswith(("depends on open", GROUPED)):
             return False
         name = key.rsplit("#", 1)[0]
         blockers = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(issue["why"])]

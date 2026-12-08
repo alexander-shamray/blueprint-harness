@@ -84,8 +84,9 @@ context small. `/dispatch` changes by one token, `--conducted`, which
 reach a conducted repository by running that repository's own scripts, with it
 as the working directory, and by reading its task list and its
 `artifacts/dispatch/`. The rules they judge a row by are `dispatch_board.py`'s,
-imported, so an issue is ready to the conductor exactly when the repository's
-own `board` would say so.
+imported, so a placed row is ready to the conductor when the repository's own
+`board` would launch its group. A row not placed yet, or an issue with no row,
+is ready too, since the night's first step places it.
 
 Two kinds of directory are not conducted, and are surveyed and named in the
 report as `no-harness`: one with no `.harness/config.json`, and one whose
@@ -103,7 +104,7 @@ lands the harness sync that changes it, and the next survey sees it.
 | `owner` | It waits on a human, or the repository owner did not open it |
 | `paused`, `tracking` | Its label |
 | `dated` | It waits for a day |
-| `blocked` | Another issue, another session's work in progress, or a cell the board cannot judge |
+| `blocked` | Another issue, the rest of its group, another session's work in progress, or a cell the board cannot judge |
 | `no-harness` | Its repository is not conducted (*Shape*) |
 
 A title is printed only for an issue the repository owner opened: a stranger's

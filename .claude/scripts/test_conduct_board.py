@@ -27,17 +27,17 @@ HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
 FIRST = "first run"
 
 
-def task_row(number, depends="none", labels="bug"):
-    return f"| 1 | A{number} | {number} | Fix it | {labels} | {depends} | Opus | none |"
+def task_row(number, depends="none", labels="bug", group=None):
+    return f"| 1 | {group or f'A{number}'} | {number} | Fix it | {labels} | {depends} | Opus | none |"
 
 
-def task_list(remaining=(), in_progress=()):
+def task_list(remaining=(), in_progress=(), paused=()):
     def table(name, rows):
         columns = db.HEADERS[name]
         body = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns), *rows] if rows else ["none"]
         return "\n".join([f"## {name}", "", *body, ""])
     return "\n".join([*db.PREAMBLE, table("In progress", in_progress), table("Remaining", remaining),
-                      table("Tracking", ()), table("Paused", ())])
+                      table("Tracking", ()), table("Paused", paused)])
 
 
 def step(sid, repo=BACKEND, kind="run", **fields):
@@ -86,8 +86,8 @@ class Workspace(unittest.TestCase):
         self.put(path / ".claude" / "commands" / "dispatch.md", "--pairs --conducted\n")
         self.tasks(name)
 
-    def tasks(self, name, *remaining, in_progress=()):
-        self.put(self.parent / ".todo" / f"{name}.md", task_list(remaining, in_progress))
+    def tasks(self, name, *remaining, **sections):
+        self.put(self.parent / ".todo" / f"{name}.md", task_list(remaining, **sections))
 
     def issue(self, repo, number, *labels, title="Title", is_open=True, owned=True, updated="2026-12-01T00:00:00Z"):
         self.issues.setdefault(repo, {})[number] = db.Issue(number, title, is_open, labels)
@@ -236,6 +236,29 @@ class TheSurvey(Workspace):
         self.assertLessEqual(len(next(line for line in lines if line.startswith(ADMIN)).split(" ", 2)[2]), 60)
         self.assertEqual({BACKEND, ADMIN}, {name for name, found in cb.load(self.run_dir, "survey.json").items()
                                             if found["issues"]})
+
+    def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work(self):
+        # What `question answer --unblock paused` leaves until the next night moves the row.
+        self.start()
+        self.issue(BACKEND, 1)
+        self.issue(BACKEND, 2, "question")
+        self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |",
+                                    "| 2 | Fix it | bug | The owner paused it | Asked |"])
+        self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#2 owner Title"], self.survey("--repos", BACKEND))
+
+    def test_a_ready_row_is_held_by_its_group(self):
+        self.start()
+        for number in (1, 2, 3, 4):
+            self.issue(BACKEND, number)
+        self.tasks(BACKEND, task_row(1, group="A1"), task_row(2, "OWNER", group="A1"), task_row(3, group="A3"),
+                   task_row(4, group="A3"))
+        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "blocked"), (2, "owner"), (3, "ready"),
+                                                                       (4, "ready"))],
+                         self.survey("--repos", BACKEND))
+        self.assertEqual([f"plan: no step moves {BACKEND}#3, {BACKEND}#4"], self.wake())
+        self.issue(BACKEND, 3, is_open=False)
+        self.issue(BACKEND, 4, is_open=False)
+        self.assertEqual(["end"], self.wake())
 
     def test_survey_marks_directory_without_config_no_harness(self):
         self.start()
