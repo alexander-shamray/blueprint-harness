@@ -114,7 +114,8 @@ class OverviewTests(Case):
         self.transcript(said("the launch before"))
         path, at = self.working(said("last words"), session=OTHER)
         with mock.patch.object(rv, "_created", {path: at}.get):
-            for status, session in (("running", None), ("relaunch", SESSION), ("crash-hand-back", None)):
+            for status, session in (("running", None), ("relaunch", SESSION), ("crash-hand-back", None),
+                                    ("crash-hand-back", SESSION)):
                 self.state(status=status, session_id=session, absorbed="then")
                 with self.subTest(status):
                     self.assertFalse(self.group()["alive"])
