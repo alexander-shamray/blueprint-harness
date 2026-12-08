@@ -5,6 +5,9 @@ name: Gates
 # leg of the `report` job is named after a gate and concludes as it did.
 # Each gate's README owns its rules and trust model; this file only runs them.
 
+# The duplication gate alone has a job of its own: it runs an npm package,
+# which no other gate's verdict may share a job with.
+
 # A leg's check run is this run's own, and GitHub reads a required check only
 # from the newest run of a workflow on a head, so every run judges every
 # gate: one judging fewer would leave the rest Expected, the merge refused.
@@ -486,7 +489,86 @@ jobs:
         working-directory: .github/locality-gate
         run: python -m unittest
 
-  # One leg per gate, named after it, so its check run is the gate's check and
+  # The duplication gate: .github/duplication-gate/README.md. The job's name is
+  # its check, which no ruleset requires, so it needs no leg below. The gate and
+  # the jscpd pin are the base commit's; the baseline is the head's, and the
+  # gate warns of what a pull request's baseline gives up against its base's.
+  duplication-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The gate comes out of the base commit, and it lists first the clones
+          # in the files the pull request changes.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The three together, or a base's gate would run under the head's pin. The
+      # pull request that introduces the gate has a base carrying none, so it is
+      # judged by its own copy, with a notice.
+      - name: Take the enforcing duplication gate and its pin from the base commit
+        id: duplication_take
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GATE_DIR: .github/duplication-gate
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/duplication-gate"
+          mkdir -p "$dest"
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "::error::the base commit $BASE_SHA is not in the checkout"
+            exit 1
+          fi
+          introduced=false
+          if ! git cat-file -e "$BASE_SHA:$GATE_DIR/duplication_gate.py" 2>/dev/null; then
+            introduced=true
+            echo "::notice::the base carries no gate; this pull request introduces it and is judged by its own copy"
+          fi
+          for file in duplication_gate.py package.json package-lock.json; do
+            if [ "$introduced" = true ]; then
+              cp "$GATE_DIR/$file" "$dest/$file"
+            else
+              git show "$BASE_SHA:$GATE_DIR/$file" > "$dest/$file"
+            fi
+            if [ ! -s "$dest/$file" ]; then
+              echo "::error::the enforcing $file is empty"
+              exit 1
+            fi
+          done
+
+      # No install script runs, and `npm ci` takes only what the lock file
+      # names, at the hashes it names. A target with no baseline installs nothing.
+      - name: Install the pinned jscpd and measure each slice
+        if: ${{ hashFiles('.github/duplication-gate/baseline.json') != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gate="$RUNNER_TEMP/duplication-gate"
+          (cd "$gate" && npm ci --ignore-scripts --no-audit --no-fund)
+          python -I "$gate/duplication_gate.py" measure --jscpd "$gate" --reports "$RUNNER_TEMP/duplication-reports"
+
+      - name: No slice holds more duplicated lines than its baseline
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python -I "$RUNNER_TEMP/duplication-gate/duplication_gate.py" check \
+            --reports "$RUNNER_TEMP/duplication-reports" --base "$BASE_SHA"
+
+      - name: Test the proposed duplication gate
+        if: ${{ !cancelled() }}
+        working-directory: .github/duplication-gate
+        run: python -m unittest
+
+  # One leg per gate of the `gates` job, so its check run is the gate's check and
   # sits in this run's own suite, where no other workflow's rerun reaches it.
   # It reads the line the gates job published and checks nothing out.
   # `always()`, so a red gate concludes red and a run cancelled during the
