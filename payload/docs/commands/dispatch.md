@@ -343,9 +343,27 @@ each one's night as a headless `claude -p "/dispatch … --conducted"`. It puts
 every repository's questions to the owner itself and records each answer
 through that repository's `issue_decisions.py` before the night starts, so the
 child has nothing to ask and nobody to ask it of. `--conducted` skips step 1,
-the closing message to the owner included, and nothing else. It is not
-`--berserk`: no row that waits on a human is released, no reserved decision is
-taken, and a hand-back is returned as on any night.
+the closing message to the owner included, and adds one read to step 0.5. It is
+not `--berserk`: no row that still waits on a human is released, no reserved
+decision is taken, and a hand-back is returned as on any night.
+
+**The rebuild acts on the answers, because the interview does not.** On an
+ordinary night step 1.4 rebuilds the list after each answer, and that is what
+takes `OWNER` off the row. A conducted night has no step 1, and `tasks
+reconcile` leaves a row already in *Remaining* exactly as it is, so an answered
+row would wait on a human for good (blueprint-harness#936). Step 0.5 therefore
+reads each issue the interview would have asked about and frees the row its
+`## Owner decisions` answer. It mends every cell the ready test reads: *Labels*
+still says `question` after the label is lifted on GitHub, and that or an
+`OWNER` in *Task* holds the row by itself.
+
+An entry counts only for what the row waits on now, and its recorded question
+says what it answered. A row `tasks back` returned waits on that hand-back, so a
+decision from before it frees nothing. Neither does one that answers a part, or
+one beside a `question` label still on the issue: the conductor lifts the label
+where the answer settles it. Such a row keeps its `OWNER`, and `result.json`
+gives it to the conductor as a question. A stranger's row stays held whatever
+its text says, by the authorship gate (*Ready and free*), which reads no cell.
 
 `start` stores it in `state.json` and a resume reads it from there, as it does
 `--berserk`. So a conducted call can meet an open run that started with neither

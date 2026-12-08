@@ -1974,6 +1974,21 @@ class ConductedTests(InRoot):
         self.assertIn("dispatch_board.py result --run <run>", report)
         self.assertIn("[--conducted]", runbook[:runbook.index("## Steps")])
 
+    def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
+        # `reconcile` leaves a row already in Remaining as it was, so any one of these cells still holds it.
+        freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}
+        for cells, ready in (({}, True), ({"labels": "code, question"}, False), ({"depends": "OWNER"}, False),
+                             ({"task": "OWNER: which"}, False)):
+            with self.subTest(left=cells):
+                group = db.groups(db.parse_tasks(tasks_of(line(**{**freed, **cells}))))[0]
+                self.assertEqual(ready, db.ready(group, {1700}, NOW.date())[0])
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        rebuild = runbook[runbook.index("tasks reconcile` applies"):runbook.index("tasks rewrite --tasks")]
+        for said in ("--conducted", "gh-issue-text.sh", "`## Owner decisions`", "*Labels*", "*Task*", "`none`"):
+            with self.subTest(said=said):
+                self.assertIn(said, rebuild)
+
 
 class WakeTests(InRoot):
     BODIES = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
