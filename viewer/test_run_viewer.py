@@ -372,11 +372,14 @@ const pause = () => new Promise(done => setImmediate(done));
 const note = () => seen.push([chosen?.key ?? null, $("log").textContent, $("agent").kids.length]);
 const open = async () => { hidden = null; listing = [button]; choose({ key: "x", query: {} }); await pause(); note(); };
 (async () => {
-  await open(); drawn = ""; await runs(); note();
-  listing = []; drawn = ""; await runs(); note();
-  await open(); seen.push(current); hidden = {}; $("list").ontoggle(); note(); seen.push(current);
+  const poll = async there => { listing = there ? [button] : []; await runs(); note(); };
+  await open();
+  for (const there of [true, false, true, false, false]) await poll(there);
+  await open(); seen.push(current); hidden = {};
+  for (const open of [true, false]) { $("list").ontoggle({ target: { open } }); note(); }
+  seen.push(current);
   // An answer that was on its way when its task went is not shown.
-  hidden = null; choose({ key: "x", query: {} }); listing = []; $("list").ontoggle(); await pause(); note();
+  hidden = null; choose({ key: "x", query: {} }); listing = []; $("list").ontoggle({ target: {} }); await pause(); note();
   process.stdout.write(JSON.stringify(seen));
 })();
 """
@@ -484,7 +487,9 @@ class LayoutTests(ScriptCase):
     def test_a_log_goes_with_its_task(self):
         held, gone = ["x", "line", 1], [None, "Выберите задачу слева.", 0]
         shown = self.drive(SETTLE_DRIVER, {"conducts": [], "nights": []})
-        self.assertEqual([held, held, gone, held, "true", gone, "false", gone], shown)
+        # One answer without the task may be a file the server met half-written; the second in a row is not.
+        self.assertEqual([held, held, held, held, held, gone], shown[:6])
+        self.assertEqual([held, "true", held, gone, "false", gone], shown[6:])
 
     def test_a_wait_says_what_it_waits_for(self):
         from conduct_board import CONDITIONS
