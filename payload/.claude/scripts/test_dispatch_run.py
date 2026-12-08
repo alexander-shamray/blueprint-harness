@@ -1924,6 +1924,10 @@ class ConductedTests(InRoot):
         dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
         data = self.result(line(), open_issues=set(), extra=["--limit"])
         self.assertEqual(("limit", None), (data["ended"], data["limit_reset"]))
+        # The notice is the week's, so a five-hour window beside it says nothing of when it lifts.
+        record(RUN, "M1", status="window", resets_at="2026-11-02T01:30:00+00:00")
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(("limit", None), (data["ended"], data["limit_reset"]))
         record(RUN, "S1", status="week", resets_at="2026-11-06T04:00:00+00:00")
         data = self.result(line(), open_issues=set(), extra=["--limit"])
         self.assertEqual(datetime(2026, 11, 6, 4, tzinfo=timezone.utc), datetime.fromisoformat(data["limit_reset"]))
