@@ -85,11 +85,60 @@ class TypeScriptComments(unittest.TestCase):
         self.assertEqual(said(gate.typescript, text), ["yes"])
 
     def test_a_template_literal_is_code_and_its_hole_is_code_again(self):
-        text = ("@Component({ template: `\n"
+        text = ("f({ text: `\n"
                 "  <!-- no --> // no /* no */ \\` // no\n"
                 "  <a href='https://x'>${ name({ a: `}// no` }) /* hole */ }</a> // no\n"
                 "` }) // yes\n")
         self.assertEqual(said(gate.typescript, text), ["hole", "yes"])
+
+    def test_an_inline_template_is_markup_and_inline_styles_are_css(self):
+        text = ("@Component({ selector: 'a', template: `\n"
+                "  <p title='<!-- no -->'>// no /* no */</p> <!-- markup -->\n"
+                "`, styles: `\n"
+                "  a { background: url(//x/*no*/y) } // no <!-- no -->\n"
+                "  /* sheet */\n"
+                "` }) // after\n")
+        self.assertEqual(said(gate.typescript, text), ["markup", "sheet", "after"])
+
+    def test_every_literal_form_of_the_two_keys_is_read(self):
+        for text in ["{ template: '<!-- yes -->' }", '{ template: "<!-- yes -->" }', "{ styles: ['/* yes */'] }",
+                     "{ styles: [`a {}`, `/* yes */`] }", "{ a, template: `<!-- yes -->` }",
+                     "{ template: /* yes */ `<p></p>` }", "{ template: `${a}<!-- yes -->` }"]:
+            with self.subTest(text=text):
+                self.assertEqual(said(gate.typescript, f"f({text});\n"), ["yes"])
+
+    def test_a_literal_under_neither_key_is_code(self):
+        for text in ["f({ templateUrl: '<!-- no -->' })", "x = a ? template : '<!-- no -->'", "x = `<!-- no -->`",
+                     "f({ template: html`<!-- no -->` })", "f({ template: a(`<!-- no -->`) })",
+                     "f({ styles: [], text: ['/* no */'] })", "f({ styles: '', text: '/* no */' })"]:
+            with self.subTest(text=text):
+                self.assertEqual(said(gate.typescript, text + ";\n"), [])
+
+    def test_a_hole_in_an_inline_template_is_not_its_markup(self):
+        text = "f({ template: `<p>${ '<!--' }</p> <!-- yes --> <p a=\"${ '\"' }\"></p> <!-- also -->` });\n"
+        self.assertEqual(said(gate.typescript, text), ["yes", "also"])
+
+    def test_an_inline_literal_is_read_with_its_escapes_resolved(self):
+        for text, found in [(r"{ template: '<script>f(\'// no\'); // yes\n g();<\/script>' }", ["yes"]),
+                            (r"{ styles: 'a { content: \'/* no */\' } /* yes */' }", ["yes"]),
+                            (r'''{ styles: "a { content: \"it's\" } /* yes */" }''', ["yes"]),
+                            (r"{ styles: `a { content: '\\'/* no */' } /* yes *\/` }", ["yes"]),
+                            (r"{ template: '<script>f(a=>{\n\treturn /\'/.test(a); // yes\r\n})</script>' }", ["yes"]),
+                            (r"{ styles: 'a { content: \u0027/*no*/\x27 \u{27}/*no*/\u{0027} } /* yes */' }", ["yes"]),
+                            (r"{ template: '<script>f(); // yes\x0Ag();</script>' }", ["yes"]),
+                            (r"{ template: '\u{FFFFFFFF}<!-- yes -->' }", ["yes"]),
+                            (r"{ template: '<p a=\'<!-- no -->\'></p><!--' }", [""])]:
+            with self.subTest(text=text):
+                self.assertEqual(said(gate.typescript, f"f({text});\n"), found)
+
+    def test_a_comment_closed_by_an_escape_is_a_whole_line_of_comment(self):
+        lines = gate.scan("a.ts", "f({ styles: `\n/* why *\\/\n` });\n")
+        self.assertEqual([line.number for line in lines if not line.comment], [1, 3])
+
+    def test_a_comment_in_an_inline_template_is_judged_at_its_own_line(self):
+        text = "@Component({\n  template: `\n    <p>#12</p>\n    <!-- see #12 -->\n  `,\n})\n"
+        self.assertEqual(judged("src/a.ts", text),
+                         [("src/a.ts", 4, "a comment names an issue or pull request number")])
 
     def test_a_regular_expression_is_code_wherever_one_may_start(self):
         for before, after in [("x = ", ""), ("f(", ")"), ("[", "]"), ("a, ", ""), ("a && ", ""), ("!", ""),
@@ -341,6 +390,75 @@ class MsbuildComments(unittest.TestCase):
         self.assertEqual(said(gate.msbuild, text), ["yes"])
 
 
+class HtmlComments(unittest.TestCase):
+    def test_a_comment_is_found_and_an_attribute_or_raw_text_is_code(self):
+        text = ("<!doctype html>\n"
+                "<p title=\"<!-- no -->\" alt='<!-- no -->'>it's // no /* no */</p><!-- yes -->\n"
+                "<title><!-- no --></title><textarea><!-- no --></textarea>\n"
+                "<!-- two\nlines -->\n")
+        self.assertEqual(said(gate.html, text), ["yes", "two\nlines"])
+
+    def test_a_script_and_a_style_are_read_in_their_own_language(self):
+        text = ("<SCRIPT type=\"module\">\n  f('// no', '<!-- no -->'); // script\n</SCRIPT>\n"
+                "<style media='all'>a { content: '/* no */' } /* style */</style>\n"
+                "<!-- after -->\n")
+        self.assertEqual(said(gate.html, text), ["script", "style", "after"])
+
+    def test_a_script_that_is_not_javascript_is_code(self):
+        text = "<script type='text/x-template'>it's // no <!-- no --></script><!-- yes -->\n"
+        self.assertEqual(said(gate.html, text), ["yes"])
+
+    def test_a_less_than_sign_or_an_unclosed_element_hides_no_comment(self):
+        for text in ["@if (a < b) { <!-- yes --> }", "@if (a <b) { <!-- yes --> }", "<svg><title/><!-- yes --></svg>",
+                     "<textarea><!-- yes -->", "<!-- yes"]:
+            with self.subTest(text=text):
+                self.assertEqual(said(gate.html, text), ["yes"])
+
+    def test_a_script_it_loses_its_place_in_refuses_the_file_at_its_own_line(self):
+        with self.assertRaisesRegex(gate.Unreadable, "line 3"):
+            gate.html("<p></p>\n<script>\nf(a;\n</script>\n")
+
+    def test_the_patterns_and_the_block_limit_hold_on_it(self):
+        text = "<!--\n" + "why\n" * 4 + "-->\n<p>#12</p> <!-- see #12 -->\n"
+        self.assertEqual(judged("src/a.html", text),
+                         [("src/a.html", 1, "a comment block runs 6 lines, over 5"),
+                          ("src/a.html", 7, "a comment names an issue or pull request number")])
+
+
+class StylesheetComments(unittest.TestCase):
+    def test_a_block_comment_is_found_and_a_string_or_an_address_is_code(self):
+        text = ("a { content: '/* no */' \"it's \\\" /* no */\"; } /* yes */\n"
+                "b { background: url( data:x/*no*/y ) url('/*no*/'); color: #123 } /* two\nlines */\n")
+        for reader in (gate.css, gate.scss):
+            with self.subTest(reader=reader.__name__):
+                self.assertEqual(said(reader, text), ["yes", "two\nlines"])
+
+    def test_a_line_comment_is_scss_alone(self):
+        text = "a { b: c } // it's\n/* yes */\n"
+        self.assertEqual(said(gate.css, text), ["yes"])
+        self.assertEqual(said(gate.scss, text), ["it's", "yes"])
+
+    def test_an_scss_address_or_interpolation_opens_no_comment(self):
+        text = ("@import url(//x/y.css); // one\n"
+                "a { b: url(https://x/#{f('a b')}/y); } // two\n"
+                "a { b: \"#{f(\"// no\")}\"; } // three\n")
+        self.assertEqual(said(gate.scss, text), ["one", "two", "three"])
+
+    def test_a_string_ends_with_its_line(self):
+        self.assertEqual(said(gate.css, "a { b: 'c\n} /* yes */\n"), ["yes"])
+        self.assertEqual(said(gate.css, "a { b: 'c \\\r\n/* no */' } /* yes */\n"), ["yes"])
+
+    def test_an_unclosed_comment_runs_to_the_end(self):
+        self.assertEqual(said(gate.css, "a {} /* yes"), ["yes"])
+
+    def test_the_patterns_and_the_block_limit_hold_on_it(self):
+        text = "// why\n" * 6 + "a { color: #123 } /* see #12 */\n"
+        self.assertEqual(judged("src/a.scss", text),
+                         [("src/a.scss", 1, "a comment block runs 6 lines, over 5"),
+                          ("src/a.scss", 7, "a comment names an issue or pull request number")])
+        self.assertEqual([line for _, line, _ in judged("src/a.css", text)], [7])
+
+
 class EditorconfigComments(unittest.TestCase):
     def test_whole_lines_only(self):
         text = "# yes\n; also\nkey = a # no\n"
@@ -356,6 +474,7 @@ class WhichFilesAreRead(unittest.TestCase):
                  "x.targets": gate.msbuild, ".editorconfig": gate.editorconfig,
                  "src/a.page.ts": gate.typescript, "x.d.ts": gate.typescript,
                  "vitest.config.mts": gate.typescript, "x.cts": gate.typescript,
+                 "src/index.html": gate.html, "src/app.css": gate.css, "src/theme.scss": gate.scss,
                  "x.tsx": None, "docs/README.md": None, "Dockerfile": None}
         for path, reader in cases.items():
             with self.subTest(path=path):
