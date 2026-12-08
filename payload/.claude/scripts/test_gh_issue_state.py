@@ -2,13 +2,11 @@
 
 import json
 import os
-import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
 
 HELPER = SCRIPTS / "gh-issue-state.sh"
 # The helper's own --jq filter runs over the issue, as `gh` runs it.
@@ -18,17 +16,17 @@ STUB = ('#!/usr/bin/env bash\necho "$1 $2 $3" >> "$STUB_LOG"\n[ -z "${STUB_FAIL:
 
 class GhIssueState(unittest.TestCase):
     def setUp(self):
-        self.bin = Path(tempfile.mkdtemp(prefix="ghstub-"))
-        self.addCleanup(shutil.rmtree, self.bin, ignore_errors=True)
+        self.bin = Path(temp_root(self))
+        (self.bin / "gh").write_text(STUB, encoding="utf-8", newline="\n")
+        (self.bin / "gh").chmod(0o755)
         self.log = self.bin / "calls"
-        stub = self.bin / "gh"
-        stub.write_text(STUB, encoding="utf-8", newline="\n")
-        stub.chmod(0o755)
 
-    def run_helper(self, *args, issue=None, **env_extra):
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_LOG": str(self.log),
-               "STUB_ISSUE": json.dumps(issue or {}), **env_extra}
-        return subprocess.run([BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8", env=env)
+    def run_helper(self, *args, issue=None, fail=""):
+        path = os.pathsep.join((str(self.bin), os.environ["PATH"]))
+        return subprocess.run(
+            [BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8",
+            env=os.environ | {"PATH": path, "STUB_LOG": str(self.log), "STUB_ISSUE": json.dumps(issue or {}),
+                              "STUB_FAIL": fail})
 
     def test_an_open_and_a_closed_issue_print_their_state_alone(self):
         for state in ("open", "closed"):
@@ -44,9 +42,9 @@ class GhIssueState(unittest.TestCase):
         self.assertIn("own/api#12 reads 'pull request', not an open or closed issue", result.stderr)
 
     def test_a_read_that_fails_or_answers_out_of_shape_prints_no_state(self):
-        for extra, why in (({"STUB_FAIL": "1"}, "cannot read own/api#12"), ({}, "own/api#12 reads 'null'")):
+        for fail, why in (("1", "cannot read own/api#12"), ("", "own/api#12 reads 'null'")):
             with self.subTest(why=why):
-                result = self.run_helper("own/api", "12", **extra)
+                result = self.run_helper("own/api", "12", fail=fail)
                 self.assertEqual((3, ""), (result.returncode, result.stdout))
                 self.assertIn(why, result.stderr)
 
