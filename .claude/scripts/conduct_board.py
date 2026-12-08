@@ -44,6 +44,7 @@ GROUPED = "grouped with "
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 TITLE = 60
+GIVEN = 200_000
 
 
 # Files
@@ -78,12 +79,13 @@ def save(directory, name, value):
     _write(Path(directory) / name, json.dumps(value, indent=1, ensure_ascii=False) + "\n")
 
 
-def given(path):
-    """The text of a file a caller names. It travels by file, never on a command line, whoever wrote it."""
+def given(directory, path):
+    """The text of a file the session wrote under the run. It travels by file, never on a command line, and a question
+    or an answer is posted to an issue, so no file from elsewhere is read."""
     try:
-        return Path(path).read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        raise Refusal(f"could not read {path} as UTF-8: {error}") from None
+        return issue_decisions.run_file(path, directory, "--from", GIVEN)
+    except issue_decisions.Refusal as refusal:
+        raise Refusal(str(refusal)) from None
 
 
 def stamp():
@@ -1005,11 +1007,11 @@ def main(argv=None):
         elif args.command == "wake":
             print("\n".join(wake(directory)))
         elif args.command == "plan":
-            print(f"plan ok {rewrite(directory, given(args.source))} steps")
+            print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
-            print(add_question(directory, given(args.source), args.kind, _list(args.blocks), args.issue, args.pr))
+            print(add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue, args.pr))
         elif args.command == "question":
-            freed = answer(directory, args.question, given(args.source), args.unblock, args.close)
+            freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")
         elif args.command == "report":
             print(report(directory).as_posix())
