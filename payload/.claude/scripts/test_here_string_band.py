@@ -107,9 +107,12 @@ class NoToolFedByProcessSubstitution(unittest.TestCase):
             'IFS=, read -r -a a < <(printf x)\n  done < <(printf "$m")\n# jq length < <(printf x)\n'))
 
 
-# A letter range in a bracket expression on a line that matches with `=~`, outside a comment; and the assignment that
-# makes it C's, at the top level for the rest of the script or `local` to the function that holds the match.
-RANGE_MATCH = re.compile(r"^(?!\s*#).*=~.*\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z])")
+# A letter range in a bracket expression that `=~` matches with, outside a comment, on its own line or in a variable it
+# names; and the assignment that makes it C's, for the rest of the script or `local` to the function that matches.
+RANGE = r"\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z])"
+RANGE_MATCH = re.compile(rf"^(?!\s*#).*=~.*{RANGE}")
+RANGE_HELD = re.compile(rf"^(?![ \t]*#).*?\b(\w+)=.*{RANGE}", re.MULTILINE)
+NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
 C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
 C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
 # The scripts that held one when the rule was set, so a walk that stops reaching them fails.
@@ -123,11 +126,12 @@ SYNC_UPPER = "chore/harness-sync-AAAAAAA"
 
 def ranges(text):
     """(line, whether the locale is C's there) for every letter range the script matches with."""
-    found, script, function = [], False, False
+    found, script, function, held = [], False, False, set(RANGE_HELD.findall(text))
     for n, line in enumerate(text.splitlines(), 1):
         script = script or bool(C_LOCALE.match(line))
         function = line != "}" and (function or bool(C_LOCAL.match(line)))
-        if RANGE_MATCH.match(line):
+        named = NAMED_MATCH.match(line)
+        if RANGE_MATCH.match(line) or (named and named[1] in held):
             found.append((n, script or function))
     return found
 
@@ -153,6 +157,12 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         self.assertEqual([(3, True), (5, False)],
                          ranges("f() {\n  local a=1 LC_ALL=C\n  " + match + "}\n" + match))
         self.assertEqual([], ranges('[[ "$1" =~ ^[0-9]+$ ]]\n# [[ "$1" =~ ^[a-f]$ ]]\n'))
+
+    def test_a_range_held_in_a_variable_is_seen_where_it_is_matched(self):
+        held = "hex='^[0-9a-f]{40}$'\n" + '[[ "$1" =~ $hex ]]\n'
+        self.assertEqual([(2, False)], ranges(held))
+        self.assertEqual([(3, True)], ranges("LC_ALL=C\n" + held))
+        self.assertEqual([], ranges("digits='^[0-9]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
 
     def test_a_helper_refuses_the_argument_a_locale_would_admit(self):
         root = Path(temp_root(self))
