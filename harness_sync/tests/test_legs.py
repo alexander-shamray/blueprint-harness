@@ -36,12 +36,20 @@ def _code_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
 
 
+def _own_scripts() -> list[str]:
+    """This root's own files under `.claude/scripts`, which no manifest lists and apply leaves in place."""
+    managed = json.loads((ROOT / ".harness" / "manifest.json").read_text(encoding="utf-8"))["files"]
+    return [rel for path in sorted((ROOT / ".claude" / "scripts").iterdir()) if path.is_file()
+            and (rel := path.relative_to(ROOT).as_posix()) not in managed]
+
+
 def _leg_suites() -> list[str]:
-    """Each suite a leg runs, by payload path: the whole helpers directory, and each suite a step names by `-p`."""
+    """Each suite a leg runs: the payload's whole helpers directory, each a step names by `-p`, and this root's own."""
     code = "\n".join(_code_lines(CI))
     named = re.findall(r'-s (\S+) -p "(test_\w+\.py)"', code)
     whole = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / HELPERS).glob("test_*.py"))
-    return whole + [f"payload/{directory}/{suite}" for directory, suite in named]
+    own = [rel for rel in _own_scripts() if Path(rel).match("test_*.py")]
+    return whole + [f"payload/{directory}/{suite}" for directory, suite in named] + own
 
 
 def _spelt(text: str) -> list[str]:
@@ -145,10 +153,7 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
                 self.assertTrue(reaches([rel]))
 
     def test_every_script_the_payload_does_not_hold_is_reached(self) -> None:
-        # Apply leaves this repository's own scripts in place, so the legs run their suites beside the payload's.
-        managed = json.loads((ROOT / ".harness" / "manifest.json").read_text(encoding="utf-8"))["files"]
-        own = [rel for path in sorted((ROOT / ".claude" / "scripts").iterdir()) if path.is_file()
-               and (rel := path.relative_to(ROOT).as_posix()) not in managed]
+        own = _own_scripts()
         self.assertIn(".claude/scripts/conduct_watch.py", own)
         self.assertEqual([], [rel for rel in own if not reaches([rel])])
 
@@ -161,6 +166,8 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
                              "the pattern stopped finding what the suites read")
         for rel in sorted(spelt):
             path = RENDERED.get(rel, f"payload/{rel}")
+            # A file the payload does not hold is this root's own, which only its own suites spell.
+            path = path if (ROOT / path).exists() else rel
             with self.subTest(rel=rel):
                 self.assertTrue((ROOT / path).exists(), path)
                 self.assertTrue(reaches([path]))
