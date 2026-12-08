@@ -1,12 +1,28 @@
 # Working rules
 
-How a change is made in a repository on this harness: commits, pull
-requests, review, CI, tests and gates, issues and the task list, and
+How a change is made in a repository on this harness: its size, commits,
+pull requests, review, CI, tests and gates, issues and the task list, and
 managed files. `.harness/agent-rules.md` owns the rules every session loads;
 this file owns these, read before the act each section names. A fact only
 one target has — its change classes, its locality gate, its style guide —
 is that target's, named in `docs/harness-local.md` *Documents*, and is
 cited from here, never restated.
+
+## The smallest change
+
+`.harness/agent-rules.md`, *Working in a target*, owns the rule; this is its
+reason and its limits.
+
+- **New code beside code that already does the job is a second copy to
+  fix.** A session that did not look for the first writes the second, and
+  every later fix has to find both. So the search comes before the first
+  edit.
+- **Smallest is measured among changes that fully work.** A case left out,
+  a missing test or a finding's site left unfixed is an incomplete change,
+  not a small one.
+- **The target's structure rules and the review bar stand.** Where a style
+  guide asks for one type per file, or names the layer a type belongs in,
+  the new file is part of the smallest change.
 
 ## Commits
 
