@@ -140,7 +140,8 @@ py -3.12 .github/comment-gate/comment_gate.py --base origin/main --head HEAD
 ```
 
 The payload's suites run in a tree that starts with this repository's own
-rendered root and has backend's config applied over it; the
+rendered root and has backend's config applied over it, this root's own
+`.claude/` files added to its `local`; the
 `payload-suites` job in `.github/workflows/ci.yml` is the reference, gate
 suites included, and applies the payload to a worktree of the commit. Its
 first steps, locally (Git Bash; `bash`, `grep`, `git` and `jq` on PATH), take
@@ -155,7 +156,8 @@ rendered="$(mktemp -d)"
   set -e
   git clone --quiet . "$rendered"
   mkdir -p "$rendered/.harness"
-  cp targets/blueprint-backend.config.json "$rendered/.harness/config.json"
+  jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/"))] | .[0]' \
+    targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
   py -3.12 -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
   cd "$rendered" && py -3.12 -m unittest discover -s .claude/scripts
 ); status=$?
