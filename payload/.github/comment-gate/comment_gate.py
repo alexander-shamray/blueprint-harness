@@ -41,9 +41,12 @@ QUOTE = re.compile(r"\s*>\s?")
 CITATION = re.compile(r"§|\bE\.[0-9]+\.[0-9]+|\bADR-[0-9]+|\bcref=")
 
 # The languages whose added lines the report weighs, comment against code.
-REPORTED = {"C#": (".cs",), "scripts": (".py", ".sh")}
+REPORTED = {"C#": (".cs",), "TypeScript": (".ts", ".mts", ".cts"), "scripts": (".py", ".sh")}
 
-# The pull requests the C# ratio excepts; the README owns why.
+# The ones a pull request may not add more comment than code in.
+WEIGHED = ("C#", "TypeScript")
+
+# The pull requests the ratio excepts; the README owns why.
 DOCS_TITLE = re.compile(r"docs[:(]")
 SWEEP_LABEL = "comment-sweep"
 
@@ -1017,13 +1020,15 @@ def _exception():
 
 
 def _outweighed(totals, exception):
-    """The ratio's finding, or None when the added C# is not mostly comment."""
-    comment, code = totals.get("C#", (0, 0))
-    if comment <= code:
-        return None
-    said = (f"the added C# is more comment than code, {comment} comment "
-            f"line(s) to {code} code line(s)")
-    return f"{said}, excepted because {exception}" if exception else said
+    """The ratio's findings, one for each weighed language whose added lines are mostly comment."""
+    found = []
+    for name in WEIGHED:
+        comment, code = totals.get(name, (0, 0))
+        if comment > code:
+            said = (f"the added {name} is more comment than code, {comment} comment "
+                    f"line(s) to {code} code line(s)")
+            found.append(f"{said}, excepted because {exception}" if exception else said)
+    return found
 
 
 def _comment_only(text, whole, start, stop, end):
@@ -1196,11 +1201,10 @@ def main(argv):
         print(f"::error file={path},line={line}::{message}")
         print(f"{path}:{line}: {message}")
     _report(totals, "added")
-    ratio = _outweighed(totals, exception)
-    if ratio and not exception:
-        print(f"::error::{ratio}")
-        found.append(ratio)
-    if ratio:
+    for ratio in _outweighed(totals, exception):
+        if not exception:
+            print(f"::error::{ratio}")
+            found.append(ratio)
         print(ratio)
     print(f"judged the added lines of {judged} file(s) it reads, "
           f"{len(found)} finding(s)")

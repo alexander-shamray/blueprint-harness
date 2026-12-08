@@ -4,9 +4,9 @@
 row, a reviewer or a history, stresses a word, sits in a comment block
 longer than `BLOCK_LIMIT`, or is part of a C# `<remarks>` that cites no
 section, ADR or `cref`; no pull request but a docs one or a sweep adds
-more lines of C# comment than of C# code; no line it adds to a C# file
-runs past `WIDTH_LIMIT` columns; and no prose line it adds to a Markdown
-file runs past `PROSE_LIMIT`.**
+more lines of comment than of code in C# or in TypeScript; no line it adds
+to a C# file runs past `WIDTH_LIMIT` columns; and no prose line it adds to a
+Markdown file runs past `PROSE_LIMIT`.**
 The style guide `docs/harness-local.md` *Documents* names owns the rule:
 its section on comments, and the widths of code and of prose; this gate is
 their mechanical half.
@@ -134,12 +134,14 @@ judging only its prose width.
 ## What it reports, and the ratio it refuses
 
 **Beside its findings, the gate prints what the added lines are made of**:
-for C#, and for Python and shell together, the added lines that hold only
-comment against the added lines that hold code, blank lines in neither. The
-languages are the gate's `REPORTED`. The scripts' line fails nothing.
+for C#, for TypeScript, and for Python and shell together, the added lines
+that hold only comment against the added lines that hold code, blank lines in
+neither. The languages are the gate's `REPORTED`. The scripts' line fails
+nothing.
 
-**The C# line fails a pull request whose added comment lines outnumber its
-added code lines**, as one finding naming both counts; equal counts pass.
+**The C# line and the TypeScript line, the gate's `WEIGHED`, each fail a pull
+request whose added comment lines outnumber its added code lines in that
+language**, as one finding naming both counts; equal counts pass.
 Two pull requests are excepted, and the run prints the exception it took:
 one whose title is of the `docs` type, as the gate's `DOCS_TITLE` reads it,
 because rewording a comment adds comment and no code; and one labelled
@@ -156,7 +158,7 @@ not a list of names refuses the run.
 
 **`--tree` judges every line of the tracked files under the paths it is
 given**, as the working tree holds them, instead of a diff, and prints the
-same two lines for the whole tree, failing neither. It reads the files `--base`
+same report for the whole tree, failing no ratio. It reads the files `--base`
 reads, Markdown prose at its width included. It is how a sweep shows that a
 tree is under the rule; CI does not run it.
 
