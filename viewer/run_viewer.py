@@ -282,7 +282,7 @@ class Runs:
         steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
         is_open = read_text(directory.parent / "open").strip() == run
         return {"run": run, "started": state.get("started"), "open": is_open,
-                "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status")} for s in steps],
+                "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
                               for q, v in questions.items() if isinstance(v, dict)],
                 "log": self._conductor(run) is not None}
