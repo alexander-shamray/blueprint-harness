@@ -403,7 +403,7 @@ class TheWake(Workspace):
         self.planned(wait("s1", cond="date", until="2020-01-01"), step("s2"),
                      step("s3", after=["s1"], trigger="s1 came"))
         self.assertEqual(["wait s1 date", f"launch s2 {BACKEND} --pairs 4"], self.wake())
-        self.ended("s1")
+        self.ended("s1", unmet=cb.stamp())
         self.assertEqual(["none: s2 running"], self.wake())
         self.ended("s2")
         self.assertEqual([f"launch s3 {BACKEND} --pairs 4"], self.wake())
@@ -413,9 +413,26 @@ class TheWake(Workspace):
         self.planned(wait("s1", cond="date", until="2020-01-01"), step("s2", after=["s1"]),
                      wait("s3", cond="date", until="2020-01-01"), step("s4", after=["s3"], trigger="s3 came"))
         self.assertEqual(["wait s1 date", "wait s3 date"], self.wake())
-        self.ended("s1")
-        self.ended("s3")
+        self.ended("s1", unmet=cb.stamp())
+        self.ended("s3", unmet=cb.stamp())
         self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+
+    def test_a_night_whose_trigger_came_to_nothing_is_not_started(self):
+        self.start()
+        self.planned(step("s1"), step("s2", ADMIN), wait("s3", cond="date", until="2020-01-01"),
+                     step("s4", after=["s1", "s2"], trigger="s2 changed what it depends on"),
+                     step("s5", after=["s1", "s3"], trigger="s3 came"),
+                     step("s6", ADMIN, after=["s4"], trigger="s4 changed what it depends on"))
+        self.wake()
+        for sid in ("s1", "s2", "s3"):
+            self.ended(sid)
+        unmoved = "nothing its trigger names changed"
+        self.assertEqual([f"skip s4 {BACKEND}: {unmoved}", f"skip s5 {BACKEND}: {unmoved}",
+                          f"skip s6 {ADMIN}: {unmoved}", "end"], self.wake())
+        # A skipped night holds no later one to what changed since it.
+        cb.save(self.run_dir, "s2.result.json", {**NIGHT, "merged": [], "filed": [61]})
+        self.planned(*self.steps().values(), step("s7", after=["s2"], trigger="s2 filed #61"))
+        self.assertEqual([f"launch s7 {BACKEND} --pairs 4"], self.wake())
 
     def test_wake_holds_step_blocked_by_open_question_and_launches_the_rest(self):
         self.start()

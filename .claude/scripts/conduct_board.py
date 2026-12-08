@@ -442,18 +442,48 @@ def moment(text):
         return None
 
 
-def _newer(ref, step, earlier, by_id, before, entries, questions, read):
-    """Whether what `ref` names changed after the night `earlier` could have seen it."""
-    night = entries.get(earlier["id"], {}) if earlier["status"] != "pending" else {}
+@dataclass(frozen=True)
+class Facts:
+    """What a trigger is judged by: the plan's steps with those before each, and what the run has on record."""
+    directory: Path
+    steps: list
+    by_id: dict
+    before: dict
+    entries: dict
+    questions: dict
+    read: dict
+
+
+def facts(directory, steps, entries, questions):
+    by_id = {step["id"]: step for step in steps}
+    return Facts(directory, steps, by_id, {sid: ancestors(sid, by_id) for sid in by_id}, entries, questions,
+                 load(directory, "survey.json"))
+
+
+def _brought(known, named, since):
+    """Whether a finished step brought something after `since`. Its end alone is no change: a night may merge nothing,
+    and a wait's condition may have held before anyone waited."""
+    entry = known.entries.get(named["id"], {})
+    if named["kind"] == "wait":
+        return later(entry.get("unmet"), since)
+    if named["kind"] == "run":
+        night = load(known.directory, f"{named['id']}.result.json")
+        return later(entry.get("ended"), since) and bool(night.get("merged") or night.get("filed"))
+    return later(entry.get("ended"), since)
+
+
+def _newer(ref, step, earlier, known):
+    """Whether what `ref` names changed after the night `earlier` could have seen it, or may yet."""
+    night = known.entries.get(earlier["id"], {}) if earlier["status"] != "pending" else {}
     if STEP_ID.fullmatch(ref):
-        named = by_id.get(ref)
+        named, before = known.by_id.get(ref), known.before
         if named is None or ref not in before[step["id"]] or (named["kind"], named["repo"]) == ("run", step["repo"]):
             return False
         if not night:
             return ref not in before[earlier["id"]]
-        return named["status"] != "done" or later(entries.get(ref, {}).get("ended"), night.get("launched"))
+        return named["status"] != "done" or _brought(known, named, night.get("launched"))
     if QUESTION_ID.fullmatch(ref):
-        asked = questions.get(ref)
+        asked = known.questions.get(ref)
         if asked is None:
             return False
         if asked["answered"] is None:
@@ -461,22 +491,23 @@ def _newer(ref, step, earlier, by_id, before, entries, questions, read):
         return later(asked["answered"], night.get("launched"))
     name, number = ref.rsplit("#", 1)
     # A night reads its issues until its end, so only a change after that is one it did not see.
-    return later(read.get(name, {}).get("updated", {}).get(number), night.get("ended"))
+    return later(known.read.get(name, {}).get("updated", {}).get(number), night.get("ended"))
 
 
-def _trigger_fault(step, steps, by_id, before, entries, questions, read):
+def _trigger_fault(step, known, launching=False):
     """Why a `run` would be an idle relaunch, or None. A repository's first needs a trigger that says so and no more;
-    each later one, something that changed since every night planned or run before it."""
+    each later one, something that changed since every night before it: those run and, until it is `launching`, those
+    planned."""
     trigger = step.get("trigger")
     if not isinstance(trigger, str) or not trigger.strip():
         return f"{step['id']} is a run with no trigger"
-    nights = [other for other in steps if (other["kind"], other["repo"]) == ("run", step["repo"])]
+    nights = [other for other in known.steps if (other["kind"], other["repo"]) == ("run", step["repo"])
+              and not known.entries.get(other["id"], {}).get("skipped")]
     place = nights.index(step)
-    nights = [other for at, other in enumerate(nights) if other is not step and (at < place
-                                                                                 or other["status"] != "pending")]
+    nights = [other for at, other in enumerate(nights) if other is not step
+              and (other["status"] != "pending" or (at < place and not launching))]
     refs = [found.group(0) for found in NAMED.finditer(trigger)]
-    if all(any(_newer(ref, step, other, by_id, before, entries, questions, read) for ref in refs)
-           for other in nights):
+    if all(any(_newer(ref, step, other, known) for ref in refs) for other in nights):
         return None
     return (f"{step['id']}'s trigger names nothing that changed since {step['repo']}'s last run: name a step it is "
             "after, a question, or <repo>#<n> as the last survey read it")
@@ -494,7 +525,7 @@ def rewrite(directory, text):
         raise Refusal(f"the plan is not JSON: {error}") from None
     if not isinstance(steps, list):
         raise Refusal("the plan is not a list of steps")
-    repos, read = scope(directory), load(directory, "survey.json")
+    repos = scope(directory)
     with state_lock(directory):
         questions, entries = load(directory, "questions.json"), load(directory, "children.json")
         for step in steps:
@@ -509,7 +540,7 @@ def rewrite(directory, text):
             gone = [parent for parent in step["after"] if parent not in by_id]
             if gone:
                 raise Refusal(f"{step['id']} is after {gone[0]}, which is no step")
-        before = {sid: ancestors(sid, by_id) for sid in by_id}
+        known = facts(directory, steps, entries, questions)
         current = {step["id"]: step for step in plan(directory)}
         for sid, old in current.items():
             if old["status"] != "pending" and by_id.get(sid) != old:
@@ -521,7 +552,7 @@ def rewrite(directory, text):
                 raise Refusal(f"{sid} is {current[sid]['status']}; the helpers alone change a status")
         for step in steps:
             if step["kind"] == "run" and step["status"] == "pending":
-                fault = _trigger_fault(step, steps, by_id, before, entries, questions, read)
+                fault = _trigger_fault(step, known)
                 if fault:
                     raise Refusal(fault)
         save(directory, "plan.json", steps)
@@ -571,16 +602,39 @@ def settle_asks(steps, entries, waiting):
             entries[step["id"]] = {"repo": step["repo"], "ended": stamp()}
 
 
+def _due(steps):
+    status = {step["id"]: step["status"] for step in steps}
+    return [s for s in steps if s["status"] == "pending" and all(status[a] == "done" for a in s["after"])]
+
+
+def skip_idle(directory, steps, entries, questions):
+    """End, unstarted, each night that is due and whose trigger came to nothing: planned on a step that had yet to end,
+    it is judged again by what that step brought. One may free the next, so until none is left."""
+    known, lines = facts(directory, steps, entries, questions), []
+    waiting = set(_open(questions))
+    while True:
+        busy = {s["repo"] for s in steps if s["kind"] == "run" and s["status"] == "running"}
+        idle = [s for s in _due(steps) if s["kind"] == "run" and s["repo"] not in busy
+                and not waiting & set(s["blocked_by"]) and _trigger_fault(s, known, launching=True)]
+        if not idle:
+            return lines
+        for step in idle:
+            step["status"] = "done"
+            entries[step["id"]] = {**entries.get(step["id"], {}), "repo": step["repo"], "ended": stamp(),
+                                   "skipped": True}
+            lines.append(f"skip {step['id']} {step['repo']}: nothing its trigger names changed")
+
+
 def wake(directory):
     """What to start now, each marked as started. With nothing to start, why, or `end`."""
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries, waiting = load(directory, "children.json"), set(_open(questions))
         settle_asks(steps, entries, waiting)
-        status = {step["id"]: step["status"] for step in steps}
-        lines = []
+        lines, idle = [], []
         if not stopped(directory):
-            due = [s for s in steps if s["status"] == "pending" and all(status[a] == "done" for a in s["after"])]
+            idle = skip_idle(directory, steps, entries, questions)
+            due = _due(steps)
             early = {q for s in steps if s["kind"] == "ask" and s["status"] == "pending" and s not in due
                      for q in s["blocked_by"]}
             for qid in _by_number(waiting - early):
@@ -606,8 +660,7 @@ def wake(directory):
                 save(directory, "state.json", {**state, "peak": used})
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
-    if not lines:
-        lines = [_idle(directory, steps, _by_number(waiting))]
+    lines = idle + (lines or [_idle(directory, steps, _by_number(waiting))])
     with open(Path(directory) / "journal.md", "a", encoding="utf-8", newline="\n") as journal:
         journal.write(f"- {stamp()} {'; '.join(lines)}\n")
     return lines
@@ -842,8 +895,9 @@ def report(directory):
         spent = [0, 0, 0.0]
         for step in (s for s in steps if s["kind"] == "run" and s["repo"] == name):
             night = load(directory, f"{step['id']}.result.json")
+            skipped = entries.get(step["id"], {}).get("skipped")
             lines.append(f"- {step['id']} {step['status']}, trigger {one_line(step['trigger'], 120)}: "
-                         f"{night_text(night) if night else 'no result read'}")
+                         f"{night_text(night) if night else 'not started' if skipped else 'no result read'}")
             tokens = night.get("tokens") or {}
             own = entries.get(step["id"], {}).get("tokens") or [0, 0, 0.0]
             spent = [a + b + c for a, b, c in
