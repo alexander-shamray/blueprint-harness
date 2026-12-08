@@ -171,6 +171,20 @@ class ANight(Runs):
 
 
 class WhatANightLeft(Runs):
+    def test_a_night_that_ended_with_no_waiter_has_an_end_to_judge_from(self):
+        self.launched()
+        self.meanwhile = lambda: None
+        clock = iter(dr.now() + timedelta(minutes=60 * i) for i in range(1000))
+        with mock.patch.object(cr, "now", lambda: next(clock)):
+            self.run_step(said="again")
+        self.night(ended="night-end")
+        del self.table[CHILD]
+        self.assertEqual((0, "done s1"), self.helper("resume"))
+        self.assertIn("s1 done", self.absorb()[0])
+        self.issue(BACKEND, 4, updated="2099-01-01T00:00:00Z")
+        self.main("survey", "--run", self.run_name)
+        self.planned(self.steps()["s1"], step("s2", trigger=f"{BACKEND}#4 was filed"))
+
     def test_absorb_reads_result_json_and_marks_done(self):
         self.launched()
         self.pulls[(BACKEND, 50)] = "MERGED"
