@@ -1,6 +1,6 @@
 """Whether a run of `payload-suites` tests on its windows and macos legs: prints `test=true` or `test=false`.
 
-They run the whole `.claude/scripts` suite, so what it reads reaches them, this root's own scripts included. Only a
+They run the whole `.claude/scripts` suite, so what it reads reaches them, this root's own files included. Only a
 pull request whose merge commit reads cleanly and reaches none of that skips; a wrong skip loses a run.
 """
 
@@ -9,13 +9,21 @@ from collections.abc import Iterable
 from pathlib import Path
 
 REACH = (
+    ".claude/commands/conduct.md",
     ".claude/scripts/conduct-watch-install.ps1",
+    ".claude/scripts/conduct_board.py",
+    ".claude/scripts/conduct_run.py",
     ".claude/scripts/conduct_watch.py",
+    ".claude/scripts/local_commands.py",
+    ".claude/scripts/test_conduct_board.py",
+    ".claude/scripts/test_conduct_run.py",
     ".claude/scripts/test_conduct_watch.py",
     ".gitattributes",
     ".github/workflows/ci.yml",
     ".gitignore",
+    ".harness/conduct.json",
     ".harness/config.json",
+    "docs/commands/conduct.md",
     "docs/harness-local.md",
     "harness_sync/",
     "payload/",

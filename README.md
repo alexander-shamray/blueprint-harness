@@ -66,7 +66,7 @@ This repository is a sync target of its own (spec 5.1, *Self-hosting*), and
 its sessions run under the harness it develops.
 
 - **Rendered from `payload/`**: `.claude/**` but the files named below,
-  `docs/commands/**`,
+  `docs/commands/**` but `conduct.md`,
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
@@ -83,9 +83,11 @@ its sessions run under the harness it develops.
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
   `.github/duplication-gate/baseline.json`, `.gitattributes` and
-  `.gitignore`, and, under `.claude/scripts/`, the conduct watchdog:
-  `conduct_watch.py`, its suite and `conduct-watch-install.ps1`, which
-  `.harness/config.json` lists as `local`.
+  `.gitignore`, `.harness/conduct.json`, and what `.harness/config.json` lists
+  as `local` under `.claude/` and `docs/commands/`: the `/conduct` command and
+  its argument, its helpers `conduct_board.py` and `conduct_run.py`, the
+  watchdog `conduct_watch.py` with `conduct-watch-install.ps1`, their suites,
+  and `local_commands.py`.
 - **Change a harness file under `payload/`**, never at the root. The root copy
   reaches `main` only through a sync pull request (`py -3.12 -m harness_sync
   apply --payload payload --target . --commit <main sha>`), never as a direct
@@ -94,10 +96,25 @@ its sessions run under the harness it develops.
 - **Relaunch the session** after a sync merges: hooks, denies and commands are
   read at launch, so a running session keeps the harness it started with.
 
+## The conductor
+
+`/conduct` is one session, in the main checkout, that reads the open issues of
+every repository `.harness/conduct.json` lists, orders the work between them,
+and runs each one's `/dispatch` headless in that order until nothing is left
+to move. It asks the owner in the terminal at the start and in Telegram
+afterwards, so the session is started with the channel:
+
+```bash
+claude --channels plugin:telegram@claude-plugins-official
+```
+
+Then `/conduct`, or `/conduct --dry-run` for the survey and the plan alone.
+The same two lines resume a run whose session ended.
+`docs/commands/conduct.md` owns the design.
+
 ## The conduct watchdog
 
-`/conduct` (#928, not built yet) is one session that runs each repository's
-`/dispatch`, and a dead session reports nothing. So
+A dead `/conduct` session reports nothing. So
 `.claude/scripts/conduct_watch.py` sends the owner one Telegram message per
 stop of an open run, when neither the session nor any child it started is
 alive, with the bot token the Telegram channel plugin stores. It starts
@@ -141,7 +158,7 @@ py -3.12 .github/comment-gate/comment_gate.py --base origin/main --head HEAD
 
 The payload's suites run in a tree that starts with this repository's own
 rendered root and has backend's config applied over it, this root's own
-`.claude/` files added to its `local`; the
+files under `.claude/` and `docs/commands/` added to its `local`; the
 `payload-suites` job in `.github/workflows/ci.yml` is the reference, gate
 suites included, and applies the payload to a worktree of the commit. Its
 first steps, locally (Git Bash; `bash`, `grep`, `git` and `jq` on PATH), take
@@ -156,7 +173,7 @@ rendered="$(mktemp -d)"
   set -e
   git clone --quiet . "$rendered"
   mkdir -p "$rendered/.harness"
-  jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/"))] | .[0]' \
+  jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/") or startswith("docs/commands/"))] | .[0]' \
     targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
   py -3.12 -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
   cd "$rendered" && py -3.12 -m unittest discover -s .claude/scripts

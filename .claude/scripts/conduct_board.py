@@ -1,0 +1,957 @@
+"""A /conduct run's state under artifacts/conduct/<run>/: its lock, survey, plan, questions and report.
+
+conduct_run.py is the half that starts processes. Exit 2 is a refusal on one stderr line, and `start` exits 3 naming
+the run already open. Why it is shaped so is docs/commands/conduct.md's.
+"""
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+import conduct_watch
+import issue_decisions
+from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
+                            _number, _read, _write, all_issues, git_bash, helper, issues_from, one_line,
+                            open_issues, owned_issues, parse_tasks, run_bounded)
+from dispatch_run import LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS, now, project_slug, state_lock
+
+ROOT = Path(__file__).resolve().parents[2]
+PAIRS = range(1, 13)
+SHARE = 4
+KINDS = ("run", "wait", "ask")
+STATUSES = ("pending", "running", "done", "failed")
+# What each condition is told by: a number on GitHub, a time, or the repository alone.
+CONDITIONS = {"pr-merged": "number", "sync-pr-open": None, "issue-closed": "number", "checks-green": "number",
+              "dispatch-run-closed": None, "date": "until", "limit-reset": "until"}
+STEP_KEYS = ("id", "repo", "kind", "after", "blocked_by", "status", "why", "trigger", "cond")
+STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
+QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
+QUESTION_KINDS = ("answer", "merge", "script")
+REPO_NAME = re.compile(r"[A-Za-z0-9][\w.-]*", re.ASCII)
+ISSUE = re.compile(r"(?P<repo>[A-Za-z0-9][\w.-]*)#(?P<number>[1-9][0-9]{0,6})", re.ASCII)
+NAMED = re.compile(rf"\b(?:{STEP_ID.pattern}|{QUESTION_ID.pattern})\b|{ISSUE.pattern}", re.ASCII)
+BLOCKER = re.compile(r"(?<![\w/.-])#([0-9]+)")
+IN_PROGRESS = "in progress"
+# What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
+SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
+TITLE = 60
+
+
+# Files
+
+def conduct_dir():
+    return ROOT / "artifacts" / "conduct"
+
+
+def run_dir(run):
+    if not isinstance(run, str) or not RUN_NAME.fullmatch(run):
+        raise Refusal(f"run name {run!r} is not a yyyymmdd-hhmmss timestamp")
+    directory = conduct_dir() / run
+    if not (directory / "state.json").is_file():
+        raise Refusal(f"{directory / 'state.json'} is missing; the run was never started")
+    return directory
+
+
+def load(directory, name, kind=dict):
+    path = Path(directory) / name
+    try:
+        value = json.loads(_read(path))
+    except FileNotFoundError:
+        return kind()
+    except (OSError, ValueError) as error:
+        raise Refusal(f"could not read {path}: {error}") from None
+    if not isinstance(value, kind):
+        raise Refusal(f"{path} is out of shape")
+    return value
+
+
+def save(directory, name, value):
+    _write(Path(directory) / name, json.dumps(value, indent=1, ensure_ascii=False) + "\n")
+
+
+def given(path):
+    """The text of a file a caller names. It travels by file, never on a command line, whoever wrote it."""
+    try:
+        return Path(path).read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Refusal(f"could not read {path} as UTF-8: {error}") from None
+
+
+def stamp():
+    return now().isoformat(timespec="milliseconds")
+
+
+def later(a, b):
+    """Whether the time `a` is after `b`, both ISO text; False where either is missing or no time."""
+    try:
+        return datetime.fromisoformat(a) > datetime.fromisoformat(b)
+    except (TypeError, ValueError):
+        return False
+
+
+def opened():
+    """The open run's name, or None."""
+    try:
+        name = _read(conduct_dir() / "open").strip()
+    except FileNotFoundError:
+        return None
+    run_dir(name)
+    return name
+
+
+# Repositories
+
+@dataclass(frozen=True)
+class Repo:
+    name: str
+    path: Path
+    slug: str | None = None
+    tasks: Path | None = None
+    # Why nothing may be run, asked or recorded there, or None.
+    held: str | None = None
+
+
+def repository(name):
+    """One checkout beside this one, with the slug and task list its own config names."""
+    path = ROOT.parent / name
+    try:
+        config = json.loads(_read(path / ".harness" / "config.json"))
+        slug, tasks = config["repo"], config["task_list"]
+        if not (isinstance(slug, str) and isinstance(tasks, str) and slug and tasks):
+            raise ValueError("repo and task_list must be text")
+    except FileNotFoundError:
+        return Repo(name, path, held="no .harness/config.json")
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        return Repo(name, path, held=f"its .harness/config.json does not read: {one_line(error, 80)}")
+    try:
+        conducted = "--conducted" in _read(path / ".claude" / "commands" / "dispatch.md")
+    except OSError:
+        conducted = False
+    # An older /dispatch would hold its interview in a session nobody reads.
+    return Repo(name, path, slug, path.parent / tasks,
+                None if conducted else "its /dispatch takes no --conducted until a harness sync lands")
+
+
+def repositories(names=None):
+    """The repositories .harness/conduct.json lists, or the `names` among them, in its order."""
+    path = ROOT / ".harness" / "conduct.json"
+    try:
+        listed = json.loads(_read(path))["repos"]
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        raise Refusal(f"could not read the repositories from {path}: {error}") from None
+    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and REPO_NAME.fullmatch(n)
+                                                             for n in listed):
+        raise Refusal(f"{path}: repos is not a list of directory names")
+    unknown = [name for name in names or () if name not in listed]
+    if unknown:
+        raise Refusal(f"{', '.join(unknown)} is not in {path.name}")
+    return [repository(name) for name in listed if names is None or name in names]
+
+
+def scope(directory):
+    return {repo.name: repo for repo in repositories(load(directory, "state.json").get("repos"))}
+
+
+def reached(directory, name):
+    """A repository of the run's scope that work may happen in."""
+    repo = scope(directory).get(name)
+    if repo is None:
+        raise Refusal(f"{name} is not in this run's scope")
+    if repo.held:
+        raise Refusal(f"nothing is run, asked or recorded in {name}: {repo.held}")
+    return repo
+
+
+# The run
+
+def holder():
+    """This Claude Code session as lock.json names it: a pid and its start time, since a pid alone is reused."""
+    pid = os.environ.get("CLAUDE_PID", "")
+    started = conduct_watch.created(int(pid)) if pid.isdecimal() else None
+    if started is None:
+        raise Refusal("no CLAUDE_PID names a live process, so no session can hold the run")
+    return {"pid": int(pid), "started": started}
+
+
+def _take(directory, me):
+    save(directory, "lock.json", me)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    state = load(directory, "state.json")
+    if SESSION_ID.fullmatch(session) and session not in state.setdefault("sessions", []):
+        state["sessions"].append(session)
+        save(directory, "state.json", state)
+
+
+def start(pairs, lang, names=None):
+    """(the run's name, whether it was open already); the calling session holds it either way."""
+    if pairs not in PAIRS:
+        raise Refusal(f"--pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
+    if not LANG.fullmatch(lang):
+        raise Refusal(f"--lang {lang!r} is not a language code")
+    repos = [repo.name for repo in repositories(names)]
+    me, base = holder(), conduct_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    with state_lock(base):
+        existing = opened()
+        if existing:
+            held = load(run_dir(existing), "lock.json")
+            if held.get("pid") != me["pid"] and conduct_watch.alive(held.get("pid"), held.get("started")):
+                raise Refusal(f"run {existing} is held by another session, pid {held['pid']}")
+            _take(run_dir(existing), me)
+            return existing, True
+        name = now().strftime("%Y%m%d-%H%M%S")
+        directory = base / name
+        try:
+            directory.mkdir()
+        except OSError as error:
+            raise Refusal(f"could not create {directory}: {error}") from None
+        save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "started": stamp()})
+        save(directory, "plan.json", [])
+        _take(directory, me)
+        # Last, so no reader finds an open run that is not whole.
+        _write(base / "open", f"{name}\n")
+        return name, False
+
+
+def held_here(directory):
+    """Refuse a session that does not hold the run: after a restart `start` takes the lock the watchdog reads."""
+    lock = load(directory, "lock.json")
+    if opened() != Path(directory).name:
+        raise Refusal(f"run {Path(directory).name} is not open")
+    if lock.get("pid") != holder()["pid"]:
+        raise Refusal("this session does not hold the run; `start` takes it")
+
+
+def stopped(directory):
+    return (Path(directory) / "stop").exists()
+
+
+# The survey
+
+CLASSES = {"waits on a human": "owner", "labelled paused": "paused", "labelled tracking": "tracking"}
+
+
+def _class(row, issue, owned, open_set, today):
+    """(class, why) of one open issue, judged by the rules its own /dispatch launches by."""
+    if "paused" in issue.labels:
+        return "paused", ""
+    if "tracking" in issue.labels:
+        return "tracking", ""
+    if issue.number not in owned:
+        return "owner", NOT_OWNERS
+    if row is None:
+        # The next night's reconcile places it, so it is work unless its label says it is a question.
+        return ("owner", "labelled question") if "question" in issue.labels else ("ready", "")
+    if row.section == "In progress":
+        return "blocked", IN_PROGRESS
+    why = _blocker(row, open_set, today)
+    if why is None or why == UNPLACED:
+        return "ready", ""
+    if why.startswith("waits until"):
+        return "dated", why
+    return CLASSES.get(why, "blocked"), why
+
+
+def read_repo(repo, today):
+    """A repository's open issues with their classes, and when GitHub last changed each one it holds."""
+    if repo.held:
+        listed, owned = _held_issues(repo)
+        return {"held": repo.held, "updated": {},
+                "issues": [{"number": issue.number, "class": "no-harness", "title": _title(issue, owned),
+                            "why": repo.held} for issue in listed.values() if issue.open]}
+    listed, owned, open_set = all_issues(repo.path), owned_issues(repo.path), open_issues(repo.path)
+    try:
+        tasks = parse_tasks(_read(repo.tasks))
+    except (OSError, ValueError) as error:
+        raise Refusal(f"{repo.name}'s task list could not be read: {error}") from None
+    rows = {row.number: row for row in tasks.remaining + tasks.tracking + tasks.paused + tasks.in_progress}
+    issues = []
+    for issue in sorted((i for i in listed.values() if i.open), key=lambda i: i.number):
+        kind, why = _class(rows.get(issue.number), issue, owned, open_set, today)
+        issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
+    return {"held": None, "updated": {str(n): at for n, at in open_set.updated.items()}, "issues": issues}
+
+
+def _title(issue, owned):
+    # A stranger's title is text the session would read as the owner's.
+    return one_line(issue.title if issue.number in owned else NOT_OWNERS, TITLE)
+
+
+def _held_issues(repo):
+    """(issues, the owner's numbers) of a repository with no helpers of its own to trust: this checkout's read it from
+    its directory, and one that cannot be read shows none, since nothing happens there either way."""
+    try:
+        read = []
+        for script in ("gh-issue-list.sh", "gh-issue-owned.sh"):
+            code, out, _ = _child([git_bash(), (ROOT / ".claude" / "scripts" / script).as_posix()], repo.path)
+            if code:
+                return {}, ()
+            read.append(json.loads(out))
+        return issues_from(read[0]), read[1] if isinstance(read[1], list) else ()
+    except (Refusal, ValueError):
+        return {}, ()
+
+
+def survey_lines(name, found):
+    if not found["issues"]:
+        return [f"{name} no-harness {found['held']}"] if found["held"] else []
+    return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]]
+
+
+def survey(directory=None, names=None):
+    """Read the run's repositories, or the `names` among them, and keep what was read; with no run, keep nothing."""
+    if directory is not None:
+        inside = load(directory, "state.json").get("repos")
+        outside = [name for name in names or () if name not in inside]
+        if outside:
+            raise Refusal(f"{', '.join(outside)} is not in this run's scope")
+        names = names or inside
+    repos, today = repositories(names), date.today()
+    # Side by side: one with two thousand issues takes over a minute to list, and a run reads six.
+    with ThreadPoolExecutor(len(repos)) as pool:
+        read = dict(zip((repo.name for repo in repos), pool.map(lambda repo: read_repo(repo, today), repos)))
+    if directory is not None:
+        with state_lock(directory):
+            kept = load(directory, "survey.json")
+            kept.update(read)
+            save(directory, "survey.json", kept)
+    return [line for name, found in read.items() for line in survey_lines(name, found)]
+
+
+def movable(read, slugs, answered=()):
+    """Each open issue the survey `read` shows that waits on none of SETTLED, itself or through what blocks it. One in
+    `answered` has an answer no night has read yet: its row says OWNER until one does."""
+    listed = {f"{name}#{issue['number']}": issue for name, found in read.items() for issue in found["issues"]}
+
+    def waits(key, seen=()):
+        issue = listed.get(key)
+        if issue is None or key in seen:
+            # Closed since, so its dependant is work; outside the scope, so no step here moves it.
+            return key.rsplit("#", 1)[0] not in read
+        if key in answered:
+            return False
+        if issue["class"] != "blocked":
+            return issue["class"] in SETTLED
+        if not issue["why"].startswith("depends on open"):
+            return False
+        name = key.rsplit("#", 1)[0]
+        blockers = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(issue["why"])]
+        blockers += [f"{name}#{number}" for number in BLOCKER.findall(FOREIGN_REF.sub(" ", issue["why"]))]
+        return bool(blockers) and all(waits(other, (*seen, key)) for other in blockers)
+    return [key for key in listed if not waits(key)]
+
+
+# The plan
+
+def ancestors(step_id, by_id, seen=()):
+    """Every step that ends before `step_id` starts, refusing a cycle."""
+    if step_id in seen:
+        raise Refusal(f"the plan loops: {' -> '.join((*seen, step_id))}")
+    found = set()
+    for parent in by_id[step_id]["after"]:
+        found |= {parent} | ancestors(parent, by_id, (*seen, step_id))
+    return found
+
+
+def _texts(value, pattern):
+    return isinstance(value, list) and all(isinstance(item, str) and pattern.fullmatch(item) for item in value)
+
+
+def _shape_fault(step, repos, questions):
+    """What is wrong with one step read alone, or None."""
+    sid = step.get("id") if isinstance(step, dict) else None
+    if not isinstance(sid, str) or not STEP_ID.fullmatch(sid):
+        return "a step is not an object with an id such as s1"
+    unknown = set(step) - set(STEP_KEYS)
+    if unknown:
+        return f"{sid} has unknown keys: {', '.join(sorted(unknown))}"
+    kind = step.get("kind")
+    if kind not in KINDS:
+        return f"{sid}'s kind is not one of {', '.join(KINDS)}"
+    if step.get("status") not in STATUSES:
+        return f"{sid}'s status is not one of {', '.join(STATUSES)}"
+    if not _texts(step.get("after"), STEP_ID) or not _texts(step.get("blocked_by"), QUESTION_ID):
+        return f"{sid}'s after and blocked_by must be lists of step and question ids"
+    missing = [q for q in step["blocked_by"] if q not in questions]
+    if missing:
+        return f"{sid} is blocked by {missing[0]}, which no question is"
+    if not isinstance(step.get("why"), str) or not step["why"].strip():
+        return f"{sid} has no why"
+    cond = step.get("cond")
+    if kind != "wait" and cond is not None:
+        return f"{sid} is a {kind} with a cond"
+    if kind == "ask":
+        return None if step["blocked_by"] else f"{sid} is an ask with no question in blocked_by"
+    if kind == "wait":
+        told = _cond_fault(cond)
+        if told:
+            return f"{sid}'s cond {told}"
+        if step.get("repo") is None and CONDITIONS[cond["type"]] == "until":
+            return None
+    repo = repos.get(step.get("repo")) if isinstance(step.get("repo"), str) else None
+    if repo is None:
+        return f"{sid} names {step.get('repo')!r}, which is no repository of this run"
+    if repo.held and step["status"] == "pending":
+        return f"{sid} is in {repo.name}, where nothing is run: {repo.held}"
+    return None
+
+
+def _cond_fault(cond):
+    kind = cond.get("type") if isinstance(cond, dict) else None
+    if not isinstance(kind, str) or kind not in CONDITIONS:
+        return f"has no type of {', '.join(CONDITIONS)}"
+    if CONDITIONS[kind] == "number" and not _number(cond.get("number")):
+        return f"is {kind} with no number"
+    until = cond.get("until")
+    if until is None:
+        return f"is {kind} with no until" if CONDITIONS[kind] == "until" else None
+    return None if moment(until) else "has an until that is no ISO date or time"
+
+
+def moment(text):
+    """An ISO date or time as an aware datetime, a bare date being its first minute here; None for anything else."""
+    try:
+        return datetime.fromisoformat(text).astimezone()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _newer(ref, step, earlier, by_id, before, entries, questions, read):
+    """Whether what `ref` names changed after the night `earlier` could have seen it."""
+    night = entries.get(earlier["id"], {}) if earlier["status"] != "pending" else {}
+    if STEP_ID.fullmatch(ref):
+        named = by_id.get(ref)
+        if named is None or ref not in before[step["id"]] or (named["kind"], named["repo"]) == ("run", step["repo"]):
+            return False
+        if not night:
+            return ref not in before[earlier["id"]]
+        return named["status"] != "done" or later(entries.get(ref, {}).get("ended"), night.get("launched"))
+    if QUESTION_ID.fullmatch(ref):
+        asked = questions.get(ref)
+        if asked is None:
+            return False
+        if asked["answered"] is None:
+            return ref in step["blocked_by"] and ref not in earlier["blocked_by"]
+        return later(asked["answered"], night.get("launched"))
+    name, number = ref.rsplit("#", 1)
+    # A night reads its issues until its end, so only a change after that is one it did not see.
+    return later(read.get(name, {}).get("updated", {}).get(number), night.get("ended"))
+
+
+def _trigger_fault(step, steps, by_id, before, entries, questions, read):
+    """Why a `run` would be an idle relaunch, or None. A repository's first needs a trigger that says so and no more;
+    each later one, something that changed since every night planned or run before it."""
+    trigger = step.get("trigger")
+    if not isinstance(trigger, str) or not trigger.strip():
+        return f"{step['id']} is a run with no trigger"
+    nights = [other for other in steps if (other["kind"], other["repo"]) == ("run", step["repo"])]
+    place = nights.index(step)
+    nights = [other for at, other in enumerate(nights) if other is not step and (at < place
+                                                                                 or other["status"] != "pending")]
+    refs = [found.group(0) for found in NAMED.finditer(trigger)]
+    if all(any(_newer(ref, step, other, by_id, before, entries, questions, read) for ref in refs)
+           for other in nights):
+        return None
+    return (f"{step['id']}'s trigger names nothing that changed since {step['repo']}'s last run: name a step it is "
+            "after, a question, or <repo>#<n> as the last survey read it")
+
+
+def plan(directory):
+    return load(directory, "plan.json", list)
+
+
+def rewrite(directory, text):
+    """Replace the plan with the one in `text`, or refuse with its first fault; how many steps it holds."""
+    try:
+        steps = json.loads(text)
+    except (ValueError, RecursionError) as error:
+        raise Refusal(f"the plan is not JSON: {error}") from None
+    if not isinstance(steps, list):
+        raise Refusal("the plan is not a list of steps")
+    repos, read = scope(directory), load(directory, "survey.json")
+    with state_lock(directory):
+        questions, entries = load(directory, "questions.json"), load(directory, "children.json")
+        for step in steps:
+            fault = _shape_fault(step, repos, questions)
+            if fault:
+                raise Refusal(fault)
+        steps = [{key: step.get(key) for key in STEP_KEYS} for step in steps]
+        by_id = {step["id"]: step for step in steps}
+        if len(by_id) != len(steps):
+            raise Refusal("two steps share an id")
+        for step in steps:
+            gone = [parent for parent in step["after"] if parent not in by_id]
+            if gone:
+                raise Refusal(f"{step['id']} is after {gone[0]}, which is no step")
+        before = {sid: ancestors(sid, by_id) for sid in by_id}
+        current = {step["id"]: step for step in plan(directory)}
+        for sid, old in current.items():
+            if old["status"] != "pending" and by_id.get(sid) != old:
+                raise Refusal(f"{sid} is {old['status']} and a rewrite leaves it as it is")
+        for sid, step in by_id.items():
+            if step["status"] != "pending" and sid not in current:
+                raise Refusal(f"{sid} is new, so its status is pending")
+            if step["status"] != current.get(sid, step)["status"]:
+                raise Refusal(f"{sid} is {current[sid]['status']}; the helpers alone change a status")
+        for step in steps:
+            if step["kind"] == "run" and step["status"] == "pending":
+                fault = _trigger_fault(step, steps, by_id, before, entries, questions, read)
+                if fault:
+                    raise Refusal(fault)
+        save(directory, "plan.json", steps)
+    return len(steps)
+
+
+def new_step(steps, **fields):
+    """A step a helper adds to the plan itself, under the next free id."""
+    sid = f"s{max((int(step['id'][1:]) for step in steps), default=0) + 1}"
+    steps.append({"id": sid, "repo": None, "after": [], "blocked_by": [], "status": "pending", "trigger": None,
+                  "cond": None, **fields})
+    return sid
+
+
+# Waking
+
+def _ids(steps, status=None):
+    return [step["id"] for step in steps if status is None or step["status"] == status]
+
+
+def _open(questions):
+    return [qid for qid, asked in questions.items() if asked["answered"] is None]
+
+
+def budget(directory, steps, entries):
+    """(executors no running night holds, executors running nights hold)"""
+    used = sum(entries.get(step["id"], {}).get("pairs", 0) for step in steps
+               if step["kind"] == "run" and step["status"] == "running")
+    return load(directory, "state.json")["pairs"] - used, used
+
+
+def shares(free, ready):
+    """What each of `ready` nights is given, in order: an equal part of `free`, one to four, while it lasts."""
+    share = min(SHARE, max(1, free // ready)) if ready else 1
+    return [share] * min(ready, max(0, free) // share)
+
+
+def _by_number(ids):
+    return sorted(ids, key=lambda each: int(each[1:]))
+
+
+def settle_asks(steps, entries, waiting):
+    """End each `ask` whose every question has its answer."""
+    for step in steps:
+        if (step["kind"], step["status"]) == ("ask", "pending") and not waiting & set(step["blocked_by"]):
+            step["status"] = "done"
+            entries[step["id"]] = {"repo": step["repo"], "ended": stamp()}
+
+
+def wake(directory):
+    """What to start now, each marked as started. With nothing to start, why, or `end`."""
+    with state_lock(directory):
+        steps, questions = plan(directory), load(directory, "questions.json")
+        entries, waiting = load(directory, "children.json"), set(_open(questions))
+        settle_asks(steps, entries, waiting)
+        status = {step["id"]: step["status"] for step in steps}
+        lines = []
+        if not stopped(directory):
+            due = [s for s in steps if s["status"] == "pending" and all(status[a] == "done" for a in s["after"])]
+            early = {q for s in steps if s["kind"] == "ask" and s["status"] == "pending" and s not in due
+                     for q in s["blocked_by"]}
+            for qid in _by_number(waiting - early):
+                if questions[qid]["asked"] is None:
+                    questions[qid]["asked"] = stamp()
+                    lines.append(f"ask {qid}")
+            due = [s for s in due if s["kind"] != "ask" and not waiting & set(s["blocked_by"])]
+            for step in (s for s in due if s["kind"] == "wait"):
+                _started(step, entries)
+                lines.append(f"wait {step['id']} {step['cond']['type']}")
+            busy = {s["repo"] for s in steps if s["kind"] == "run" and s["status"] == "running"}
+            nights = []
+            for step in (s for s in due if s["kind"] == "run" and s["repo"] not in busy):
+                # One night at a time in one checkout.
+                busy.add(step["repo"])
+                nights.append(step)
+            for step, share in zip(nights, shares(budget(directory, steps, entries)[0], len(nights))):
+                _started(step, entries, pairs=share)
+                lines.append(f"launch {step['id']} {step['repo']} --pairs {share}")
+            state = load(directory, "state.json")
+            used = budget(directory, steps, entries)[1]
+            if used > state.get("peak", 0):
+                save(directory, "state.json", {**state, "peak": used})
+            for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
+                save(directory, name, value)
+    if not lines:
+        lines = [_idle(directory, steps, _by_number(waiting))]
+    with open(Path(directory) / "journal.md", "a", encoding="utf-8", newline="\n") as journal:
+        journal.write(f"- {stamp()} {'; '.join(lines)}\n")
+    return lines
+
+
+def _started(step, entries, **fields):
+    step["status"] = "running"
+    kept = {key: value for key, value in entries.get(step["id"], {}).items() if key in ("deaths", "tokens")}
+    entries[step["id"]] = {"repo": step["repo"], "launched": stamp(), **kept, **fields}
+
+
+def _idle(directory, steps, waiting):
+    running = _ids(steps, "running")
+    if running:
+        return f"none: {', '.join(running)} running"
+    if stopped(directory):
+        return "end"
+    if waiting:
+        return f"none: waits on the owner for {', '.join(waiting)}"
+    if _ids(steps, "pending"):
+        return f"plan: {', '.join(_ids(steps, 'pending'))} wait on a failed step"
+    # The end is read from GitHub now, never from what an earlier survey kept.
+    survey(directory)
+    left = movable(load(directory, "survey.json"), {r.slug: r.name for r in scope(directory).values() if r.slug},
+                   unread_answers(directory, steps))
+    return f"plan: no step moves {one_line(', '.join(left))}" if left else "end"
+
+
+def unread_answers(directory, steps):
+    """The issues answered since the last night of their repository started."""
+    entries, found = load(directory, "children.json"), set()
+    for asked in load(directory, "questions.json").values():
+        nights = [entries.get(step["id"], {}).get("launched") for step in steps
+                  if (step["kind"], step["repo"]) == ("run", asked["repo"])]
+        told = asked["issue"] and asked["answer"] != "no" and asked["answered"]
+        if told and all(later(told, at) for at in nights if at):
+            found.add(f"{asked['repo']}#{asked['issue']}")
+    return found
+
+
+def status_lines(directory):
+    state, steps = load(directory, "state.json"), plan(directory)
+    entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
+    free, _ = budget(directory, steps, entries)
+    lines = [f"run {state['run']}, --lang {state['lang']}, {', '.join(state['repos'])}",
+             f"pairs {state['pairs']}, free {free}"]
+    lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
+    lines.append(f"open questions: {', '.join(waiting) or 'none'}")
+    live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
+            and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
+    lines.append(f"live: {', '.join(live) or 'none'}")
+    if stopped(directory):
+        lines.append("stopped: nothing more is launched")
+    return lines
+
+
+# Questions
+
+def _issue_of(directory, text):
+    """(repository, issue number) of `<repo>#<n>`, in a repository work may happen in."""
+    found = ISSUE.fullmatch(text)
+    if not found:
+        raise Refusal(f"{text!r} is not <repo>#<n>")
+    return reached(directory, found["repo"]), int(found["number"])
+
+
+def _part(name, text):
+    """One line the issue's own record would take, so a question is never asked that could not be recorded."""
+    try:
+        return issue_decisions.part(name, text)
+    except issue_decisions.Refusal as refusal:
+        raise Refusal(str(refusal)) from None
+
+
+def handback(directory, repo, number):
+    """The hand-back of an issue in the newest night read, with the script and digest its result names."""
+    nights = [step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
+    entries = load(directory, "children.json")
+    for sid in sorted(nights, key=lambda s: entries.get(s, {}).get("ended") or "", reverse=True):
+        for item in load(directory, f"{sid}.result.json").get("handbacks", []):
+            if number in item["issues"] and item["script"] and item["sha256"]:
+                return {"script": item["script"], "sha256": item["sha256"]}
+    raise Refusal(f"no night read here handed {repo}#{number} back with a script")
+
+
+def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None):
+    """A question's new id, with each of the `blocks` steps held on it."""
+    text = _part("question", text)
+    if kind != "answer" and issue is None:
+        raise Refusal(f"a {kind} question takes --issue")
+    if (kind == "merge") != (pr is not None):
+        raise Refusal("--pr is a merge question's, and it takes one")
+    repo, number = _issue_of(directory, issue) if issue else (None, None)
+    repo = repo and repo.name
+    extra = {"pr": pr} if pr is not None else handback(directory, repo, number) if kind == "script" else {}
+    with state_lock(directory):
+        steps, questions = plan(directory), load(directory, "questions.json")
+        pending = _ids(steps, "pending")
+        for sid in blocks:
+            if sid not in pending:
+                raise Refusal(f"--blocks names {sid}, which is no pending step")
+        twice = [q for q in _open(questions) if issue and (questions[q]["repo"], questions[q]["issue"],
+                                                           questions[q]["kind"]) == (repo, number, kind)]
+        if twice:
+            raise Refusal(f"{twice[0]} already asks about {issue}")
+        qid = f"Q{len(questions) + 1}"
+        questions[qid] = {"kind": kind, "text": text, "repo": repo, "issue": number, **extra, "added": stamp(),
+                          "asked": None, "answer": None, "answered": None}
+        for step in steps:
+            if step["id"] in blocks:
+                step["blocked_by"].append(qid)
+        save(directory, "questions.json", questions)
+        save(directory, "plan.json", steps)
+    return qid
+
+
+def _decided_in(repo, run):
+    """The directory in `repo` whose files its issue_decisions.py records from: it reads only a /dispatch run's.
+
+    Its report comes before its state, so no /dispatch ever finds it as a run to resume."""
+    directory = repo.path / "artifacts" / "dispatch" / run
+    if (directory / "state.json").exists():
+        if load(directory, "state.json").get("kind") != "conduct":
+            raise Refusal(f"{directory} is a night's, not this run's")
+        return directory
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise Refusal(f"could not create {directory}: {error}") from None
+    _write(directory / "report.md", "The owner's answers a /conduct run recorded; no night ran here.\n")
+    save(directory, "state.json", {"run": run, "kind": "conduct", "groups": {}})
+    return directory
+
+
+def decide(repo, *args):
+    """Run the repository's own issue_decisions.py, marked as an executor's: its GitHub write lands and its task-list
+    write refuses, so the list keeps its one writer and the next night's reconcile moves the row."""
+    argv = [sys.executable, str(repo.path / ".claude" / "scripts" / "issue_decisions.py"), *args]
+    try:
+        code, _, err = run_bounded(argv, repo.path, 5 * CHILD_TIMEOUT, {**os.environ, DISPATCHED: "1"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refusal(f"{repo.name}'s issue_decisions.py {args[0]} did not run: {one_line(error, 200)}") from None
+    if code not in (0, 4):
+        said = one_line(err.decode("utf-8", errors="replace"), 200)
+        raise Refusal(f"{repo.name}'s issue_decisions.py {args[0]} exited {code}: {said}")
+
+
+def _record(directory, qid, asked, text, unblock, close):
+    repo, number = reached(directory, asked["repo"]), str(asked["issue"])
+    run = Path(directory).name
+    place = _decided_in(repo, run)
+    if not asked.get("recorded"):
+        files = {"question": place / f"{qid}.question.txt", "answer": place / f"{qid}.answer.txt"}
+        _write(files["question"], asked["text"] + "\n")
+        _write(files["answer"], text + "\n")
+        decide(repo, "record", number, "--question-file", str(files["question"]),
+               "--answer-file", str(files["answer"]), "--run", run)
+        # A retry after a refusal below must not record the answer twice.
+        with state_lock(directory):
+            questions = load(directory, "questions.json")
+            questions[qid]["recorded"] = True
+            save(directory, "questions.json", questions)
+    if unblock:
+        decide(repo, "unblock", number, unblock)
+    if close:
+        _write(place / f"{qid}.close.txt", text + "\n")
+        decide(repo, "close", number, "--comment-file", str(place / f"{qid}.close.txt"), "--run", run)
+
+
+def answer(directory, qid, text, unblock=None, close=False):
+    """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go."""
+    asked = load(directory, "questions.json").get(qid)
+    if asked is None:
+        raise Refusal(f"{qid} is no question of this run")
+    if asked["answered"] is not None:
+        raise Refusal(f"{qid} was answered before")
+    text = _part("answer", text)
+    if asked["kind"] != "answer":
+        text = text.casefold()
+        if text not in ("yes", "no"):
+            raise Refusal(f"{qid} is a {asked['kind']} question, answered yes or no")
+    recorded = asked["kind"] == "answer" and asked["issue"] is not None
+    if (unblock or close) and not recorded:
+        raise Refusal(f"{qid} is about no issue an answer can change")
+    if recorded:
+        _record(directory, qid, asked, text, unblock, close)
+    with state_lock(directory):
+        steps, questions = plan(directory), load(directory, "questions.json")
+        entries = load(directory, "children.json")
+        questions[qid].update(answer=text, answered=stamp())
+        waiting, free = set(_open(questions)), []
+        for step in steps:
+            if step["status"] == "pending" and qid in step["blocked_by"] and not waiting & set(step["blocked_by"]):
+                free.append(step["id"])
+        settle_asks(steps, entries, waiting)
+        save(directory, "questions.json", questions)
+        save(directory, "children.json", entries)
+        save(directory, "plan.json", steps)
+    return free
+
+
+# The report
+
+def conductor_tokens(sessions):
+    """Tokens of the sessions that held the run, all of each, from their transcripts; None where none is found."""
+    spent = {}
+    for session in sessions:
+        try:
+            lines = _read(PROJECTS / project_slug(str(ROOT)) / f"{session}.jsonl").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            with contextlib.suppress(ValueError, TypeError, AttributeError, KeyError):
+                message = json.loads(line)["message"]
+                usage = message["usage"]
+                # A turn is written once per content block under one id, its counts growing.
+                spent[message["id"]] = [usage.get(key) or 0 for key in TOKEN_KEYS]
+    return [sum(column) for column in zip(*spent.values())] if spent else None
+
+
+def report(directory):
+    """Write report.md, the run's facts in English, and close the run unless something still runs or is asked."""
+    state, steps = load(directory, "state.json"), plan(directory)
+    questions, entries = load(directory, "questions.json"), load(directory, "children.json")
+    read, waiting = load(directory, "survey.json"), _open(questions)
+    lines = [f"# /conduct {state['run']}", "", f"Started {state['started']}, written {stamp()}."]
+    for name in state["repos"]:
+        lines += ["", f"## {name}", ""]
+        held = read.get(name, {}).get("held")
+        if held:
+            lines.append(f"- not conducted: {held}")
+        spent = [0, 0, 0.0]
+        for step in (s for s in steps if s["kind"] == "run" and s["repo"] == name):
+            night = load(directory, f"{step['id']}.result.json")
+            lines.append(f"- {step['id']} {step['status']}, trigger {one_line(step['trigger'], 120)}: "
+                         f"{night_text(night) if night else 'no result read'}")
+            tokens = night.get("tokens") or {}
+            own = entries.get(step["id"], {}).get("tokens") or [0, 0, 0.0]
+            spent = [a + b + c for a, b, c in
+                     zip(spent, own, (tokens.get("input", 0), tokens.get("output", 0), tokens.get("cost_usd", 0)))]
+        left = {}
+        for issue in read.get(name, {}).get("issues", []):
+            left.setdefault(issue["class"], []).append(f"#{issue['number']}")
+        lines += [f"- open, {kind}: {', '.join(numbers)}" for kind, numbers in left.items()]
+        lines.append(f"- tokens: {spent[0]} in, cache included, {spent[1]} out, ${spent[2]:.2f}")
+    lines += ["", "## Questions", ""]
+    for qid, asked in questions.items():
+        about = f" on {asked['repo']}#{asked['issue']}" if asked["issue"] else ""
+        lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}" if asked["answered"]
+                                                             else "Not answered."))
+    if not questions:
+        lines.append("- none")
+    own = conductor_tokens(state.get("sessions", []))
+    try:
+        wakes = len(_read(Path(directory) / "journal.md").splitlines())
+    except FileNotFoundError:
+        wakes = 0
+    lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} of {state['pairs']} "
+              "executors at once",
+              f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
+              if own else "- tokens: no transcript of a session that held the run was found"]
+    path = Path(directory) / "report.md"
+    _write(path, "\n".join(lines) + "\n")
+    if not _ids(steps, "running") and (stopped(directory) or not waiting):
+        with state_lock(conduct_dir()):
+            if opened() == state["run"]:
+                (conduct_dir() / "open").unlink()
+    return path
+
+
+def night_text(night):
+    merged = ", ".join(f"PR #{item['pr']}" for item in night["merged"]) or "nothing"
+    return (f"night {night['run']} ended {night['ended']}, merged {merged}, {len(night['handbacks'])} handed back, "
+            f"{len(night['filed'])} filed")
+
+
+# Command line
+
+def _list(text):
+    return [item.strip() for item in text.split(",") if item.strip()] if text else []
+
+
+def _parser():
+    parser = argparse.ArgumentParser(prog="conduct_board.py")
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("start")
+    s.add_argument("--pairs", type=int, default=6)
+    s.add_argument("--lang", default="ru")
+    s.add_argument("--repos")
+    s = sub.add_parser("survey")
+    s.add_argument("--repos")
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--run")
+    which.add_argument("--dry-run", action="store_true")
+    for name in ("status", "wake", "report", "stop"):
+        sub.add_parser(name).add_argument("--run", required=True)
+    s = sub.add_parser("issue")
+    s.add_argument("issue")
+    s.add_argument("--run", required=True)
+    s = sub.add_parser("plan").add_subparsers(dest="action", required=True).add_parser("rewrite")
+    s.add_argument("--run", required=True)
+    s.add_argument("--from", dest="source", required=True)
+    actions = sub.add_parser("question").add_subparsers(dest="action", required=True)
+    s = actions.add_parser("add")
+    s.add_argument("--kind", choices=QUESTION_KINDS, required=True)
+    s.add_argument("--blocks", default="")
+    s.add_argument("--issue")
+    s.add_argument("--pr", type=int)
+    t = actions.add_parser("answer")
+    t.add_argument("question")
+    t.add_argument("--unblock", choices=issue_decisions.LABELS)
+    t.add_argument("--close", action="store_true")
+    for each in (s, t):
+        each.add_argument("--run", required=True)
+        each.add_argument("--from", dest="source", required=True)
+    return parser
+
+
+def main(argv=None):
+    args = _parser().parse_args(argv)
+    try:
+        if not (ROOT / ".git").is_dir():
+            raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
+        if args.command == "start":
+            name, existed = start(args.pairs, args.lang, _list(args.repos) or None)
+            print(name)
+            return 3 if existed else 0
+        if args.command == "survey" and args.dry_run:
+            print("\n".join(survey(names=_list(args.repos) or None)))
+            return 0
+        directory = run_dir(args.run)
+        if args.command in ("wake", "plan", "question"):
+            held_here(directory)
+        if args.command == "survey":
+            print("\n".join(survey(directory, _list(args.repos) or None)))
+        elif args.command == "status":
+            print("\n".join(status_lines(directory)))
+        elif args.command == "issue":
+            repo, number = _issue_of(directory, args.issue)
+            print(helper(repo.path, "gh-issue-text.sh", str(number)).strip())
+        elif args.command == "wake":
+            print("\n".join(wake(directory)))
+        elif args.command == "plan":
+            print(f"plan ok {rewrite(directory, given(args.source))} steps")
+        elif args.command == "question" and args.action == "add":
+            print(add_question(directory, given(args.source), args.kind, _list(args.blocks), args.issue, args.pr))
+        elif args.command == "question":
+            freed = answer(directory, args.question, given(args.source), args.unblock, args.close)
+            print(f"released {', '.join(freed) or 'none'}")
+        elif args.command == "report":
+            print(report(directory).as_posix())
+        else:
+            _write(directory / "stop", f"{stamp()}\n")
+            print("stopped: nothing more is launched, and what runs finishes")
+    except (Refusal, OSError) as error:
+        print(f"refused: {one_line(error, 500)}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    # GitHub text is UTF-8, and a piped stdout on Windows would otherwise be cp1252.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

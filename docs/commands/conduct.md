@@ -1,0 +1,357 @@
+# /conduct — the argument
+
+This file holds why `/conduct` is shaped the way it is; the runbook is
+`.claude/commands/conduct.md`, and it wins where they differ. Read this when
+the command is disputed or edited, not when it runs. #928 is the request, and
+holds the design the owner approved on 2026-12-08.
+
+## Intent
+
+The owner drove long cross-repository work by hand: run a command in one
+repository, wait for it, run the next ones in the others. The work is
+mechanical and the waiting was theirs. `/conduct` is one session that reads
+the open issues of every related repository, plans across them, runs the plan
+until nothing is left to move, and reaches the owner in Telegram when it needs
+them, while work that does not depend on the answer carries on.
+
+**Goals**
+
+- One command starts, and the same command resumes, a run over the checkouts
+  beside each other that `.harness/conduct.json` lists.
+- The plan orders work between repositories — a harness merge, then the sync
+  pull requests it causes, then the targets' own issues; an issue that names
+  another repository's as its dependency — and is rewritten as steps finish,
+  fail or file new issues.
+- Questions known at the start are asked in the terminal, in one sitting. One
+  that appears later goes to Telegram and is answered there, and only the
+  steps that depend on it wait.
+- A stopped run (closed terminal, crash, reboot, usage limit) loses time and
+  nothing else.
+- Idle waiting costs almost no tokens (*Waking*).
+
+**Not goals**
+
+- A new executor. Work inside a repository stays `/dispatch` and
+  `/ship --dispatched`.
+- A cloud run. The cloud sandbox has no `py`, dotnet or Docker and does not
+  load the harness's `.claude`.
+- A Telegram bridge of our own (*Telegram*).
+- An automatic restart of a dead conductor. The watchdog tells the owner, who
+  restarts it with one command.
+- The command in a target: it is local to `blueprint-harness`, like its
+  helpers, and no sync carries it.
+
+**It has failed, even if it runs, when** it asks the owner more than
+`/dispatch` does for the same issues; merges or applies anything the owner did
+not allow, or approves its own request; spends tokens while nothing is
+happening; gives a repository's task list a second writer; or repeats merged
+work, or launches over a live night, after a restart.
+
+## Approaches
+
+1. **A script holds the loop and calls the model for judgement.** The most
+   robust and the cheapest while idle, and the least flexible: every kind of
+   re-planning has to be foreseen in code.
+2. **The conductor is a session over state files.** The owner's choice, on two
+   conditions: the extra token cost stays small, and resuming after a stop is
+   worked out well. It is `/dispatch`'s own pattern one level up: judgement in
+   the session, everything mechanical in helpers with suites, all state in
+   files, and a background task's exit as the wake.
+3. **Cloud routines** and **workflow scripts** were dropped: the first cannot
+   run `/dispatch` at all, and the second lives inside one session and takes
+   no owner input in the middle.
+
+## Shape
+
+```
+owner -- terminal --> /conduct   (a session in blueprint-harness's main checkout)
+owner <- Telegram --> the official channel plugin, inside that session
+                         |
+          conduct_board.py, conduct_run.py -- state in artifacts/conduct/<run>/
+                         |  run <step>   (one background task per step)
+                         v
+          claude -p "/dispatch --pairs n --lang en --conducted"   in one repository
+                         v
+          claude -p "/ship --dispatched"                one worktree per group
+```
+
+Three levels, rather than the conductor calling each repository's dispatch
+helpers itself: that keeps one writer per task list, and keeps the conductor's
+context small. `/dispatch` changes by one token, `--conducted`, which
+`docs/commands/dispatch.md` argues in *The conducted token*.
+
+`conduct_board.py` holds the state and `conduct_run.py` the processes. They
+reach a conducted repository by running that repository's own scripts, with it
+as the working directory, and by reading its task list and its
+`artifacts/dispatch/`. The rules they judge a row by are `dispatch_board.py`'s,
+imported, so an issue is ready to the conductor exactly when the repository's
+own `board` would say so.
+
+Two kinds of directory are not conducted, and are surveyed and named in the
+report as `no-harness`: one with no `.harness/config.json`, and one whose
+`/dispatch` does not take `--conducted` yet, since it would hold its interview
+in a session nobody reads. Nothing is run, asked or recorded there. The owner
+lands the harness sync that changes it, and the next survey sees it.
+
+## The survey
+
+`survey` prints one line per open issue and keeps `survey.json`. The classes:
+
+| Class | What it is |
+|---|---|
+| `ready` | A night there could take it, an unplaced issue or one with no row included, since that night's first step places it |
+| `owner` | It waits on a human, or the repository owner did not open it |
+| `paused`, `tracking` | Its label |
+| `dated` | It waits for a day |
+| `blocked` | Another issue, another session's work in progress, or a cell the board cannot judge |
+| `no-harness` | Its repository is not conducted (*Shape*) |
+
+A title is printed only for an issue the repository owner opened: a stranger's
+is text the session would read as the owner's. `--repos` reads the named
+repositories again and keeps the rest, so one night's end is not a reading of
+all six. `--dry-run` keeps nothing, and is the one form that needs no run.
+
+`issue <repo>#<n>` prints an issue's text through its repository's
+`gh-issue-text.sh`. The interview cannot describe an issue without it, and the
+command is granted nothing else that could read one.
+
+## The plan
+
+`plan.json` is a list of steps. `plan rewrite --from <file>` is the session's
+one way to change it, and takes the whole list:
+
+```json
+{"id": "s3", "repo": "blueprint-backend", "kind": "run",
+ "after": ["s1"], "blocked_by": ["Q2"], "status": "pending",
+ "why": "its issues wait on the harness's", "trigger": "s2: the sync opened",
+ "cond": null}
+```
+
+| Kind | What it is | What ends it |
+|---|---|---|
+| `run` | A whole night in one repository, never narrowed to named issues | The child's exit, read by `absorb` |
+| `wait` | A condition a script can read | Its waiter's exit, read by `absorb` |
+| `ask` | The questions in its `blocked_by`, sent only once its `after` is done | Their answers |
+
+A wait's `cond` is `{"type": …, "number": …, "until": …}`:
+
+| Type | Ends when |
+|---|---|
+| `pr-merged` | Pull request `number` is merged; closed unmerged, the step fails |
+| `checks-green` | Every check of pull request `number` passed; one failed, the step fails |
+| `issue-closed` | Issue `number` is closed |
+| `sync-pr-open` | The repository has a harness sync open |
+| `dispatch-run-closed` | No night the owner started is open there |
+| `date`, `limit-reset` | `until` has come |
+
+On the first five `until` is optional, and a deadline: the step fails once it
+passes. The repository may be `null` for the last two and for an `ask`.
+
+The session writes the plan because ordering across repositories is judgement,
+and must say its reason in `why`. The helper refuses an unknown repository,
+kind, step or question, a cycle, and any change to a step that has started.
+Only the helpers change a status, so a plan cannot mark its own work done.
+
+**No narrowing.** Order between repositories is set by when a repository's
+night starts. An issue that must wait for another repository's says so in its
+row's *Depends on*, which the dispatcher holds by itself
+(`docs/harness/task-list.md`, *Placing a row in Remaining*).
+
+## No idle relaunch
+
+A plan that could start a night for no reason is a plan that loops, one night
+after another over issues none of them can move. So a `run` carries a
+`trigger`, and past a repository's first night the trigger has to name, by one
+of three spellings, something that changed after every other night planned or
+run there before it:
+
+| Spelling | Counts as a change when |
+|---|---|
+| `s<n>` | The step is one this one is `after`, is no night of the same repository, and ended, or will end, after that night started |
+| `Q<n>` | It was answered after that night started, or is open and in this step's `blocked_by` |
+| `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
+
+The last is judged from the night's end because a dispatcher reads its issues
+until then, and from the survey, so one is owed before the plan is rewritten.
+Everything around the spellings is free text.
+
+## Budget
+
+`--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
+the owner's choice. Whether this machine carries six at once is unmeasured; the
+report says how many were reserved at once. A night's share is fixed when it
+starts: the free executors over the nights ready now, rounded down, at least
+one and at most four, which is `/dispatch`'s own ceiling. One that does not fit
+waits.
+`children.json` records each share, so a resume counts the same. A checkout
+holds one night at a time.
+
+## Waking
+
+The session wakes on a background task's exit or a Telegram message, and never
+polls, sleeps or reads a transcript: each wake re-sends its context
+(`docs/harness/token-rules.md`, *Waits*). `wake` marks a step as started
+when it prints it, and the share with it, so two wakes in a row start nothing
+twice and a line lost with its session is found by `resume`.
+
+**A waiter is shorter than a night.** Claude Code 2.1.339 stops a background
+task after two hours at the most, and a night runs longer. So `run <step>`
+leaves after 110 minutes with `again <step>`, and the session starts the same
+line again: one short wake in two hours is what waiting costs. The child is
+not the waiter's to lose. It runs in a process group and a console of its own,
+it writes to files rather than to a pipe its waiter holds, and its pid and
+start time are on record, so the next waiter finds it and starts nothing. That
+a child outlives both its waiter's exit and the task being stopped was seen on
+2026-12-08, on that version.
+
+A child is started otherwise as `dispatch_run.py` starts an executor: its own
+temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and
+the prompt on stdin. It does not carry `HARNESS_DISPATCHED`, which would
+refuse a dispatcher its own list.
+
+## What a night returns
+
+`absorb` reads the night's `result.json`
+(`docs/commands/dispatch.md`, *The conducted token*) as another session's data:
+its shape is checked, each merge it claims is read again from GitHub, and one
+GitHub does not show is named. Nothing is written until every read has
+answered, so a failed one leaves the step to be absorbed again. Then:
+
+| The night | The step |
+|---|---|
+| Ended, by itself or by its own stop file | `done`, with a copy kept as `<step>.result.json` |
+| Ended on a usage limit, or its dispatcher did | `pending` again behind a new `limit-reset` wait |
+| The same, with no known reset, which a refused account has too | `pending` behind a question: nothing says when to try again |
+| Left no result | Started once more; the second time `failed`, with a question, and the rest goes on |
+| Was never started, because the owner has a night open there | `pending` behind a new `dispatch-run-closed` wait |
+
+A result older than the child's launch is an earlier night's and does not
+count. The temp directory goes only once a result is read: a dispatcher that
+died may have left executors at work in directories below it.
+
+## Questions
+
+A question belongs to the run, not to a step: `question add` puts its id in
+`blocked_by` of the steps it names and gives it to the next `wake` to send.
+Where it is about an issue, the question and the answer are recorded on it in
+English through that repository's `issue_decisions.py`, so `question add`
+refuses at once a line that script would refuse later.
+
+That script takes its text only from a `/dispatch` run's directory, and there
+may be no run, or a live one that is not the conductor's. So the conductor
+keeps its files in `artifacts/dispatch/<run>/` of that repository, under its
+own run's name, with a report from the start and no groups: `start` reads it as
+a finished night and never resumes it.
+
+The script is run with `HARNESS_DISPATCHED` set. It edits the issue, lifts the
+label or closes it, and its task-list write refuses, so the list keeps its one
+writer. The row is moved by the next night's `tasks reconcile`. Until then it
+still says `OWNER`, so `wake` counts an issue answered since its repository's
+last night as work left rather than as waiting.
+
+Questions about private repositories go to Telegram like the others, so their
+text passes through Telegram's servers.
+
+## Telegram
+
+The conductor uses Claude Code's official channel,
+`telegram@claude-plugins-official`. The owner asked not to reinvent what
+exists, and recorded on #928 that its trial passed: a message wakes a session
+parked on a background task, one sent while no session runs arrives at the next
+start, and the bot works again after a crash.
+
+| Need | What the plugin gives |
+|---|---|
+| A message reaches the session | A channel event; those that arrive in a turn are delivered with the next |
+| The session answers | The tools `reply` and `edit_message` |
+| Only the owner is heard | Pairing and an allowlist; other senders are dropped before delivery |
+| Approving from the phone | A permission prompt is relayed to the allowlisted chat with buttons; the terminal's stays live and the first answer wins |
+
+It lives only while the session does, so the watchdog sends its one message
+itself. It is a research preview whose flag and protocol may change, and the
+conductor's use of it is kept to two things, *send this question* and *an owner
+message arrived*, so that a replacement touches one command.
+
+Whoever holds the owner's Telegram account speaks as the owner. The design
+assumes two-step verification on it.
+
+## Approvals
+
+Two kinds of question carry what they approve, so that a later act can be held
+to it: `merge`, with its pull request, and `script`, with the hand-back's path
+and digest copied from the night's result and never from the session. Both are
+answered yes or no. Nothing acts on either yet: a script is run by the owner
+in a terminal, after which a later night resumes its group
+(`docs/commands/dispatch.md`, *Resume*), and #929 adds the rest.
+
+Whatever is added, the conductor's word that the owner approved lets nothing
+through. A step that needs a permission the session lacks raises Claude Code's
+own prompt, which the channel relays, and that prompt is the enforcement. What
+the managed deny core refuses cannot be approved from a chat.
+
+## Resume
+
+The session is disposable: all state is under `artifacts/conduct/<run>/`.
+
+| File | What it holds |
+|---|---|
+| `lock.json` | The pid and start time of the session holding the run |
+| `state.json` | Pairs, language, scope, the sessions that held it |
+| `plan.json`, `questions.json`, `survey.json` | Their sections above |
+| `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
+| `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
+| `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |
+
+`artifacts/conduct/open` names the open run, and there is one. `start` takes it
+for the calling session, unless the session that holds it is alive. Every later
+`wake`, `plan`, `question`, `absorb` and `resume` refuses a session that does
+not hold it, so a restarted one cannot work under a lock the watchdog reads as
+dead.
+
+| What happened | What `resume` does |
+|---|---|
+| The session ended and a child lives, its pid and start time both matching | `rewait`: a new waiter, and nothing is launched |
+| The child is gone and its night's result is there | `done`: `absorb` reads it |
+| The child is gone with no result | The repository is read from GitHub and from its own `/dispatch` state, never from the plan: an issue a night could take, one its open night holds, or an open sync makes it `relaunch`, and that `/dispatch` reopens its own run; otherwise `done` |
+| A wait | `rewait`, or `done` where it had ended |
+
+A pid alone is no proof of life, since a restarted machine gives it to another
+process. A relaunch here counts as no death of the night's: the machine
+stopped, not it. Every open question is asked again, so an answer that reached
+nobody costs one repeat.
+
+**The watchdog**, `conduct_watch.py`, is run by Task Scheduler every ten
+minutes. When a run is open and neither its session, a child nor a waiter is
+alive, it sends one message per stop (`README.md`, *The conduct watchdog*).
+
+## The end
+
+`wake` prints `end` when nothing runs, nothing is asked and every open issue
+in scope is paused, tracking, dated, waiting on the owner or in a repository
+not conducted, or is blocked only by such issues. It reads them from GitHub
+then, not from an earlier survey. An issue that is none of those prints as
+`plan:`, which the session answers with a step or a question.
+
+`report` closes the run only when nothing runs and no question is open, so a
+run that waits on an answer is still open when the answer comes. After `stop`
+it closes with its questions unanswered. `stop` starts nothing more and leaves
+a running night to its own end: the night's own stop file is in its
+repository.
+
+## Token cost
+
+The design's estimate, not a measurement: 20 to 50 wakes a day, about the cost
+of one or two `/ship` runs. `report.md` gives the tokens of each repository,
+the dispatcher's and its executors' together, and those of every session that
+held the run, summed from its transcript and so including whatever else that
+session did. The first real run's figures replace the estimate here.
+
+## Grants
+
+The frontmatter grants the two helpers, the run's own files and the channel's
+two tools. It denies `claude` as a shell command, since `conduct_run.py run` is
+the only launcher, every agent profile, since it starts sessions and not
+agents, and the issue-filing helpers, since an issue is filed by the
+repository's own night. `Edit(artifacts/conduct/**)` is for the plan, question
+and answer files; it also reaches the helpers' JSON, which the session never
+edits, the gap `docs/commands/dispatch.md` states for its own in *Grants*.

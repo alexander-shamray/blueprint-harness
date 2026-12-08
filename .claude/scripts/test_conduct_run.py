@@ -1,0 +1,434 @@
+"""`conduct_run.py`: a step's night or wait, what it left, and what a restart does with it.
+
+No case starts a session, sleeps or reads GitHub: the spawn, the sleep, the process table and the reads are stand-ins.
+The run's files and the repositories' own /dispatch state are real.
+"""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+import conduct_board as cb
+import conduct_run as cr
+import conduct_watch
+import dispatch_run as dr
+from test_conduct_board import ADMIN, BACKEND, FRONTEND, NIGHT, Workspace, step, task_row, wait
+
+CHILD = 70
+# The process table itself, which the cases below put a stand-in over.
+CREATED = conduct_watch.created
+RESET = "2099-01-01T05:00:00+00:00"
+
+
+class Runs(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.table[os.getpid()] = 500.0
+        self.spawned, self.slept, self.pulls, self.syncs = [], [], {}, set()
+        # What the child does while its waiter sleeps: by default it ends.
+        self.meanwhile = lambda: self.table.pop(CHILD, None)
+        for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
+                            ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
+                            ("_sync_open", lambda repo: repo.name in self.syncs),
+                            ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))):
+            patch = mock.patch.object(cr, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        temp = mock.patch.object(dr, "TEMP_ROOT", str(self.parent))
+        temp.start()
+        self.addCleanup(temp.stop)
+
+    def spawn(self, argv, stdin, stdout, stderr, **options):
+        record = {"argv": argv, **options, "streams": (stdin, Path(stdout.name).name)}
+        child = mock.MagicMock(pid=CHILD)
+        child.stdin.__enter__.return_value.write = lambda text: record.update(prompt=text.decode())
+        self.table[CHILD] = 7000.0
+        self.spawned.append(record)
+        return child
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.assertLess(len(self.slept), 1000, "the waiter never left")
+        self.meanwhile()
+
+    def helper(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cr.main([*argv, "--run", self.run_name])
+        if code == 2:
+            self.assertEqual(1, err.getvalue().count("\n"), err.getvalue())
+        return code, (err if code == 2 else out).getvalue().strip()
+
+    def run_step(self, sid="s1", said="ended"):
+        self.assertEqual((0, f"{said} {sid}"), self.helper("run", sid))
+
+    def absorb(self, sid="s1"):
+        code, said = self.helper("absorb", sid)
+        self.assertEqual(0, code, said)
+        self.assertLessEqual(said.count("\n"), 5)
+        return said.splitlines()
+
+    def launched(self, *steps, pairs=6):
+        self.start(pairs)
+        self.planned(*(steps or [step("s1")]))
+        return self.wake()
+
+    def entry(self, sid="s1"):
+        return cb.load(self.run_dir, "children.json")[sid]
+
+    def night(self, repo=BACKEND, name=None, conducted=True, report=True, **result):
+        """The /dispatch run a child leaves in its repository; `result` fields go over a whole night's."""
+        name = name or dr.now().strftime("%Y%m%d-%H%M%S")
+        directory = self.parent / repo / "artifacts" / "dispatch" / name
+        self.put(directory / "state.json", json.dumps({"run": name, "conducted": conducted, "groups": {},
+                                                       "started": dr.now().isoformat()}))
+        if report:
+            self.put(directory / "report.md", "x\n")
+        if result:
+            self.put(directory / "result.json", json.dumps({**NIGHT, "run": name, **result}))
+        return name
+
+    def ends_with(self, **result):
+        def meanwhile():
+            self.night(**result)
+            self.table.pop(CHILD, None)
+        self.meanwhile = meanwhile
+
+    def envelope(self, sid="s1", **fields):
+        self.put(self.run_dir / f"{sid}.out", json.dumps({"type": "result", "is_error": False, "result": "done",
+                                                          **fields}))
+
+
+class ANight(Runs):
+    def test_run_drops_api_key_and_sets_cwd(self):
+        self.launched()
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k", "HARNESS_DISPATCHED": "1"}):
+            self.run_step()
+        child = self.spawned[0]
+        self.assertEqual(self.parent / BACKEND, child["cwd"])
+        self.assertEqual(["/bin/claude", "-p", "--output-format", "json"], child["argv"])
+        self.assertEqual("/dispatch --pairs 4 --lang en --conducted", child["prompt"])
+        self.assertEqual(set(), {"ANTHROPIC_API_KEY", "HARNESS_DISPATCHED"} & set(child["env"]))
+        self.assertEqual({child["env"]["TEMP"]}, {child["env"][name] for name in ("TMP", "TEMP", "TMPDIR")})
+        self.assertTrue(Path(child["env"]["TEMP"]).is_dir())
+        # A file, since the child goes on after its waiter and a pipe would not.
+        self.assertEqual((subprocess.PIPE, "s1.out"), child["streams"])
+        self.assertEqual({"pid": CHILD, "started": 7000.0, "repo": BACKEND, "pairs": 4},
+                         {key: self.entry()[key] for key in ("pid", "started", "repo", "pairs")})
+
+    def test_a_waiter_leaves_before_its_task_is_stopped_and_the_next_goes_on_watching(self):
+        self.launched()
+        self.meanwhile = lambda: None
+        clock = iter(dr.now() + timedelta(minutes=20 * i) for i in range(1000))
+        with mock.patch.object(cr, "now", lambda: next(clock)):
+            self.run_step(said="again")
+        self.assertIn("still running", self.helper("absorb", "s1")[1])
+        self.meanwhile = lambda: self.table.pop(CHILD, None)
+        self.run_step()
+        self.assertEqual(1, len(self.spawned))
+        self.assertIn("has ended; absorb it", self.helper("run", "s1")[1])
+
+    def test_a_step_wake_did_not_start_is_refused(self):
+        self.start()
+        self.planned(step("s1"))
+        self.assertIn("s1 is pending", self.helper("run", "s1")[1])
+        self.assertIn("no step", self.helper("absorb", "s9")[1])
+        self.assertEqual([], self.spawned)
+
+    def test_open_dispatch_run_in_target_becomes_wait(self):
+        self.launched()
+        theirs = self.night(conducted=False, report=False, name="20261201-100000")
+        self.run_step()
+        self.assertEqual([], self.spawned)
+        self.assertEqual([f"s1 pending: {BACKEND} has night {theirs} open, which no conductor started; s2 waits on it"],
+                         self.absorb())
+        steps = self.steps()
+        self.assertEqual(("pending", ["s2"]), (steps["s1"]["status"], steps["s1"]["after"]))
+        self.assertEqual("dispatch-run-closed", steps["s2"]["cond"]["type"])
+        self.assertEqual(["wait s2 dispatch-run-closed"], self.wake())
+        self.meanwhile = lambda: self.put(self.parent / BACKEND / "artifacts" / "dispatch" / theirs / "report.md", "x\n")
+        self.run_step("s2")
+        self.assertEqual(["s2 done: dispatch-run-closed"], self.absorb("s2"))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        # The plan a helper changed is one the session can still rewrite.
+        self.planned(*self.steps().values())
+
+    def test_a_conducted_night_left_open_is_gone_on_with(self):
+        self.launched()
+        left = self.night(report=False, name="20261201-100000")
+        self.ends_with(name=left, ended="night-end")
+        self.run_step()
+        self.assertEqual(1, len(self.spawned))
+        self.assertIn(f"night {left} ended night-end", self.absorb()[0])
+
+
+class WhatANightLeft(Runs):
+    def test_absorb_reads_result_json_and_marks_done(self):
+        self.launched()
+        self.pulls[(BACKEND, 50)] = "MERGED"
+        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": "/w/x.py", "sha256": "ab", "why": "denied"}],
+                       questions=[{"issue": 9, "text": "x"}])
+        self.run_step()
+        self.envelope(usage={"input_tokens": 5, "output_tokens": 2}, total_cost_usd=0.5)
+        scratch = Path(self.entry()["scratch"])
+        lines = self.absorb()
+        self.assertRegex(lines[0], rf"^s1 done: {BACKEND}, night \S+ ended night-end, merged PR #50, 1 handed back, 1 filed$")
+        self.assertEqual(["handed back: #8 with a script denied", "filed: #60", "waits on a human: #9"], lines[1:])
+        self.assertEqual("done", self.steps()["s1"]["status"])
+        self.assertEqual([5, 2, 0.5], self.entry()["tokens"])
+        self.assertFalse(scratch.exists())
+        self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
+
+    def test_a_merge_github_does_not_show_is_named(self):
+        self.launched()
+        self.ends_with(ended="night-end")
+        self.run_step()
+        self.assertEqual("not merged on GitHub: PR #50", self.absorb()[-1])
+
+    def test_a_refused_read_leaves_the_step_to_be_absorbed_again(self):
+        self.launched()
+        self.ends_with(ended="night-end")
+        self.run_step()
+        self.envelope(usage={"input_tokens": 5, "output_tokens": 2})
+        with mock.patch.object(cr, "_pull", side_effect=cr.Refusal("no network")):
+            self.assertEqual(2, self.helper("absorb", "s1")[0])
+        self.assertEqual("running", self.steps()["s1"]["status"])
+        self.absorb()
+        self.assertEqual([5, 2, 0.0], self.entry()["tokens"])
+
+    def test_a_result_out_of_shape_is_refused_rather_than_read(self):
+        self.launched()
+        for bad in ({"merged": [{"pr": "50"}]}, {"ended": "well"}, {"tokens": {}}, {"filed": None},
+                    {"handbacks": [{"issues": [1]}]}, {"limit_reset": "soon"}):
+            with self.subTest(bad=bad):
+                cb.save(self.run_dir, "children.json", {"s1": {"repo": BACKEND, "launched": "2020-01-01T00:00:00+00:00",
+                                                               "run": self.night(**bad)}})
+                self.assertIn("not a night's result", self.helper("absorb", "s1")[1])
+
+    def test_absorb_limit_plans_limit_reset_wait(self):
+        self.launched()
+        self.ends_with(ended="limit", limit_reset=RESET, merged=[])
+        self.run_step()
+        self.assertIn(f"s1 pending: a limit, s2 waits until {RESET}", self.absorb()[0])
+        steps = self.steps()
+        self.assertEqual(("pending", ["s2"]), (steps["s1"]["status"], steps["s1"]["after"]))
+        self.assertEqual({"type": "limit-reset", "number": None, "until": RESET}, steps["s2"]["cond"])
+        self.assertEqual(["wait s2 limit-reset"], self.wake())
+
+    def test_a_dispatcher_the_limit_ended_waits_too(self):
+        self.launched()
+        self.run_step()
+        self.envelope(is_error=True, api_error_status=429, resetsAt=4070926800)
+        self.assertIn("s1 pending: a limit, s2 waits until 2099-01-01", self.absorb()[0])
+        self.assertNotIn("deaths", self.entry())
+
+    def test_a_limit_with_no_known_reset_is_the_owners(self):
+        self.launched()
+        self.ends_with(ended="limit", merged=[])
+        self.run_step()
+        self.assertIn("a limit with no known reset, Q1", self.absorb()[0])
+        self.assertEqual(["Q1"], self.steps()["s1"]["blocked_by"])
+        self.assertEqual(["ask Q1"], self.wake())
+
+    def test_absorb_second_death_marks_failed_and_adds_question(self):
+        self.launched(step("s1"), step("s2", ADMIN))
+        self.run_step()
+        self.envelope(result="main is not clean. A: stop")
+        self.assertEqual(["s1 relaunch: no result, main is not clean. A: stop"], self.absorb())
+        self.assertEqual("running", self.steps()["s1"]["status"])
+        self.run_step()
+        self.assertEqual(2, len(self.spawned))
+        self.envelope(result="main is not clean. A: stop")
+        self.assertEqual("s1 failed: no result twice, Q1", self.absorb()[0])
+        self.assertEqual(("failed", "running"), tuple(self.steps()[sid]["status"] for sid in ("s1", "s2")))
+        question = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertIn(f"{BACKEND}'s night ended twice with no result", question["text"])
+        self.assertEqual(["ask Q1"], self.wake())
+
+    def test_an_earlier_nights_result_is_not_this_ones(self):
+        self.launched()
+        left = self.night(report=False, name="20261201-100000", ended="limit", limit_reset=RESET)
+        os.utime(self.parent / BACKEND / "artifacts" / "dispatch" / left / "result.json", (1000, 1000))
+        self.run_step()
+        self.assertIn("s1 relaunch: no result", self.absorb()[0])
+
+    def test_a_night_that_could_not_start_is_a_death_and_after_a_stop_is_not(self):
+        self.launched(step("s1"), step("s2", ADMIN))
+        with mock.patch.object(cr, "path_which", lambda _name: None):
+            self.run_step()
+        self.assertEqual(["s1 relaunch: no result, it did not start: no claude on PATH"], self.absorb())
+        self.main("stop", "--run", self.run_name)
+        self.run_step("s2")
+        self.assertEqual(["s2 pending: the run is stopped"], self.absorb("s2"))
+        self.assertEqual([], self.spawned)
+
+
+class AWait(Runs):
+    def test_wait_types_end_on_their_condition(self):
+        codes = iter((8, 0))
+        theirs = self.parent / BACKEND / "artifacts" / "dispatch" / "20261201-100000"
+
+        def closed():
+            self.issue(BACKEND, 5, is_open=False)
+        cases = {
+            "pr-merged": ({"number": 5}, lambda: self.pulls.update({(BACKEND, 5): "MERGED"})),
+            "sync-pr-open": ({}, lambda: self.syncs.add(BACKEND)),
+            "issue-closed": ({"number": 5}, closed),
+            "checks-green": ({"number": 5}, lambda: None),
+            "dispatch-run-closed": ({}, lambda: self.put(theirs / "report.md", "x\n")),
+            "date": ({"until": "2099-01-02"}, None),
+            "limit-reset": ({"until": RESET}, None)}
+        self.assertEqual(set(cb.CONDITIONS), set(cases))
+        self.start()
+        self.issue(BACKEND, 5)
+        self.night(conducted=False, report=False, name=theirs.name)
+        self.planned(*(wait(f"s{i}", cond=kind, **fields) for i, (kind, (fields, _)) in enumerate(cases.items(), 1)))
+        self.assertEqual([f"wait s{i} {kind}" for i, kind in enumerate(cases, 1)], self.wake())
+        for i, (kind, (_, change)) in enumerate(cases.items(), 1):
+            with self.subTest(kind=kind):
+                self.slept.clear()
+                clock = [dr.now()]
+                self.meanwhile = change or (lambda: clock.append(cb.moment("2099-01-03")))
+                with mock.patch.object(cr, "_child", lambda argv, cwd: (next(codes), "", "")), \
+                        mock.patch.object(cr, "now", lambda: clock[-1]), \
+                        mock.patch.object(cr, "WAITER", timedelta(days=99999)), \
+                        mock.patch.object(cr, "git_bash", lambda: "/bin/bash"):
+                    self.run_step(f"s{i}")
+                self.assertEqual(1, len(self.slept), "it ended before its condition came")
+                self.assertEqual([f"s{i} done: {kind}"], self.absorb(f"s{i}"))
+
+    def test_a_condition_that_can_no_longer_come_fails_the_step(self):
+        self.launched(wait("s1", cond="pr-merged", number=5), wait("s2", cond="sync-pr-open", until="2020-01-01"))
+        self.pulls[(BACKEND, 5)] = "CLOSED"
+        self.run_step()
+        self.assertEqual(["s1 failed: pr-merged PR #5 was closed unmerged"], self.absorb())
+        self.run_step("s2")
+        self.assertEqual(["s2 failed: sync-pr-open had not come by 2020-01-01"], self.absorb("s2"))
+
+    def test_a_read_that_fails_is_tried_again_and_an_hour_of_them_ends_the_wait(self):
+        self.launched(wait("s1", cond="pr-merged", number=5), wait("s2", cond="pr-merged", number=6))
+        reads = mock.Mock(side_effect=[cr.Refusal("no network"), "MERGED"])
+        with mock.patch.object(cr, "_pull", reads):
+            self.run_step()
+        self.assertEqual(["s1 done: pr-merged"], self.absorb())
+        with mock.patch.object(cr, "_pull", side_effect=cr.Refusal("no network")):
+            self.run_step("s2")
+        self.assertEqual(["s2 failed: pr-merged could not be read: no network"], self.absorb("s2"))
+
+    def test_the_watchdog_sees_a_waiter_and_a_stop_ends_it(self):
+        self.launched(wait("s1"))
+        self.meanwhile = lambda: (self.assertEqual(os.getpid(), self.entry()["pid"]),
+                                  self.main("stop", "--run", self.run_name))
+        self.run_step()
+        self.assertEqual(["s1 pending: the run is stopped"], self.absorb())
+
+
+# A session that takes the prompt, opens a night in the directory it was started in and leaves its result there.
+SESSION = """import datetime, json, os, pathlib, sys
+prompt = sys.stdin.read()
+now = datetime.datetime.now().astimezone()
+night = pathlib.Path("artifacts/dispatch") / now.strftime("%Y%m%d-%H%M%S")
+night.mkdir(parents=True)
+(night / "state.json").write_text(json.dumps({"conducted": "--conducted" in prompt, "started": now.isoformat()}))
+(night / "result.json").write_text(json.dumps({**json.loads(os.environ["NIGHT"]), "run": night.name}))
+print(json.dumps({"is_error": False, "result": prompt}))
+"""
+
+
+@unittest.skipUnless(os.name == "nt", "the conductor's processes are Windows'")
+class ARealChild(Runs):
+    def test_a_started_session_is_watched_to_its_end_and_its_night_read(self):
+        session = self.put(self.parent / "session.py", SESSION)
+        claude = self.put(self.parent / "claude.cmd", f'@"{sys.executable}" "{session}"\n')
+        self.launched()
+        with mock.patch.object(cr, "SPAWN", subprocess.Popen), mock.patch.object(cr, "SLEEP", time.sleep), \
+                mock.patch.object(cr, "LOOK", 0.1), mock.patch.object(cr, "path_which", lambda _name: str(claude)), \
+                mock.patch.object(conduct_watch, "created", CREATED), \
+                mock.patch.dict(os.environ, {"NIGHT": json.dumps({**NIGHT, "merged": []})}):
+            self.run_step()
+            self.assertIsInstance(self.entry()["started"], float)
+        self.assertIn(f"s1 done: {BACKEND}, night", self.absorb()[0])
+
+
+class AfterAStop(Runs):
+    def resume(self):
+        code, said = self.helper("resume")
+        self.assertEqual(0, code, said)
+        return said.splitlines()
+
+    def left(self, sid, repo, pid, started=7000.0, **fields):
+        """A step whose waiter is gone, with its child's pid on record."""
+        entries = cb.load(self.run_dir, "children.json")
+        entries[sid].update(repo=repo, pid=pid, started=started, launched="2026-12-01T00:00:00+00:00", **fields)
+        cb.save(self.run_dir, "children.json", entries)
+
+    def test_resume_rewaits_live_child(self):
+        self.launched()
+        self.left("s1", BACKEND, 71)
+        self.table[71] = 7000.0
+        self.assertEqual(["rewait s1"], self.resume())
+        self.meanwhile = lambda: self.table.pop(71)
+        self.run_step()
+        self.assertEqual([], self.spawned)
+
+    def test_alive_needs_pid_and_start_time(self):
+        self.launched()
+        self.left("s1", BACKEND, 71)
+        # The machine restarted and gave the child's pid to something else.
+        self.table[71] = 9000.0
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, task_row(1))
+        self.assertEqual(["relaunch s1"], self.resume())
+
+    def test_resume_relaunches_only_what_github_says_is_unfinished(self):
+        self.launched(step("s1"), step("s2", ADMIN), step("s3", FRONTEND), pairs=12)
+        for sid, repo in (("s1", BACKEND), ("s2", ADMIN), ("s3", FRONTEND)):
+            self.left(sid, repo, 70 + int(sid[1]))
+            self.issue(repo, 1, is_open=repo != ADMIN)
+            self.tasks(repo, task_row(1))
+        self.night(FRONTEND, ended="night-end", merged=[])
+        self.assertEqual(["relaunch s1", "done s2", "done s3"], self.resume())
+        self.assertEqual([f"s2 done: no result, and GitHub shows nothing left for a night in {ADMIN}"], self.absorb("s2"))
+        self.assertIn("s3 done", self.absorb("s3")[0])
+        self.run_step("s1")
+        self.assertEqual([self.parent / BACKEND], [child["cwd"] for child in self.spawned])
+        self.assertNotIn("deaths", self.entry("s1"))
+
+    def test_a_night_cut_short_at_its_last_issue_or_its_sync_is_unfinished(self):
+        self.launched(step("s1"), step("s2", ADMIN))
+        self.left("s1", BACKEND, 71)
+        self.left("s2", ADMIN, 72)
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, in_progress=["| A1 | 1 | Fix it | `fix/it` | started |"])
+        self.night(report=False)
+        self.syncs.add(ADMIN)
+        self.assertEqual(["relaunch s1", "relaunch s2"], self.resume())
+
+    def test_a_step_wake_started_and_no_waiter_ran_is_launched(self):
+        self.launched(step("s1"), wait("s2", cond="date", until="2020-01-01"))
+        self.issue(BACKEND, 1)
+        self.assertEqual(["relaunch s1", "rewait s2"], self.resume())
+        self.run_step()
+        self.assertEqual(1, len(self.spawned))
+
+    def test_every_open_question_is_asked_again(self):
+        self.start()
+        self.ask("One?")
+        self.ask("Two?")
+        self.assertEqual(["ask Q1", "ask Q2"], self.wake())
+        self.answer("Q1")
+        self.assertEqual(["none: waits on the owner for Q2"], self.wake())
+        self.assertEqual(["nothing was running"], self.resume())
+        self.assertEqual(["ask Q2"], self.wake())
+
+
+if __name__ == "__main__":
+    unittest.main()
