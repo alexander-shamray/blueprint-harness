@@ -226,23 +226,20 @@ class Runs:
             return False
 
     def transcript(self, path, directory, gid, entry):
-        """The session file of a group: the one its record names, or the first its worktree got since the executor
-        started where the record does not name that executor's session yet, or never will; a later one there is
-        another session's."""
+        """The session file of a group's last executor: the one its record names once `result` has read how that
+        session ended, and until then the first its worktree got since it started; a later one is another's."""
         if not isinstance(entry.get("worktree"), str):
             return None
         folder = self.projects / project_slug(str(path / entry["worktree"]))
+        names = (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem)
+        recorded = next((folder / f"{name}.jsonl" for name in names
+                         if SESSION.fullmatch(name) and (folder / f"{name}.jsonl").is_file()), None)
         pid = modified(directory / f"{gid}.pid")
         ended = read_json(directory / f"{gid}.session.json").get("started")
-        # `result` takes a session into the record by its start, and until then the record names the one before it.
-        if pid is None or entry.get("status") not in ACTIVE or ended and ended == entry.get("absorbed"):
-            for named in (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem):
-                if SESSION.fullmatch(named) and (folder / f"{named}.jsonl").is_file():
-                    return folder / f"{named}.jsonl"
-        if pid is None:
-            return None
+        if pid is None or recorded and ended and ended == entry.get("absorbed"):
+            return recorded
         files = [(_created(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
-        return min((pair for pair in files if pair[0] >= pid - START_SLACK), default=(0, None))[1]
+        return min((pair for pair in files if pair[0] >= pid - START_SLACK), default=(0, recorded))[1]
 
     def _group(self, path, directory, gid, entry):
         result = read_json(directory / f"{gid}.json")
