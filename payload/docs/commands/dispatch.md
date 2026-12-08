@@ -347,8 +347,8 @@ the closing message to the owner included, and nothing else. It is not
 taken, and a hand-back is returned as on any night.
 
 `start` stores it in `state.json` and a resume reads it from there, as it does
-`--berserk`. So a conducted call can meet an open run that started without it
-and whose interview never ended. That run still owes its questions, and a
+`--berserk`. So a conducted call can meet an open run that started with neither
+flag and whose interview never ended. That run still owes its questions, and a
 headless session that asked one would wait on nobody, so the call reports it
 and ends; the owner finishes that run in a session of their own. The skipped
 step still writes `night started`, the line a resume reads.
