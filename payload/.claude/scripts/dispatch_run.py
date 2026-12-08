@@ -1061,8 +1061,6 @@ class Approved:
     worktree: str
     branch: str
     pr: int
-    # The group's issues that carry the label, which the launch takes off.
-    labelled: tuple
     # Each row's key, with *Depends on* as the approval leaves it.
     cells: dict
 
@@ -1111,8 +1109,7 @@ def read_approval(root, group, open_issues):
 
     The label names no pull request, so the run that sent the group back says which one it is. The tree must be that
     pull request's head and nothing more: the owner approved what GitHub shows, never work left unpushed."""
-    labelled = _labelled(_own_issues(group), open_issues)
-    if not labelled:
+    if not _labelled(_own_issues(group), open_issues):
         raise Refusal(f"no issue of {group.id} carries {MERGE_OK}")
     named = ", ".join(sorted(row.key for row in group.rows))
     places = _sent_from_places(root, _own_issues(group))
@@ -1130,7 +1127,7 @@ def read_approval(root, group, open_issues):
     code, _, _ = _child([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root)
     if code:
         raise Refusal(f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
-    return Approved(worktree, branch, pr, labelled,
+    return Approved(worktree, branch, pr,
                     {row.key: _without_sent_back(_without_owner(row.cells[DEPENDS])) for row in group.rows})
 
 
@@ -1159,8 +1156,8 @@ def approvals(root, run, candidates, open_issues, resumed):
 
 def _spend_approval(root, numbers):
     """Take the label off, so one yes is one launch: a group handed back again waits on the owner as any other does."""
-    gh = path_which("gh")
-    if gh is None:
+    gh = path_which("gh") if numbers else None
+    if numbers and gh is None:
         raise Refusal("no gh on PATH")
     for number in numbers:
         code, out, err = _child([gh, "issue", "edit", str(number), "--remove-label", MERGE_OK], root)
@@ -1221,9 +1218,9 @@ def answers_red(group, red):
 
 @_holding_state
 def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False,
-           approved_source=None):
-    """Record a moved group as running. `resumed` launches it on the owner's applied script; `approved_source`, the
-    open issues with their labels, on the owner's approval of its open pull request, which the launch spends."""
+           approved=False, open_source=None):
+    """Record a moved group as running. `resumed` launches it on the owner's applied script, `approved` on the owner's
+    approval of its open pull request; either spends the label, which it reads from `open_source`."""
     directory = run_dir(root, run)
     state = load_state(directory)
     entry = _entry(state, gid)
@@ -1255,19 +1252,20 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
     if red and not answers_red(group, red):
         raise Refusal(f"{gid} is not launched: {'; '.join(red)}")
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
-    approved = None
-    if approved_source:
-        # Read again in code, whatever `wake` printed, as the resume is.
-        approved = read_approval(root, group, OpenIssues.of(approved_source()))
-        if (approved.worktree, approved.branch) != (_slash(worktree), branch):
-            raise Refusal(f"PR #{approved.pr} is open from {approved.branch} in {approved.worktree}, not {branch} in "
-                          f"{worktree}")
+    listed = OpenIssues.of(open_source()) if resumed or approved else OpenIssues()
+    # Read again in code, whatever `wake` printed, as the resume is.
+    pull = read_approval(root, group, listed) if approved else None
+    if pull and (pull.worktree, pull.branch) != (_slash(worktree), branch):
+        raise Refusal(f"PR #{pull.pr} is open from {pull.branch} in {pull.worktree}, not {branch} in {worktree}")
     # A group sent back and launched again starts afresh, as its move did: its state no longer names the earlier
     # launch's session as read, so that launch's marker, result copy, record and pid go now, or this launch is
     # refused, rather than a later run meeting them beside its own and _refused holding the slot all night.
     _remove_stale(*(directory / f"{gid}{suffix}" for suffix in (".refused.json", ".json", ".session.json", ".pid")))
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
                  worktree=worktree, launched=now().isoformat(), crashes=0)
+    # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
+    # launch spends it too: left on, it would approve what this executor pushes next, which the owner has not seen.
+    _spend_approval(root, _labelled(_own_issues(group), listed))
     # Spent last but for the state, so a launch refused before here leaves the owner's answer unspent; spent by any
     # launch of the worktree, so an executor that ends again with the tree as the script left it is not resumed on
     # every wake. A plain launch meets an unreadable store as one that records nothing, which resumes nothing either.
@@ -1284,10 +1282,8 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
                      restored={r.key: _lifted(found.rows.get(r.key, {}), r.cells[DEPENDS]) for r in group.rows})
         if found.outside:
             entry.update(resumed_outside=True)
-    if approved:
-        entry.update(approved=approved.pr, restored=approved.cells)
-        # Last but for the state, as the hand-back's record is, so a refused launch leaves the owner's yes standing.
-        _spend_approval(root, approved.labelled)
+    if pull:
+        entry.update(approved=pull.pr, restored=pull.cells)
     save_state(directory, state)
 
 
@@ -2986,7 +2982,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
         print(new_run(root, args.pairs, args.lang, now(), args.berserk, conducted=args.conducted))
     elif args.command == "launch":
         launch(root, args.run, args.group, args.tasks, args.branch, args.worktree, owned_from, red_from,
-               args.resumed, open_from if args.approved else None)
+               args.resumed, args.approved, open_from)
     elif args.command == "sync-launch":
         sync_launch(root, args.run, args.pr, args.branch, args.worktree, args.oid, red_from)
     elif args.command == "sync-ready":
