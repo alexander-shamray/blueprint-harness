@@ -713,8 +713,8 @@ class TheApprovals(Workspace):
         self.handed_back()
         seen = []
 
-        def run(_argv, cwd, _timeout, env):
-            seen.append((Path(cwd), "ANTHROPIC_API_KEY" in env))
+        def run(_argv, cwd, _timeout):
+            seen.append((Path(cwd), "ANTHROPIC_API_KEY" in os.environ))
             return 0, b"", b""
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), mock.patch.object(cb, "run_bounded", run):
             self.refuses_to_apply("left no receipt")
