@@ -344,7 +344,7 @@ process.stdout.write(JSON.stringify(given.map(e => {
 LIST_DRIVER = r"""
 fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
-  count: $("pastcount").textContent, hidden: $("archive").hidden, net: $("net").textContent })));
+  count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
 """
 WIDTH_DRIVER = r"""
 const seen = [style["--side"] ?? null], note = () => seen.push([style["--side"] ?? null, kept.side ?? null]);
@@ -412,11 +412,13 @@ class LayoutTests(ScriptCase):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})
         self.assertEqual(("Открытых запусков нет.", False), (shown["open"], shown["hidden"]))
 
-    def test_an_empty_archive_is_not_shown(self):
-        self.assertTrue(self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})["hidden"])
+    def test_an_empty_archive_is_shown(self):
+        # It holds the only way to ask for older runs, and open ones can fill the first answer.
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})
+        self.assertEqual(("0", False), (shown["count"], shown["hidden"]))
 
     def test_the_archive_is_closed_until_it_is_opened(self):
-        self.assertIn('<details id="archive" hidden>', (rv.HERE / "page.html").read_text(encoding="utf-8"))
+        self.assertIn('<details id="archive">', (rv.HERE / "page.html").read_text(encoding="utf-8"))
 
     def test_the_width_of_the_list_is_set_by_hand_and_kept(self):
         first, idle, dragged, far, key, reset = self.drive(WIDTH_DRIVER, {"side": "400"})
