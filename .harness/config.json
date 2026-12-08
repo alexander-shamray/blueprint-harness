@@ -10,7 +10,10 @@
   "local": [
     "payload/**",
     "harness_sync/**",
-    "measure/**"
+    "measure/**",
+    ".claude/scripts/conduct-watch-install.ps1",
+    ".claude/scripts/conduct_watch.py",
+    ".claude/scripts/test_conduct_watch.py"
   ],
   "exclude": [
     ".github/output-gate/**"
