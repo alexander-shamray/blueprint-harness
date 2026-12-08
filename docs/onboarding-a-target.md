@@ -4,11 +4,9 @@ How a repository becomes a sync target, in the order the steps must take,
 and what a private one changes. `README.md`, *The sync workflow*, owns what a
 sync does once a repository is one; `docs/harness-boundaries.md`, *Managed
 files*, owns what is managed afterwards. This file owns only the order, and
-who takes each step. Written for #892, on 2026-12-07, by reading the code:
-`darkstore-backend` and `darkstore-frontend` are the first repositories
-onboarded by it and the first private targets, and until both have taken
-every step *What a private target changes* is read from the code and not
-measured.
+who takes each step. Written for #892 by reading the code, and corrected by
+its first run: `darkstore-backend` and `darkstore-frontend`, the first private
+targets, took its steps on 2026-12-07 and 2026-12-08.
 
 ## The order
 
@@ -25,21 +23,39 @@ one set of repositories, which the test names.
 | # | Step | Where | Who |
 |---|---|---|---|
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
-| 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names | the token's settings | the owner |
+| 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
 | 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, and a copy of the target's config as `targets/<name>.config.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
-| 7 | Add the CI job that runs the harness suite, and write the *Ship checks* list of required checks | the target | a session there |
+| 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |
 | 8 | Open a second pull request widening the `checks` to the target's whole list, and apply it as in step 5 | here, then an admin token | a session here, then the owner |
 
+- **Step 2 can miss silently.** A widened token is not always the one the
+  secret holds, and nothing reads a secret back: the first run's `sync` legs
+  failed on `Not Found` at the target's checkout until the secret was
+  replaced. So the owner runs `gh api repos/<owner>/<name>` with the token's
+  value in `GH_TOKEN` and stores that same value again.
+- **The `gh` login is a token too.** Where it is fine-grained, `/ship` in the
+  target reaches nothing until the repository is among its own.
 - **Step 3 lands before any ruleset exists**, so it may be the repository's
   first commits. From step 5 on, `main` takes pull requests only.
 - **Step 5 comes before step 4's pull request can merge.** `rulesets.yml`
   judges a pull request by whether the branch's data is live, so the
   `rulesets` check is red until the ruleset the branch describes is applied.
-  `ruleset-apply` reads the ruleset whole, which needs admin, so it is the
-  owner's.
+  `ruleset-apply` writes the ruleset, which needs Administration read-write
+  on the target, so it is the owner's. A login without it gets a 403. The
+  session then writes the body this prints to a file, and the owner imports
+  that as a new ruleset in the target's settings on GitHub:
+
+  ```bash
+  py -3.12 -c "import json, sys; from harness_sync.ruleset import *; print(json.dumps(desired(load(DATA_PATH), sys.argv[1])))" <owner>/<name>
+  ```
+
+  At step 8 the ruleset exists, and an import would add a second `main`,
+  which `ruleset-apply` refuses: the owner adds the checks to the one there,
+  each with GitHub Actions as its source. Either way `ruleset-check
+  --effective <repo>` from the branch says whether it matches.
 - **`harness-drift` alone, at first.** The floor refuses a ruleset that
   names no check, and a ruleset naming a check no run reports leaves every
   pull request waiting. `harness-drift` is the one the first sync pull
@@ -63,7 +79,8 @@ one set of repositories, which the test names.
   `.claude/scripts/harness-legs.py` and
   `.claude/scripts/shard-harness-suite.py`, which the first sync delivers.
 - **Step 8 comes last** because a required check must be one the target's
-  CI already reports.
+  CI already reports. It takes the list from the target's *Ship checks*, and
+  no gate compares the two.
 - **The copy under `targets/` is what the suites read.**
   `test_ruleset.py` requires `harness-drift` of every repository with a
   config there, and `test_target_configs.py` holds every config there to
@@ -84,6 +101,12 @@ All of it is the target's own: no sync writes or deletes any of these.
   inside a managed directory, and `exclude` a managed path it does not take,
   as this repository and `blueprint-frontend` exclude
   `.github/output-gate/**`, a .NET gate.
+- **`.harness/sweep-rows.tsv`**, the rows the two sweeps cut the checkout
+  into. `sweep-slices.sh` exits 3 without it, so neither sweep starts and
+  `test_sweep_slices.py` fails in step 7's job. It holds a row for each tree
+  the target has, those the first sync brings included (`.claude/`,
+  `.github/`, `.harness/` and `docs/`), one for the files at the root, and
+  the `-` line after every directory's row.
 - **`.gitignore`** carrying `.claude/worktrees/`, which
   `git-worktree-fork.sh` requires, and `artifacts/`, where a review round's
   inputs and a hand-back script are written.
@@ -94,12 +117,28 @@ All of it is the target's own: no sync writes or deletes any of these.
   *Ship checks* cannot yet name the required checks; it names them in the
   pull request that adds the job.
 
-The CI job of step 7 is the target's own too. `blueprint-frontend`'s
-`harness` job in its `ci.yml` is the shape to copy: one leg per host, each
-running `shard-harness-suite.py`, the Linux one on every pull request and
-the Windows and macOS ones where `harness-legs.py` says the pull request
-reaches them (`docs/harness-boundaries.md`, *The suite's
-shard runner* and *The harness legs decision*).
+## The target's CI
+
+The jobs of step 7 are the target's own too.
+
+- **The harness suite.** `blueprint-frontend`'s `harness` job in its `ci.yml`
+  is the shape to copy: one leg per host, each running
+  `shard-harness-suite.py`, the Linux one on every pull request and the
+  Windows and macOS ones where `harness-legs.py` says the pull request
+  reaches them (`docs/harness-boundaries.md`, *The suite's shard runner* and
+  *The harness legs decision*).
+- **The three gates `gates.yml` does not run**: the workflow lint, the
+  issue-form gate and the plan-size gate. Each one's `README.md` under
+  `.github/` says the target's CI runs it. One job named `workflow-lint` can
+  run all three. The issue-form gate's step lists the labels, so a private
+  target's job grants itself `issues: read`.
+- **The labels come before the issue-form gate.** A new repository has only
+  GitHub's default ones, and the gate fails until every choice on the form is
+  a label. `bash .claude/scripts/gh-label-ensure.sh <name>` creates each
+  missing one, and its usage line lists the names.
+- **The plan-size gate fails on a missing `docs/superpowers/plans/`**, so
+  until the target has a plan its step is conditional on
+  `hashFiles('docs/superpowers/plans/**') != ''`.
 
 ## Starting from a sibling
 
@@ -154,21 +193,29 @@ repository and gains the new one by the owner's hand.
   them, still reads with the workflow's token and is red on a private
   repository's entry.
 - **Rulesets may not be offered at all.** GitHub offers rulesets on a
-  private repository of a personal account only on a paid plan. Without one
+  private repository of a personal account only on a paid plan, which this
+  account had when the first two were applied. Without one
   step 5 has nothing to apply, step 4's `rulesets` check stays red, and the
   repository cannot become a target as the suites stand; the owner checks
   the plan before step 1.
 - **Actions minutes are billed.** A public repository's runs are free; a
   private one's are not, and a macOS or Windows minute costs several Linux
   ones. The three-host `harness` job is where that shows, so which hosts a
-  private target runs is settled in step 7.
+  private target runs is settled in step 7: the first two run Linux alone.
+  Each job is billed too, so the three gates above can share one.
+- **`/ship` waits on the checks through `pr-checks.sh`.** A fine-grained
+  token cannot read check runs in a private repository, so `gh pr checks` is
+  refused there and step 6 of `/ship` reads the Actions jobs instead (#899).
+  The first sync delivers the script.
 - **The token.** `HARNESS_SYNC_TOKEN` is fine-grained, so it reaches a new
   repository only once the owner adds it (step 2). Nothing else about the
   sync differs: the target's checkout and every fetch and push to it already
   go through that token.
 - **The gates.** `gates.yml` fetches this repository's payload over plain
   HTTPS with no token, which a private target's runner can do as well as a
-  public one's.
+  public one's. The closure gate reads the issues GitHub says a pull request
+  closes, a list that comes back empty in a private repository without the
+  `issues: read` that `gates.yml` grants its job (#908).
 - **Issues filed here from the target are public.** `gh-issue-harness.sh`
   files a sync's payload findings in this repository. A session in a private
   target writes those bodies about the payload file alone, with nothing of
