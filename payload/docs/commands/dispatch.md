@@ -438,6 +438,26 @@ sleeps or reads a transcript, because each wake re-sends its whole context. A
 five-hour window is one background `wait` too, which ends early on the stop
 file, and then the same group is relaunched in the same worktree (spec §6.4).
 
+**Each of those tasks names a `timeout` of twelve hours.** A session in a
+terminal sets a background command no time limit, but a conducted night is a
+`claude -p`, which stops one after ten minutes unless the command names its own
+(blueprint-harness#937). Two hours is the longest it takes unless
+`BASH_MAX_TIMEOUT_MS` raises that, as the conductor does for its child, and an
+executor has run 7885 s, so a line naming two hours would stop a waiter whose
+executor was still at work.
+Where nothing raised the maximum the value is accepted all the same, as seen on
+Claude Code 2.1.339, and by the documentation two hours is what it gets.
+
+**A stopped task is not an executor's exit.** `run` holds the executor's stdout
+in a pipe and writes its session record, so with `run` gone neither what the
+executor prints nor its usage is kept, and `result` has nothing to read. What
+the group needs depends on whether the executor is alive, which is the question
+a resumed run asks, so `resume <run> <g>` answers it in the same lines: a live
+one is left alone and holds its slot, a dead one is relaunched, or read where
+its record was written, and a `wait` is started again for what is left of it.
+It reads that one group because the others' tasks are still this session's,
+and a `resume` of the whole run would also lift a hold on the account.
+
 The dispatcher forks each worktree itself, from the main checkout, before
 `tasks move` and `launch`: `launch` trusts only a worktree git shows on the
 branch the *In progress* row names, so the order is fork, record, launch.
