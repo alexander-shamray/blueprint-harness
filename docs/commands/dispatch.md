@@ -15,10 +15,11 @@ session, `claude -p`, running `/ship` unchanged but for the one token
 `docs/commands/ship.md`'s *Dispatched: the one token /dispatch passes*
 argues, and `--berserk` beside it on a flagged run.
 
-The dispatcher itself is the session the owner started, because two of its
-jobs are judgement — the interview, and placing a filed issue in a wave and
-a group by `docs/harness/task-list.md`'s rules — and a script holds neither.
-What is
+The dispatcher itself is a session too, the one the owner started or, on a
+conducted night, a conductor did (*The conducted token*), because two of its
+jobs are judgement — the interview, which a conductor holds for it, and
+placing a filed issue in a wave and a group by `docs/harness/task-list.md`'s
+rules — and a script holds neither. What is
 mechanical is a helper with its suite: `dispatch_board.py` for the task
 list, `dispatch_run.py` behind the same command line for the run, and
 `issue_decisions.py` for the issue bodies. Each prints a few lines, so a
@@ -334,6 +335,55 @@ off `result`, because a group can end unmerged by a crash, a stop or a failed
 rewritten report comments again, as a retried `close` does: a second comment
 costs a line, and a skip keyed on anything written first would lose a failed
 one.
+
+## The conducted token
+
+A conductor is one session that plans across several repositories and starts
+each one's night as a headless `claude -p "/dispatch … --conducted"`. It puts
+every repository's questions to the owner itself and records each answer
+through that repository's `issue_decisions.py` before the night starts, so the
+child has nothing to ask and nobody to ask it of. `--conducted` skips step 1,
+the closing message to the owner included, and nothing else. It is not
+`--berserk`: no row that waits on a human is released, no reserved decision is
+taken, and a hand-back is returned as on any night.
+
+`start` stores it in `state.json` and a resume reads it from there, as it does
+`--berserk`. So a conducted call can meet an open run that started with neither
+flag and whose interview never ended. That run still owes its questions, and a
+headless session that asked one would wait on nobody, so the call reports it
+and ends; the owner finishes that run in a session of their own. The skipped
+step still writes `night started`, the line a resume reads.
+
+**`result --run <run>` writes the night as data**, to `<run>/result.json`,
+because `report.md` is prose in `--lang`. Every night writes it, conducted or
+not, as step 3's last act, and `start` removes it from a run it resumes, so a
+run with no `result.json` has not reached its end. Beside the run's name it
+holds:
+
+| Key | What it holds |
+|---|---|
+| `ended` | `stopped` where the stop file exists; `limit` where a group waits on a window or the week, the week's reading is spent, the API refused the account or the session passed `--limit`; otherwise `night-end` |
+| `limit_reset` | When the last of those limits resets; `null` where one's reset is not known, and for a refused account, which no reset mends |
+| `merged` | Each group GitHub showed merged, a sync's with no issues |
+| `handbacks` | Each group that ended unmerged and waits on a human. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
+| `filed` | The report's *Filed overnight* |
+| `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task |
+| `left` | Every other open issue the list holds, with what holds it |
+| `tokens` | The executors' sum; `input` counts cache writes and reads too |
+
+`--limit` is for Token Weather's pause notice (*When the night ends*), which
+reaches the session and no file, so the helper cannot see it. It is the week's
+limit, so only a weekly reset the run recorded gives it a time.
+
+An open issue the list holds is in exactly one of `questions` and `left`, so a
+conductor can account for each without reading the list. An `owed (not filed)`
+row has no issue and is in neither.
+
+A row can wait on another repository's issue, which is how a conductor orders
+work across them: `docs/harness/task-list.md` gives the cell's form. `board`
+and `wake` read that issue's state and nothing else of it, and read it last,
+so a row something here holds costs no read. One that cannot be read holds its
+own row and never the board: a typo in one cell must not end a night.
 
 ## What an executor returns
 
@@ -719,9 +769,10 @@ empty one.
 
 No script can read the weekly figure, so `usage` says `not read` and the
 limit is ignored, by the owner's decision in the spec's §8. Token Weather's
-pause notice can still reach this interactive session; when it does it is
+pause notice can still reach an interactive dispatcher; when it does it is
 that limit, read the one way available, and ends the night as §8's weekly
-stop does.
+stop does. Whether it reaches a headless one, as a conducted night's is, is
+untested.
 
 An executor's row under *Usage* sums `modelUsage`, which holds the whole
 session, one entry per model and its subagents included. The envelope's
@@ -877,9 +928,10 @@ tree, in every spelling but one the shell computes at run time, and admits
 elsewhere, as `docs/harness-boundaries.md`'s *Git argv guard hook* states;
 the dispatcher's reads never pass it.
 `Edit(artifacts/dispatch/**)` is for the question, answer, rebuild, task,
-placement and report files; it also reaches the helper-owned `state.json` and
-`tasks.read.md`, which the session never edits, a gap outside the guards'
-threat model (`docs/harness-boundaries.md`, *The guards' threat model*).
+placement and report files; it also reaches the helper-owned `state.json`,
+`result.json` and `tasks.read.md`, which the session never edits, a gap
+outside the guards' threat model (`docs/harness-boundaries.md`, *The guards'
+threat model*).
 `pr-state.sh` is not granted: `verify` reads it inside the helper. Nothing
 the night does widens a grant: a refusal nobody is awake to see is what the
 guards are for (spec §2).

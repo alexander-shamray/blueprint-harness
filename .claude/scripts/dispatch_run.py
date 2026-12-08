@@ -24,10 +24,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, ROW_GROUP, SENT_BACK, Group,
-                            OpenIssues,
+                            OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _every_text, _held, _number, _own_issues,
                             _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
-                            parse_tasks, path_which, pick, released, row_branch, runnable, strangers)
+                            parse_tasks, path_which, pick, released, row_branch, runnable, strangers, task_list)
 from sync_pr import SYNC_HEAD
 
 try:
@@ -37,6 +37,8 @@ except ImportError:
     import fcntl
 
 RUN_NAME = re.compile(r"\d{8}-\d{6}")
+# What `start` stores in state.json and a resume reads from there alone.
+RUN_FLAGS = ("berserk", "conducted")
 LANG = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?")
 # The four counts of a `claude -p` envelope, as its `usage` names them and as `modelUsage` names them per model.
 TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -2523,6 +2525,11 @@ def _took_owners(entry):
     return isinstance(decisions, list) and any(isinstance(d, str) and d.startswith(OWNER_DECISION) for d in decisions)
 
 
+def _filed_overnight(state, entries):
+    filed = [n for entry in entries.values() for n in (entry.get("filed") or []) if _number(n)]
+    return list(dict.fromkeys(filed + [n for n in state.get("placed") or [] if _number(n)]))
+
+
 def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -2530,9 +2537,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     merged, needs, interrupted, usage, syncs, decided = [], [], [], [], [], []
     flag, unlifted = berserk(state)
     lifted = _released(state)
-    filed = [n for entry in entries.values() for n in (entry.get("filed") or []) if _number(n)]
-    filed += [n for n in state.get("placed") or [] if _number(n)]
-    filed = list(dict.fromkeys(filed))
+    filed = _filed_overnight(state, entries)
     tasks = parse_tasks(_read(tasks_path))
     listed = {row.key for row in tasks.in_progress}
     # The same test `start` reopens by, so the line appears exactly when the next /dispatch resumes this run.
@@ -2618,6 +2623,89 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     return out
 
 
+# The night as a conductor reads it, never from report.md's prose (docs/commands/dispatch.md, *The conducted token*).
+
+NIGHT_RESULT = "result.json"
+
+
+def _night_end(directory, state, entries, limit):
+    """How the night ended, and when its limit lifts, None where a reset is unknown or an account was refused; `limit`
+    is the week's, seen by the dispatcher's session alone."""
+    if (directory / "STOP").exists():
+        return "stopped", None
+    if any(entry.get("status") == "account" for entry in entries.values()):
+        return "limit", None
+    windows, weeks = ([_parse_stamp(entry.get("resets_at")) for entry in entries.values()
+                       if entry.get("status") == status] for status in ("window", "week"))
+    usage = state.get("usage") if isinstance(state.get("usage"), dict) else {}
+    week = usage.get("end") or usage.get("start")
+    if isinstance(week, dict) and week.get("percent_left", 100) <= WEEKLY_STOP_PERCENT_LEFT:
+        weeks.append(_parse_stamp(week.get("resets_at")))
+    resets = windows + (weeks or [None] * limit)
+    if not resets:
+        return "night-end", None
+    return "limit", max(resets).astimezone().isoformat(timespec="seconds") if all(resets) else None
+
+
+def _entry_issues(entry):
+    # `launch` writes `issues`; a group whose launch was refused has only the keys its move recorded.
+    keys = entry.get("keys") if _texts(entry.get("keys")) else []
+    return entry.get("issues") or [int(key[1:]) for key in keys if key.startswith("#")]
+
+
+def _handed_back(root, run, gid, entry, store):
+    """A hand-back, with its script and digest only where `tasks back` recorded them for this run's group."""
+    worktree = entry.get("worktree") if _path_text(entry.get("worktree")) else ""
+    record, script, digest = store.get(_slash(worktree)), None, None
+    if isinstance(record, dict) and (record.get("run"), record.get("group")) == (run, gid):
+        _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
+        script, digest = (Path(root).resolve() / worktree / record["script"]).as_posix(), record["sha256"]
+    return {"group": gid, "issues": _entry_issues(entry), "script": script, "sha256": digest,
+            "why": one_line(entry.get("reason") or "no reason recorded")}
+
+
+def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):
+    """The night's outcome as data. Each open issue the list holds is in one of `questions` and `left`."""
+    directory = run_dir(root, run)
+    state = load_state(directory)
+    entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
+    store, merged, handbacks = _handbacks(root), [], []
+    for gid, entry in entries.items():
+        status = entry.get("status")
+        ended = entry.get("closed_from") if status in CLOSED else status
+        if ended == "verified":
+            merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
+        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
+            handbacks.append(_handed_back(root, run, gid, entry, store))
+    reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
+    tasks = parse_tasks(_read(tasks_path))
+    open_set, owned = OpenIssues.of(open_source()), owned_source()
+    flag, unlifted = berserk(state)
+    questions, left = [], [(row, f"in progress: {row.cells[-1]}") for row in tasks.in_progress]
+    for group in groups(tasks):
+        ok, held = runnable(group, owned, open_set, today, flag, unlifted)
+        away = strangers(group, owned)
+        for row in group.rows:
+            if row.key in away or _blocker(row, open_set, today) == "waits on a human":
+                questions.append((row, reasons.get(row.number) or row.cells[TASK]))
+                continue
+            own = _blocker(row, open_set, today, flag and row.key not in unlifted)
+            left.append((row, own or ("ready, not launched before the night ended" if ok
+                                      else f"group {group.id} is held: {held}")))
+    left += [(row, "tracking") for row in tasks.tracking] + [(row, f"paused: {row.cells[3]}") for row in tasks.paused]
+    ended, reset = _night_end(directory, state, entries, limit)
+    spent = functools.reduce(_add_counts, (entry["usage"] for entry in entries.values()
+                                           if isinstance(entry.get("usage"), dict)), {})
+    output = spent.pop("output_tokens", 0)
+    return {"run": run, "ended": ended, "limit_reset": reset, "merged": merged, "handbacks": handbacks,
+            "filed": _filed_overnight(state, entries),
+            "questions": [{"issue": row.number, "text": one_line(text)} for row, text in questions
+                          if row.number in open_set],
+            "left": [{"issue": row.number, "why": one_line(why)} for row, why in left if row.number in open_set],
+            "tokens": {"input": sum(spent.values()), "output": output,
+                       "cost_usd": round(sum(_cost(entry.get("cost_usd")) or 0.0 for entry in entries.values()), 4)}}
+
+
 # Command line, reached through dispatch_board.py's main
 
 def add_commands(sub):
@@ -2625,8 +2713,9 @@ def add_commands(sub):
     s.add_argument("--pairs", type=int, required=True)
     s.add_argument("--lang", default="en")
     s.add_argument("--tasks", required=True)
-    s.add_argument("--berserk", action="store_true")
-    for name in ("launch", "run", "result", "verify", "wait", "sync-close"):
+    for flag in RUN_FLAGS:
+        s.add_argument(f"--{flag}", action="store_true")
+    for name in ("launch", "run", "verify", "wait", "sync-close"):
         s = sub.add_parser(name)
         s.add_argument("run")
         s.add_argument("group")
@@ -2634,8 +2723,15 @@ def add_commands(sub):
             for option in ("tasks", "branch", "worktree"):
                 s.add_argument(f"--{option}", required=True)
             s.add_argument("--resumed", action="store_true")
-        if name == "result":
-            s.add_argument("--refused")
+    # `result <run> <group>` reads one executor's exit; `result --run <run>` writes the whole night's NIGHT_RESULT.
+    s = sub.add_parser("result")
+    s.add_argument("run", nargs="?")
+    s.add_argument("group", nargs="?")
+    s.add_argument("--refused")
+    s.add_argument("--run", dest="night")
+    s.add_argument("--limit", action="store_true")
+    s.add_argument("--tasks")
+    s.add_argument("--today")
     s = sub.add_parser("sync-launch")
     s.add_argument("run")
     s.add_argument("pr", type=int)
@@ -2672,20 +2768,27 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
         _start_values(args.pairs, args.lang)
         existing, why = open_run(root, args.tasks)
         if existing:
+            try:
+                # The night it described goes on, so a conductor must not read it as this one's end.
+                (run_dir(root, existing) / NIGHT_RESULT).unlink(missing_ok=True)
+            except OSError as error:
+                raise Refusal(f"could not remove run {existing}'s earlier {NIGHT_RESULT}: {error}") from None
             print(existing)
             if why:
                 print(f"kept open: {why}", file=sys.stderr)
-            # The flag is the run's, set once at its start: a later command line neither sets nor clears it.
+            # A flag is the run's, set once at its start: a later command line neither sets nor clears it.
             try:
-                held = berserk(load_state(run_dir(root, existing)))[0]
+                state = load_state(run_dir(root, existing))
             except Refusal:
                 # An unreadable state still names a run to resume, so exit 3 stands and no flag is claimed for it.
-                held = args.berserk
-            if held != args.berserk:
-                print(f"kept {'with' if held else 'without'} --berserk: {existing} holds what it started with",
-                      file=sys.stderr)
+                return 3
+            for flag in RUN_FLAGS:
+                held = state.get(flag) is True
+                if held != getattr(args, flag):
+                    print(f"kept {'with' if held else 'without'} --{flag}: {existing} holds what it started with",
+                          file=sys.stderr)
             return 3
-        print(new_run(root, args.pairs, args.lang, now(), args.berserk))
+        print(new_run(root, args.pairs, args.lang, now(), args.berserk, conducted=args.conducted))
     elif args.command == "launch":
         launch(root, args.run, args.group, args.tasks, args.branch, args.worktree, owned_from, red_from,
                args.resumed)
@@ -2700,7 +2803,20 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
         sync_close(root, args.run, args.group)
     elif args.command == "run":
         run_session(root, args.run, args.group)
+    elif args.command == "result" and args.night is not None:
+        if args.run is not None or args.refused is not None:
+            raise Refusal("result --run writes the whole night's result, so it takes no group and no --refused")
+        data = night_result(root, args.night, args.tasks or task_list(root), today, open_from, owned_from,
+                            args.limit)
+        path = run_dir(root, args.night) / NIGHT_RESULT
+        _write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        print(f"{path.as_posix()} written: {data['ended']}, " + ", ".join(
+            f"{len(data[key])} {key}" for key in ("merged", "handbacks", "questions", "left")))
     elif args.command == "result":
+        if args.group is None:
+            raise Refusal("result takes <run> <group>, or --run <run> for the whole night")
+        if args.limit:
+            raise Refusal("--limit is the whole night's, given with --run <run>")
         print("\n".join(absorb(root, args.run, args.group, args.refused)))
     elif args.command == "verify":
         code, line = verify(root, args.run, args.group)

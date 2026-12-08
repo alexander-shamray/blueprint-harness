@@ -51,12 +51,15 @@ FENCE_LINE = re.compile(r"^[ \t]*(?:`{3,}|~{3,}).*$", re.MULTILINE)
 BLOCK_BREAK = re.compile(r"\n[^\S\n]*\n|\n(?=[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|>))")
 # An issue in Depends on is written #n, after n, waits on n or n's; a bare number is a count, not an issue.
 # Without a # it takes two digits, so a count of 3 is none; after an explicit # one digit names an issue.
-# A #n written straight after a name, `<repo>#n` or `<owner>/<repo>#n`, is another repository's: it is left as text,
-# and so is the far end of a range, `#n-#m`, whose two ends are not every issue it names.
+# A #n written straight after a name is another repository's, `FOREIGN_REF`'s to read or left as text, and the far end
+# of a range, `#n-#m`, is left as text too, since its two ends are not every issue it names.
 ISSUE_REF = re.compile(
     r"(?:(?<![\w-])#(\d{1,6})|\b(?:after|waits on|wait on|waiting on|blocked by)\s+#?(\d{2,6}))\b"
     r"(?!\s*(?:day|week|hour|month|min))"
     r"|(?<![\w/#-])(\d{2,6})'s\b", re.IGNORECASE)
+# The one form of another repository's issue the board reads. A range or a `/#m` after it is no such form, since what
+# follows may be that repository's too, and so stays text.
+FOREIGN_REF = re.compile(r"(?<![\w./-])([A-Za-z0-9][A-Za-z0-9-]*/[\w.-]+)#(\d{1,6})(?![\w/-])", re.ASCII)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # The conflicts cell's issues: a `<repo>#n` names none of this repository's.
 NUMBER = re.compile(r"(?<![\w#-])(?:#(\d{1,6})|(\d{2,6}))(?![\w-])")
@@ -441,10 +444,13 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     if UNPLACED in depends:
         return "unplaced: no session has chosen its wave and group"
     if depends.strip().casefold() != "none":
-        dates = DATE.findall(depends)
-        numbers = {int("".join(groups)) for groups in ISSUE_REF.findall(DATE.sub(" ", depends))}
-        stray = re.search(r"\d", ISSUE_REF.sub(" ", DATE.sub(" ", depends)))
-        if (not dates and not numbers) or stray:
+        elsewhere = sorted({(repo, int(number)) for repo, number in FOREIGN_REF.findall(depends)})
+        # A `;` in its place, so the word before it, `after`, cannot reach a bare number behind it.
+        here = FOREIGN_REF.sub(" ; ", depends)
+        dates = DATE.findall(here)
+        numbers = {int("".join(groups)) for groups in ISSUE_REF.findall(DATE.sub(" ", here))}
+        stray = re.search(r"\d", ISSUE_REF.sub(" ", DATE.sub(" ", here)))
+        if (not dates and not numbers and not elsewhere) or stray:
             # Free text is never judged here; step 0 turns a human wait into OWNER.
             return "depends on text the helper cannot judge"
         # A typo, a deleted or moved issue or a pull request is in no list: a closed issue's pass is not its own.
@@ -462,6 +468,14 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
                 return f"depends on an impossible date {text}"
             if due > today:
                 return f"waits until {text}"
+        # Last, so a row anything else holds costs no read of another repository.
+        read = getattr(open_issues, "foreign", None)
+        for repo, number in elsewhere:
+            state = read(repo, number) if read else "no reader"
+            if state == "OPEN":
+                return f"depends on open {repo}#{number}"
+            if state != "CLOSED":
+                return f"depends on {repo}#{number}, which could not be read: {state}"
     # Here as well as at `launch`, which runs after the fork and `tasks move`: its refusal leaves an empty worktree.
     return model_problem(row.cells[MODEL])
 
@@ -1725,13 +1739,15 @@ def issue_body(root, number):
 
 class OpenIssues(frozenset):
     """The open issues' numbers, as `known` every number the list holds, open or closed, as `labels` each
-    listed issue's live labels, casefolded, and as `updated` each one's `updatedAt`, where the list gave one."""
+    listed issue's live labels, casefolded, as `updated` each one's `updatedAt`, where the list gave one, and as
+    `foreign` the reader of another repository's issue, asked once for each."""
 
-    def __new__(cls, numbers=(), known=None, labels=None, updated=None):
+    def __new__(cls, numbers=(), known=None, labels=None, updated=None, foreign=None):
         made = super().__new__(cls, numbers)
         made.known = None if known is None else frozenset(known)
         made.labels = {number: frozenset(names) for number, names in (labels or {}).items()}
         made.updated = dict(updated or {})
+        made.foreign = functools.cache(foreign) if foreign else None
         return made
 
     @classmethod
@@ -1752,7 +1768,17 @@ def open_issues(root):
                       known=(item["number"] for item in issues),
                       labels={item["number"]: _label_names(item) for item in issues},
                       updated={item["number"]: item["updatedAt"] for item in issues
-                               if isinstance(item.get("updatedAt"), str) and item["updatedAt"]})
+                               if isinstance(item.get("updatedAt"), str) and item["updatedAt"]},
+                      foreign=lambda repo, number: foreign_state(root, repo, number))
+
+
+def foreign_state(root, repo, number):
+    """`OPEN` or `CLOSED` for another repository's issue, or why it could not be read, which holds its own row: a typo
+    there must not refuse the whole board, as a failed read of this repository does."""
+    try:
+        return helper(root, "gh-issue-state.sh", repo, str(number)).strip()
+    except Refusal as error:
+        return str(error)
 
 
 def _label_names(item):

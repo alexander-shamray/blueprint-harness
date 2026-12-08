@@ -224,12 +224,63 @@ class ReadyTests(unittest.TestCase):
     def test_another_repositorys_issue_in_depends_on_is_text_the_helper_cannot_judge(self):
         # Only this repository's issues are listed, so a `<repo>#n` read as a local #n would pass as closed.
         why = (False, "depends on text the helper cannot judge")
-        for text in ("after blueprint-backend#857", "alexander-shamray/blueprint-backend#857", "backend#857's fix",
-                     "#1440 and blueprint-backend#857"):
+        for text in ("after blueprint-backend#857", "backend#857's fix", "#1440 and blueprint-backend#857",
+                     "github.com/own/api#857"):
             with self.subTest(text=text):
                 self.assertEqual(why, self.ready(line(depends=text), {99}))
         self.assertEqual((False, "depends on open #857"), self.ready(line(depends="after #857"), {857}))
         self.assertEqual((True, ""), self.ready(line(depends="#857's fix, (#1440)"), {99}))
+
+    def elsewhere(self, text, state="CLOSED", opened=()):
+        """The verdict on a *Depends on* cell, and what was read of other repositories to reach it."""
+        asked = []
+
+        def read(repo, number):
+            asked.append((repo, number))
+            return state
+        return db.ready(group_of(line(depends=text)), db.OpenIssues(opened, foreign=read), TODAY), asked
+
+    def test_cross_repo_dependency_holds_row(self):
+        cell, backend = "after alexander-shamray/blueprint-backend#12", [("alexander-shamray/blueprint-backend", 12)]
+        self.assertEqual(((False, "depends on open alexander-shamray/blueprint-backend#12"), backend),
+                         self.elsewhere(cell, "OPEN"))
+        self.assertEqual(((True, ""), backend), self.elsewhere(cell))
+        self.assertEqual(((True, ""), backend), self.elsewhere(f"{cell}, #1440; 2026-10-30"))
+
+    def test_another_repositorys_issue_that_cannot_be_read_holds_its_row(self):
+        (ok, why), _ = self.elsewhere("own/api#12", "gh-issue-state.sh own/api 12 exited 3: gone")
+        self.assertEqual((False, "depends on own/api#12, which could not be read: gh-issue-state.sh own/api 12 exited "
+                                 "3: gone"), (ok, why))
+        self.assertEqual((False, "depends on own/api#12, which could not be read: no reader"),
+                         self.ready(line(depends="own/api#12")))
+
+    def test_another_repositorys_issue_is_not_read_while_something_here_holds_the_row(self):
+        for text, why in (("own/api#12, #1440", "depends on open #1440"),
+                          ("own/api#12 2026-11-09", "waits until 2026-11-09"),
+                          ("OWNER; own/api#12", "waits on a human")):
+            with self.subTest(text=text):
+                self.assertEqual(((False, why), []), self.elsewhere(text, opened={1440}))
+
+    def test_what_follows_another_repositorys_issue_is_never_taken_for_one_here(self):
+        # Each tail may name that repository's issues, or joins a bare number to the `after` before the reference.
+        for text in ("own/api#12/#13", "own/api#12-#14", "own/api#12-14", "after own/api#12 1440 rows"):
+            with self.subTest(text=text):
+                self.assertEqual(((False, "depends on text the helper cannot judge"), []), self.elsewhere(text))
+
+    def test_the_issue_list_reads_another_repositorys_issue_once_through_its_helper(self):
+        calls = []
+
+        def helper(root, script, *args):
+            calls.append((root, script, *args))
+            if script == "gh-issue-list.sh":
+                return "[]"
+            if args[-1] == "13":
+                raise db.Refusal("gone")
+            return "OPEN\n"
+        with mock.patch.object(db, "helper", helper):
+            issues = db.open_issues("here")
+            self.assertEqual(["OPEN", "OPEN", "gone", "gone"], [issues.foreign("own/api", n) for n in (12, 12, 13, 13)])
+        self.assertEqual([("here", "gh-issue-state.sh", "own/api", number) for number in ("12", "13")], calls[1:])
 
     def test_a_local_issue_after_a_slash_is_still_read(self):
         # A `/` before a #n ends no repository name, so `#n/#m` names two of this repository's issues.
@@ -2216,6 +2267,17 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("refused: --berserk", err.getvalue())
         self.assertEqual([], lines)
+
+    def test_conducted_is_not_berserk(self):
+        run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
+        with open(self.path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line(labels="question, code")))
+        for berserk, readiness in ((False, "not ready: waits on a human"), (True, "released: waits on a human")):
+            with self.subTest(berserk=berserk):
+                dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "berserk": berserk, "conducted": True,
+                                    "groups": {}})
+                _, lines = self.run_board([], ["--run", RUN, "--root", self.tmp.name])
+                self.assertTrue(lines[0].startswith(f"Z1 | wave 1 | {readiness} | "), lines)
 
     def test_board_caches_bodies_under_the_run(self):
         calls = []
