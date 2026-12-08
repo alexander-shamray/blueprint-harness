@@ -195,7 +195,9 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
 
     def test_a_config_jq_cannot_read_is_not_a_match(self) -> None:
-        self.assertNotEqual(0, self.run_step("not json", "not json").returncode)
+        done = self.run_step("not json", "not json")
+        self.assertEqual(1, done.returncode, done.stderr)
+        self.assertIn("o/t's .harness/config.json is not JSON", done.stdout)
 
     def test_this_repository_and_one_not_onboarded_have_no_copy_to_hold(self) -> None:
         self.assertEqual(0, self.run_step(None, '{"local": []}', repo="o/harness").returncode)
