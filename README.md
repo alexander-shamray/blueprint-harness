@@ -50,10 +50,10 @@ tool renders them into each target through an ordinary pull request.
   which does not answer a ruleset changed by hand or a failure on a target's
   side. A live
   ruleset that differs turns every pull request's required `rulesets` check red
-  anyway, and its scheduled run files an issue of its own; a red sync leaves the
-  targets behind until a rerun or the next scheduled run, which stopping
-  landings would not bring nearer, and it too files one of its own (*The sync
-  workflow*). A defect in `harness_sync` that turns either
+  anyway, and its scheduled run files an issue of its own; a red sync leaves a
+  target behind until a rerun or the next scheduled run, or a copy under
+  `targets/` stale, neither of which stopping landings would bring nearer, and
+  it too files one of its own (*The sync workflow*). A defect in `harness_sync` that turns either
   red is seen in that run and is reverted as any other. A `ci.yml` GitHub cannot
   start reports no required check, so its pull request cannot land.
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
@@ -204,8 +204,8 @@ open and nothing else opens. The rendered tree is the test, not the payload's
 commit, so a change to the target's own `.harness/config.json` still opens a
 sync. A payload change merged after the open sync's commit is synced by the
 next scheduled run, normally no more than four hours on: GitHub may delay or
-drop a scheduled run under load, and a red run syncs nothing until it is
-rerun.
+drop a scheduled run under load, and a leg that fails before its sync is open
+syncs nothing until it is rerun.
 
 **Why a schedule, not every merge.** Spec 5.3 first had the trigger as the
 builder's call, automatic on merge. On 2026-11-09 that opened 29 syncs in
@@ -262,8 +262,9 @@ open-pr hands git the authorisation header through `GIT_CONFIG_*` variables in
 its own environment, for the target's `ls-remote`, fetch and pushes, and masks
 the header's base64 form.
 
-**A red run is an issue.** A target that failed stays behind the payload, and
-the run is the only other record of it. So the `sync-issue` job opens one issue
+**A red run is an issue.** A target whose leg failed stays behind the payload,
+or its copy under `targets/` is stale, and the run is the only other record of
+it. So the `sync-issue` job opens one issue
 under a title of its own, or comments on the one already open, with the
 workflow's own token and no environment, since it writes only this repository's
 issues. The title does not match `main-red-open.sh`'s rule, so it stops no
@@ -297,7 +298,7 @@ filed.
 **A stale copy under `targets/` is red too.** A target's config changes in a
 pull request there, which touches nothing here, so each leg ends by comparing
 the target's `.harness/config.json` with the copy, as JSON. A difference fails
-the leg after its sync is open. The session that takes the issue copies the
+the leg after its sync is open, and no rerun clears it. The session that takes the issue copies the
 target's file over `targets/<name>.config.json` in a pull request here, whose
 suites then judge the config the target really has (#894).
 
