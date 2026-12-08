@@ -41,9 +41,12 @@ QUOTE = re.compile(r"\s*>\s?")
 CITATION = re.compile(r"§|\bE\.[0-9]+\.[0-9]+|\bADR-[0-9]+|\bcref=")
 
 # The languages whose added lines the report weighs, comment against code.
-REPORTED = {"C#": (".cs",), "scripts": (".py", ".sh")}
+REPORTED = {"C#": (".cs",), "TypeScript": (".ts", ".mts", ".cts"), "scripts": (".py", ".sh")}
 
-# The pull requests the C# ratio excepts; the README owns why.
+# The ones a pull request may not add more comment than code in.
+WEIGHED = ("C#", "TypeScript")
+
+# The pull requests the ratio excepts; the README owns why.
 DOCS_TITLE = re.compile(r"docs[:(]")
 SWEEP_LABEL = "comment-sweep"
 
@@ -242,6 +245,112 @@ def _cs_raw(text, i, quotes, dollars, found):
             continue
         i += 1
     return i
+
+
+_TS_STRING = re.compile(r"""'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*'|"(?:[^"\\\r\n]|\\(?:\r\n|[\s\S]))*\"""")
+_TS_REGEX = re.compile(r"/(?:[^\\/\[\r\n]|\\[^\r\n]|\[(?:[^\]\\\r\n]|\\[^\r\n])*\])+/[\w$]*")
+_TS_NUMBER = re.compile(r"\.?[0-9][\w.]*")
+_TS_WORD = re.compile(r"[\w$#\\]+")
+# The words an expression follows, so a `/` after one opens a regular expression.
+_TS_PREFIX = frozenset(("await", "case", "default", "delete", "do", "else", "extends", "in", "instanceof", "new", "of",
+                        "return", "throw", "typeof", "void", "yield"))
+# The words whose parentheses a statement follows, and the tokens a block rather than an object literal follows.
+_TS_HEAD = frozenset(("for", "if", "while", "with"))
+_TS_BLOCK = frozenset(("", ";", "{", "}", ")", ">", "do", "else"))
+_TS_CLOSER = {"(": ")", "[": "]", "{": "}"}
+
+
+def typescript(text):
+    """`//` and `/* */`, never in a string, a template literal's text or a regular expression."""
+    found = []
+    _ts_code(text, _line_end(text, 0) if text.startswith("#!") else 0, found)
+    return found
+
+
+def _ts_lost(text, i, what):
+    return Unreadable(f"TypeScript with {what} at line {text.count(chr(10), 0, i) + 1}")
+
+
+def _ts_code(text, i, found, hole=None):
+    """Past the file's end, or past the `}` closing the template hole that opened at `hole`.
+
+    `operand` is whether a value has just ended, so that a `/` divides; an open bracket holds what its closer leaves.
+    """
+    operand = False
+    last = ""
+    tail = i
+    opened = []
+    while i < len(text):
+        c = text[i]
+        if c.isspace():
+            i += 1
+            continue
+        if text.startswith("//", i):
+            end = _line_end(text, i)
+            found.append(_comment(i, end, 3 if text.startswith("///", i) else 2))
+            i = end
+            continue
+        if text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            if close < 0:
+                raise _ts_lost(text, i, "an unclosed comment")
+            found.append(_comment(i, close + 2, 3 if text[i + 2] == "*" and close > i + 2 else 2, 2))
+            i = close + 2
+            continue
+        if text.startswith("...", i):
+            operand, last, i = False, "...", i + 3
+        elif match := _TS_NUMBER.match(text, i):
+            operand, last, i = True, "0", match.end()
+        elif match := _TS_WORD.match(text, i):
+            word = match.group()
+            # A property may be spelt as a keyword, and `for await (` heads a loop as `for (` does.
+            if last == ".":
+                operand, last = True, "0"
+            elif (last, word) != ("for", "await"):
+                operand, last = word not in _TS_PREFIX, word
+            i = match.end()
+        elif c in "'\"":
+            match = _TS_STRING.match(text, i)
+            if match is None:
+                raise _ts_lost(text, i, "an unclosed string")
+            operand, last, i = True, c, match.end()
+        elif c == "`":
+            operand, last, i = True, c, _ts_template(text, i, found)
+        elif c == "/":
+            match = None if operand else _TS_REGEX.match(text, i)
+            operand, last, i = match is not None, c, match.end() if match else i + 1
+        elif c in _TS_CLOSER:
+            value = last not in _TS_HEAD if c == "(" else c == "[" or not (operand or last in _TS_BLOCK)
+            opened.append((i, _TS_CLOSER[c], value))
+            operand, last, i = False, c, i + 1
+        elif c in ")]}":
+            if not opened and c == "}" and hole is not None:
+                return i + 1
+            if not opened or opened[-1][1] != c:
+                raise _ts_lost(text, i, f"a `{c}` that closes nothing")
+            operand, last, i = opened.pop()[2], c, i + 1
+        elif text.startswith(("++", "--"), i):
+            last, i = c, i + 2
+        else:
+            # A `!` on the line of the value before it asserts that value, which is still one.
+            asserts = c == "!" and text[i + 1:i + 2] != "=" and "\n" not in text[tail:i]
+            operand, last, i = operand and asserts, c, i + 1
+        tail = i
+    if opened or hole is not None:
+        raise _ts_lost(text, opened[-1][0] if opened else hole, "an unclosed bracket")
+    return i
+
+
+def _ts_template(text, start, found):
+    i = start + 1
+    while i < len(text):
+        if text[i] == "`":
+            return i + 1
+        if text.startswith("${", i):
+            i = _ts_code(text, i + 2, found, hole=i)
+        else:
+            i += 2 if text[i] == "\\" else 1
+    raise _ts_lost(text, start, "an unclosed template literal")
 
 
 def python(text):
@@ -681,6 +790,9 @@ def editorconfig(text):
 
 READERS = {
     ".cs": csharp,
+    ".ts": typescript,
+    ".mts": typescript,
+    ".cts": typescript,
     ".py": python,
     ".sh": shell,
     ".yml": yaml,
@@ -908,13 +1020,15 @@ def _exception():
 
 
 def _outweighed(totals, exception):
-    """The ratio's finding, or None when the added C# is not mostly comment."""
-    comment, code = totals.get("C#", (0, 0))
-    if comment <= code:
-        return None
-    said = (f"the added C# is more comment than code, {comment} comment "
-            f"line(s) to {code} code line(s)")
-    return f"{said}, excepted because {exception}" if exception else said
+    """The ratio's findings, one for each weighed language whose added lines are mostly comment."""
+    found = []
+    for name in WEIGHED:
+        comment, code = totals.get(name, (0, 0))
+        if comment > code:
+            said = (f"the added {name} is more comment than code, {comment} comment "
+                    f"line(s) to {code} code line(s)")
+            found.append(f"{said}, excepted because {exception}" if exception else said)
+    return found
 
 
 def _comment_only(text, whole, start, stop, end):
@@ -1087,11 +1201,10 @@ def main(argv):
         print(f"::error file={path},line={line}::{message}")
         print(f"{path}:{line}: {message}")
     _report(totals, "added")
-    ratio = _outweighed(totals, exception)
-    if ratio and not exception:
-        print(f"::error::{ratio}")
-        found.append(ratio)
-    if ratio:
+    for ratio in _outweighed(totals, exception):
+        if not exception:
+            print(f"::error::{ratio}")
+            found.append(ratio)
         print(ratio)
     print(f"judged the added lines of {judged} file(s) it reads, "
           f"{len(found)} finding(s)")

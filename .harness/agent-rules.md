@@ -31,6 +31,11 @@ is* hold their reasons and detail and cite this file for the rule.
 
 - **Uncommitted work in the tree belongs in the PR being worked on** —
   never revert it to clean the tree.
+- **The smallest change that fully works.** Reuse what the repository
+  already has, then the platform's standard library; write new code, and
+  a new file, last. It overrides neither the target's structure rules nor
+  the review bar (`docs/harness/working-rules.md`, *The smallest
+  change*).
 - **The task list is the path `.harness/config.json` names under
   `task_list`**, in the main checkout's parent directory, outside every
   checkout. It is updated the moment a session starts a branch, opens,
