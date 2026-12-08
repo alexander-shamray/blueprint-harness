@@ -3,6 +3,7 @@
 # creating the pull request, so the SHA rewrite lands before the first review round. A raw `git rebase -x` grant
 # would take any command (`docs/harness-boundaries.md`); this takes a number and spells the exec itself.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/git-push-url.sh"
 

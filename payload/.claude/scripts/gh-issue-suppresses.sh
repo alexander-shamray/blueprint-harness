@@ -4,6 +4,7 @@
 # Exit 0 tracking: the candidate may be suppressed. 1 not tracking, someone else's or closed: it files. 2 usage. 3 the
 # lookup failed, which is never tracking, since one suppressed candidate ends the sweep: treat it as not tracking.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 [ "$#" -eq 1 ] ||
   { echo "usage: gh-issue-suppresses.sh <issue-number>" >&2; exit 2; }

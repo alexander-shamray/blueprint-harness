@@ -4,6 +4,7 @@
 # on stdin with the hand route's last line. The owner's open issue of that exact
 # title takes the body as a comment, so a re-taken sync adds to its issue.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 # `bounded`, which every `gh` call below runs under: GNU `timeout` where it is installed, a watchdog on macOS.
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
