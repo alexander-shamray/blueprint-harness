@@ -6,7 +6,8 @@ reason and the measure it rests on, the one rule on parallel agents that
 section does not state, and which subagent task runs on which model. Every
 figure behind a reason is in the target's own measurements, named in its
 `docs/harness-local.md` *Documents*; none is copied here, so a remeasure
-changes one file.
+changes one file. The one exception is *What the user's settings load*,
+whose figures are of a user's machine rather than of a target.
 
 ## What every session loads
 
@@ -21,12 +22,51 @@ consequences follow.
   imports — is held by the harness's own test under the size backend's
   `CLAUDE.md` had before the rules moved out of it. That bounds the
   managed part alone; a target's own `CLAUDE.md` loads beside it, so it
-  keeps only the product, its commands and its own hard rules.
+  keeps only the product, its commands and its own hard rules. What the
+  user's own settings add is the next section's.
 - **Only a person empties a context.** No tool compacts; `/compact`,
   `/clear` and auto-compaction do, and auto-compaction fires late in a
   large window. So *one task per session*, with `/clear` between tasks,
   is the cut a session can make, and the auto-compact window is the
   owner's setting, outside any repository.
+
+## What the user's settings load
+
+Plugins and claude.ai connectors load in every repository, beside what the
+repository loads, and are re-sent every turn with it. The measure was the
+input plus cache tokens of the one request `claude -p "Reply with OK"
+--output-format json` makes, on the owner's machine on 2026-12-08, with
+thirteen plugins enabled. Each figure is one run, so a difference under
+about 500 tokens is noise.
+
+| Where | Setup | Tokens |
+|---|---|---|
+| An empty folder | as configured | 37,600 |
+| An empty folder | `superpowers` off alone | 35,447 |
+| An empty folder | every plugin off | 30,864 |
+| An empty folder | connectors off | 35,773 |
+| An empty folder | plugins and connectors off | 29,063 |
+| `blueprint-frontend` | as configured | 49,608 |
+| `blueprint-frontend` | plugins and connectors off | 38,741 |
+| `blueprint-frontend` | the same, and no MCP server | 38,606 |
+
+So plugins and connectors were 10.9K of that target's first request, 22%
+of it. What the `codebase-index` server adds is within the noise, a
+difference of 135, so its cost is no reason to remove it.
+
+- **The setting is the user's**, in `~/.claude/settings.json`, outside every
+  repository: `enabledPlugins` turns a plugin off with its skills and
+  servers, `disableClaudeAiConnectors` the connectors, and `skillOverrides`
+  hides a skill that no plugin provides.
+- **`superpowers` stays on.** It is the one plugin the managed rules name
+  skills from: `executing-plans` and `subagent-driven-development`
+  (`.harness/agent-rules.md`, *Subagents, review rounds and plans*).
+- **The managed `.claude/settings.json` turns no plugin off.** A project's
+  `enabledPlugins` overrides the user's, so an entry there would decide for
+  everyone who opens the target, about plugins the payload cannot know they
+  have. A user who wants one off in a single target sets it in the main
+  checkout's `.claude/settings.local.json`, which a session started inside
+  a forked worktree does not read.
 
 ## Briefing a subagent
 
