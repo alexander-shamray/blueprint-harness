@@ -1,6 +1,9 @@
 import http.client
 import json
 import os
+import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -305,6 +308,93 @@ class PageTests(unittest.TestCase):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         for status in {*ACTIVE, *CLOSED, *HANDED, "verified", "merged-claimed"}:
             self.assertRegex(page, rf'(\b{status}|"{status}"): \[', status)
+
+
+# The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
+DOCUMENT = r"""
+class Node {
+  constructor(tag) { this.tag = tag; this.kids = []; this.dataset = {}; }
+  append(...kids) { this.kids.push(...kids); }
+  set textContent(text) { this.kids = [text]; }
+  get textContent() { return this.kids.map(k => k.textContent ?? k).join(""); }
+  toString() { return `<${this.tag}${this.href ? ` ${this.href}` : ""}>${this.kids.join("")}</${this.tag}>`; }
+}
+const held = {}, setTimeout = () => {}, fetch = () => { throw new Error("no server"); };
+const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id) };
+"""
+DRIVER = r"""
+process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(e => {
+  const row = entryRow({ title: "", ...e });
+  return { body: row.kids[1].toString(), search: row.dataset.text };
+})));
+"""
+
+
+# A runner without Node would pass over the renderer unseen, so only a machine outside CI may skip this.
+@unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "needs Node")
+class MarkdownTests(unittest.TestCase):
+    def rows(self, *entries):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        script = re.search(r'<script nonce="NONCE">(.*)</script>', page, re.S)[1]
+        with tempfile.TemporaryDirectory() as held:
+            path = Path(held) / "page.js"
+            path.write_text(DOCUMENT + script + DRIVER, encoding="utf-8")
+            done = subprocess.run([shutil.which("node") or "node", str(path)], input=json.dumps(entries),
+                                  capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def shows(self, cases):
+        rows = self.rows(*({"kind": "say", "text": text} for text in cases))
+        for (text, body), row in zip(cases.items(), rows, strict=True):
+            with self.subTest(text):
+                self.assertEqual(f"<div>{body}</div>", row["body"])
+
+    def test_blocks(self):
+        self.shows({
+            "## Use F#": "<h4>Use F#</h4>",
+            "# closed ##\ntext": "<h3>closed</h3><p>text</p>",
+            "a\n---\nb": "<p>a</p><hr></hr><p>b</p>",
+            "> q\n> - i": "<blockquote><p>q</p><ul><li><p>i</p></li></ul></blockquote>",
+            "- a\n  - b\n\n  c\n- d":
+                "<ul><li><p>a</p><ul><li><p>b</p></li></ul><p>c</p></li><li><p>d</p></li></ul>",
+            "1. x\n2. y": "<ol><li><p>x</p></li><li><p>y</p></li></ol>",
+            "```py\n# **x**\n```\nafter": "<pre># **x**</pre><p>after</p>",
+            "```\ncut off": "<pre>cut off</pre>",
+            "| a | b |\n|---|:-:|\n| `x\\|y` | z |\nafter":
+                "<table><tr><th>a</th><th>b</th></tr><tr><td><code>x|y</code></td><td>z</td></tr></table><p>after</p>",
+        })
+
+    def test_inline(self):
+        self.shows({
+            "snake_case_name 2*3*4": "<p>snake_case_name 2*3*4</p>",
+            "**b `c**` d** *e* ~~f~~": "<p><strong>b <code>c**</code> d</strong> <em>e</em> <del>f</del></p>",
+            "***both***": "<p><strong><em>both</em></strong></p>",
+            "``b`c``": "<p><code>b`c</code></p>",
+            "see https://a.b/c.": "<p>see <a https://a.b/c>https://a.b/c</a>.</p>",
+            "[`x` y](https://a.b)": "<p><a https://a.b><code>x</code> y</a></p>",
+            "[https://a.b](https://c.d)": "<p><a https://c.d>https://a.b</a></p>",
+        })
+
+    def test_a_link_goes_to_the_web_only(self):
+        for text in ("[a](javascript:x)", "[a](data:text/html,x)", "[a](file:///c:/x)"):
+            self.shows({text: f"<p>{text}</p>"})
+
+    def test_any_nesting_is_shown(self):
+        # An entry that throws takes every other entry of its answer with it.
+        deep = (">" * rv.CUT, "- + " * (rv.CUT // 4) + "x", "- " * (rv.CUT // 2) + "x", "a" + "*" * rv.CUT + "b",
+                "**a " * (rv.CUT // 8) + "a** " * (rv.CUT // 8))
+        self.assertEqual(len(deep), len(self.rows(*({"kind": "say", "text": text} for text in deep))))
+
+    def test_the_search_finds_what_is_written_and_what_is_shown(self):
+        for kind in ("say", "prompt"):
+            found = self.rows({"kind": kind, "text": "First\n**Two** words"})[0]["search"]
+            self.assertIn("**two** words", found)
+            self.assertIn("first\ntwo words", found)
+
+    def test_a_tools_output_stays_as_it_was(self):
+        for kind in ("result", "error", "tool"):
+            self.assertIn("<pre># a\n**b**</pre>", self.rows({"kind": kind, "tool": "Bash", "text": "# a\n**b**"})[0]["body"])
 
 
 if __name__ == "__main__":
