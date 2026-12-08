@@ -180,6 +180,13 @@ class TheRun(Workspace):
         self.assertEqual({"pid": 20, "started": 2000.0}, cb.load(self.run_dir, "lock.json"))
         self.assertEqual(["session-1", "session-2"], cb.load(self.run_dir, "state.json")["sessions"])
 
+    def test_a_session_given_the_dead_holders_pid_does_not_hold_the_run(self):
+        self.start()
+        self.table[10] = 9000.0
+        self.assertIn("does not hold the run", self.main("wake", "--run", self.run_name)[1])
+        self.assertEqual(3, self.main("start", "--pairs", 6, "--lang", "ru")[0])
+        self.assertEqual(["end"], self.wake())
+
     def test_start_refuses_what_it_cannot_hold(self):
         for argv, said in ((("--pairs", "0"), "outside 1 to 12"), (("--pairs", "13"), "outside 1 to 12"),
                            (("--lang", "x y"), "not a language code"), (("--repos", "other"), "is not in conduct.json")):

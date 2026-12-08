@@ -227,7 +227,7 @@ def held_here(directory):
     lock = load(directory, "lock.json")
     if opened() != Path(directory).name:
         raise Refusal(f"run {Path(directory).name} is not open")
-    if lock.get("pid") != holder()["pid"]:
+    if lock.get("pid") != holder()["pid"] or not conduct_watch.alive(lock["pid"], lock.get("started")):
         raise Refusal("this session does not hold the run; `start` takes it")
 
 
