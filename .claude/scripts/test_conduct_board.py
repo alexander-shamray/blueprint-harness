@@ -253,6 +253,15 @@ class TheSurvey(Workspace):
                                     "| 2 | Fix it | bug | The owner paused it | Asked |"])
         self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#2 owner Title"], self.survey("--repos", BACKEND))
 
+    def test_a_group_the_owners_script_resumes_is_ready(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        self.assertEqual([f"{BACKEND}#1 owner Title"], self.survey("--repos", BACKEND))
+        resumed = mock.Mock(cells={"#1": "none"})
+        with mock.patch.object(cb, "resumes", lambda _path, found: ({found[0].id: resumed}, [])):
+            self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND))
+
     def test_a_ready_row_is_held_by_its_group(self):
         self.start()
         for number in (1, 2, 3, 4):
@@ -491,6 +500,29 @@ class TheWake(Workspace):
         self.wake()
         self.ended("s1", "failed")
         self.assertEqual(["plan: s2 wait on a failed step"], self.wake())
+
+    def test_a_question_behind_a_failed_step_is_not_waited_on(self):
+        self.start()
+        self.ask()
+        self.planned(step("s1"), step("s2", None, "ask", after=["s1"], blocked_by=["Q1"]))
+        self.wake()
+        self.ended("s1", "failed")
+        self.assertEqual(["plan: s2 wait on a failed step"], self.wake())
+        self.ask("What now?")
+        self.assertEqual(["ask Q2"], self.wake())
+        self.assertEqual(["none: waits on the owner for Q2", "plan: s2 wait on a failed step"], self.wake())
+
+    def test_a_night_left_open_is_given_what_it_opened_with(self):
+        self.start(pairs=4)
+        self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+                 json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
+        self.planned(step("s1", ADMIN), step("s2"), step("s3", FRONTEND, after=["s1"]))
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+        self.ended("s2")
+        self.planned(*self.steps().values(), step("s4", HARNESS))
+        self.assertEqual([f"launch s1 {ADMIN} --pairs 2", f"launch s4 {HARNESS} --pairs 2"], self.wake())
+        self.ended("s1")
+        self.assertEqual([f"launch s3 {FRONTEND} --pairs 2"], self.wake())
 
     def test_stop_launches_nothing_more_and_ends_once_nothing_runs(self):
         self.start()

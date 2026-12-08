@@ -11,26 +11,27 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import conduct_watch
-from conduct_board import (CONDITIONS, IN_PROGRESS, add_question, held_here, load, moment, new_step, night_text, plan,
+from conduct_board import (CONDITIONS, add_question, held_here, load, moment, new_step, night_text, open_night, plan,
                            reached, read_repo, run_dir, save, stamp, stopped)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
-                          now, open_run, session_end, state_lock)
+                          now, session_end, state_lock)
 
-# A background task is stopped after two hours at the most, so a waiter leaves before that and is started again. The
-# child it watched goes on: it is started in a process group and a console of its own.
-WAITER = timedelta(minutes=110)
+# A `claude -p` stops a background command after ten minutes unless told otherwise, and a night's executors each run in
+# one for hours: half a day, until /dispatch names a limit of its own (#937).
+BACKGROUND_MS = 12 * 60 * 60 * 1000
 LOOK = 15
 POLL = 300
 # About an hour of reads that fail is a condition nobody can see, not one that has not come yet.
 MISSES = 12
 SLEEP = time.sleep
 SPAWN = subprocess.Popen
+# A process group and a console of its own, so the child goes on when its waiter or the session ends.
 APART = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 
@@ -69,31 +70,22 @@ def environment(scratch):
     it could not write its own task list."""
     dropped = ("ANTHROPIC_API_KEY", DISPATCHED, NO_CWD_SEARCH.upper())
     env = {name: value for name, value in os.environ.items() if name.upper() not in dropped}
-    return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1"}
-
-
-def _open_night(repo):
-    """(the night open in the repository or None, whether a conductor started it)"""
-    name, _ = open_run(repo.path, repo.tasks)
-    return name, bool(name) and load_state(repo.path / "artifacts" / "dispatch" / name).get("conducted") is True
+    return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1",
+            "BASH_DEFAULT_TIMEOUT_MS": str(BACKGROUND_MS)}
 
 
 def _night(directory, step, entry):
-    """Start the step's /dispatch, or go on watching one already started; True once it has exited."""
+    """Start the step's /dispatch, or go on watching one already started, until it exits."""
     sid = step["id"]
     if not _alive(entry):
         if entry.get("pid"):
             raise Refusal(f"{sid}'s night has ended; absorb it")
         if not _launch(directory, step, entry):
-            return True
+            return
         entry = load(directory, "children.json")[sid]
-    until = now() + WAITER
     while _alive(entry):
-        if now() >= until:
-            return False
         SLEEP(LOOK)
     _note(directory, sid, ended=stamp())
-    return True
 
 
 def _launch(directory, step, entry):
@@ -104,7 +96,7 @@ def _launch(directory, step, entry):
         if stopped(directory):
             raise Refusal("the run is stopped, so nothing more launches")
         repo = reached(directory, step["repo"])
-        night, conducted = _open_night(repo)
+        night, conducted = open_night(repo)
         if night and not conducted:
             _note(directory, sid, open_run=night)
             return False
@@ -166,13 +158,13 @@ def condition(repo, cond):
         if code not in (0, 1, 8):
             raise Refusal(f"pr-checks.sh {number} exited {code}: {one_line(err or out, 200)}")
         return {0: "met", 1: f"a check of PR #{number} failed"}.get(code)
-    night, conducted = _open_night(repo)
+    night, conducted = open_night(repo)
     return None if night and not conducted else "met"
 
 
 def _wait(directory, step):
-    """Watch the step's condition; True once it came or cannot."""
-    sid, cond, misses, until = step["id"], step["cond"], 0, now() + WAITER
+    """Watch the step's condition until it comes or cannot."""
+    sid, cond, misses = step["id"], step["cond"], 0
     repo = reached(directory, step["repo"]) if step["repo"] else None
     limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
     _note(directory, sid, ("outcome",), **_process(os.getpid()))
@@ -190,19 +182,20 @@ def _wait(directory, step):
             outcome = f"had not come by {cond['until']}"
         if outcome:
             _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp())
-            return True
+            return
         # What tells a condition that came from one that had held all along.
         _note(directory, sid, unmet=stamp())
-        if now() >= until:
-            return False
         SLEEP(POLL)
 
 
 def run(directory, sid):
-    """The background task: `ended <step>` is absorbed, `again <step>` is started again as it was."""
+    """The background task of a step. One stopped early is started again, and finds its night still running."""
     step, entry = _step(directory, sid)
-    done = _wait(directory, step) if step["kind"] == "wait" else _night(directory, step, entry)
-    return f"{'ended' if done else 'again'} {sid}"
+    if step["kind"] == "wait":
+        _wait(directory, step)
+    else:
+        _night(directory, step, entry)
+    return f"ended {sid}"
 
 
 # What a night left
@@ -412,10 +405,9 @@ def absorb(directory, sid):
 
 def _unfinished(repo):
     """Whether a night in the repository has anything left, by GitHub and the repository's own state."""
-    found = read_repo(repo, now().date())
-    held = open_run(repo.path, repo.tasks)[0] is not None
-    return _sync_open(repo) or any(issue["class"] == "ready" or (held and issue["why"] == IN_PROGRESS)
-                                   for issue in found["issues"])
+    # One still open owes its report at least, whatever became of its issues, and its own /dispatch closes it.
+    return (open_night(repo)[0] is not None or _sync_open(repo)
+            or any(issue["class"] == "ready" for issue in read_repo(repo, now().date())["issues"]))
 
 
 def resume(directory):
