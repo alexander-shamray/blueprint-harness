@@ -256,9 +256,18 @@ class TheGrants(unittest.TestCase):
 
     def test_the_judging_job_reads_and_the_legs_hold_nothing(self) -> None:
         text = GATES_YML.read_text(encoding="utf-8")
-        self.assertEqual([("contents", "read"), ("pull-requests", "read")],
+        self.assertEqual([("contents", "read"), ("pull-requests", "read"), ("issues", "read")],
                          re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
         self.assertEqual("{}", (permissions_of(job_of(text, "report"), 4) or "").strip())
+
+    def test_the_job_that_reads_the_closing_references_may_read_issues(self) -> None:
+        # Without the grant a private repository's token is handed an empty list and no error.
+        text = GATES_YML.read_text(encoding="utf-8")
+        readers = [job for job in jobs_of(text)
+                   if any("closingIssuesReferences" in step for step in steps_of(text, job))]
+        self.assertEqual(["gates"], readers)
+        for job in readers:
+            self.assertRegex(permissions_of(job_of(text, job), 4) or "", r"(?m)^\s+issues: read$")
 
     def test_the_legs_run_no_action_at_all(self) -> None:
         # Not only no checkout: an action is code this file does not hold.
