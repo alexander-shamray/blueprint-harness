@@ -4,6 +4,7 @@
 # Exit 2 is an argument or an unresolved repository, 3 a listing that did not arrive as the JSON expected, 4 one at
 # its limit.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 

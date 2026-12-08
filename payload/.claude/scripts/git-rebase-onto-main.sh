@@ -13,6 +13,7 @@
 # `start` spells, drops a commit a resolution emptied by itself; any other
 # commit a caller could skip holds content, and the chain is unattended.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/git-push-url.sh"
 
 [ "$#" -eq 2 ] ||

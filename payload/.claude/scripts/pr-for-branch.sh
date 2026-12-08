@@ -3,6 +3,7 @@
 # baseRefName — and nothing else. Read-only, fixed field set; why fixed:
 # `docs/harness-boundaries.md`, *Pull request reads and the locality verdict*.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 # The branch is optional and defaults to the checkout's current branch. When
 # given it is shape-checked, because it reaches an argument position: a value

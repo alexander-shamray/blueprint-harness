@@ -26,7 +26,8 @@ dependabot_verdict() {
 # arguments, resolves the repository from the checkout, never from an argument, and asks `dependabot_own`. It
 # returns 2 on arguments and 3 on a refusal, each with one line, and leaves the repository in DEPENDABOT_REPO.
 dependabot_bind() {
-  local helper="$1" rc=0
+  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md), so it is C's here.
+  local helper="$1" rc=0 LC_ALL=C
   shift
   [ "$#" -eq 2 ] ||
     { echo "usage: $helper <pr-number> <head-oid>" >&2; return 2; }

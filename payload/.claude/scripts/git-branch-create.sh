@@ -4,6 +4,7 @@
 # rows, which carry the tree). Why not a prefix grant:
 # `docs/harness-boundaries.md`, *Prefix grants and wildcard denies*.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 2 ] || { echo "usage: git-branch-create.sh <branch> <origin/main|HEAD>" >&2; exit 2; }
 branch="$1"
 base="$2"
