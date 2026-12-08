@@ -152,8 +152,8 @@ async function runs() {
   setTimeout(runs, 5000);
 }
 
-const INLINE = new RegExp([/(?<!`)(?<tick>`+)(?!`)(?<code>.+?)(?<!`)\k<tick>(?!`)/,
-  /(?<!\*)\*\*(?=\S)(?!\*\*)(?<strong>(?:`[^`]*`|[^`])+?)(?<=\S)\*\*(?!\*)/, /(?<![\w*])\*(?=[^\s*])(?<em>(?:`[^`]*`|[^`*])+?)(?<=\S)\*(?![\w*])/,
+const INLINE = new RegExp([/(?<raw>\\[*~`\[])/, /(?<!`)(?<tick>`+)(?!`)(?<code>.+?)(?<!`)\k<tick>(?!`)/,
+  /(?<!\*)\*\*(?=\S)(?!\*\*)(?<strong>(?:`[^`]*`|[^`])+?)(?<=[^\s\\])\*\*(?!\*)/, /(?<![\w*])\*(?=[^\s*])(?<em>(?:`[^`]*`|[^`*])+?)(?<=[^\s\\])\*(?![\w*])/,
   /~~(?=\S)(?<del>[^~]+)~~/, /\[(?<label>(?:`[^`]*`|[^\[\]`])+)\]\((?<href>https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/,
   /(?<url>https?:\/\/(?:[^\s<>()|`*]|\([^\s<>()|`*]*\))*(?:[^\s<>()|`*.,:;!?"']|\([^\s<>()|`*]*\)))/].map(r => r.source).join("|"), "gsu");
 function inline(box, text) {
@@ -162,7 +162,7 @@ function inline(box, text) {
     const g = m.groups;
     box.append(text.slice(at, m.index)); at = m.index + m[0].length;
     if (g.code) { box.append(el("code", "", g.code.trim() && /^ .* $/s.test(g.code) ? g.code.slice(1, -1) : g.code)); continue; }
-    if (g.url && box.href) { box.append(g.url); continue; }
+    if (g.raw || g.url && box.href) { box.append(m[0]); continue; }
     if (g.url || g.href) {
       const a = el("a", "", g.url); a.href = g.url || g.href; a.target = "_blank"; a.rel = "noreferrer";
       box.append(g.label ? inline(a, g.label) : a); continue;
