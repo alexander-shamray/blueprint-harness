@@ -153,6 +153,9 @@ A wake re-sends the whole context, and once the prompt cache has expired
 it writes all of it again; the measure found most of a span's spend came
 after a wake. So a session about to wait — on CI, a background agent or a
 scheduled check-in — runs the wait as one background task whose exit is
-the only wake, rather than polling. A subagent cannot hold the wait: its
-Bash is cut at 180 seconds and its own background task wakes nobody. And
-no tool compacts before the wait (*What every session loads*).
+the only wake, rather than polling. In a headless session the task names
+its `timeout`: one that names none is stopped after ten minutes, and the
+stop is a wake. A terminal session sets no such limit. A subagent cannot
+hold the wait: its Bash is cut at 180 seconds and its own background task
+wakes nobody. And no tool compacts before the wait (*What every session
+loads*).

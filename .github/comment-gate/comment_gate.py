@@ -261,7 +261,7 @@ _TS_CLOSER = {"(": ")", "[": "]", "{": "}"}
 
 
 def typescript(text):
-    """`//` and `/* */`, never in a string, a template literal's text or a regular expression."""
+    """`//` and `/* */`, never in a regular expression or a literal, but for a component's inline markup and styles."""
     found = []
     _ts_code(text, _line_end(text, 0) if text.startswith("#!") else 0, found)
     return found
@@ -275,9 +275,11 @@ def _ts_code(text, i, found, hole=None):
     """Past the file's end, or past the `}` closing the template hole that opened at `hole`.
 
     `operand` is whether a value has just ended, so that a `/` divides; an open bracket holds what its closer leaves.
+    `inline` reads the literal after a key's colon, and an open `[` there holds it for each literal of the array.
     """
     operand = False
-    last = ""
+    last = before = ""
+    inline = None
     tail = i
     opened = []
     while i < len(text):
@@ -303,25 +305,31 @@ def _ts_code(text, i, found, hole=None):
             operand, last, i = True, "0", match.end()
         elif match := _TS_WORD.match(text, i):
             word = match.group()
+            before = last
             # A property may be spelt as a keyword, and `for await (` heads a loop as `for (` does.
             if last == ".":
                 operand, last = True, "0"
             elif (last, word) != ("for", "await"):
                 operand, last = word not in _TS_PREFIX, word
             i = match.end()
-        elif c in "'\"":
-            match = _TS_STRING.match(text, i)
-            if match is None:
+        elif c in "'\"`":
+            holes = []
+            if c == "`":
+                end = _ts_template(text, i, found, holes)
+            elif match := _TS_STRING.match(text, i):
+                end = match.end()
+            else:
                 raise _ts_lost(text, i, "an unclosed string")
-            operand, last, i = True, c, match.end()
-        elif c == "`":
-            operand, last, i = True, c, _ts_template(text, i, found)
+            reader = inline if last == ":" else opened[-1][3] if opened and last in ("[", ",") else None
+            if reader:
+                found.extend(_ts_inline(reader, text, i + 1, end - 1, dict(holes)))
+            operand, last, i = True, c, end
         elif c == "/":
             match = None if operand else _TS_REGEX.match(text, i)
             operand, last, i = match is not None, c, match.end() if match else i + 1
         elif c in _TS_CLOSER:
             value = last not in _TS_HEAD if c == "(" else c == "[" or not (operand or last in _TS_BLOCK)
-            opened.append((i, _TS_CLOSER[c], value))
+            opened.append((i, _TS_CLOSER[c], value, inline if c == "[" and last == ":" else None))
             operand, last, i = False, c, i + 1
         elif c in ")]}":
             if not opened and c == "}" and hole is not None:
@@ -332,6 +340,9 @@ def _ts_code(text, i, found, hole=None):
         elif text.startswith(("++", "--"), i):
             last, i = c, i + 2
         else:
+            if c == ":":
+                # A key follows a brace or a comma, where a conditional's middle operand follows its `?`.
+                inline = {"template": html, "styles": css}.get(last) if before in ("{", ",") else None
             # A `!` on the line of the value before it asserts that value, which is still one.
             asserts = c == "!" and text[i + 1:i + 2] != "=" and "\n" not in text[tail:i]
             operand, last, i = operand and asserts, c, i + 1
@@ -341,16 +352,160 @@ def _ts_code(text, i, found, hole=None):
     return i
 
 
-def _ts_template(text, start, found):
+def _ts_template(text, start, found, holes):
     i = start + 1
     while i < len(text):
         if text[i] == "`":
             return i + 1
         if text.startswith("${", i):
+            opening = i
             i = _ts_code(text, i + 2, found, hole=i)
+            holes.append((opening, i))
         else:
             i += 2 if text[i] == "\\" else 1
     raise _ts_lost(text, start, "an unclosed template literal")
+
+
+_TS_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|\r\n|[\s\S])")
+_TS_NAMED = {"b": "\b", "f": "\f", "n": "\r", "r": "\r", "t": "\t", "v": "\v"}
+
+
+def _ts_escaped(match):
+    digits = match[1] or match[2] or match[3]
+    if digits is None:
+        return _TS_NAMED.get(match[0][1:], match[0][-1])
+    return chr(min(int(digits, 16), sys.maxunicode)).replace("\n", "\r")
+
+
+def _ts_inline(reader, text, i, end, holes):
+    """The comments in a literal's value: each escape is the character it stands for, and each hole is one character.
+
+    An escaped line break is a carriage return, which ends a line and leaves the count of them the file's.
+    """
+    value = [_blank(text[:i])]
+    where = list(range(i))
+    while i < end:
+        if i in holes:
+            c, close = "x", holes[i]
+        elif escape := _TS_ESCAPE.match(text, i, end):
+            c, close = _ts_escaped(escape), escape.end()
+        else:
+            c, close = text[i], i + 1
+        value.append(c)
+        where.append(close - 1)
+        i = close
+    where.append(end)
+    return [_moved(comment, where) for comment in reader("".join(value))]
+
+
+def _moved(comment, where):
+    """A comment found in a text cut out of the file, at the file's offsets, which `where` holds for each character."""
+    body = where[comment.body_start]
+    return Comment(where[comment.start], where[comment.end - 1] + 1, body,
+                   where[comment.body_end - 1] + 1 if comment.body_end > comment.body_start else body)
+
+
+def _blank(text):
+    return re.sub(r"[^\n]", " ", text)
+
+
+def _within(reader, text, start, end):
+    """The comments of an element's own language, at the file's offsets and lines."""
+    return reader(_blank(text[:start]) + text[start:end])
+
+
+_HTML_TAG = re.compile(r"""<([a-zA-Z][\w:.-]*+)((?:[^"'<>]|"[^"]*"|'[^']*')*+)>""")
+_HTML_TYPE = re.compile(r"""\stype\s*=\s*["']?([^"'\s]*)""", re.IGNORECASE)
+_HTML_RAW = ("script", "style", "textarea", "title")
+_JAVASCRIPT = ("", "module", "text/javascript", "application/javascript")
+
+
+def html(text):
+    """`<!-- -->`, never in a tag or an element that holds text alone; a script and a style are read as their own."""
+    found = []
+    i = 0
+    while (i := text.find("<", i)) >= 0:
+        tag = _HTML_TAG.match(text, i)
+        if text.startswith("<!--", i):
+            found.append(_markup_comment(text, i))
+            i = found[-1].end
+        elif tag is None:
+            i += 1
+        else:
+            i = tag.end()
+            name = tag[1].lower()
+            if name not in _HTML_RAW or tag[2].endswith("/"):
+                continue
+            close = re.compile(rf"</{name}(?=[\s/>])", re.IGNORECASE).search(text, i)
+            if close is None:
+                continue
+            kind = _HTML_TYPE.search(tag[2])
+            if name == "style":
+                found.extend(_within(css, text, i, close.start()))
+            elif name == "script" and (kind is None or kind[1].lower() in _JAVASCRIPT):
+                found.extend(_within(typescript, text, i, close.start()))
+            i = close.start() + 1
+    return found
+
+
+# An address without quotes, where `//` and `/*` open nothing; an SCSS interpolation in it may hold a quote or a space.
+_CSS_URL = re.compile(r"""(?<![\w-])url\(\s*+(?:\#\{[^{}]*\}|[^\s"'()\\]|\\.)*+\s*\)""", re.IGNORECASE)
+
+
+def css(text):
+    """`/* */`, never in a string or an address."""
+    found = []
+    _css_code(text, 0, found, sass=False)
+    return found
+
+
+def scss(text):
+    """CSS's comments, and `//`."""
+    found = []
+    _css_code(text, 0, found, sass=True)
+    return found
+
+
+def _css_code(text, i, found, sass, hole=False):
+    """Past the text's end, or past the `}` closing the interpolation that a string opened."""
+    depth = 0
+    while i < len(text):
+        c = text[i]
+        if text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            end = len(text) if close < 0 else close + 2
+            found.append(_comment(i, end, 2, 0 if close < 0 else 2))
+            i = end
+        elif sass and text.startswith("//", i):
+            end = _line_end(text, i)
+            found.append(_comment(i, end, 3 if text.startswith("///", i) else 2))
+            i = end
+        elif c in "'\"":
+            i = _css_string(text, i, found, sass)
+        elif match := _CSS_URL.match(text, i):
+            i = match.end()
+        elif hole and c == "}" and depth == 0:
+            return i + 1
+        else:
+            depth += (c == "{") - (c == "}")
+            i += 2 if c == "\\" else 1
+    return i
+
+
+def _css_string(text, i, found, sass):
+    """Past a string, which an unescaped line break ends as its quote does."""
+    quote = text[i]
+    i += 1
+    while i < len(text) and text[i] not in "\r\n":
+        if text[i] == quote:
+            return i + 1
+        if text[i] == "\\":
+            i += 3 if text.startswith("\r\n", i + 1) else 2
+        elif sass and text.startswith("#{", i):
+            i = _css_code(text, i + 2, found, sass, hole=True)
+        else:
+            i += 1
+    return i
 
 
 def python(text):
@@ -749,12 +904,7 @@ def _run_block(text, rows, found, folded):
             if all(row.strip() and row[0] not in " \t"
                    for row in script[k:k + 2]):
                 script[k] = script[k][:-1] + " "
-    for comment in shell("".join(script)):
-        found.append(Comment(where[comment.start], where[comment.end - 1] + 1,
-                             where[comment.body_start],
-                             where[comment.body_end - 1] + 1
-                             if comment.body_end > comment.body_start
-                             else where[comment.body_start]))
+    found.extend(_moved(comment, where) for comment in shell("".join(script)))
 
 
 def msbuild(text):
@@ -770,10 +920,13 @@ def msbuild(text):
             close = text.find("]]>", cdata)
             i = len(text) if close < 0 else close + 3
             continue
-        close = text.find("-->", comment + 4)
-        end = len(text) if close < 0 else close + 3
-        found.append(_comment(comment, end, 4, 0 if close < 0 else 3))
-        i = end
+        found.append(_markup_comment(text, comment))
+        i = found[-1].end
+
+
+def _markup_comment(text, i):
+    close = text.find("-->", i + 4)
+    return _comment(i, len(text), 4) if close < 0 else _comment(i, close + 3, 4, 3)
 
 
 def editorconfig(text):
@@ -793,6 +946,9 @@ READERS = {
     ".ts": typescript,
     ".mts": typescript,
     ".cts": typescript,
+    ".html": html,
+    ".css": css,
+    ".scss": scss,
     ".py": python,
     ".sh": shell,
     ".yml": yaml,

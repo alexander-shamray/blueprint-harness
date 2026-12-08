@@ -81,9 +81,9 @@ loads*).
   not the tree.
 - **A wait wakes once.** A session about to wait on CI, a background agent
   or a scheduled check-in runs it as one background task whose exit is
-  the only wake. Never hand a wait to a subagent: its Bash is cut at 180
-  seconds and its own background task wakes nobody
-  (`docs/harness/token-rules.md`, *Waits*).
+  the only wake; a headless session names its `timeout`. Never hand a
+  wait to a subagent: its Bash is cut at 180 seconds and its own
+  background task wakes nobody (`docs/harness/token-rules.md`, *Waits*).
 - **A comment sweep** hands each agent what `.github/comment-gate/` finds
   in its files with `--tree`, not whole suites to read.
 - **One task per session**: `/clear` between tasks.

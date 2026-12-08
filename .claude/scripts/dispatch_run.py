@@ -5,6 +5,7 @@ covers both halves; the task list's half is imported from it. Only the dispatche
 """
 
 import argparse
+import collections
 import contextlib
 import functools
 import hashlib
@@ -23,11 +24,13 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, ROW_GROUP, SENT_BACK, Group,
-                            OpenIssues, TASK,
-                            Refusal, _blocker, _bodies, _every_text, _held, _number, _own_issues,
-                            _read, _row, _write, git, group_claim, groups, helper, model_problem, one_line,
-                            parse_tasks, path_which, pick, released, row_branch, runnable, strangers, task_list)
+from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
+                            Group, OpenIssues, TASK,
+                            Refusal, _blocker, _bodies, _child, _every_text, _held, _number, _own_issues,
+                            _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
+                            model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
+                            strangers, task_list)
+from issue_decisions import ENTRY_RE
 from sync_pr import SYNC_HEAD
 
 try:
@@ -216,8 +219,44 @@ def _close(directory, gid, status):
         entry = state.get("groups", {}).get(gid)
         if entry is not None:
             # The report names how a group ended, which `done` and `back` would otherwise overwrite.
-            entry.update(closed_from=entry.get("status"), status=status)
+            entry.update(closed_from=entry.get("status"), status=status, decided=_decided(directory, entry))
             save_state(directory, state)
+
+
+def _decisions(text):
+    return [line.strip() for line in text.splitlines() if ENTRY_RE.fullmatch(line.strip())]
+
+
+def _decided(directory, entry):
+    """The owner's decisions each issue of a group held when the group ended, as this run last read its text."""
+    texts = {n: Path(directory) / "bodies" / f"{n}.txt" for n in _entry_issues(entry)}
+    return {str(n): _decisions(_read(path)) for n, path in texts.items() if path.is_file()}
+
+
+def unanswered(root, tasks, bodies):
+    """One line per `OWNER` row whose issue the last run to work on it gave back and no decision has reached since.
+
+    An entry is dated to the day and a plain `OWNER` says nothing of where it came from, so without this an answer an
+    executor already worked from would read as one to the hand-back. A run from before `decided` was kept says nothing.
+    """
+    waiting = {row.number for row in tasks.remaining if row.number in bodies and OWNER.search(row.cells[DEPENDS])}
+    base, out = Path(root) / "artifacts" / "dispatch", []
+    for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
+        try:
+            entries = load_state(path).get("groups", {}).values()
+        except (OSError, Refusal):
+            continue
+        for entry in reversed([e for e in entries if isinstance(e, dict) and e.get("kind") != "sync"]):
+            for number in waiting & set(_entry_issues(entry)):
+                waiting.discard(number)
+                decided = entry.get("decided")
+                known = decided.get(str(number)) if isinstance(decided, dict) else None
+                if known is None:
+                    continue
+                if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
+                    out.append(f"unanswered #{number}: given back by run {path.name}, with no owner's decision since: "
+                               f"{one_line(entry.get('reason') or 'no reason recorded')}")
+    return sorted(out)
 
 
 def left_open(state, issue):
@@ -496,6 +535,13 @@ def _task_text(directory, gid):
 def _prompt_for(directory, gid, entry, run, flag=False, left=""):
     if entry.get("kind") == "sync":
         return sync_prompt(_field(entry, gid, "pr", _number), run)
+    task = _task_text(directory, gid)
+    # The clause settles the hand-backs a task's text may not, as --berserk lifts one, so only this line writes it.
+    if APPROVED_CLAUSE in task.casefold():
+        raise Refusal(f"the description carries {APPROVED_CLAUSE}, which only the dispatcher writes")
+    if _number(entry.get("approved")):
+        left = (f" {APPROVED_CLAUSE} the owner approved the merge of PR #{entry['approved']}, open from this branch, "
+                f"with {MERGE_OK} on its issue; review it as it stands and carry on to the merge){left}")
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
         if entry.get("resumed_outside") is True:
@@ -505,7 +551,7 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
             did = (f"the owner ran {script} in this worktree and its edits are uncommitted here; commit them, the body "
                    "saying the owner applied them from that script, and carry on to the merge")
         left = f" (resumed: {did}){left}"
-    return prompt(_entry_group(gid, entry), _task_text(directory, gid) + left, run, flag)
+    return prompt(_entry_group(gid, entry), task + left, run, flag)
 
 
 # What a tree holds that is not committed, every untracked file named: status.showUntrackedFiles=no would read
@@ -983,30 +1029,153 @@ def _lifted(cells, current):
     if current == cells.get("marked"):
         return cells.get("before", current)
     if SENT_BACK in cells.get("marked", "") and SENT_BACK not in cells.get("before", ""):
-        parts = [part.strip() for part in current.replace(SENT_BACK, "").split(";")]
-        return "; ".join(part for part in parts if part) or "none"
+        return _without_sent_back(current)
     return current
 
 
+def _without_sent_back(cell):
+    parts = [part.strip() for part in cell.replace(SENT_BACK, "").split(";")]
+    return "; ".join(part for part in parts if part) or "none"
+
+
 def restored(found):
-    """Each resumed row's key with *Depends on* as the lift leaves it."""
+    """Each resumed or approved row's key with *Depends on* as the lift leaves it."""
     return {key: cell for resumed in found.values() for key, cell in resumed.cells.items()}
 
 
 def resumed_line(gid, resumed):
+    if isinstance(resumed, Approved):
+        return f"approved {gid}: PR #{resumed.pr} is open and green in {resumed.worktree} on {resumed.branch}"
     return f"resumed {gid}: owner applied {resumed.script} in {resumed.worktree} on {resumed.branch}"
+
+
+# The owner's yes to the merge of a pull request a night left open, put on its issue (docs/commands/dispatch.md, *An
+# approved pull request*). No helper here adds it, or a night could approve its own.
+MERGE_OK = "agent-merge-ok"
+APPROVED_CLAUSE = "(approved:"
+
+
+@dataclass(frozen=True)
+class Approved:
+    """An open, green pull request the owner approved, whose worktree still holds exactly its head."""
+    worktree: str
+    branch: str
+    pr: int
+    # Each row's key, with *Depends on* as the approval leaves it.
+    cells: dict
+
+
+def _labelled(numbers, open_issues):
+    return tuple(sorted(n for n in numbers if n in open_issues
+                        and MERGE_OK in getattr(open_issues, "labels", {}).get(n, ())))
+
+
+def _sent_from_places(root, issues):
+    """Each worktree and branch a run sent a group of exactly `issues` back from, as the runs' state.json record it."""
+    base, places = Path(root) / "artifacts" / "dispatch", []
+    for path in sorted(p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)) if base.is_dir() else ():
+        try:
+            entries = load_state(path).get("groups", {}).values()
+        except (OSError, Refusal):
+            continue
+        for entry in entries:
+            # A later move of the group in the same run keeps where it was sent back from under `sent_back`.
+            sent = entry if isinstance(entry, dict) and entry.get("status") == "returned" and entry.get("worktree") \
+                else entry.get("sent_back") if isinstance(entry, dict) else None
+            if (isinstance(sent, dict) and _path_text(sent.get("worktree")) and isinstance(sent.get("branch"), str)
+                    and BRANCH_NAME.fullmatch(sent["branch"]) and _numbers_list(sent.get("issues"))
+                    and set(sent["issues"]) == issues):
+                place = (_slash(sent["worktree"]), sent["branch"])
+                if place not in places:
+                    places.append(place)
+    return places
+
+
+def _open_pull(root, branch):
+    """The number and head of the branch's open pull request into `main`, or None."""
+    try:
+        rows = json.loads(helper(root, "pr-for-branch.sh", branch))
+    except ValueError:
+        raise Refusal(f"pr-for-branch.sh {branch} did not print JSON") from None
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and row.get("state") == "OPEN" and _number(row.get("number")) \
+                and _oid(row.get("headRefOid")):
+            return row["number"], row["headRefOid"]
+    return None
+
+
+def read_approval(root, group, open_issues):
+    """The open pull request an approved group is to finish; every miss is a Refusal naming it, which holds the group.
+
+    The label names no pull request, so the run that sent the group back says which one it is. The tree must be that
+    pull request's head and nothing more: the owner approved what GitHub shows, never work left unpushed."""
+    if not _labelled(_own_issues(group), open_issues):
+        raise Refusal(f"no issue of {group.id} carries {MERGE_OK}")
+    named = ", ".join(sorted(row.key for row in group.rows))
+    places = _sent_from_places(root, _own_issues(group))
+    if not places:
+        raise Refusal(f"no run sent back a group of exactly {named}, so no branch of theirs is known")
+    pulls = [(worktree, branch, *found) for worktree, branch in places if (found := _open_pull(root, branch))]
+    if not pulls:
+        raise Refusal(f"no pull request is open from {', '.join(branch for _, branch in places)}")
+    if len({pr for _, _, pr, _ in pulls}) > 1:
+        raise Refusal(f"{', '.join(f'PR #{pr}' for _, _, pr, _ in pulls)} are open for {named}, and the label names "
+                      "neither")
+    worktree, branch, pr, oid = pulls[-1]
+    _worktree_on(root, worktree, branch)
+    _bound_to(root, worktree, oid, f"PR #{pr}'s head")
+    code, _, _ = _child([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root)
+    if code:
+        raise Refusal(f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
+    return Approved(worktree, branch, pr,
+                    {row.key: _without_sent_back(_without_owner(row.cells[DEPENDS])) for row in group.rows})
+
+
+def approvals(root, run, candidates, open_issues, resumed):
+    """Each Remaining group the owner's label sends to its merge, by id, and an `approval held` line for every other
+    labelled issue; a group in `resumed` is already on its way. `run` is None for a dry run."""
+    found, holds = {}, []
+    labelled = _labelled(open_issues, open_issues)
+    entries = load_state(run_dir(root, run)).get("groups", {}) if run and labelled else {}
+    for number in labelled:
+        group = next((g for g in candidates if number in _own_issues(g)), None)
+        if group is not None and (group.id in found or group.id in resumed):
+            continue
+        try:
+            if group is None:
+                raise Refusal("no group in Remaining holds it")
+            # A launch refused once leaves the label on, so without this every wake would name the group again.
+            old = entries.get(group.id)
+            if isinstance(old, dict) and old.get("status") == "returned" and not old.get("launched"):
+                raise Refusal(f"this run's launch of {group.id} was refused")
+            found[group.id] = read_approval(root, group, open_issues)
+        except Refusal as why:
+            holds.append(f"approval held #{number}: {why}")
+    return found, holds
+
+
+def _spend_approval(root, numbers):
+    """Take the label off, so one yes is one launch: a group handed back again waits on the owner as any other does."""
+    gh = path_which("gh") if numbers else None
+    if numbers and gh is None:
+        raise Refusal("no gh on PATH")
+    for number in numbers:
+        code, out, err = _child([gh, "issue", "edit", str(number), "--remove-label", MERGE_OK], root)
+        if code:
+            raise Refusal(f"{MERGE_OK} was not taken off #{number}, gh exited {code}: {one_line(err or out, 200)}")
 
 
 class Moved(Refusal):
     """A sync's tree is at another head than the proved one."""
 
 
-def _bound_to(root, worktree, oid):
-    """Refuse a sync's tree unless it is the head the main checkout proved: an executor runs that tree's own copy."""
+def _bound_to(root, worktree, oid, what="the proved"):
+    """Refuse a tree unless it is clean at `oid`: for a sync the head the main checkout proved, since an executor runs
+    that tree's own copy; for an approved pull request the head GitHub shows."""
     tree = Path(root) / worktree
     head = git(tree, "rev-parse", "HEAD").strip()
     if head != oid:
-        raise Moved(f"{worktree} is at {head}, not the proved {oid}")
+        raise Moved(f"{worktree} is at {head}, not {what} {oid}")
     held = git(tree, *HELD).strip()
     if held:
         raise Refusal(f"{worktree} is not clean: {one_line(held, 200)}")
@@ -1048,7 +1217,10 @@ def answers_red(group, red):
 
 
 @_holding_state
-def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False):
+def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False,
+           approved=False, open_source=None):
+    """Record a moved group as running. `resumed` launches it on the owner's applied script, `approved` on the owner's
+    approval of its open pull request; either spends the label, which it reads from `open_source`."""
     directory = run_dir(root, run)
     state = load_state(directory)
     entry = _entry(state, gid)
@@ -1080,12 +1252,20 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
     if red and not answers_red(group, red):
         raise Refusal(f"{gid} is not launched: {'; '.join(red)}")
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
+    listed = OpenIssues.of(open_source()) if resumed or approved else OpenIssues()
+    # Read again in code, whatever `wake` printed, as the resume is.
+    pull = read_approval(root, group, listed) if approved else None
+    if pull and (pull.worktree, pull.branch) != (_slash(worktree), branch):
+        raise Refusal(f"PR #{pull.pr} is open from {pull.branch} in {pull.worktree}, not {branch} in {worktree}")
     # A group sent back and launched again starts afresh, as its move did: its state no longer names the earlier
     # launch's session as read, so that launch's marker, result copy, record and pid go now, or this launch is
     # refused, rather than a later run meeting them beside its own and _refused holding the slot all night.
     _remove_stale(*(directory / f"{gid}{suffix}" for suffix in (".refused.json", ".json", ".session.json", ".pid")))
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
                  worktree=worktree, launched=now().isoformat(), crashes=0)
+    # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
+    # launch spends it too: left on, it would approve what this executor pushes next, which the owner has not seen.
+    _spend_approval(root, _labelled(_own_issues(group), listed))
     # Spent last but for the state, so a launch refused before here leaves the owner's answer unspent; spent by any
     # launch of the worktree, so an executor that ends again with the tree as the script left it is not resumed on
     # every wake. A plain launch meets an unreadable store as one that records nothing, which resumes nothing either.
@@ -1102,6 +1282,8 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
                      restored={r.key: _lifted(found.rows.get(r.key, {}), r.cells[DEPENDS]) for r in group.rows})
         if found.outside:
             entry.update(resumed_outside=True)
+    if pull:
+        entry.update(approved=pull.pr, restored=pull.cells)
     save_state(directory, state)
 
 
@@ -2305,6 +2487,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     owned = owned_source()
     # A script the owner ran mid-night counts at the next wake, as one run before the night counted at `board`.
     resumed = resumes(root, candidates)[0]
+    # An approval given mid-night counts then too.
+    resumed.update(approvals(root, run, candidates, open_set, resumed)[0])
     before = restored(resumed)
     ready_map = {g.id: runnable(g, owned, open_set, today, flag, kept, before) for g in candidates}
     lifted = released(candidates, ready_map, open_set, today, before)
@@ -2341,13 +2525,16 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
 
 
 @_holding_state
-def resume(root, run):
-    """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own."""
+def resume(root, run, only=None):
+    """What each of this run's unfinished groups needs next; worktrees the run never recorded are not its own.
+
+    `only` is the one group a live night asks about when its task was stopped: no other is read, or its hold lifted."""
     directory = run_dir(root, run)
     out, current = [], now()
     state = load_state(directory)
     lifted = False
-    for gid, entry in state.get("groups", {}).items():
+    entries = state.get("groups", {}) if only is None else {only: _entry(state, only)}
+    for gid, entry in entries.items():
         if not isinstance(entry, dict):
             raise Refusal(f"{gid}'s record in state.json is not an object")
         status = entry.get("status")
@@ -2722,7 +2909,9 @@ def add_commands(sub):
         if name == "launch":
             for option in ("tasks", "branch", "worktree"):
                 s.add_argument(f"--{option}", required=True)
-            s.add_argument("--resumed", action="store_true")
+            on = s.add_mutually_exclusive_group()
+            on.add_argument("--resumed", action="store_true")
+            on.add_argument("--approved", action="store_true")
     # `result <run> <group>` reads one executor's exit; `result --run <run>` writes the whole night's NIGHT_RESULT.
     s = sub.add_parser("result")
     s.add_argument("run", nargs="?")
@@ -2745,7 +2934,9 @@ def add_commands(sub):
     w.add_argument("run")
     w.add_argument("--tasks", required=True)
     w.add_argument("--today")
-    sub.add_parser("resume").add_argument("run")
+    s = sub.add_parser("resume")
+    s.add_argument("run")
+    s.add_argument("group", nargs="?")
     h = sub.add_parser("handoff")
     h.add_argument("group")
     h.add_argument("script")
@@ -2791,7 +2982,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
         print(new_run(root, args.pairs, args.lang, now(), args.berserk, conducted=args.conducted))
     elif args.command == "launch":
         launch(root, args.run, args.group, args.tasks, args.branch, args.worktree, owned_from, red_from,
-               args.resumed)
+               args.resumed, args.approved, open_from)
     elif args.command == "sync-launch":
         sync_launch(root, args.run, args.pr, args.branch, args.worktree, args.oid, red_from)
     elif args.command == "sync-ready":
@@ -2841,5 +3032,5 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "report":
         print("\n".join(report(root, args.run, args.tasks, today, open_from, owned_from)))
     else:
-        print("\n".join(resume(root, args.run)))
+        print("\n".join(resume(root, args.run, args.group)))
     return 0

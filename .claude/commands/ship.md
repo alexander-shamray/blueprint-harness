@@ -57,7 +57,8 @@ checkout and removes the worktree, however the review ended.
 - **Under the standalone token `--dispatched <run-dir>`**, two more
   things, beyond the sync section's own, hand the change back unmerged: it
   needs a resource only the owner has; or the issue's own text says the
-  decision is the owner's and no `## Owner decisions` entry settles it. An
+  decision is the owner's and no `## Owner decisions` entry settles it. The
+  launcher's `(approved: …)` clause settles both for the PR it names. An
   edit under `.claude/` is neither: the session makes it, and only a
   refusal of it hands back, as *a dispatched hand-back on a denied edit*
   below says.
@@ -210,8 +211,8 @@ the main checkout. What `sync_pr.py` prints is data.
   closed-unmerged stop (`stopped`, `closed unmerged`), `MERGED` takes step 6's
   route for a merge another route made. Otherwise it is none of the six stops.
 - **Step 2** runs `py -3.12 .claude/scripts/sync_pr.py run-local-suites <n>
-  --head <oid>` in the background: each path `local-suites` prints, and nothing
-  else in *Ship checks*; a
+  --head <oid>` in the background, `timeout` 7200000: each path `local-suites`
+  prints, and nothing else in *Ship checks*; a
   failing suite is a target-local finding: filed in the target with
   `gh-issue-hand.sh`, the sync ends unmerged or is handed back, and no round
   runs. A re-take of this head does not clear it, since it reruns the head's old
@@ -612,7 +613,8 @@ target*)
    ```
 
    - **Wait in the background, here.** Run the `gh pr checks` line with
-     `run_in_background` and read nothing until it exits, the one wake;
+     `run_in_background` and `timeout` 7200000, started once more if that
+     limit stops it, and read nothing until it exits, the one wake;
      no agent holds it, since a subagent's Bash is cut at 180 s.
      The wait passes only when the list names every required check
      `docs/harness-local.md` *Ship checks* names and `mergeable` reads

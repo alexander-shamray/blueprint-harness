@@ -263,7 +263,8 @@ is the anti-goal it prevents (spec §2).
 The earliest wave goes first and table order breaks a tie; a later wave's
 group runs beside an earlier one when it is ready and free, since the wave
 is an order and the dependency is the rule (spec §6.1). A group the
-owner's script resumed (*Resume*) goes before every other, whatever its
+owner's script resumed (*Resume*), or whose pull request the owner approved
+(*An approved pull request*), goes before every other, whatever its
 wave: its work is all but done, and its worktree holds that work, with the
 script's uncommitted edit where it made one there, which only its own
 executor can carry to a merge.
@@ -343,9 +344,31 @@ each one's night as a headless `claude -p "/dispatch … --conducted"`. It puts
 every repository's questions to the owner itself and records each answer
 through that repository's `issue_decisions.py` before the night starts, so the
 child has nothing to ask and nobody to ask it of. `--conducted` skips step 1,
-the closing message to the owner included, and nothing else. It is not
-`--berserk`: no row that waits on a human is released, no reserved decision is
-taken, and a hand-back is returned as on any night.
+the closing message to the owner included, and adds one read to step 0.5. It is
+not `--berserk`: no row that still waits on a human is released, no reserved
+decision is taken, and a hand-back is returned as on any night.
+
+**The rebuild acts on the answers, because the interview does not.** On an
+ordinary night step 1.4 rebuilds the list after each answer, and that is what
+takes `OWNER` off the row. A conducted night has no step 1, and `tasks
+reconcile` leaves a row already in *Remaining* exactly as it is, so an answered
+row would wait on a human for good (blueprint-harness#936). Step 0.5 therefore
+reads each issue the interview would have asked about and frees the row its
+`## Owner decisions` answer. It mends every cell the ready test reads: *Labels*
+still says `question` after the label is lifted on GitHub, and that or an
+`OWNER` in *Task* holds the row by itself.
+
+An entry counts only for what the row waits on now, and its recorded question
+says what it answered. A row a run gave back waits on that hand-back, so a
+decision the executor already had frees nothing, or the night would relaunch it
+into the same obstacle. Neither the row nor an entry's date can show which came
+first, so `tasks back` and `done` record the decisions each issue held, and a
+conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
+that has none since. Nor does an entry that answers a part free a row, or one
+beside a `question` label still on the issue: the conductor lifts the label
+where the answer settles it. Such a row keeps its `OWNER`, and `result.json`
+gives it to the conductor as a question. A stranger's row stays held whatever
+its text says, by the authorship gate (*Ready and free*), which reads no cell.
 
 `start` stores it in `state.json` and a resume reads it from there, as it does
 `--berserk`. So a conducted call can meet an open run that started with neither
@@ -420,6 +443,26 @@ sleeps or reads a transcript, because each wake re-sends its whole context. A
 five-hour window is one background `wait` too, which ends early on the stop
 file, and then the same group is relaunched in the same worktree (spec §6.4).
 
+**Each of those tasks names a `timeout` of twelve hours.** A session in a
+terminal sets a background command no time limit, but a conducted night is a
+`claude -p`, which stops one after ten minutes unless the command names its own
+(blueprint-harness#937). Two hours is the longest it takes unless
+`BASH_MAX_TIMEOUT_MS` raises that, as the conductor does for its child, and an
+executor has run 7885 s, so a line naming two hours would stop a waiter whose
+executor was still at work.
+Where nothing raised the maximum the value is accepted all the same, as seen on
+Claude Code 2.1.339, and by the documentation two hours is what it gets.
+
+**A stopped task is not an executor's exit.** `run` holds the executor's stdout
+in a pipe and writes its session record, so with `run` gone neither what the
+executor prints nor its usage is kept, and `result` has nothing to read. What
+the group needs depends on whether the executor is alive, which is the question
+a resumed run asks, so `resume <run> <g>` answers it in the same lines: a live
+one is left alone and holds its slot, a dead one is relaunched, or read where
+its record was written, and a `wait` is started again for what is left of it.
+It reads that one group because the others' tasks are still this session's,
+and a `resume` of the whole run would also lift a hold on the account.
+
 The dispatcher forks each worktree itself, from the main checkout, before
 `tasks move` and `launch`: `launch` trusts only a worktree git shows on the
 branch the *In progress* row names, so the order is fork, record, launch.
@@ -446,8 +489,9 @@ balance is too low*.
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
 §6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
-not retried (spec §2), but once the owner has run its script (*Resume*); a
-crash is relaunched once (spec §6.4).
+not retried (spec §2), but once the owner has run its script (*Resume*) or
+approved its pull request (*An approved pull request*); a crash is relaunched
+once (spec §6.4).
 
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
@@ -901,6 +945,60 @@ say, can be neither resumed nor spent by a launch, so `board --run` drops
 it and prints `resume dropped <worktree>: …` once. A board without `--run`
 is a dry run's and writes nothing, so it prints `resume held` for it.
 
+## An approved pull request
+
+An executor that stops or hands back can leave its pull request open and
+green. Its row reads `OWNER`, and the owner's answer may be no more than "merge
+it". The label `agent-merge-ok` on the issue is that answer. A conductor (*The
+conducted token*) puts it there on the owner's yes, and the owner can by hand.
+No rule read it before (blueprint-harness#940), so the approved pull request
+stayed open.
+
+**The group is launched again on the branch it left**, not merged by the
+dispatcher: the executor runs `/ship`'s open-PR row, so the head that lands has
+been reviewed and passed step 6 as any other has. The label lifts the hold and
+the two questions an executor hands back on (`docs/commands/ship.md`,
+*Dispatched: the one token /dispatch passes*), and no gate.
+
+**The label names an issue and no pull request**, so the dispatcher's own
+record says which one is meant: `board` and `wake` take the worktree and branch
+that a run's `state.json` says a group of exactly these issues was sent back
+from. One label is enough for a group of several, since the pull request is
+one. They print `approved <g>: …` only when all of these hold, and otherwise
+`board` prints `approval held …` with the reason:
+
+- exactly one pull request into `main` is open from those branches;
+- the worktree is still on its branch, clean, and at that pull request's head:
+  the owner approved what GitHub shows, not work left unpushed beside it;
+- `pr-checks.sh` exits 0 on it;
+- the group is ready once `OWNER` and `sent back under --berserk` are taken
+  out of *Depends on*. A date, an open issue, other text, a `question`,
+  `paused` or `tracking` label and the authorship gate hold as they did.
+
+A worktree the owner has removed therefore holds the approval, and `git
+worktree add` on that branch at the same path releases it. A helper that opened
+one on any branch of origin was rejected: the night keeps every worktree it
+hands back, so the case is the owner's own doing.
+
+**One label is one launch.** `launch --approved` reads the label, the pull
+request, its worktree and its checks again in code, with the authorship gate and
+a red `main` as every launch does; readiness is `board`'s and `wake`'s. It then
+takes the label off, so a group handed back a second time waits on the owner
+instead of launching on every wake, and a conductor sees an issue without the
+label and may ask again. A group the owner's script resumes first loses the
+label at that launch too, or it would approve what that executor pushes next.
+The issue's timeline keeps who added it and when. A refused launch leaves the
+label, and that run does not name the group again; a later night does.
+
+**What is accepted.** Nothing reads when the label was added or by whom, so one
+put on an issue before its pull request existed counts for it once. Only an
+account with triage access can add it, which is the owner and the owner's own
+sessions, and no helper a night or its executors run does. An executor that
+labelled its own issue would buy one more launch, through the same review and
+checks; that is a session setting out to defeat the rule, which
+`docs/harness-boundaries.md`, *The guards' threat model*, leaves to the layers
+outside the repository.
+
 ## Grants
 
 The command grants no agent type and denies every profile under
@@ -916,8 +1014,9 @@ refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
 The issue writes are `issue_decisions.py`'s, which accepts only the decision
-entry's shape, and `gh-issue-hand.sh`'s; the raw `gh issue edit`, `close` and
-`create` denies that held the dispatcher to them went on 2026-12-06 with
+entry's shape, `gh-issue-hand.sh`'s, and `launch`'s, which takes one fixed
+label off (*An approved pull request*); the raw `gh issue edit`, `close`
+and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.
 
 The git grants that write are the fork, sync worktree, removal and

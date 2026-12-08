@@ -431,7 +431,7 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     cell = row.cells[DEPENDS] if restored is None else restored
     # GitHub's label names are case-insensitive: `Question` asks as `question` does.
     labels = {label.strip().casefold() for label in row.cells[LABELS].split(",")}
-    # The cell is rewritten only when the row changes section; a label added on GitHub since holds it all the same.
+    # The helper rewrites the cell only when the row changes section; a label added on GitHub since still holds it.
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
     if not berserk and ("question" in labels or OWNER.search(f"{row.cells[TASK]} {cell}")):
         return "waits on a human"
@@ -516,9 +516,9 @@ def _own_issues(group):
 
 def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=()):
     """Up to `slots` group ids to launch. `candidates` is every group, running ones included, so a running
-    group's issues are known; a group in `first`, one the owner's script resumed, goes before every other, its work
-    all but done; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends the night on
-    the riskier work, and table order breaks a tie."""
+    group's issues are known; a group in `first`, one the owner's script or approval resumed, goes before every
+    other, its work all but done; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends
+    the night on the riskier work, and table order breaks a tie."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
@@ -1347,7 +1347,7 @@ TEXT_BREAK = "\n\n"
 
 def _low(row, open_issues):
     """Whether the row's issue is labelled `low`: by GitHub where the list gives its labels, else by the cell, which
-    is rewritten only when the row changes section."""
+    the helper rewrites only when the row changes section."""
     live = getattr(open_issues, "labels", {}).get(row.number)
     return "low" in ({label.strip().casefold() for label in row.cells[LABELS].split(",")} if live is None else live)
 
@@ -1364,8 +1364,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, then, from `resumed` (group id to its line and its worktree), a
-    `resumed` line for each resumed group that is ready and a `resume held` line for each that is not: one a restored
-    question still holds is the interview's, as any row waiting on a human is."""
+    `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
+    that is not: one a restored question still holds is the interview's, as any row waiting on a human is."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
@@ -1375,7 +1375,9 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         by = next((c.ident or r.key for c, r in held
                    if overlaps(claim, group.id, _own_issues(group), c, c.ident or r.key, set(c.issues))), None)
-        readiness = (f"released: {lifted}" if lifted else "resumed" if ok and group.id in resumed
+        # The line opens on which of the two it is, `resumed` or `approved`.
+        lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
+        readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
                      else "ready" if ok else f"not ready: {why}")
         out.append(" | ".join((group.id, f"wave {group.wave}", readiness,
                                "free" if by is None else f"taken by {by}", f"{len(claim.paths)} paths")))
@@ -1383,7 +1385,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
-            ready_resumed.append(line if ok else f"resume held {worktree}: {group.id} is not ready: {why}")
+            held_by = "approval" if lifting == "approved" else "resume"
+            ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
     return (out or ["no groups in Remaining"]) + batches + ready_resumed
@@ -1952,9 +1955,13 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             listed = OpenIssues.of(open_from())
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = resumes_from(groups(tasks))
+            approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
+            found, holds = {**found, **approved}, holds + unapproved
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies)) + holds
+            if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
+                out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:
                 # Last, so nothing above can refuse once a record is dropped and leave its one line unprinted. A board
                 # with no --run is a dry run, which writes nothing.
