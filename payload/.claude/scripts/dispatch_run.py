@@ -2674,7 +2674,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source):
         ended = entry.get("closed_from") if status in CLOSED else status
         if ended == "verified":
             merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
-        elif (ended in HANDED or status == "returned") and not _superseded(entry):
+        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
             handbacks.append(_handed_back(root, run, gid, entry, store))
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     tasks = parse_tasks(_read(tasks_path))

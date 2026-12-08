@@ -1924,12 +1924,16 @@ class ConductedTests(InRoot):
         record(RUN, "M2", status="returned", keys=["#1702"], issues=None, reason=None)
         record(RUN, "M3", kind="sync", keys=[], rows=[], issues=[], status="closed", closed_from="stopped",
                reason="closed unmerged")
+        # A sync somebody closed is replaced by the next one; an issue's pull request closed unmerged is a human's.
+        record(RUN, "M4", status="returned", closed_from="stopped", reason="closed unmerged")
         # Another run's record of the same worktree is not this group's script.
         Path(dr.HANDBACKS).write_text(json.dumps({".claude/worktrees/dispatch-m1": {"run": NEXT, "group": "M1"}}),
                                       encoding="utf-8")
         self.assertEqual([{"group": "M1", "issues": [1701], "script": None, "sha256": None, "why": "CI is red"},
                           {"group": "M2", "issues": [1702], "script": None, "sha256": None,
-                           "why": "no reason recorded"}], self.result(line(), open_issues=set())["handbacks"])
+                           "why": "no reason recorded"},
+                          {"group": "M4", "issues": [1704], "script": None, "sha256": None,
+                           "why": "closed unmerged"}], self.result(line(), open_issues=set())["handbacks"])
 
     def test_the_two_forms_of_result_do_not_mix(self):
         record(RUN, "S1", status="running")
