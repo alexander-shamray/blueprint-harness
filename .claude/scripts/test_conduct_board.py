@@ -918,20 +918,24 @@ hooks:
         - type: command
           command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt"""), front[-300:])
 
-        def decided(line):
-            event = json.dumps({"tool_name": "Bash", "tool_input": {"command": line, "description": "Apply the plan"}})
+        def decided(line, event=None):
+            event = event or json.dumps({"tool_name": "Bash", "tool_input": {"command": line, "description": "Apply it"}})
             done = subprocess.run([sys.executable, str(SCRIPTS / "conduct_board.py"), "prompt"], input=event.encode(),
                                   capture_output=True, timeout=60)
             self.assertEqual((0, b""), (done.returncode, done.stderr))
             return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout.strip() else None
         script = "py -3.12 .claude/scripts/conduct_board.py"
         for name in cb.APPROVALS:
-            for line in (f"{script} {name} Q1 --run r", f"cd x && {script}  {name} Q1", f'py -3.12 "{script[9:]}" {name}'):
+            for line in (f"{script} {name} Q1 --run r", f"cd x && {script}  {name} Q1", f'py -3.12 "{script[9:]}" {name}',
+                         f"{script} \\\n  {name} Q1", f"{script}\t{name} Q1", f's={script[9:]}; py -3.12 "$s" {name} Q1'):
                 with self.subTest(line=line):
                     self.assertEqual("ask", decided(line))
         for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status"):
             with self.subTest(line=line):
                 self.assertIsNone(decided(line))
+        for event in ("{", "[]", '{"tool_input": {}}'):
+            with self.subTest(event=event):
+                self.assertEqual("ask", decided("", event))
 
     def test_the_denies_refuse_a_session_an_agent_profile_and_an_issue_filed_by_hand(self):
         denied = self.frontmatter("disallowed-tools")

@@ -48,7 +48,7 @@ SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 MERGE_OK = "agent-merge-ok"
 # The subcommands an owner's yes lets the session call, each put to the owner again by Claude Code's own prompt.
 APPROVALS = ("apply", "approve-merge")
-APPROVAL_CALL = re.compile(rf"conduct_board\.py[^a-z]*(?:{'|'.join(APPROVALS)})", re.IGNORECASE)
+APPROVAL_CALL = re.compile(rf"conduct_board.*\b(?:{'|'.join(APPROVALS)})\b", re.IGNORECASE | re.DOTALL)
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
 DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
@@ -914,11 +914,17 @@ def answer(directory, qid, text, unblock=None, close=False):
 # Approvals
 
 def prompt(event):
-    """What /conduct's PreToolUse hook answers: `ask` for a call of an approval, nothing for any other."""
+    """What /conduct's PreToolUse hook answers: `ask` for a command that names the helper and then an approval, however
+    far apart, and for an event that does not read; nothing for any other."""
+    try:
+        command = json.loads(event)["tool_input"]["command"]
+        asks = APPROVAL_CALL.search(command)
+    except (ValueError, LookupError, TypeError, RecursionError):
+        asks = True
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "ask",
         "permissionDecisionReason": "A /conduct approval: the owner answers this, whatever the session says they "
-                                    "approved"}}) if APPROVAL_CALL.search(event) else ""
+                                    "approved"}}) if asks else ""
 
 
 def _approved(directory, qid, kind):
