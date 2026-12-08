@@ -355,7 +355,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   let fold = await draw();
   const order = $("runs").textContent, folded = fold.textContent;
   for (const open of [true, false]) { seen.push(!!fold.open); fold.open = open; fold.ontoggle(); fold = await draw(); }
-  process.stdout.write(JSON.stringify({ order, folded, open: [...seen, !!fold.open] }));
+  process.stdout.write(JSON.stringify({ order, folded, sum: $("sum").textContent, open: [...seen, !!fold.open] }));
 })();
 """
 WIDTH_DRIVER = r"""
@@ -437,9 +437,10 @@ class LayoutTests(ScriptCase):
         night = {"repo": "shop", "run": RUN, "open": True,
                  "groups": [{"id": key, "title": key, "status": status} for key, status in statuses.items()]}
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertEqual(["T4", "T6", "T2", "T1", "T3", "T5"], re.findall(r"T\d", shown["order"]))
-        self.assertEqual(["T1", "T3", "T5"], re.findall(r"T\d", shown["folded"]))
-        self.assertTrue(shown["folded"].startswith("Готово: 3"), shown["folded"])
+        self.assertEqual(["T4", "T6", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))
+        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
+        self.assertIn("готово 2,", shown["sum"])
         # The list is drawn again every few seconds, and the fold stays as the reader left it.
         self.assertEqual([False, True, False], shown["open"])
 
