@@ -776,7 +776,6 @@ class TheApprovals(Workspace):
         self.assertIn("is no question", self.apply("Q9")[1])
 
     def approve(self, qid="Q1", checks=0, state="OPEN"):
-        """`approve-merge` over a GitHub that changes the issue when it is labelled."""
         self.calls = []
 
         def child(argv, cwd):
@@ -784,14 +783,12 @@ class TheApprovals(Workspace):
             self.assertEqual(self.parent / BACKEND, Path(cwd))
             if argv[1].endswith("pr-checks.sh"):
                 return checks, "tests\tfailure\n", ""
-            self.issue(BACKEND, 7, updated="2099-01-01T00:00:00Z")
             return 0, "", ""
         with mock.patch.object(cb, "_child", child), mock.patch.object(cb, "path_which", lambda _name: "gh"), \
                 mock.patch.object(cb, "helper", lambda *_: json.dumps({"state": state})):
             return self.main("approve-merge", qid, "--run", self.run_name)
 
     def merge_asked(self, answered="yes"):
-        self.issue(BACKEND, 7)
         self.planned(step("s1"))
         self.wake()
         self.ended("s1")
@@ -825,7 +822,7 @@ class TheApprovals(Workspace):
         self.assertEqual([["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
                          self.labelled())
         planned = self.steps()["s2"]
-        self.assertEqual(("run", BACKEND, "pending", f"label agent-merge-ok on {BACKEND}#7"),
+        self.assertEqual(("run", BACKEND, "pending", f"label agent-merge-ok on {BACKEND}#7, Q1"),
                          tuple(planned[key] for key in ("kind", "repo", "status", "trigger")))
         # A second call plans nothing more, and the plan stands when the session rewrites it.
         self.assertEqual(f"label agent-merge-ok on {BACKEND}#7, s2 runs it", self.approve()[1])
@@ -835,9 +832,25 @@ class TheApprovals(Workspace):
 
     def test_approve_merge_leaves_a_night_already_planned_to_take_it(self):
         self.merge_asked()
-        self.planned(*self.steps().values(), step("s2", trigger="Q1 was answered"))
+        # A night planned on a wait whose condition had come before anyone waited, which brings nothing.
+        self.planned(*self.steps().values(), wait("s2", cond="date", until="2020-01-01"),
+                     step("s3", after=["s2"], trigger="s2 came"))
+        self.wake()
+        self.ended("s2")
+        self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s3 runs it"), self.approve())
+        self.assertEqual(["s1", "s2", "s3"], list(self.steps()))
+        self.assertEqual([f"launch s3 {BACKEND} --pairs 4"], self.wake())
+
+    def test_a_merge_approved_while_a_night_runs_starts_the_next_one(self):
+        # The answer came before that night started and the label after, so the night may not have read it.
+        self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+        self.answer("Q1", "yes")
+        self.planned(step("s1"))
+        self.wake()
         self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s2 runs it"), self.approve())
-        self.assertEqual(["s1", "s2"], list(self.steps()))
+        self.planned(*self.steps().values())
+        self.ended("s1")
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
 
 
 NIGHT = {"run": "20261208-120000", "ended": "night-end", "limit_reset": None,
