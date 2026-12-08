@@ -98,7 +98,7 @@ const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", t
 const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T00:00` : cond.until);
 const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
-const FINISHED = ["done", "verified", "closed"], unfolded = new Set();
+const FINISHED = ["done", "verified"], unfolded = new Set();
 let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
 
 async function ask(path) {
@@ -175,7 +175,7 @@ async function runs() {
     const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
     const count = (...names) => groups.filter(g => names.includes(g.status)).length;
     $("sum").textContent = groups.length || waiting ? `Открытые запуски: идут ${count("running")}, готово ` +
-      `${count("done", "verified")}, ждут вас ${count("handed-back", "returned", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
+      `${count(...FINISHED)}, ждут вас ${count("handed-back", "returned", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
       : "Сейчас ничего не идёт";
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
