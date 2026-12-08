@@ -949,9 +949,9 @@ is a dry run's and writes nothing, so it prints `resume held` for it.
 
 An executor that stops or hands back can leave its pull request open and
 green. Its row reads `OWNER`, and the owner's answer may be no more than "merge
-it". The label `agent-merge-ok` on the issue is that answer. `/conduct`'s
-`approve-merge` puts it there on the owner's yes, and the owner can by hand. No
-rule read it before (blueprint-harness#940), so the approved pull request
+it". The label `agent-merge-ok` on the issue is that answer. A conductor (*The
+conducted token*) puts it there on the owner's yes, and the owner can by hand.
+No rule read it before (blueprint-harness#940), so the approved pull request
 stayed open.
 
 **The group is launched again on the branch it left**, not merged by the
@@ -980,20 +980,24 @@ worktree add` on that branch at the same path releases it. A helper that opened
 one on any branch of origin was rejected: the night keeps every worktree it
 hands back, so the case is the owner's own doing.
 
-**One label is one launch.** `launch --approved` reads all of it again in code
-and then takes the label off, so a group handed back a second time waits on the
-owner instead of launching on every wake, and a conductor sees an issue without
-the label and may ask again. The issue's timeline keeps who added it and when.
-A refused launch leaves the label, and that run does not name the group again;
-a later night does.
+**One label is one launch.** `launch --approved` reads the label, the pull
+request, its worktree and its checks again in code, with the authorship gate and
+a red `main` as every launch does; readiness is `board`'s and `wake`'s. It then
+takes the label off, so a group handed back a second time waits on the owner
+instead of launching on every wake, and a conductor sees an issue without the
+label and may ask again. A group the owner's script resumes first loses the
+label at that launch too, or it would approve what that executor pushes next.
+The issue's timeline keeps who added it and when. A refused launch leaves the
+label, and that run does not name the group again; a later night does.
 
 **What is accepted.** Nothing reads when the label was added or by whom, so one
 put on an issue before its pull request existed counts for it once. Only an
 account with triage access can add it, which is the owner and the owner's own
-sessions, and no helper does. An executor that labelled its own issue would buy
-one more launch, through the same review and checks; that is a session setting
-out to defeat the rule, which `docs/harness-boundaries.md`, *The guards' threat
-model*, leaves to the layers outside the repository.
+sessions, and no helper a night or its executors run does. An executor that
+labelled its own issue would buy one more launch, through the same review and
+checks; that is a session setting out to defeat the rule, which
+`docs/harness-boundaries.md`, *The guards' threat model*, leaves to the layers
+outside the repository.
 
 ## Grants
 
@@ -1010,8 +1014,8 @@ refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
 The issue writes are `issue_decisions.py`'s, which accepts only the decision
-entry's shape, `gh-issue-hand.sh`'s, and `launch --approved`'s, which takes one
-fixed label off (*An approved pull request*); the raw `gh issue edit`, `close`
+entry's shape, `gh-issue-hand.sh`'s, and `launch`'s, which takes one fixed
+label off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.
 
