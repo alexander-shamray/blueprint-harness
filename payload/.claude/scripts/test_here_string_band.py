@@ -111,7 +111,7 @@ class NoToolFedByProcessSubstitution(unittest.TestCase):
 # names; and the assignment that makes it C's, for the rest of the script or `local` to the function that matches.
 RANGE = r"\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z])"
 RANGE_MATCH = re.compile(rf"^(?!\s*#).*=~.*{RANGE}")
-RANGE_HELD = re.compile(rf"^(?![ \t]*#).*?\b(\w+)=.*{RANGE}", re.MULTILINE)
+ASSIGNED = re.compile(r"""(?:^|(?<=[\s;]))(\w+)=('[^']*'|"[^"]*"|\S*)""")
 NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
 C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
 C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
@@ -126,7 +126,9 @@ SYNC_UPPER = "chore/harness-sync-AAAAAAA"
 
 def ranges(text):
     """(line, whether the locale is C's there) for every letter range the script matches with."""
-    found, script, function, held = [], False, False, set(RANGE_HELD.findall(text))
+    found, script, function = [], False, False
+    held = {name for line in text.splitlines() if not line.lstrip().startswith("#")
+            for name, value in ASSIGNED.findall(line) if re.search(RANGE, value)}
     for n, line in enumerate(text.splitlines(), 1):
         script = script or bool(C_LOCALE.match(line))
         function = line != "}" and (function or bool(C_LOCAL.match(line)))
@@ -162,6 +164,8 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         held = "hex='^[0-9a-f]{40}$'\n" + '[[ "$1" =~ $hex ]]\n'
         self.assertEqual([(2, False)], ranges(held))
         self.assertEqual([(3, True)], ranges("LC_ALL=C\n" + held))
+        for before in ("open='' ", "local a=1 ", "a=1; "):
+            self.assertEqual([(2, False)], ranges(before + held), before)
         self.assertEqual([], ranges("digits='^[0-9]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
 
     def test_a_helper_refuses_the_argument_a_locale_would_admit(self):
