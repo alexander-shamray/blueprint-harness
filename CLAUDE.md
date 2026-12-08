@@ -10,7 +10,7 @@ harness it develops.
   *The rendered root* says which root files are rendered from it.
 - **`harness_sync/`** is the sync tool, Python 3.12 standard library only,
   and its suites; **`measure/`** the stop counter; **`targets/`** a
-  copy of each target's config.
+  copy of each other target's config.
 - **`README.md`** owns the layout, the tests and the sync workflow;
   **`IMPORT.md`** what was taken from backend and why; and
   **`docs/harness-local.md`** what the payload's commands name by role here.

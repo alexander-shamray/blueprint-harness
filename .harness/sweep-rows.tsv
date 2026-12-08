@@ -13,7 +13,7 @@
 *	^payload/docs/	samples	fenced code in the payload's documents, audited as code but excerpt-aware
 *	^payload/	payload	the harness as every target receives it: what a defect here ships to each
 *	^rulesets/	rulesets	the ruleset data the sync tool applies to each repository's `main`
-*	^targets/	targets	a copy of each target's config
+*	^targets/	targets	a copy of each other target's config
 *	^docs/	samples	fenced code in `docs/`, audited as code but excerpt-aware; the closed records are owned and not read
 *	^.*/.*$	-	a directory no line above names: the run refuses until one owns it
 *	^[^/]+$	root	every tracked file at the repository root: `README.md`, `IMPORT.md`, `CLAUDE.md`, `targets.json` and the dotfiles
