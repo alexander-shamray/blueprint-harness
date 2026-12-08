@@ -15,10 +15,11 @@ session, `claude -p`, running `/ship` unchanged but for the one token
 `docs/commands/ship.md`'s *Dispatched: the one token /dispatch passes*
 argues, and `--berserk` beside it on a flagged run.
 
-The dispatcher itself is the session the owner started, because two of its
-jobs are judgement — the interview, and placing a filed issue in a wave and
-a group by `docs/harness/task-list.md`'s rules — and a script holds neither.
-What is
+The dispatcher itself is a session too, the one the owner started or, on a
+conducted night, a conductor did (*The conducted token*), because two of its
+jobs are judgement — the interview, which a conductor holds for it, and
+placing a filed issue in a wave and a group by `docs/harness/task-list.md`'s
+rules — and a script holds neither. What is
 mechanical is a helper with its suite: `dispatch_board.py` for the task
 list, `dispatch_run.py` behind the same command line for the run, and
 `issue_decisions.py` for the issue bodies. Each prints a few lines, so a
@@ -767,9 +768,10 @@ empty one.
 
 No script can read the weekly figure, so `usage` says `not read` and the
 limit is ignored, by the owner's decision in the spec's §8. Token Weather's
-pause notice can still reach this interactive session; when it does it is
+pause notice can still reach an interactive dispatcher; when it does it is
 that limit, read the one way available, and ends the night as §8's weekly
-stop does.
+stop does. Whether it reaches a headless one, as a conducted night's is, is
+untested.
 
 An executor's row under *Usage* sums `modelUsage`, which holds the whole
 session, one entry per model and its subagents included. The envelope's
