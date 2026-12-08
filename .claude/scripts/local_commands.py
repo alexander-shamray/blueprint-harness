@@ -2,5 +2,5 @@
 
 # Its split commands' runbook ceilings, in bytes with CRLF counted as LF: each landed size and about a tenth.
 CEILINGS = {
-    "conduct.md": 10000,
+    "conduct.md": 12000,
 }

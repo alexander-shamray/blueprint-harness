@@ -19,10 +19,11 @@ from pathlib import Path
 import conduct_watch
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
-                            _number, _read, _write, all_issues, git_bash, groups, helper, issues_from, one_line,
-                            open_issues, owned_issues, parse_tasks, run_bounded)
-from dispatch_run import (LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS, load_state, now, open_run, project_slug,
-                          restored, resumes, state_lock)
+                            _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
+                            open_issues, owned_issues, parse_tasks, path_which, run_bounded)
+from dispatch_run import (APPLIED, HANDBACK_KEYS, HANDBACKS, LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS,
+                          _bounded_text, _handbacks, _receipt_lines, _resume_fields, _sha256, _tree_paths, load_state,
+                          now, open_run, project_slug, restored, resumes, state_lock)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -44,6 +45,13 @@ IN_PROGRESS = "in progress"
 GROUPED = "grouped with "
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
+MERGE_OK = "agent-merge-ok"
+# The subcommands an owner's yes lets the session call, each put to the owner again by Claude Code's own prompt.
+APPROVALS = ("apply", "approve-merge")
+APPROVAL_CALL = re.compile(rf"conduct_board\.py[^a-z]*(?:{'|'.join(APPROVALS)})", re.IGNORECASE)
+# The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
+MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
+DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
 TITLE = 60
 GIVEN = 200_000
 
@@ -903,6 +911,143 @@ def answer(directory, qid, text, unblock=None, close=False):
     return free
 
 
+# Approvals
+
+def prompt(event):
+    """What /conduct's PreToolUse hook answers: `ask` for a call of an approval, nothing for any other."""
+    return json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "ask",
+        "permissionDecisionReason": "A /conduct approval: the owner answers this, whatever the session says they "
+                                    "approved"}}) if APPROVAL_CALL.search(event) else ""
+
+
+def _approved(directory, qid, kind):
+    """The question, once it is a `kind` the owner's recorded answer approves."""
+    asked = load(directory, "questions.json").get(qid)
+    if asked is None:
+        raise Refusal(f"{qid} is no question of this run")
+    if asked["kind"] != kind:
+        raise Refusal(f"{qid} is not a {kind} question")
+    if asked["answer"] != "yes":
+        raise Refusal(f"{qid} was not answered yes")
+    return asked
+
+
+def _verdict(tree, record):
+    """The last line of the script's receipt, or None with no receipt of the head the hand-back left."""
+    try:
+        lines = _receipt_lines(tree, record["receipt"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise Refusal(f"{record['receipt']} could not be read: {error}") from None
+    return lines[-1] if f"head {record['head']}" in lines else None
+
+
+def _denied_command(text):
+    """The managed deny core's rule that `text` names a command of, or None: the words of one in a row, quoted or not.
+    It reads an honest script, not one built to hide what it runs."""
+    try:
+        rules = json.loads(_read(MANAGED))["permissions"]["deny"]
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        raise Refusal(f"could not read the managed denies from {MANAGED}: {error}") from None
+    for command in filter(None, map(DENIED_COMMAND.fullmatch, rules)):
+        words = [re.escape(word).replace(r"\*", r"[^\n]*?") for word in command[1].split()]
+        if re.search(rf"(?<![\w-]){r'\W+'.join(words)}(?!\w)", text, re.IGNORECASE):
+            return command[0]
+    return None
+
+
+def _terminal_only(tree, record, text):
+    """Why a chat cannot approve the script, or None."""
+    if not record["script"].endswith((".py", ".sh")):
+        return "it is neither Python nor a shell script"
+    for path in record["paths"]:
+        inside = _tree_paths(tree, [path])
+        if not inside or any(each.split("/")[0].casefold() == ".git" for each in inside):
+            return f"it edits {one_line(path, 100)}, which is not a file of its worktree"
+    denied = _denied_command(text)
+    return denied and f"it names what the deny core refuses, {denied}"
+
+
+def apply(directory, qid):
+    """Run the hand-back script `qid` approved, in its worktree, once; what its receipt says of it."""
+    asked = _approved(directory, qid, "script")
+    repo = reached(directory, asked["repo"])
+    root = repo.path.resolve()
+    # The repository's own record places the script. Any launch there spends it, and then the tree is an executor's.
+    found = [(worktree, record) for worktree, record in _handbacks(root).items() if isinstance(record, dict)
+             and f"{(root / worktree).as_posix()}/{record.get('script')}" == asked["script"]]
+    if not found:
+        raise Refusal(f"{repo.name} records no such hand-back any more: {asked['script']}")
+    worktree, record = found[0]
+    tree, record = root / worktree, _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
+    if not asked["sha256"] == record["sha256"] == _sha256(tree / record["script"]):
+        raise Refusal(f"{asked['script']} is not the script {qid} was asked about")
+    at = git(tree, "rev-parse", "HEAD").strip()
+    if at != record["head"]:
+        raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {record['head']}")
+    if _verdict(tree, record) == APPLIED:
+        return f"already {APPLIED}"
+    try:
+        why = _terminal_only(tree, record, _bounded_text(tree / record["script"]))
+    except ValueError:
+        why = "it is not UTF-8 text"
+    if why:
+        raise Refusal(f"{asked['script']} needs the terminal: {why}")
+    runner = sys.executable if record["script"].endswith(".py") else git_bash()
+    env = {name: value for name, value in os.environ.items() if name != "ANTHROPIC_API_KEY"}
+    try:
+        code, out, err = run_bounded([runner, asked["script"]], tree, 4 * CHILD_TIMEOUT, env)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refusal(f"{asked['script']} did not run to its end: {one_line(error, 200)}") from None
+    verdict = _verdict(tree, record)
+    if verdict != APPLIED:
+        left = "no receipt of this head" if verdict is None else f"a receipt ending {one_line(verdict, 60)!r}"
+        said = one_line((err or out).decode("utf-8", errors="replace"), 200)
+        raise Refusal(f"{asked['script']} exited {code} and left {left}: {said}")
+    return verdict
+
+
+def approve_merge(directory, qid):
+    """Label the issue of the open, green pull request `qid` approved; the night that is to see the label."""
+    asked = _approved(directory, qid, "merge")
+    repo, number, pr = reached(directory, asked["repo"]), str(asked["issue"]), str(asked["pr"])
+    change = f"label {MERGE_OK} on {repo.name}#{number}"
+    if asked.get("night") is None:
+        try:
+            state = json.loads(helper(repo.path, "pr-state.sh", pr))["state"]
+        except (ValueError, LookupError, TypeError):
+            raise Refusal(f"pr-state.sh {pr} did not print a pull request") from None
+        if state != "OPEN":
+            raise Refusal(f"PR #{pr} is {state}, not open")
+        code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
+        if code:
+            raise Refusal(f"PR #{pr}'s checks are not green, pr-checks.sh exited {code}: {one_line(out or err, 200)}")
+        # No helper of the repository adds a label: one that did would let a night approve its own merge.
+        gh = path_which("gh")
+        if gh is None:
+            raise Refusal("no gh on PATH")
+        code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
+        if code:
+            raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
+        # The new night's trigger is judged by when GitHub last changed the issue, as the survey read it.
+        survey(directory, [repo.name])
+        with state_lock(directory):
+            steps, questions = plan(directory), load(directory, "questions.json")
+            # A night still to start there will read the label, and a second one after it would find nothing new.
+            planned = [s["id"] for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", repo.name, "pending")]
+            asked["night"] = planned[0] if planned else new_step(
+                steps, kind="run", repo=repo.name, why=f"the owner approved the merge of PR #{pr} in {qid}",
+                trigger=change)
+            questions[qid]["night"] = asked["night"]
+            save(directory, "plan.json", steps)
+            save(directory, "questions.json", questions)
+    return f"{change}, {asked['night']} runs it"
+
+
 # The report
 
 def conductor_tokens(sessions):
@@ -999,6 +1144,11 @@ def _parser():
     which.add_argument("--dry-run", action="store_true")
     for name in ("status", "wake", "report", "stop"):
         sub.add_parser(name).add_argument("--run", required=True)
+    sub.add_parser("prompt")
+    for name in APPROVALS:
+        s = sub.add_parser(name)
+        s.add_argument("question")
+        s.add_argument("--run", required=True)
     s = sub.add_parser("issue")
     s.add_argument("issue")
     s.add_argument("--run", required=True)
@@ -1023,6 +1173,9 @@ def _parser():
 
 def main(argv=None):
     args = _parser().parse_args(argv)
+    if args.command == "prompt":
+        print(prompt(sys.stdin.buffer.read().decode("utf-8", errors="replace")))
+        return 0
     try:
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
@@ -1034,7 +1187,7 @@ def main(argv=None):
             print("\n".join(survey(names=_list(args.repos) or None)))
             return 0
         directory = run_dir(args.run)
-        if args.command in ("wake", "plan", "question"):
+        if args.command in ("wake", "plan", "question", *APPROVALS):
             held_here(directory)
         if args.command == "survey":
             print("\n".join(survey(directory, _list(args.repos) or None)))
@@ -1052,6 +1205,10 @@ def main(argv=None):
         elif args.command == "question":
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")
+        elif args.command == "apply":
+            print(apply(directory, args.question))
+        elif args.command == "approve-merge":
+            print(approve_merge(directory, args.question))
         elif args.command == "report":
             print(report(directory).as_posix())
         else:
