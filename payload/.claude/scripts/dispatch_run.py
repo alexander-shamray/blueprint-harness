@@ -2628,8 +2628,9 @@ def report(root, run, tasks_path, today, open_source, owned_source):
 NIGHT_RESULT = "result.json"
 
 
-def _night_end(directory, state, entries):
-    """How the night ended, and when its limit lifts, None where no reset is known or an account was refused."""
+def _night_end(directory, state, entries, limit):
+    """How the night ended, and when its limit lifts, None where no reset is known or an account was refused; `limit`
+    is one only the dispatcher's session saw."""
     if (directory / "STOP").exists():
         return "stopped", None
     statuses = [entry.get("status") for entry in entries.values()]
@@ -2642,7 +2643,7 @@ def _night_end(directory, state, entries):
     if "account" in statuses:
         return "limit", None
     if not resets:
-        return "night-end", None
+        return ("limit" if limit else "night-end"), None
     return "limit", max(resets).astimezone().isoformat(timespec="seconds") if all(resets) else None
 
 
@@ -2663,7 +2664,7 @@ def _handed_back(root, run, gid, entry, store):
             "why": one_line(entry.get("reason") or "no reason recorded")}
 
 
-def night_result(root, run, tasks_path, today, open_source, owned_source):
+def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):
     """The night's outcome as data. Each open issue the list holds is in one of `questions` and `left`."""
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -2692,7 +2693,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source):
             left.append((row, own or ("ready, not launched before the night ended" if ok
                                       else f"group {group.id} is held: {held}")))
     left += [(row, "tracking") for row in tasks.tracking] + [(row, f"paused: {row.cells[3]}") for row in tasks.paused]
-    ended, reset = _night_end(directory, state, entries)
+    ended, reset = _night_end(directory, state, entries, limit)
     spent = functools.reduce(_add_counts, (entry["usage"] for entry in entries.values()
                                            if isinstance(entry.get("usage"), dict)), {})
     output = spent.pop("output_tokens", 0)
@@ -2728,6 +2729,7 @@ def add_commands(sub):
     s.add_argument("group", nargs="?")
     s.add_argument("--refused")
     s.add_argument("--run", dest="night")
+    s.add_argument("--limit", action="store_true")
     s.add_argument("--tasks")
     s.add_argument("--today")
     s = sub.add_parser("sync-launch")
@@ -2804,7 +2806,8 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "result" and args.night is not None:
         if args.run is not None or args.refused is not None:
             raise Refusal("result --run writes the whole night's result, so it takes no group and no --refused")
-        data = night_result(root, args.night, args.tasks or task_list(root), today, open_from, owned_from)
+        data = night_result(root, args.night, args.tasks or task_list(root), today, open_from, owned_from,
+                            args.limit)
         path = run_dir(root, args.night) / NIGHT_RESULT
         _write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         print(f"{path.as_posix()} written: {data['ended']}, " + ", ".join(
@@ -2812,6 +2815,8 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "result":
         if args.group is None:
             raise Refusal("result takes <run> <group>, or --run <run> for the whole night")
+        if args.limit:
+            raise Refusal("--limit is the whole night's, given with --run <run>")
         print("\n".join(absorb(root, args.run, args.group, args.refused)))
     elif args.command == "verify":
         code, line = verify(root, args.run, args.group)
