@@ -19,9 +19,10 @@ from pathlib import Path
 import conduct_watch
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
-                            _number, _read, _write, all_issues, git_bash, helper, issues_from, one_line,
+                            _number, _read, _write, all_issues, git_bash, groups, helper, issues_from, one_line,
                             open_issues, owned_issues, parse_tasks, run_bounded)
-from dispatch_run import LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS, now, project_slug, state_lock
+from dispatch_run import (LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS, load_state, now, open_run, project_slug,
+                          restored, resumes, state_lock)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -242,7 +243,7 @@ def stopped(directory):
 CLASSES = {"waits on a human": "owner", "labelled paused": "paused", "labelled tracking": "tracking"}
 
 
-def _class(row, issue, owned, open_set, today):
+def _class(row, issue, owned, open_set, today, cells):
     """(class, why) of one open issue, judged by the rules its own /dispatch launches by."""
     if "paused" in issue.labels:
         return "paused", ""
@@ -255,7 +256,7 @@ def _class(row, issue, owned, open_set, today):
         return ("owner", "labelled question") if "question" in issue.labels else ("ready", "")
     if row.section == "In progress":
         return "blocked", IN_PROGRESS
-    why = _blocker(row, open_set, today)
+    why = _blocker(row, open_set, today, restored=cells.get(row.key))
     if why is None or why == UNPLACED:
         return "ready", ""
     if why.startswith("waits until"):
@@ -290,7 +291,14 @@ def read_repo(repo, today):
     # A row in Tracking or Paused counts by its issue's label: one that has lost it is the next reconcile's to move.
     rows = {row.number: row for row in tasks.remaining + tasks.in_progress}
     current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
-    judged = {number: _class(rows.get(number), issue, owned, open_set, today) for number, issue in current.items()}
+    try:
+        # A group whose hand-back script the owner has run is judged as it read before it was sent back.
+        cells = restored(resumes(repo.path, groups(tasks))[0])
+    except Refusal:
+        # Groups the night's first step has to cut again resume nothing until it has.
+        cells = {}
+    judged = {number: _class(rows.get(number), issue, owned, open_set, today, cells)
+              for number, issue in current.items()}
     issues = []
     for number, issue in current.items():
         kind, why = judged[number]
@@ -596,6 +604,30 @@ def _by_number(ids):
     return sorted(ids, key=lambda each: int(each[1:]))
 
 
+def open_night(repo):
+    """(the night open in the repository or None, the executors it opened with where a conductor started it)"""
+    name, _ = open_run(repo.path, repo.tasks)
+    state = load_state(repo.path / "artifacts" / "dispatch" / name) if name else {}
+    if state.get("conducted") is not True:
+        return name, None
+    pairs = state.get("pairs")
+    return name, pairs if _number(pairs) and pairs <= SHARE else SHARE
+
+
+def share_out(directory, nights, free):
+    """{step id: its executors} for the nights that start now."""
+    repos, total, given_out = scope(directory), load(directory, "state.json")["pairs"], {}
+    going_on = {step["id"]: open_night(repos[step["repo"]])[1] for step in nights}
+    # A night left open keeps the number it opened with, whatever it is called with, so it starts only where that many
+    # are free, or alone.
+    for sid, pairs in going_on.items():
+        if pairs and (pairs <= free or free == total):
+            given_out[sid] = pairs
+            free -= pairs
+    fresh = [sid for sid, pairs in going_on.items() if not pairs]
+    return {**given_out, **dict(zip(fresh, shares(free, len(fresh))))}
+
+
 def settle_asks(steps, entries, waiting):
     """End each `ask` whose every question has its answer."""
     for step in steps:
@@ -653,16 +685,17 @@ def wake(directory):
                 # One night at a time in one checkout.
                 busy.add(step["repo"])
                 nights.append(step)
-            for step, share in zip(nights, shares(budget(directory, steps, entries)[0], len(nights))):
-                _started(step, entries, pairs=share)
-                lines.append(f"launch {step['id']} {step['repo']} --pairs {share}")
+            share = share_out(directory, nights, budget(directory, steps, entries)[0])
+            for step in (s for s in nights if s["id"] in share):
+                _started(step, entries, pairs=share[step["id"]])
+                lines.append(f"launch {step['id']} {step['repo']} --pairs {share[step['id']]}")
             state = load(directory, "state.json")
             used = budget(directory, steps, entries)[1]
             if used > state.get("peak", 0):
                 save(directory, "state.json", {**state, "peak": used})
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
-    lines = idle + (lines or [_idle(directory, steps, _by_number(waiting))])
+    lines = idle + (lines or _idle(directory, steps, questions))
     with open(Path(directory) / "journal.md", "a", encoding="utf-8", newline="\n") as journal:
         journal.write(f"- {stamp()} {'; '.join(lines)}\n")
     return lines
@@ -674,21 +707,27 @@ def _started(step, entries, **fields):
     entries[step["id"]] = {"repo": step["repo"], "launched": stamp(), **kept, **fields}
 
 
-def _idle(directory, steps, waiting):
+def _idle(directory, steps, questions):
     running = _ids(steps, "running")
     if running:
-        return f"none: {', '.join(running)} running"
+        return [f"none: {', '.join(running)} running"]
     if stopped(directory):
-        return "end"
-    if waiting:
-        return f"none: waits on the owner for {', '.join(waiting)}"
-    if _ids(steps, "pending"):
-        return f"plan: {', '.join(_ids(steps, 'pending'))} wait on a failed step"
+        return ["end"]
+    # A question whose `ask` is behind a failed step was sent to nobody, so nobody is waited on for it.
+    asked = [qid for qid in _by_number(_open(questions)) if questions[qid]["asked"]]
+    by_id = {step["id"]: step for step in steps}
+    stuck = [sid for sid in _ids(steps, "pending")
+             if not asked or any(by_id[each]["status"] == "failed" for each in ancestors(sid, by_id))]
+    lines = [f"none: waits on the owner for {', '.join(asked)}"] if asked else []
+    if stuck:
+        lines.append(f"plan: {', '.join(stuck)} wait on a failed step")
+    if lines:
+        return lines
     # The end is read from GitHub now, never from what an earlier survey kept.
     survey(directory)
     left = movable(load(directory, "survey.json"), {r.slug: r.name for r in scope(directory).values() if r.slug},
                    unread_answers(directory, steps))
-    return f"plan: no step moves {one_line(', '.join(left))}" if left else "end"
+    return [f"plan: no step moves {one_line(', '.join(left))}" if left else "end"]
 
 
 def unread_answers(directory, steps):

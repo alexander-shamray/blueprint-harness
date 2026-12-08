@@ -91,7 +91,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `wake`,
 
    | Line | Do |
    |---|---|
-   | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`, `timeout` 7200000): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
+   | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
@@ -104,8 +104,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `wake`,
 
 5. **On each wake**, `status`, then by what woke it:
 
-   - **A task printed `again <step>`**, or was stopped at its time limit: start
-     the same task again. The night goes on without its waiter.
+   - **A task was stopped before it printed `ended <step>`**: start the same
+     task again. The night goes on without its waiter.
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
      `pending`, `done` or `failed`: the helper has moved it. Say in Telegram

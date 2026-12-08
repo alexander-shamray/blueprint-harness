@@ -190,9 +190,10 @@ the owner's choice. Whether this machine carries six at once is unmeasured; the
 report says how many were reserved at once. A night's share is fixed when it
 starts: the free executors over the nights ready now, rounded down, at least
 one and at most four, which is `/dispatch`'s own ceiling. One that does not fit
-waits.
-`children.json` records each share, so a resume counts the same. A checkout
-holds one night at a time.
+waits. A conducted night left open keeps the number it opened with, whatever
+`--pairs` the call names, so it is given that share, once that many are free or
+nothing else runs. `children.json` records each share, so a resume counts the
+same. A checkout holds one night at a time.
 
 ## Waking
 
@@ -202,15 +203,22 @@ polls, sleeps or reads a transcript: each wake re-sends its context
 when it prints it, and the share with it, so two wakes in a row start nothing
 twice and a line lost with its session is found by `resume`.
 
-**A waiter is shorter than a night.** Claude Code 2.1.339 stops a background
-task after two hours at the most, and a night runs longer. So `run <step>`
-leaves after 110 minutes with `again <step>`, and the session starts the same
-line again: one short wake in two hours is what waiting costs. The child is
-not the waiter's to lose. It runs in a process group and a console of its own,
-it writes to files rather than to a pipe its waiter holds, and its pid and
-start time are on record, so the next waiter finds it and starts nothing. That
-a child outlives both its waiter's exit and the task being stopped was seen on
-2026-12-08, on that version.
+**A night outlives its waiter.** The child runs in a process group and a
+console of its own, it writes to files rather than to a pipe its waiter holds,
+and its pid and start time are on record, so a second waiter finds it and
+starts nothing. That is what a resume rests on, and a background task that was
+stopped is mended by starting the same line again. That a child outlives its
+waiter's exit and the task being stopped was seen on 2026-12-08, on Claude
+Code 2.1.339.
+
+**A night's own waits are limited, and the conductor's are not.** Claude Code
+gives a background command in a terminal session no time limit. In a `claude
+-p` it is ten minutes unless the command names its own, two hours at the most,
+and a conducted dispatcher waits on each executor in one. So the child is
+given `BASH_DEFAULT_TIMEOUT_MS`, which by the documentation raises both, at
+twelve hours; no real night has shown it yet. Its executors inherit it, so a
+foreground command that hangs in one is held as long. #937 has `/dispatch` name
+its own limits, after which the maximum alone is raised.
 
 A child is started otherwise as `dispatch_run.py` starts an executor: its own
 temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and
@@ -324,7 +332,7 @@ dead.
 |---|---|
 | The session ended and a child lives, its pid and start time both matching | `rewait`: a new waiter, and nothing is launched |
 | The child is gone and its night's result is there | `done`: `absorb` reads it |
-| The child is gone with no result | The repository is read from GitHub and from its own `/dispatch` state, never from the plan: an issue a night could take, one its open night holds, or an open sync makes it `relaunch`, and that `/dispatch` reopens its own run; otherwise `done` |
+| The child is gone with no result | The repository is read from GitHub and from its own `/dispatch` state, never from the plan: an issue a night could take, a night still open there, whatever became of its issues, or an open sync makes it `relaunch`, and that `/dispatch` reopens its own run; otherwise `done` |
 | A wait | `rewait`, or `done` where it had ended |
 
 A pid alone is no proof of life, since a restarted machine gives it to another
