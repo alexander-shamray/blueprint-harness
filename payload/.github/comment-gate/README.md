@@ -21,17 +21,22 @@ their mechanical half.
   changes no file, a path git has to quote, or a header of a shape it does
   not know refuses the run with exit 2 rather than passing it.
 - **Each changed file as the head commit holds it**, in the languages the
-  rule names: `.cs`, `.py`, `.sh`, `.yml` and `.yaml`, the MSBuild files
-  (`.csproj`, `.props`, `.targets`) and `.editorconfig`, for comments; and
-  `.md`, for the width of its prose alone. Anything else — a Dockerfile, a
-  Helm template, PowerShell — is not read. A file that is not UTF-8, or
-  Python that does not parse, refuses the run.
+  rule names: `.cs`, TypeScript (`.ts`, `.mts`, `.cts`), `.py`, `.sh`, `.yml`
+  and `.yaml`, the MSBuild files (`.csproj`, `.props`, `.targets`) and
+  `.editorconfig`, for comments; and `.md`, for the width of its prose alone.
+  Anything else — a Dockerfile, a Helm template, PowerShell, JavaScript,
+  `.tsx`, HTML, CSS — is not read. A file that is not UTF-8, Python that does
+  not parse, or TypeScript whose strings, template literals, comments or
+  brackets do not close, refuses the run.
 - **Every comment token, and nothing inside another literal as one.** A
   trailing comment is judged as much as a whole-line one, so
   `Call(); // PR-1` fails, and a Python docstring is a comment. A string, a
-  character literal, a C# directive's message, a shell heredoc or quoted
-  word, a YAML quoted or block scalar and an MSBuild CDATA section are code,
-  so a comment-shaped literal is not judged as a comment. The scaffold's
+  character literal, a C# directive's message, a TypeScript template literal
+  or regular expression, a shell heredoc or quoted word, a YAML quoted or
+  block scalar and an MSBuild CDATA section are code, so a comment-shaped
+  literal is not judged as a comment. An Angular inline template is a template
+  literal, so its HTML comments are not judged, and a comment inside a
+  literal's `${…}` is. The scaffold's
   templates are Python literals for that reason: the gate judges the service
   the scaffold renders when that service is committed, not the strings it
   renders from.
