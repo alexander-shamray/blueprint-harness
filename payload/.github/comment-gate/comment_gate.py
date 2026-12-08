@@ -322,7 +322,7 @@ def _ts_code(text, i, found, hole=None):
                 raise _ts_lost(text, i, "an unclosed string")
             reader = inline if last == ":" else opened[-1][3] if opened and last in ("[", ",") else None
             if reader:
-                found.extend(_within(reader, text, i + 1, end - 1, holes))
+                found.extend(_ts_inline(reader, text, i + 1, end - 1, dict(holes)))
             operand, last, i = True, c, end
         elif c == "/":
             match = None if operand else _TS_REGEX.match(text, i)
@@ -366,13 +366,37 @@ def _ts_template(text, start, found, holes):
     raise _ts_lost(text, start, "an unclosed template literal")
 
 
-def _within(reader, text, start, end, holes=()):
-    """The comments of one language embedded in another's file, at the file's own offsets and lines."""
-    parts = [re.sub(r"[^\n]", " ", text[:start])]
-    for opening, close in holes:
-        parts += [text[start:opening], "x" * (close - opening)]
-        start = close
-    return reader("".join(parts) + text[start:end])
+def _ts_inline(reader, text, i, end, holes):
+    """The comments in a literal's value: each escape is the character it stands for, and each hole is one character.
+
+    An escaped line break is a carriage return, which ends a line and leaves the count of them the file's.
+    """
+    value = [_blank(text[:i])]
+    where = list(range(i))
+    while i < end:
+        close = holes.get(i, i + 2 if text[i] == "\\" else i + 1)
+        c = "x" if i in holes else text[close - 1]
+        value.append("\r" if text[i:close] == "\\n" else c)
+        where.append(close - 1)
+        i = close
+    where.append(end)
+    return [_moved(comment, where) for comment in reader("".join(value))]
+
+
+def _moved(comment, where):
+    """A comment found in a text cut out of the file, at the file's offsets, which `where` holds for each character."""
+    body = where[comment.body_start]
+    return Comment(where[comment.start], where[comment.end - 1] + 1, body,
+                   where[comment.body_end - 1] + 1 if comment.body_end > comment.body_start else body)
+
+
+def _blank(text):
+    return re.sub(r"[^\n]", " ", text)
+
+
+def _within(reader, text, start, end):
+    """The comments of an element's own language, at the file's offsets and lines."""
+    return reader(_blank(text[:start]) + text[start:end])
 
 
 _HTML_TAG = re.compile(r"""<([a-zA-Z][\w:.-]*+)((?:[^"'<>]|"[^"]*"|'[^']*')*+)>""")
@@ -865,12 +889,7 @@ def _run_block(text, rows, found, folded):
             if all(row.strip() and row[0] not in " \t"
                    for row in script[k:k + 2]):
                 script[k] = script[k][:-1] + " "
-    for comment in shell("".join(script)):
-        found.append(Comment(where[comment.start], where[comment.end - 1] + 1,
-                             where[comment.body_start],
-                             where[comment.body_end - 1] + 1
-                             if comment.body_end > comment.body_start
-                             else where[comment.body_start]))
+    found.extend(_moved(comment, where) for comment in shell("".join(script)))
 
 
 def msbuild(text):
