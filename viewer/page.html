@@ -99,7 +99,7 @@ const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T
 const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
 const FINISHED = ["done", "verified"], unfolded = new Set();
-let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "";
+let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
 
 async function ask(path) {
   const answer = await fetch(path);
@@ -196,9 +196,11 @@ async function runs() {
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
       $("list").scrollTop = top;
-      settle();
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
     }
+    // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
+    missed = away() ? missed + 1 : 0;
+    if (missed > 1) leave();
   } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
   setTimeout(runs, 5000);
 }
@@ -342,22 +344,23 @@ async function log() {
 }
 
 // The log goes with its task: one the list no longer holds, or holds under a closed fold, is not what is being looked at.
-function settle() {
-  const held = chosen && [...document.querySelectorAll(".task")].find(b => b.dataset.key === chosen.key);
-  if (!chosen || held && !held.closest("details:not([open])")) return;
+const buttons = () => [...document.querySelectorAll(".task")].filter(b => b.dataset.key === chosen?.key);
+const away = () => chosen && !buttons().some(b => !b.closest("details:not([open])"));
+function leave() {
+  buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
-  clearTimeout(timer); turn++; chosen = null; held?.setAttribute("aria-current", "false");
+  clearTimeout(timer); turn++; chosen = null;
   $("agent").replaceChildren(); $("count").textContent = "";
   $("log").replaceChildren(el("p", "dim", "Выберите задачу слева."));
 }
 function restart() { [cursor, session] = [0, ""]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
 function choose(next) {
-  chosen = next; listed = ""; $("agent").replaceChildren(new Option("сама задача", ""));
+  chosen = next; missed = 0; listed = ""; $("agent").replaceChildren(new Option("сама задача", ""));
   document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
   restart();
 }
-// A toggle does not bubble, so the list hears its folds on the way down.
-$("list").addEventListener("toggle", settle, true);
+// A toggle does not bubble, so the list hears its folds on the way down. A fold drawn open sends one too.
+$("list").addEventListener("toggle", e => { if (!e.target.open && away()) leave(); }, true);
 $("agent").onchange = restart;
 $("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
 $("all").onchange = () => { drawn = ""; };
