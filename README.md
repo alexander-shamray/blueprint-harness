@@ -132,7 +132,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watc
 A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
 repositories `.harness/conduct.json` lists: each task's state, time, tokens and
 pull request, and the log of the chosen one as its session writes it, newest
-entry first, its subagents' logs included. An open run shows its running steps
+entry first, its subagents' logs included. An open run shows its running nights
 or tasks first and folds its finished ones; finished runs are in an archive
 section, closed until it is opened. The list's edge is dragged to set its
 width, which the browser keeps. From the main checkout:
