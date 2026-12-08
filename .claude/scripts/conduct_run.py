@@ -23,7 +23,7 @@ from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _re
                           now, session_end, state_lock)
 
 # A `claude -p` stops a background command after ten minutes unless told otherwise, and a night's executors each run in
-# one for hours: half a day, until /dispatch names a limit of its own (#937).
+# one for hours, under a line that names no limit of its own.
 BACKGROUND_MS = 12 * 60 * 60 * 1000
 LOOK = 15
 POLL = 300
