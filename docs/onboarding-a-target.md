@@ -127,11 +127,13 @@ The jobs of step 7 are the target's own too.
   Windows and macOS ones where `harness-legs.py` says the pull request
   reaches them (`docs/harness-boundaries.md`, *The suite's shard runner* and
   *The harness legs decision*).
-- **The three gates `gates.yml` does not run**: the workflow lint, the
-  issue-form gate and the plan-size gate. Each one's `README.md` under
-  `.github/` says the target's CI runs it. One job named `workflow-lint` can
-  run all three. The issue-form gate's step lists the labels, so a private
-  target's job grants itself `issues: read`.
+- **Three gates of every target's that `gates.yml` does not run**: the
+  workflow lint, the issue-form gate and the plan-size gate. Each one's
+  `README.md` under `.github/` says the target's CI runs it. One job named
+  `workflow-lint` can run all three. The issue-form gate's step lists the
+  labels, so a private target's job grants itself `issues: read`.
+- **The output gate, where the target does not exclude it.** It runs after
+  the target's own build, as `.github/output-gate/README.md` says.
 - **The labels come before the issue-form gate.** A new repository has only
   GitHub's default ones, and the gate fails until every choice on the form is
   a label. `bash .claude/scripts/gh-label-ensure.sh <name>` creates each
