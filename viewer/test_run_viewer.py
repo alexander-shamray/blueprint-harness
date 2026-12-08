@@ -433,11 +433,12 @@ class LayoutTests(ScriptCase):
         self.assertIn('<details id="archive">', (rv.HERE / "page.html").read_text(encoding="utf-8"))
 
     def test_an_open_night_shows_what_runs_first_and_folds_what_is_finished(self):
-        statuses = {"T1": "done", "T2": "handed-back", "T3": "verified", "T4": "running", "T5": "closed", "T6": "merged-claimed"}
+        statuses = {"T0": "running", "T1": "done", "T2": "handed-back", "T3": "verified", "T4": "running", "T5": "closed", "T6": "merged-claimed"}
         night = {"repo": "shop", "run": RUN, "open": True,
-                 "groups": [{"id": key, "title": key, "status": status} for key, status in statuses.items()]}
+                 "groups": [{"id": key, "title": key, "status": status, "alive": key != "T0"} for key, status in statuses.items()]}
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertEqual(["T4", "T6", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))
+        # T0's process is gone, so it does not run.
+        self.assertEqual(["T4", "T6", "T0", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))
         self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
         self.assertIn("готово 2,", shown["sum"])
