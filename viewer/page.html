@@ -64,7 +64,8 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 <script nonce="NONCE">
 "use strict";
 const $ = id => document.getElementById(id);
-// Every text from a log goes in through textContent: a log can hold any markup.
+// What a log says goes in as text alone, through textContent or append, and as the address of an http(s) link: a log
+// can hold any markup.
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
   if (text != null) e.textContent = text; return e; };
 const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "готово"], verified: ["✓", "ok", "слито"],
