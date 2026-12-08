@@ -71,7 +71,8 @@ its sessions run under the harness it develops.
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
   the one workflow running the closure, comment, commit and drift gates, and
   the locality gate of a target whose base carries
-  `.github/locality-gate/locality_gate.py`),
+  `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
+  duplication gate),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
@@ -80,7 +81,8 @@ its sessions run under the harness it develops.
   rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
-  `.gitattributes` and `.gitignore`.
+  `.github/duplication-gate/baseline.json`, `.gitattributes` and
+  `.gitignore`.
 - **Change a harness file under `payload/`**, never at the root. The root copy
   reaches `main` only through a sync pull request (`py -3.12 -m harness_sync
   apply --payload payload --target . --commit <main sha>`), never as a direct
@@ -326,8 +328,8 @@ over its slices by `payload-windows`, and `commit-gate`,
 `closure-gate` and `harness-drift` from the workflows the root renders, and
 `rulesets` from `rulesets.yml`.
 
-`comment-gate` runs on every pull request too and is not among them; backend
-does not require it either.
+`comment-gate` and `duplication-gate` run on every pull request too and are
+not among them; backend does not require `comment-gate` either.
 
 `rulesets/main.json` owns the eight required checks, and the floor every
 repository's `main` ruleset meets: the rules, no bypass and no approval
