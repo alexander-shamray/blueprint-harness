@@ -371,9 +371,9 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 
 `artifacts/conduct/open` names the open run, and there is one. `start` takes it
 for the calling session, unless the session that holds it is alive. Every later
-`wake`, `plan`, `question`, `absorb` and `resume` refuses a session that does
-not hold it, so a restarted one cannot work under a lock the watchdog reads as
-dead.
+`wake`, `plan`, `question`, `apply`, `approve-merge`, `absorb` and `resume`
+refuses a session that does not hold it, so a restarted one cannot work under a
+lock the watchdog reads as dead.
 
 | What happened | What `resume` does |
 |---|---|
