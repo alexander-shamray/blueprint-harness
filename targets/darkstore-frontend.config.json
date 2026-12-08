@@ -3,11 +3,17 @@
   "task_list": ".todo/darkstore-frontend.md",
   "settings": {
     "env": {},
-    "allow": [],
+    "allow": [
+      "Bash(bash .claude/scripts/npm-checks.sh:*)"
+    ],
     "deny": [],
     "hooks": {}
   },
-  "local": [],
+  "local": [
+    ".claude/scripts/local_commands.py",
+    ".claude/scripts/npm-checks.sh",
+    ".claude/scripts/test_npm_checks.py"
+  ],
   "exclude": [
     ".github/output-gate/**"
   ]

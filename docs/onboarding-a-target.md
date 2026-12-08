@@ -67,7 +67,9 @@ one set of repositories, which the test names.
 - **The copy under `targets/` is what the suites read.**
   `test_ruleset.py` requires `harness-drift` of every repository with a
   config there, and `test_target_configs.py` holds every config there to
-  its rules; a target with none is outside both.
+  its rules, and refuses a target with none. From then on a `Sync` leg is
+  red while the copy differs from the target's own (`README.md`, *The sync
+  workflow*).
 
 ## What the target holds first
 

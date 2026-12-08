@@ -12,7 +12,7 @@ from harness_sync.legs import REACH, changed_paths, reaches, should_test
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 # Where a path a leg suite spells off the rendered tree comes from, when it is not the payload's file of the same name:
-# the base renders `settings.json`, the workflow copies backend's draft config in, apply writes the manifest, and
+# the base renders `settings.json`, the workflow copies its copy of backend's config in, apply writes the manifest, and
 # `harness-local.md` is this repository's own, which apply leaves in place.
 RENDERED = {".claude/settings.json": "payload/.harness/settings.base.json",
             ".harness/config.json": "targets/blueprint-backend.config.json",

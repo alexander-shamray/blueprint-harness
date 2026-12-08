@@ -1,24 +1,29 @@
-"""The draft target configs under `targets/` render against the real base (plan 5 Task 5, plan 6 Task 4)."""
+"""The copies of the targets' configs under `targets/` render against the real base, and `sync.yml` holds each copy
+to the config its target has (plan 5 Task 5, plan 6 Task 4)."""
 
 import json
+import os
+import shutil
+import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 from harness_sync.apply import glob_match
 from harness_sync.config import load_config
-from harness_sync.render import render_settings
+from harness_sync.render import RETIRED_DENIES, render_settings
+from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "payload" / ".harness" / "settings.base.json"
 FRONTEND = ROOT / "targets" / "blueprint-frontend.config.json"
 OTHERS = (ROOT / "targets" / "blueprint-backend.config.json", ROOT / ".harness" / "config.json")
 
-# Frontend's settings.json at 41a3f45 denies these and the base does not. Its `Edit` denies went with phase 2 of the
-# autonomy plan, since every file they held reaches `main` only through a pull request; the `Bash` one stays.
+# Frontend's config adds these to the base, beside any retired deny it has yet to drop, which renders as nothing. Its
+# `Edit` denies went with phase 2 of the autonomy plan, since every file they held reaches `main` only through a pull
+# request; the `Bash` one stays.
 FRONTEND_DENIES = ("Bash(git *--no-index*)",)
-# Frontend denied these too, and the base held them until the rescue hook replaced them, so no config keeps them.
-RAW_FORMS = ("Bash(gh pr merge:*)", "Bash(git worktree remove:*)")
 
 ADMIN = ROOT / "targets" / "blueprint-admin.config.json"
 # Admin's settings.json at c5ec185c denies these and the base does not; its `Edit` denies went as frontend's did.
@@ -37,7 +42,7 @@ def real_base() -> dict:
 
 
 def every_config() -> list[Path]:
-    """Each target's draft config and this repository's own: every config a sync applies."""
+    """This repository's own config and the copy of each other target's, which `sync.yml` holds to the original."""
     return sorted((ROOT / "targets").glob("*.config.json")) + [ROOT / ".harness" / "config.json"]
 
 
@@ -46,6 +51,13 @@ class EveryConfigTests(unittest.TestCase):
         # The subject is the list the check below walks: a config it missed would be checked by nothing.
         names = {path.name for path in every_config()}
         self.assertLessEqual({FRONTEND.name, ADMIN.name, *(path.name for path in OTHERS)}, names)
+
+    def test_every_target_has_its_config_here(self) -> None:
+        # The name is the one `sync.yml` looks for, so a copy under another is read by the suites and held to nothing.
+        targets = {entry["repo"] for entry in json.loads((ROOT / "targets.json").read_text(encoding="utf-8"))}
+        self.assertEqual(targets, {load_config(path).repo for path in every_config()})
+        for path in (ROOT / "targets").glob("*.config.json"):
+            self.assertEqual(path.name, load_config(path).repo.split("/")[1] + ".config.json")
 
     def test_no_configs_local_globs_take_a_payload_file(self) -> None:
         """A glob that matched a payload file would leave that file unmanaged in its target, and stale after a sync."""
@@ -65,7 +77,7 @@ class FrontendConfigTests(unittest.TestCase):
         base = real_base()
         cfg = load_config(FRONTEND)
         self.assertEqual(cfg.repo, "alexander-shamray/blueprint-frontend")
-        self.assertEqual(tuple(cfg.settings["deny"]), FRONTEND_DENIES)
+        self.assertEqual(tuple(rule for rule in cfg.settings["deny"] if rule not in RETIRED_DENIES), FRONTEND_DENIES)
 
         rendered = render_settings(base, cfg)
         deny = rendered["permissions"]["deny"]
@@ -73,9 +85,7 @@ class FrontendConfigTests(unittest.TestCase):
         for entry in base["permissions"]["deny"] + list(FRONTEND_DENIES):
             with self.subTest(deny=entry):
                 self.assertIn(entry, deny)
-        for entry in RAW_FORMS:
-            with self.subTest(gone=entry):
-                self.assertNotIn(entry, deny)
+        self.assertEqual(set(), RETIRED_DENIES & set(deny))
         self.assertEqual(deny[: len(base["permissions"]["deny"])], base["permissions"]["deny"])
         self.assertIn("Bash(bash .claude/scripts/npm-checks.sh:*)", rendered["permissions"]["allow"])
         self.assertEqual(rendered["hooks"], base["hooks"])
@@ -144,6 +154,57 @@ class NoConfigDeniesAnEditTests(unittest.TestCase):
                 with self.subTest(manifests=manifests):
                     path.write_text(json.dumps({**raw, "manifests": manifests}), encoding="utf-8")
                     self.assertEqual(load_config(path).repo, raw["repo"])
+
+
+class SyncHoldsTheCopiesTests(unittest.TestCase):
+    """A target's config changes in a pull request there, which touches nothing here, so each `Sync` leg compares the two
+    files it has checked out. The step is cut from the workflow and run."""
+
+    STEP = "Hold the copy under targets/ to the target's config"
+
+    def step(self) -> str:
+        found = [s for s in _jobs(ROOT / ".github/workflows/sync.yml")["sync"].split("\n      - ")
+                 if s.startswith(f"name: {self.STEP}\n")]
+        self.assertEqual(1, len(found), "sync.yml's sync job has no such step")
+        return found[0]
+
+    def run_step(self, copy: str | None, live: str | None, repo: str = "o/t") -> subprocess.CompletedProcess[str]:
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash, "bash is what the step runs under")
+        script = textwrap.dedent(self.step().split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+        with tempfile.TemporaryDirectory() as scratch:
+            for rel, text in (("targets/t.config.json", copy), ("target/.harness/config.json", live)):
+                if text is not None:
+                    (Path(scratch) / rel).parent.mkdir(parents=True)
+                    (Path(scratch) / rel).write_text(text, encoding="utf-8")
+            env = {**os.environ, "TARGET": repo, "GITHUB_REPOSITORY": "o/harness"}
+            return subprocess.run([bash, "-e", "-c", script], cwd=scratch, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", check=False)
+
+    def test_a_copy_that_differs_fails_and_is_named(self) -> None:
+        for copy in ('{"local": []}', None, "not json"):
+            with self.subTest(copy=copy):
+                done = self.run_step(copy, '{"local": ["secret-name.py"]}')
+                self.assertEqual(1, done.returncode, done.stderr)
+                self.assertIn("targets/t.config.json", done.stdout)
+                # A run's log here is public, and a target may be private.
+                self.assertNotIn("secret-name", done.stdout + done.stderr)
+
+    def test_a_copy_that_holds_the_same_json_passes(self) -> None:
+        done = self.run_step('{"repo": "o/t", "local": ["a"]}', '{\n  "local": ["a"],\n  "repo": "o/t"\n}\n')
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def test_a_config_jq_cannot_read_is_not_a_match(self) -> None:
+        self.assertNotEqual(0, self.run_step("not json", "not json").returncode)
+
+    def test_this_repository_and_one_not_onboarded_have_no_copy_to_hold(self) -> None:
+        self.assertEqual(0, self.run_step(None, '{"local": []}', repo="o/harness").returncode)
+        self.assertEqual(0, self.run_step(None, None).returncode)
+
+    def test_it_runs_after_the_sync_so_a_stale_copy_costs_no_target_its_sync(self) -> None:
+        job = _jobs(ROOT / ".github/workflows/sync.yml")["sync"]
+        self.assertLess(job.index("harness_sync open-pr"), job.index(self.STEP))
+        self.assertNotIn("secrets.", self.step())
 
 
 if __name__ == "__main__":
