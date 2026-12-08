@@ -358,9 +358,13 @@ still says `question` after the label is lifted on GitHub, and that or an
 `OWNER` in *Task* holds the row by itself.
 
 An entry counts only for what the row waits on now, and its recorded question
-says what it answered. A row `tasks back` returned waits on that hand-back, so a
-decision from before it frees nothing. Neither does one that answers a part, or
-one beside a `question` label still on the issue: the conductor lifts the label
+says what it answered. A row a run gave back waits on that hand-back, so a
+decision the executor already had frees nothing, or the night would relaunch it
+into the same obstacle. Neither the row nor an entry's date can show which came
+first, so `tasks back` and `done` record the decisions each issue held, and a
+conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
+that has none since. Nor does an entry that answers a part free a row, or one
+beside a `question` label still on the issue: the conductor lifts the label
 where the answer settles it. Such a row keeps its `OWNER`, and `result.json`
 gives it to the conductor as a question. A stranger's row stays held whatever
 its text says, by the authorship gate (*Ready and free*), which reads no cell.
