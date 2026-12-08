@@ -320,6 +320,7 @@ class Node {
   replaceChildren(...kids) { this.kids = kids; }
   querySelectorAll() { return this.kids; }
   setAttribute() {}
+  addEventListener(name, act, capture) { if (capture) this[`on${name}`] = act; }
   set textContent(text) { this.kids = [text]; }
   get textContent() { return this.kids.map(k => k.textContent ?? k).join(""); }
   toString() { return `<${this.tag}${this.href ? ` ${this.href}` : ""}>${this.kids.join("")}</${this.tag}>`; }
@@ -331,7 +332,7 @@ const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) 
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
 const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
-  createDocumentFragment: () => new Node("part"), body: { style } };
+  createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], body: { style } };
 // The list is as wide as it was last set, within the bounds its window gives it.
 Object.defineProperty(document.getElementById("list"), "offsetWidth",
   { get: () => Math.min(Math.max(parseFloat(style["--side"] ?? 560), 240), 680) });
@@ -356,6 +357,27 @@ fetch = async () => ({ ok: true, json: async () => given });
   const order = $("runs").textContent, folded = fold.textContent;
   for (const open of [true, false]) { seen.push(!!fold.open); fold.open = open; fold.ontoggle(); fold = await draw(); }
   process.stdout.write(JSON.stringify({ order, folded, sum: $("sum").textContent, open: [...seen, !!fold.open] }));
+})();
+"""
+SETTLE_DRIVER = r"""
+const seen = [], button = { dataset: { key: "x" }, setAttribute: (_, value) => { current = value; }, closest: () => hidden };
+let hidden = null, listing = [button], current = "";
+document.querySelectorAll = () => listing;
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+$("kind").value = $("search").value = "";
+const entries = [{ kind: "say", title: "", text: "line" }];
+fetch = async path => ({ ok: true, json: async () => path.startsWith("/api/runs") ? given
+  : { reset: true, next: 1, session: "s", agents: [], agent: "", entries } });
+const pause = () => new Promise(done => setImmediate(done));
+const note = () => seen.push([chosen?.key ?? null, $("log").textContent, $("agent").kids.length]);
+const open = async () => { hidden = null; listing = [button]; choose({ key: "x", query: {} }); await pause(); note(); };
+(async () => {
+  await open(); drawn = ""; await runs(); note();
+  listing = []; drawn = ""; await runs(); note();
+  await open(); seen.push(current); hidden = {}; $("list").ontoggle(); note(); seen.push(current);
+  // An answer that was on its way when its task went is not shown.
+  hidden = null; choose({ key: "x", query: {} }); listing = []; $("list").ontoggle(); await pause(); note();
+  process.stdout.write(JSON.stringify(seen));
 })();
 """
 WIDTH_DRIVER = r"""
@@ -458,6 +480,11 @@ class LayoutTests(ScriptCase):
         self.assertEqual([False, True, False], shown["open"])
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
+
+    def test_a_log_goes_with_its_task(self):
+        held, gone = ["x", "line", 1], [None, "Выберите задачу слева.", 0]
+        shown = self.drive(SETTLE_DRIVER, {"conducts": [], "nights": []})
+        self.assertEqual([held, held, gone, held, "true", gone, "false", gone], shown)
 
     def test_a_wait_says_what_it_waits_for(self):
         from conduct_board import CONDITIONS
