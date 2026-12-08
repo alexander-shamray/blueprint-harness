@@ -351,10 +351,14 @@ labels this one is not in, and a helper there that added it would let a night
 approve its own merge. A repository without the label is a refusal, and the
 owner creates it.
 
-**No rule of `/dispatch` reads the label today.** Its executors merge their own
-green pull requests without it, and the cloud worker that did read it is off
-(#721). So the label records the approval and starts the night, and whether that
-night merges the pull request is its own rules' to say.
+**The night reads the label and finishes the pull request.** `/dispatch`
+launches the group again on the branch it left, reviews it and merges it by its
+own gates, and takes the label off at that launch
+(`docs/commands/dispatch.md`, *An approved pull request*), so a pull request
+that comes back open is asked about again. It names as `approval held` one it
+cannot take, such as one whose worktree is gone. A repository reads the label
+only once a sync has brought it that rule; until then the label records the
+approval and starts the night, and nothing more.
 
 ## Resume
 

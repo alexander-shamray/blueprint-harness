@@ -227,6 +227,9 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
                       section)
         self.assertNotIn("needs an edit under .claude/", section)
         self.assertIn("Every other judgement is the recommended option, named in the result's decisions", section)
+        # The clause `_prompt_for` writes is the one the executor is told answers both.
+        self.assertIn(f"The launcher's {dispatch_run.APPROVED_CLAUSE} …) clause settles both for the PR it names",
+                      section)
         self.assertIn(flat(WHY), section)
 
     def test_the_result_names_every_field_of_the_spec(self):

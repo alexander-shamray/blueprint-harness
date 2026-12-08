@@ -1533,6 +1533,16 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
+**The owner's approval of the pull request answers both.** A group handed back
+with its pull request open can be launched again on the owner's
+`agent-merge-ok` (`docs/commands/dispatch.md`, *An approved pull request*), and
+the launcher's `(approved: …)` clause names that pull request. The owner was
+asked about it as it stands, the missing resource or the reserved decision
+included, so a second hand-back on either would ask what was just answered.
+The clause settles nothing else: the review runs from a full pass, as on any
+open pull request, and every stop, gate and refusal holds. The launcher refuses
+a task text that carries the clause, as it refuses `--berserk` there.
+
 **An edit under `.claude/` was a third, and is not now.** It was handed back
 while the base denied it, since such a change could only land as a script the
 owner ran, which nobody runs at night. The Edit-deny lift lets the session
