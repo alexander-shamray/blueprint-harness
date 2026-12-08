@@ -4,6 +4,7 @@
 # fields. Exit 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their
 # count, 4 the check runs, or the workflow runs read where those are refused, short of GitHub's count.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 

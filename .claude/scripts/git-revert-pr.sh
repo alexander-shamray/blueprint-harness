@@ -3,6 +3,7 @@
 # newest first, each as its own `git revert` carrying `Reverts: #<n>`. The trailer is read by git, so a line quoted in
 # a body does not select a commit. History from before the trailer began has none, and is reverted by hand.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 [ "$#" -eq 1 ] || { echo "usage: git-revert-pr.sh <pr-number>" >&2; exit 2; }
 pr="$1"

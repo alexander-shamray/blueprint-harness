@@ -736,13 +736,13 @@ class OnePass(unittest.TestCase):
         self.go(tools, dry=True)
         self.assertEqual(1, len(self.printed.splitlines()))
 
-    def test_every_event_is_saved_as_it_is_made(self):
+    def test_every_listing_and_every_event_is_saved_as_it_is_made(self):
         saved = []
         state = night_state()
         tools = FakeTools([pr(7), stale(8)], [stale(8)])
         deps.one_pass(state, tools, deps.no_repair, False,
-                      saved=lambda: saved.append(len(state["deps"]["events"])))
-        self.assertEqual([1, 2], saved)
+                      saved=lambda: saved.append((len(state["deps"]["events"]), state["deps"]["listed"])))
+        self.assertEqual([(0, [7, 8]), (1, [7, 8]), (1, [8]), (2, [8])], saved)
 
 
 class TheNight(InRoot):
@@ -908,6 +908,26 @@ class TheHelpersBehindTools(InRoot):
             with self.subTest(printed=printed):
                 with self.assertRaises(deps.Unread):
                     self.printing("pr-dependabot-list.sh", printed).list_prs()
+
+    def test_the_list_alone_is_given_the_time_many_heads_take(self):
+        # A token refused the rollup has each head's checks read in turn, which every other read's limit cannot hold.
+        with mock.patch.object(db, "run_bounded", wraps=db.run_bounded) as bounded:
+            rows = [pr(number) for number in range(1, 200)]
+            self.assertEqual(rows, self.printing("pr-dependabot-list.sh", rows).list_prs())
+            self.printing("pr-main-checks.sh", []).main_checks()
+            self.printing("gh-issue-list.sh", []).issues()
+        self.assertEqual([deps.LIST_TIMEOUT, db.CHILD_TIMEOUT, db.CHILD_TIMEOUT],
+                         [call.args[2] for call in bounded.call_args_list])
+        source = (SCRIPTS / "pr-dependabot-list.sh").read_text(encoding="utf-8")
+        limit = int(re.search(r"^LIMIT=(\d+)$", source, re.MULTILINE)[1])
+        self.assertGreaterEqual(deps.LIST_TIMEOUT, 4 * limit, "under four seconds a head at the helper's own limit")
+        self.assertLessEqual(2 * deps.LIST_TIMEOUT, deps.HELD_SECONDS, "a night still listing would read as dead")
+
+    def test_a_list_past_its_limit_is_unread(self):
+        tools = self.helper("pr-dependabot-list.sh", "sleep 30\n")
+        with mock.patch.object(deps, "LIST_TIMEOUT", 1):
+            with self.assertRaisesRegex(deps.Unread, "pr-dependabot-list.sh took over 1 s"):
+                tools.list_prs()
 
     def test_a_missing_helper_is_unread_not_a_crash(self):
         with self.assertRaises(deps.Unread):

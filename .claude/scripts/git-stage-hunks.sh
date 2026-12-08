@@ -4,6 +4,7 @@
 # `git apply --cached`. Exits: 0 done; 2 usage; 3 a path refused (not one tracked file, or binary, unmerged,
 # added, deleted or retyped); 4 a hunk number past the last; 5 `git apply` refused, and nothing was staged.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 export GIT_LITERAL_PATHSPECS=1
 
 usage() {

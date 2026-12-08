@@ -4,6 +4,7 @@
 # --track -b <branch> <path> origin/<branch>`. A prefix grant on `git worktree add` buys `-B`, which
 # resets a branch with no rescue snapshot of its tip; the branch is a sync head.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 2 ] || { echo "usage: git-worktree-sync.sh <path> <branch>" >&2; exit 2; }
 path="$1"
 branch="$2"

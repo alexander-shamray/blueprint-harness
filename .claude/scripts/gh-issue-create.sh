@@ -4,6 +4,7 @@
 # stdin with a fixed last line, and the repository resolved from the checkout.
 # Why each: the filing step of the sweep runbooks under docs/commands/.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 [ "$#" -eq 4 ] || {
   echo "usage: gh-issue-create.sh <security|bug|test-gap|enhancement> <critical|high|medium|low>" \
