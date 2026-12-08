@@ -68,6 +68,61 @@ class CSharpComments(unittest.TestCase):
         self.assertEqual(said(gate.csharp, text), ["why", "also"])
 
 
+class TypeScriptComments(unittest.TestCase):
+    def test_line_trailing_doc_and_block_comments_are_found(self):
+        text = ("/** doc */\n"
+                "call(); // trailing\n"
+                "/// <reference types='x' />\n"
+                "/* block */ call(); /**/\n")
+        self.assertEqual(said(gate.typescript, text),
+                         ["doc", "trailing", "<reference types='x' />", "block", ""])
+
+    def test_strings_are_code(self):
+        text = ("const a = '// no';\n"
+                'const b = "it\'s \\" // no";\n'
+                "const c = 'x \\\n// no';\n"
+                "const d = 'x \\\r\n// no'; // yes\n")
+        self.assertEqual(said(gate.typescript, text), ["yes"])
+
+    def test_a_template_literal_is_code_and_its_hole_is_code_again(self):
+        text = ("@Component({ template: `\n"
+                "  <!-- no --> // no /* no */ \\` // no\n"
+                "  <a href='https://x'>${ name({ a: `}// no` }) /* hole */ }</a> // no\n"
+                "` }) // yes\n")
+        self.assertEqual(said(gate.typescript, text), ["hole", "yes"])
+
+    def test_a_regular_expression_is_code_wherever_one_may_start(self):
+        for before, after in [("x = ", ""), ("f(", ")"), ("[", "]"), ("a, ", ""), ("a && ", ""), ("!", ""),
+                              ("return ", ""), ("typeof ", ""), ("case ", ""), ("() => ", ""), ("a ? ", ""), ("", ""),
+                              ("if (a) ", ""), ("while (f(a)) ", ""), ("for await (const a of b) ", ""),
+                              ("if (a) { b(); } ", ""), ("else ", ""), ("foo()\n!", ""), ("f(...new Set(a), ", ")")]:
+            for pattern in [r"/'/", r"/[/*]/g", r"/\/\/*/u", r"/`[^/]/"]:
+                with self.subTest(before=before, pattern=pattern):
+                    self.assertEqual(said(gate.typescript, f"{before}{pattern}{after}; // yes\n"), ["yes"])
+
+    def test_a_division_opens_no_regular_expression(self):
+        for before in ["a", "1", "1.", "f(a)", "a[0]", "a++", "a!", "this.#a", "a.return", "a?.in", "a.if(b)", "`a`",
+                       "'a'", "this", "x = {}"]:
+            with self.subTest(before=before):
+                self.assertEqual(said(gate.typescript, f"{before} / 2; b = '/'; // yes\n"), ["yes"])
+
+    def test_a_hashbang_is_not_a_comment(self):
+        self.assertEqual(said(gate.typescript, "#!/usr/bin/env -S node //no\n// yes\n"), ["yes"])
+
+    def test_typescript_it_loses_its_place_in_refuses_the_file(self):
+        for text in ["x = `a\n// no\n", "x = `${a`;\n", "x = `${a\n", "/* a\n", "f(a;\n", "f(a];\n", "a }\n",
+                     "x = 'a\n"]:
+            with self.subTest(text=text), self.assertRaisesRegex(gate.Unreadable, "line 2"):
+                gate.typescript("a();\n" + text)
+
+    def test_the_patterns_and_the_block_limit_hold_on_it(self):
+        over = "/**\n" + " * why\n" * 4 + " */\n"
+        self.assertEqual(judged("src/a.ts", over + "a(); // see #12\n"),
+                         [("src/a.ts", 1, "a comment block runs 6 lines, over 5"),
+                          ("src/a.ts", 7, "a comment names an issue or pull request number")])
+        self.assertEqual(judged("src/a.ts", over.replace(" * why\n", "", 1) + "a('see #12');\n"), [])
+
+
 class PythonComments(unittest.TestCase):
     def test_comments_and_docstrings_are_found(self):
         text = ('"""module"""\n'
@@ -299,7 +354,9 @@ class WhichFilesAreRead(unittest.TestCase):
                  "v.yaml": gate.yaml, "A.csproj": gate.msbuild,
                  "Directory.Build.props": gate.msbuild,
                  "x.targets": gate.msbuild, ".editorconfig": gate.editorconfig,
-                 "docs/README.md": None, "Dockerfile": None}
+                 "src/a.page.ts": gate.typescript, "x.d.ts": gate.typescript,
+                 "vitest.config.mts": gate.typescript, "x.cts": gate.typescript,
+                 "x.tsx": None, "docs/README.md": None, "Dockerfile": None}
         for path, reader in cases.items():
             with self.subTest(path=path):
                 self.assertIs(gate.reader_for(path), reader)
