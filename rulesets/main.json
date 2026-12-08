@@ -89,10 +89,19 @@
       "harness-drift"
     ],
     "alexander-shamray/darkstore-backend": [
-      "harness-drift"
+      "closure-gate",
+      "commit-gate",
+      "harness (ubuntu-latest)",
+      "harness-drift",
+      "workflow-lint"
     ],
     "alexander-shamray/darkstore-frontend": [
-      "harness-drift"
+      "android",
+      "closure-gate",
+      "commit-gate",
+      "harness (ubuntu-latest)",
+      "harness-drift",
+      "web"
     ]
   }
 }
