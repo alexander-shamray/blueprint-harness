@@ -122,7 +122,7 @@ class Workspace(unittest.TestCase):
         return name
 
     def plan(self, *steps):
-        source = self.put(self.parent / "plan.json", json.dumps(steps))
+        source = self.put(self.run_dir / "plan.new.json", json.dumps(steps))
         return self.main("plan", "rewrite", "--run", self.run_name, "--from", source)
 
     def planned(self, *steps):
@@ -137,11 +137,11 @@ class Workspace(unittest.TestCase):
         return said.splitlines()
 
     def ask(self, text="Which one?", *options, kind="answer"):
-        source = self.put(self.parent / "question.txt", text + "\n")
+        source = self.put(self.run_dir / "ask.txt", text + "\n")
         return self.main("question", "add", "--run", self.run_name, "--from", source, "--kind", kind, *options)
 
     def answer(self, qid, text="The first.", *options):
-        source = self.put(self.parent / "answer.txt", text + "\n")
+        source = self.put(self.run_dir / "answer.txt", text + "\n")
         return self.main("question", "answer", qid, "--run", self.run_name, "--from", source, *options)
 
     def ended(self, sid, status="done", **fields):
@@ -344,7 +344,7 @@ class ThePlan(Workspace):
             with self.subTest(said=said):
                 self.refused(said, bad)
         self.refused("two steps share an id", step("s1"), step("s1", ADMIN))
-        bad = self.put(self.parent / "bad.json", "{")
+        bad = self.put(self.run_dir / "bad.json", "{")
         self.assertIn("not JSON", self.main("plan", "rewrite", "--run", self.run_name, "--from", bad)[1])
 
     def test_plan_rewrite_refuses_run_without_trigger(self):
@@ -564,6 +564,14 @@ class TheQuestions(Workspace):
             self.assertIn("is not <repo>#<n>", self.main("issue", "7", "--run", self.run_name)[1])
             self.assertIn("nothing is run", self.main("issue", "darkstore-frontend#7", "--run", self.run_name)[1])
         read.assert_called_once_with(self.parent / BACKEND, "gh-issue-text.sh", "7")
+
+    def test_a_file_from_outside_the_run_is_never_read(self):
+        secret = self.put(self.parent / "channels" / ".env", "TOKEN=1\n")
+        for argv in (("plan", "rewrite"), ("question", "add", "--kind", "answer"), ("question", "answer", "Q1")):
+            with self.subTest(argv=argv):
+                code, said = self.main(*argv, "--run", self.run_name, "--from", secret)
+                self.assertEqual(2, code)
+                self.assertIn("is not under the run's directory", said)
 
     def test_a_question_the_issue_could_not_record_is_never_asked(self):
         for text in ("", "two\nlines", "# a heading", "x" * 501):
