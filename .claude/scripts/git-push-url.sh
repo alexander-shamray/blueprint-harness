@@ -9,7 +9,8 @@
 # otherwise; a user, a leading slash, a hosted path's trailing `.git` and https
 # or ssh at its default port do not count, so those forms of one repository agree.
 repo_key() {
-  local url=$1 host path port
+  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md), so it is C's here.
+  local url=$1 host path port LC_ALL=C
   # A query or a fragment is not part of the path a server routes on, so the
   # path of `https://host/x/y#/o/r` would read as `x/y#/o/r` and push to `x/y`.
   [[ $url != *[\?#]* ]] || return 1

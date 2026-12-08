@@ -3,6 +3,7 @@
 # request `dependabot_own` answers for. It prints `rerun <id>` a run. Exit 2 is arguments, 3 a refusal with one line,
 # `nothing to rerun` among them, and anything else the exit of the `gh run rerun` that failed.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/dependabot-own.sh"
 dependabot_bind gh-pr-dependabot-rerun.sh "$@" || exit "$?"
 pr="$1"

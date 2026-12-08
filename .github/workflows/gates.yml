@@ -41,6 +41,9 @@ jobs:
       # The closure gate reads the pull request's body, its commits and
       # GitHub's own `closingIssuesReferences`; the locality gate its files.
       pull-requests: read
+      # A private target needs it for `closingIssuesReferences`: a token that
+      # may not read issues is handed an empty list there, and no error.
+      issues: read
     # Each gate's line from the verdicts step: the outcome of each of its
     # steps, as words.
     outputs:

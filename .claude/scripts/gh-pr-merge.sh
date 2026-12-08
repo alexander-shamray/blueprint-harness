@@ -4,6 +4,7 @@
 # treats as a stop (`docs/harness-boundaries.md`); this helper takes two arguments and spells every flag itself. The
 # method is fixed: `--squash` discards the commits /commit split.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 2 ] ||
   { echo "usage: gh-pr-merge.sh <pr-number> <head-oid>" >&2; exit 2; }
 pr="$1"

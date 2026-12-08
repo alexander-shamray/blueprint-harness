@@ -187,11 +187,14 @@ class TheOpenDependabotPullRequests(APrivateRepository):
         self.assertEqual("", r.stdout)
 
     def test_a_head_that_is_not_a_commit_is_refused(self):
-        self.put("ROWS", [row(1, "main")])
-        r = self.helper("pr-dependabot-list.sh")
-        self.assertEqual(3, r.returncode, r.stderr)
-        self.assertIn("did not arrive as a commit", r.stderr)
-        self.assertEqual("", r.stdout)
+        # The second is hex to a locale whose `a-f` admits upper case, as Git Bash's en_US.UTF-8 does.
+        for head in ("main", "A" * 40):
+            with self.subTest(head=head):
+                self.put("ROWS", [row(1, head)])
+                r = self.helper("pr-dependabot-list.sh", LC_ALL="en_US.UTF-8")
+                self.assertEqual(3, r.returncode, r.stderr)
+                self.assertIn("did not arrive as a commit", r.stderr)
+                self.assertEqual("", r.stdout)
 
 
 class TheDependabotMerge(APrivateRepository):

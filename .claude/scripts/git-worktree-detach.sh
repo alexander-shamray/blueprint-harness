@@ -17,6 +17,7 @@
 # arbitrary template creates an empty directory or file anywhere the session
 # can write.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 1 ] || { echo "usage: git-worktree-detach.sh <commit-sha>" >&2; exit 2; }
 commit="$1"
 # A resolved sha, never a ref: the caller reads `git rev-parse HEAD` once and

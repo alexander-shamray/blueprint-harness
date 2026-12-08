@@ -1,21 +1,18 @@
-"""No here-string in the harness's shell scripts: Git Bash 5.2 hangs on one of about 64 KiB (docs/harness/pitfalls.md).
+"""What Git Bash 5.2 gets wrong in a shell script: a here-string of about 64 KiB hangs (docs/harness/pitfalls.md).
 
-The walk is the case, so a script added later with `cmd <<<"$list"` fails it. The list helpers also run on a stub `gh`
-printing 65,541 bytes, the size that hung; one size pins only that band, and the walk covers the rest.
-"""
+Each rule is a walk, so a script added later with `cmd <<<"$list"`, a tool fed by a process substitution or a range
+that follows the locale fails it. The list helpers also run on a stub `gh` printing 65,541 bytes, the size that hung."""
 
 import json
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
 from dispatch_board import run_bounded
-from review_helpers import BASH, HOOKS, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, GIT, HOOKS, SCRIPTS, setUpModule, temp_root  # noqa: F401
 
 # The scripts that held a here-string when the rule was set, so a walk that stops reaching them fails.
 REWRITTEN = ("gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-list.sh", "gh-issue-owned.sh",
@@ -110,12 +107,109 @@ class NoToolFedByProcessSubstitution(unittest.TestCase):
             'IFS=, read -r -a a < <(printf x)\n  done < <(printf "$m")\n# jq length < <(printf x)\n'))
 
 
+# A letter or digit range in a bracket expression that `=~` matches with, outside a comment, on its own line or in a
+# variable it names; and the assignment that makes it C's, for the rest of the script or `local` to the function that
+# matches.
+RANGE = r"\[[^]]*(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])"
+RANGE_MATCH = re.compile(rf"^(?!\s*#).*=~.*{RANGE}")
+# Every name assigned ahead of a range on its line: a value's end is bash's to parse, and one name too many is harmless.
+ASSIGNED = re.compile(rf"\b(\w+)=(?=.*{RANGE})")
+NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
+C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
+C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
+# The scripts that held one when the rule was set, so a walk that stops reaching them fails.
+RANGED = ("dependabot-own.sh", "gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-suppresses.sh",
+          "gh-issue-text.sh", "gh-pr-dependabot-rerun.sh", "gh-pr-merge.sh", "git-branch-create.sh",
+          "git-branch-drop.sh", "git-push-url.sh", "git-rebase-onto-main.sh", "git-rescue.sh", "git-revert-pr.sh",
+          "git-stage-hunks.sh", "git-switch-existing.sh", "git-sync-head-drop.sh", "git-trailer-pr.sh",
+          "git-worktree-detach.sh", "git-worktree-fork.sh", "git-worktree-remove.sh", "git-worktree-sync.sh",
+          "pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-main-checks.sh",
+          "pr-state.sh", "sweep-mark.sh")
+UPPER = "A" * 40
+SYNC_UPPER = "chore/harness-sync-AAAAAAA"
+SUPERSCRIPT = "1\u00b2"
+
+
+def ranges(text):
+    """(line, whether the locale is C's there) for every range the script matches with."""
+    found, script, function = [], False, False
+    held = {name for line in text.splitlines() if not line.lstrip().startswith("#")
+            for name in ASSIGNED.findall(line)}
+    for n, line in enumerate(text.splitlines(), 1):
+        script = script or bool(C_LOCALE.match(line))
+        function = line != "}" and (function or bool(C_LOCAL.match(line)))
+        named = NAMED_MATCH.match(line)
+        if RANGE_MATCH.match(line) or (named and named[1] in held):
+            found.append((n, script or function))
+    return found
+
+
+class NoRangeFollowsTheLocale(unittest.TestCase):
+    """Under `en_US.UTF-8` Git Bash's `[a-f]` admits upper case, its `[A-Za-z]` an accent and its `[0-9]` a superscript.
+    On a host without that locale the helper cases pass whatever the scripts say, and the walk is what holds."""
+
+    def test_every_range_is_matched_in_the_c_locale(self):
+        offenders = {path.name: lines for path in shell_scripts()
+                     if (lines := [n for n, fixed in ranges(path.read_text(encoding="utf-8")) if not fixed])}
+        self.assertEqual({}, offenders, "set LC_ALL=C first, as docs/harness/pitfalls.md's entry on ranges says")
+
+    def test_the_walk_sees_the_range_in_every_script_that_held_one(self):
+        seen = {path.name for path in shell_scripts() if ranges(path.read_text(encoding="utf-8"))}
+        self.assertEqual(set(), set(RANGED) - seen)
+
+    def test_the_pattern_tells_a_fixed_range_from_a_bare_one(self):
+        match = '[[ "$1" =~ ^[0-9a-f]{40}$ ]]\n'
+        self.assertEqual([(1, False)], ranges(match + "LC_ALL=C\n"))
+        self.assertEqual([(2, False)], ranges("LC_ALL=C sort rows\n" + match))
+        self.assertEqual([(2, True)], ranges("LC_ALL=C  # why\n" + match))
+        self.assertEqual([(3, True), (5, False)],
+                         ranges("f() {\n  local a=1 LC_ALL=C\n  " + match + "}\n" + match))
+        self.assertEqual([(1, False)], ranges('[[ "$1" =~ ^[1-9][0-9]*$ ]]\n# [[ "$1" =~ ^[a-f]$ ]]\n'))
+        self.assertEqual([], ranges('[[ "$1" =~ ^[0123456789]+$ ]]\n'))
+
+    def test_a_range_held_in_a_variable_is_seen_where_it_is_matched(self):
+        held = "hex='^[0-9a-f]{40}$'\n" + '[[ "$1" =~ $hex ]]\n'
+        self.assertEqual([(2, False)], ranges(held))
+        self.assertEqual([(3, True)], ranges("LC_ALL=C\n" + held))
+        for before in ("open='' ", "local a=1 ", "a=1; ", "a=1;"):
+            self.assertEqual([(2, False)], ranges(before + held), before)
+        self.assertEqual([(2, False)], ranges("hex='^'\"$prefix\"'[0-9a-f]{7}$'\n" + '[[ "$1" =~ $hex ]]\n'))
+        self.assertEqual([(2, False)], ranges("digits='^[0-9]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
+        self.assertEqual([], ranges("digits='^[0123456789]+$'\n" + '[[ "$1" =~ $digits ]]\n'))
+
+    def test_a_helper_refuses_the_argument_a_locale_would_admit(self):
+        root = Path(temp_root(self))
+        subprocess.run([GIT, "init", "-q", str(root)], check=True, capture_output=True)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text('#!/usr/bin/env bash\necho "gh was asked: $*" >&2\nexit 99\n', encoding="utf-8", newline="\n")
+        gh.chmod(0o755)
+        env = {**os.environ, "LC_ALL": "en_US.UTF-8", "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+        sha, name = "must be a full 40-character sha", "not a branch name this helper will take"
+        issue, pr = "issue must be a positive number", "pr must be a number"
+        for script, args, message in (
+                ("gh-pr-merge.sh", ("7", UPPER), sha), ("gh-pr-merge-dependabot.sh", ("7", UPPER), sha),
+                ("git-worktree-detach.sh", (UPPER,), sha), ("sweep-mark.sh", ("bug", UPPER), sha),
+                ("git-sync-head-drop.sh", (SYNC_UPPER,), "not a sync head"),
+                ("git-worktree-sync.sh", (".claude/worktrees/x", SYNC_UPPER), "not a sync branch"),
+                ("git-branch-drop.sh", ("fix/n\u00e9",), name), ("pr-for-branch.sh", ("fix/n\u00e9",), name),
+                ("gh-issue-suppresses.sh", (SUPERSCRIPT,), issue), ("gh-issue-text.sh", (SUPERSCRIPT,), issue),
+                ("git-revert-pr.sh", (SUPERSCRIPT,), pr), ("git-trailer-pr.sh", (SUPERSCRIPT,), pr),
+                ("git-stage-hunks.sh", ("a.txt", SUPERSCRIPT), "hunk numbers are"),
+                ("pr-closure-input.sh", (SUPERSCRIPT,), pr), ("pr-locality.sh", (SUPERSCRIPT,), pr),
+                ("pr-state.sh", (SUPERSCRIPT,), pr)):
+            with self.subTest(script=script):
+                done = subprocess.run([BASH, str(SCRIPTS / script), *args], cwd=root, env=env, capture_output=True,
+                                      text=True, encoding="utf-8")
+                self.assertEqual(2, done.returncode, done.stderr)
+                self.assertIn(message, done.stderr)
+
+
 class TheBand(unittest.TestCase):
     """The list helpers return on a list of the size that hung, under a bound that ends the whole tree."""
 
     def run_with_list(self, script, issues_json):
-        stub = Path(tempfile.mkdtemp(prefix="band-stub-"))
-        self.addCleanup(shutil.rmtree, stub, ignore_errors=True)
+        stub = Path(temp_root(self))
         (stub / "issues.json").write_bytes(issues_json.encode("utf-8"))
         gh = stub / "gh"
         with open(gh, "w", encoding="utf-8", newline="\n") as handle:

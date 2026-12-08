@@ -4,6 +4,7 @@
 # shape-checked, so no flag can arrive; docs/commands/ship.md says who passes
 # the branch and what the binding leaves open.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 2 ] ||
   { echo "usage: git-worktree-remove.sh <path> <branch>" >&2; exit 2; }
 path="$1"
