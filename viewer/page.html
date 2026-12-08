@@ -119,9 +119,10 @@ function task(key, query, parts, hasLog) {
   return b;
 }
 
+const groupState = g => g.status === "running" && g.alive === false ? ["✗", "bad", "процесс не найден"] : state(g.status);
+
 function groupTask(n, g) {
-  let [icon, cls, word] = state(g.status);
-  if (g.status === "running" && g.alive === false) [icon, cls, word] = ["✗", "bad", "процесс не найден"];
+  const [icon, cls, word] = groupState(g);
   const over = g.status !== "running";
   const info = [word, (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`,
     g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model,
@@ -153,7 +154,7 @@ function nightPart(n) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
   const finished = n.open ? n.groups.filter(g => FINISHED.includes(g.status)) : [];
-  const live = g => state(g.status)[1] === "run";
+  const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
   box.append(h, ...shown.map(g => groupTask(n, g)));
