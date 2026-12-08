@@ -310,9 +310,8 @@ and digest copied from the night's result and never from the session. Both are
 answered yes or no.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
-so it lets nothing through. `apply` and `approve-merge` are the two
-subcommands the frontmatter does not grant, and a hook in it answers `ask` for
-both. The missing grant alone would not do: in auto mode, the owner's default,
+so it lets nothing through. The frontmatter grants neither `apply` nor
+`approve-merge`, and a hook in it answers `ask` for both. The missing grant alone would not do: in auto mode, the owner's default,
 the classifier decides an ungranted command and nobody is asked, while a hook's
 `ask` goes to the permission prompt, by Claude Code's documentation, read on
 2026-12-08. The channel relays that prompt to the owner's phone. The hook holds
