@@ -35,7 +35,7 @@ runs no locality read.
 
 ## Residuals
 
-Beyond `docs/harness-boundaries.md`'s own, one:
+Beyond `docs/harness-boundaries.md`'s own, two:
 
 - **The action pins move by hand.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/gates.yml` name
@@ -48,6 +48,11 @@ Beyond `docs/harness-boundaries.md`'s own, one:
   actions, by one pull request that moves every copy of a pin but the
   rendered root `gates.yml`, which the next sync renders from the payload's
   (#724).
+- **The jscpd pin moves by hand too.**
+  `payload/.github/duplication-gate/package-lock.json` names jscpd and
+  everything it pulls in, and it is moved with the action pins, or when an
+  advisory names a package in it. A new jscpd may count differently, so each
+  target's baseline is recorded again after the sync that carries it.
 
 ## Review examples
 

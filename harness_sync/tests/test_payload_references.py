@@ -25,6 +25,8 @@ TARGET_HELD = {
     # The policy beside it: a target whose gate holds facts beyond its map keeps them there, and with none every class
     # stands and no path is the owner's.
     ".github/locality-gate/policy.yml",
+    # The duplication gate's slices and counts: the gate judges nothing in a target that has none.
+    ".github/duplication-gate/baseline.json",
     # The rows `sweep-slices.sh` cuts a sweep into: every target holds its own, and the helper exits 3 without it.
     ".harness/sweep-rows.tsv",
 }

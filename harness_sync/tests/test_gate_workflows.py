@@ -1,5 +1,5 @@
-"""The payload's gate workflow: one job judging every gate on every event and one leg per gate named after its check,
-so each check run sits in the run's own suite, and no job holding a write grant. That nothing the pull request wrote
+"""The payload's gate workflow: one job judging every gate but the duplication gate on every event and one leg per
+gate named after its check, so each check run sits in the run's own suite, and no job holding a write grant. That nothing the pull request wrote
 runs before every verdict is fixed is the commit gate's suite's case, which every target runs."""
 
 import os
@@ -142,7 +142,8 @@ class TheJobs(unittest.TestCase):
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
-                self.assertEqual(["gates.yml:gates", "gates.yml:report"], jobs)
+                # The duplication gate runs an npm package, so it shares no job with another gate's verdict.
+                self.assertEqual(["gates.yml:gates", "gates.yml:duplication-gate", "gates.yml:report"], jobs)
 
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
@@ -249,7 +250,7 @@ class TheGrants(unittest.TestCase):
                     self.assertEqual([], WRITE.findall(own if own is not None else inherited
                                                        if inherited is not None else "write-all"))
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(2, jobs)
+        self.assertEqual(3, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
@@ -388,6 +389,71 @@ class TheLocalityTake(unittest.TestCase):
         rc, out, _ = self.take({"locality_gate.py": "POLICY = 'policy.yml'\n", "classes.yml": "A:\n"})
         self.assertEqual(1, rc, out)
         self.assertIn("reads policy.yml, which its base does not carry", out)
+
+
+class TheDuplicationTake(unittest.TestCase):
+    """The step copying the duplication gate and its jscpd pin out of the base commit, run as written."""
+
+    GATE = ".github/duplication-gate/"
+    FILES = ("duplication_gate.py", "package.json", "package-lock.json")
+
+    def take(self, base: dict[str, str], head: dict[str, str]) -> tuple[int, str, dict[str, str]]:
+        with tempfile.TemporaryDirectory() as directory:
+            repo, temp = Path(directory) / "repo", Path(directory) / "temp"
+            (repo / self.GATE).mkdir(parents=True)
+            temp.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            for name, content in base.items():
+                (repo / self.GATE / name).write_text(content, encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m",
+                "base")
+            for name, content in head.items():
+                (repo / self.GATE / name).write_text(content, encoding="utf-8")
+            rc, out, _ = run_step(step_script("duplication_take", "duplication-gate"),
+                                  {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
+                                   "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
+            taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "duplication-gate").glob("*")}
+        return rc, out, taken
+
+    def test_the_bases_gate_and_pin_judge_together(self) -> None:
+        rc, out, taken = self.take({name: "base" for name in self.FILES}, {name: "head" for name in self.FILES})
+        self.assertEqual(0, rc, out)
+        self.assertEqual({name: "base" for name in self.FILES}, taken)
+
+    def test_the_pull_request_introducing_the_gate_is_judged_by_its_own(self) -> None:
+        rc, out, taken = self.take({}, {name: "head" for name in self.FILES})
+        self.assertEqual(0, rc, out)
+        self.assertEqual({name: "head" for name in self.FILES}, taken)
+        self.assertIn("introduces it", out)
+
+    def test_a_base_with_a_gate_and_no_pin_is_refused(self) -> None:
+        rc, _, _ = self.take({"duplication_gate.py": "base"}, {name: "head" for name in self.FILES})
+        self.assertNotEqual(0, rc)
+
+
+class TheDuplicationJob(unittest.TestCase):
+    def setUp(self) -> None:
+        self.job = job_of(GATES_YML.read_text(encoding="utf-8"), "duplication-gate")
+
+    def test_the_payload_ships_no_baseline(self) -> None:
+        # The file is each target's own, so a payload copy would overwrite the target's at its next sync.
+        self.assertFalse((ROOT / "payload" / ".github" / "duplication-gate" / "baseline.json").exists())
+
+    def test_jscpd_is_installed_from_the_lock_file_with_no_install_script(self) -> None:
+        self.assertIn("npm ci --ignore-scripts", self.job)
+        self.assertNotRegex(self.job, r"\bnpx\b|npm (?:i|install)\b")
+
+    def test_the_job_holds_one_read_grant_and_hands_out_no_token(self) -> None:
+        self.assertEqual([("contents", "read")],
+                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(self.job, 4) or ""))
+        self.assertIn("persist-credentials: false", self.job)
+        self.assertNotIn("github.token", self.job)
+
+    def test_the_gate_judges_with_no_module_of_the_checkouts(self) -> None:
+        # Run without `-I`, a `json.py` the pull request adds at its root would be imported in place of the library's.
+        runs = re.findall(r'python(.*?) "\$(?:gate|RUNNER_TEMP/duplication-gate)/duplication_gate\.py"', self.job)
+        self.assertEqual([" -I", " -I"], runs)
 
 
 class TheVerdicts(unittest.TestCase):

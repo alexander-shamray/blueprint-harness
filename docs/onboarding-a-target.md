@@ -133,6 +133,11 @@ The jobs of step 7 are the target's own too.
   `README.md` under `.github/` says the target's CI runs it. One job named
   `workflow-lint` can run all three. The issue-form gate's step lists the
   labels, so a private target's job grants itself `issues: read`.
+- **The duplication gate's baseline.** `gates.yml` runs the gate, which
+  judges nothing until the target has a
+  `.github/duplication-gate/baseline.json`.
+  `.github/duplication-gate/README.md` gives its form and the commands that
+  record it.
 - **The output gate, where the target does not exclude it.** It runs after
   the target's own build, as `.github/output-gate/README.md` says.
 - **The labels come before the issue-form gate.** A new repository has only
