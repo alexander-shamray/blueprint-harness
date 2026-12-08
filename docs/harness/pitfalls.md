@@ -87,6 +87,14 @@ when a step behaves unexpectedly.
   is not that form. A `grep -q` takes no pipe, which `pipefail` reads as
   `SIGPIPE` once it has matched, so it is judged in bash. #457 removed the
   sixteen sites the other payload scripts held.
+- **A bracket range in `[[ =~ ]]` follows the locale.** Under
+  `LANG=en_US.UTF-8` Git Bash's `[0-9a-f]` admits `A`, its `[A-Za-z]`
+  admits `é` and its `[0-9]` admits `²`, so a helper's oid check passed an
+  upper-case oid on to GitHub (#909). Safe: `LC_ALL=C` above the first such
+  match, or `local` to the function holding it; or, in a script that cuts
+  text by character, the characters spelled out. `test_here_string_band.py`
+  refuses a letter or digit range matched without it in a shell script
+  under `.claude/`.
 - **A Python `timeout=` does not end a hung Git Bash.** On Windows
   `subprocess.run(…, capture_output=True, timeout=…)` kills only the
   direct child, which for Git's `bin/bash.exe` is a launcher, and then

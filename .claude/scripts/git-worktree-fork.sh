@@ -4,6 +4,7 @@
 # `-B`, which resets an existing branch as `git branch --force` would, with
 # no rescue snapshot of its tip, and a prefix rule cannot exclude a flag.
 set -euo pipefail
+LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 2 ] || { echo "usage: git-worktree-fork.sh <path> <branch>" >&2; exit 2; }
 path="$1"
 branch="$2"

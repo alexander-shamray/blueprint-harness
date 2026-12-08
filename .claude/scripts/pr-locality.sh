@@ -6,7 +6,8 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 pr="${1:?usage: pr-locality.sh <pr-number>}"
-[[ "$pr" =~ ^[0-9]+$ ]] || { echo "pr must be a number" >&2; exit 2; }
+# Spelled out, not LC_ALL=C: the body below is cut by character, and a C locale would cut it by byte.
+[[ "$pr" =~ ^[0123456789]+$ ]] || { echo "pr must be a number" >&2; exit 2; }
 refuse() { echo "$1" >&2; exit 3; }
 grep_died() { echo "a pattern's grep did not finish, so nothing is printed" >&2; exit 1; }
 # A path token's characters, spelled out so no locale reads a range, judged by bash itself: Git Bash on a loaded
