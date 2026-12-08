@@ -1,6 +1,7 @@
 {
   "repo": "alexander-shamray/blueprint-backend",
   "task_list": ".todo/blueprint-backend.md",
+  "deps_hold": ["MassTransit*"],
   "settings": {
     "env": {},
     "allow": [],
@@ -26,7 +27,6 @@
     ".claude/scripts/test_harness_denies_backend.py",
     ".claude/scripts/test_mutation_survivors.py",
     ".claude/scripts/test_pr_helpers_backend.py",
-    ".claude/scripts/test_sweep_slices_backend.py",
     "docs/commands/mutation-sweep.md",
     "docs/commands/review-branch.md",
     "docs/commands/validate-blueprint.md",
