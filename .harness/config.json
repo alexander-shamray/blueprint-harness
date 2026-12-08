@@ -11,9 +11,16 @@
     "payload/**",
     "harness_sync/**",
     "measure/**",
+    ".claude/commands/conduct.md",
     ".claude/scripts/conduct-watch-install.ps1",
+    ".claude/scripts/conduct_board.py",
+    ".claude/scripts/conduct_run.py",
     ".claude/scripts/conduct_watch.py",
-    ".claude/scripts/test_conduct_watch.py"
+    ".claude/scripts/local_commands.py",
+    ".claude/scripts/test_conduct_board.py",
+    ".claude/scripts/test_conduct_run.py",
+    ".claude/scripts/test_conduct_watch.py",
+    "docs/commands/conduct.md"
   ],
   "exclude": [
     ".github/output-gate/**"
