@@ -1856,10 +1856,10 @@ class ConductedTests(InRoot):
                          self.start("--conducted"))
         self.assertIs(False, dr.load_state(state_dir())["conducted"])
 
-    def result(self, *rows, open_issues, owned=OWNED, text=None):
+    def result(self, *rows, open_issues, owned=OWNED, text=None, extra=()):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(*rows) if text is None else text)
-        out = run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+        out = run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01", *extra],
                       open_source=lambda: open_issues, owned_source=owned)
         path = state_dir() / "result.json"
         self.assertIn(f"{path.as_posix()} written: ", out)
@@ -1918,6 +1918,16 @@ class ConductedTests(InRoot):
                 got = data["limit_reset"]
                 self.assertEqual(at and datetime.fromisoformat(at), got and datetime.fromisoformat(got))
                 self.assertTrue(got is None or datetime.fromisoformat(got).tzinfo, got)
+
+    def test_a_limit_only_the_session_saw_is_passed_in(self):
+        # Token Weather's pause notice reaches the session and no file, so nothing in the run's state shows it.
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(("limit", None), (data["ended"], data["limit_reset"]))
+        record(RUN, "S1", status="week", resets_at="2026-11-06T04:00:00+00:00")
+        data = self.result(line(), open_issues=set(), extra=["--limit"])
+        self.assertEqual(datetime(2026, 11, 6, 4, tzinfo=timezone.utc), datetime.fromisoformat(data["limit_reset"]))
+        self.assertIn("refused: --limit is the whole night's", run_cli(["result", RUN, "S1", "--limit"]))
 
     def test_a_hand_back_with_no_recorded_script_has_neither_path_nor_digest(self):
         record(RUN, "M1", status="returned", closed_from="stopped", reason="CI is\nred")
