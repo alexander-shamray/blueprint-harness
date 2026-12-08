@@ -143,14 +143,16 @@ jobs:
           "TMP=$temp" >> $env:GITHUB_ENV
 
       # The config is copied in rather than passed, so apply reads it from the
-      # path every target keeps it at.
+      # path every target keeps it at. This root's own files under `.claude/`
+      # are in the worktree too, so the config lists them as this root's does.
       - name: Apply the payload to a worktree of this commit
         run: |
           set -euo pipefail
           rendered="$RUNNER_TEMP/rendered"
           git worktree add --detach "$rendered" HEAD
           mkdir -p "$rendered/.harness"
-          cp targets/blueprint-backend.config.json "$rendered/.harness/config.json"
+          jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/"))] | .[0]' \
+            targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
           python -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
 
       # Every leg runs the suite through the shard runner every target is handed, so a class it stops placing or
