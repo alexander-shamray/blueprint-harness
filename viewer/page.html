@@ -56,7 +56,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   <span id="net" class="bad" role="status"></span></header>
 <nav id="list" aria-label="Запуски и задачи">
   <div id="runs"></div>
-  <details id="archive" hidden><summary>Архив <small id="pastcount"></small></summary>
+  <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
 </nav>
 <div id="split" role="separator" aria-orientation="vertical" aria-controls="list" aria-label="Ширина списка" tabindex="0"
@@ -162,7 +162,7 @@ async function runs() {
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
-      $("pastcount").textContent = String(past.length); $("archive").hidden = !past.length;
+      $("pastcount").textContent = String(past.length);
       $("list").scrollTop = top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
     }
