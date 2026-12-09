@@ -11,6 +11,7 @@ import re
 import secrets
 import sys
 import threading
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -18,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
-from dispatch_board import DEPENDS, OWNER, Refusal, parse_tasks  # noqa: E402
+from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive,  # noqa: E402
                           project_slug)
 
@@ -291,12 +292,15 @@ class Runs:
         issues = [i for i in held["issues"] if isinstance(i, str)] if isinstance(held.get("issues"), list) else []
         if not issues:
             return awaited(reason, path.name, entry.get("pr"))
-        tasks = self._tasks(path)
+        tasks, kept = self._tasks(path), ("waits on a human", "labelled paused", "labelled tracking")
+        # Judged as the report judges it, but from the list alone: the page reads no GitHub.
         owners = {row.key for row in (*tasks.paused, *tasks.tracking)} | {
-            row.key for row in tasks.remaining if OWNER.search(row.cells[DEPENDS])} if tasks else set()
+            row.key for row in tasks.remaining if _blocker(row, OpenIssues(), date.today()) in kept} if tasks else set()
         # A payload finding is named with its repository, which in the harness is this one.
         repo = read_json(path / ".harness" / "config.json").get("repo")
-        return None if {*owners, *(f"{repo}{key}" for key in owners)} & set(issues) else ", ".join(issue.rpartition("/")[2] for issue in issues)
+        if {*owners, *(f"{repo}{key}" for key in owners)} & set(issues):
+            return None
+        return ", ".join(issue.rpartition("/")[2] for issue in issues)
 
     @staticmethod
     def _tasks(path):

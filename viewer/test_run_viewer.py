@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv
-from dispatch_board import DEPENDS, HEADERS, NUMBER_AT, SECTIONS, WAVE  # run_viewer puts its directory on the path
+from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row  # run_viewer puts its directory on the path
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 OTHER = "99999999-2222-3333-4444-555555555555"
@@ -139,15 +139,18 @@ class OverviewTests(Case):
                 self.assertEqual(("unmerged", waits), tuple(self.group()[k] for k in ("status", "waits")))
 
     def test_a_sync_held_by_an_issue_only_the_owner_can_move_is_theirs(self):
-        def row(number, depends):
-            cells = {DEPENDS: depends}
-            return types.SimpleNamespace(key=f"#{number}", cells=[cells.get(i, "") for i in range(DEPENDS + 1)])
-        listed = types.SimpleNamespace(paused=[row(3, "")], tracking=[row(4, "")], in_progress=[],
-                                       remaining=[row(1, "none"), row(2, "OWNER")])
+        def row(number, depends="none", labels="bug", task="T"):
+            cells = ("1", "A1", str(number), task, labels, depends, "Opus", "none")
+            return Row("Remaining", 1, "A1", number, f"#{number}", cells, "")
+        listed = types.SimpleNamespace(paused=[row(3)], tracking=[row(4)], in_progress=[], remaining=[
+            row(1), row(2, depends="OWNER"), row(5, labels="bug, question"), row(6, task="OWNER: choose"),
+            row(7, labels="paused"), row(8, depends="#1, 2099-01-01")])
         self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop"})
         with mock.patch.object(rv.Runs, "_tasks", return_value=listed):
             for issue, status in (("#1", "unmerged"), ("#2", "handed-back"), ("#3", "handed-back"),
-                                  ("#4", "handed-back"), ("own/shop#2", "handed-back"), ("own/other#2", "unmerged")):
+                                  ("#4", "handed-back"), ("#5", "handed-back"), ("#6", "handed-back"),
+                                  ("#7", "handed-back"), ("#8", "unmerged"), ("own/shop#2", "handed-back"),
+                                  ("own/other#2", "unmerged")):
                 self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="r",
                            held={"until": "closed", "issues": [issue]})
                 with self.subTest(issue):
