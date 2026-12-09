@@ -389,6 +389,28 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths, ident)
 
 
+def held_paths(text, group, paths, bodies_from, branch_source):
+    """What a dispatched widening asks before it adds `paths` to an open pull request's Touch set: each In progress row
+    of another group whose claim touches one, as `<who> holds <path>`, and one whose claim names no path as `<who>
+    holds paths it does not name`, since when in doubt two claims may not run together. Empty is free."""
+    tasks = parse_tasks(text)
+    others = [row for row in tasks.in_progress if row.group != group]
+    bodies = {row.number: bodies_from(row.number) for row in others if row.number is not None}
+    wanted = sorted({_normalise(path) for path in paths} - {""})
+    if not wanted:
+        raise Refusal("held takes the paths the widening adds")
+    out = []
+    for row in others:
+        branch = row_branch(row)
+        claim = in_progress_claim(row, bodies, branch_source(branch) if branch else frozenset())
+        who = claim.ident or row.key
+        if claim.unknown:
+            out.append(f"{who} holds paths it does not name")
+        else:
+            out += [f"{who} holds {path}" for path in wanted if any(_touch(path, q) for q in claim.paths)]
+    return out
+
+
 def _touch(a, b):
     if a == b:
         return True
@@ -1903,6 +1925,11 @@ def _parser():
     p = sub.add_parser("to-place")
     p.add_argument("--tasks", required=True)
     p.add_argument("--run")
+    # A dispatched widening's check: the task list the config names unless --tasks gives one.
+    h = sub.add_parser("held")
+    h.add_argument("group")
+    h.add_argument("paths", nargs="+")
+    h.add_argument("--tasks")
     t = sub.add_parser("tasks")
     actions = t.add_subparsers(dest="action", required=True)
     # A day session's `done`, `back`, `place` and `rewrite` name no run; its list is the one the config names.
@@ -2010,6 +2037,10 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             holds = dispatch_run.filing_holds(dispatch_run.load_state(dispatch_run.run_dir(root, args.run)),
                                               listed) if args.run else None
             print("\n".join(to_place(_read(args.tasks), listed, holds) or ["none"]))
+        elif args.command == "held":
+            lines = held_paths(_read(args.tasks or task_list(root)), args.group, args.paths, bodies_from, branch_from)
+            print("\n".join(lines or ["free"]))
+            return 1 if lines else 0
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":

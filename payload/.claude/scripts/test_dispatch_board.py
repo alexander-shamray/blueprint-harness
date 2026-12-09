@@ -684,6 +684,34 @@ class PathTests(unittest.TestCase):
         self.assertIn("S3 | wave 1 | ready | taken by #1690", lines[1])
         self.assertIn("S1 | wave 1 | ready | free", lines[0])
 
+    def test_a_dispatched_widening_is_refused_a_path_another_group_holds_and_not_its_own(self):
+        rows = ("| A1 | 1010 | This executor's change to `docs/mine.md` | `feat/mine` | started |\n"
+                "| B2 | 1690 | Another executor's fix | `fix/other`, `.claude/worktrees/other` | started |")
+        owed = IN_PROGRESS.splitlines()[4]
+        text = FIXTURE.replace(owed, owed + "\n" + rows)
+        branches = {"feat/mine": frozenset({"docs/mine.md"}), "fix/other": frozenset({"src/gateway/program.cs"})}
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks = Path(tmp) / "TODO.md"
+            tasks.write_text(text, encoding="utf-8")
+
+            def held(*paths, bodies=None):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = db.main(["held", "A1", *paths, "--tasks", str(tasks)],
+                                   body_source=(bodies or {1010: "", 1690: "no files named"}).get,
+                                   branch_source=lambda branch: branches.get(branch, frozenset()))
+                return code, out.getvalue().splitlines()
+
+            self.assertEqual((1, ["B2 holds src/gateway/program.cs"]), held("src/Gateway/Program.cs", "docs/x.md"))
+            # The group's own rows hold nothing against it, and the dispatcher's owed row names its plan.
+            self.assertEqual((0, ["free"]), held("docs/mine.md", "src/gateway/other.cs"))
+            key = db.parse_tasks(text).in_progress[0].key
+            self.assertEqual((1, [f"{key} holds docs/superpowers/plans/2026-11-01-dispatch.md"]),
+                             held("docs/superpowers/plans/2026-11-01-dispatch.md"))
+            # A claim that names no path is held in doubt, as the board holds one.
+            branches["fix/other"] = frozenset()
+            self.assertEqual((1, ["B2 holds paths it does not name"]), held("docs/x.md"))
+
     def test_branch_paths_read_the_diff_from_origin_main_local_first_then_the_remote(self):
         calls = []
 
