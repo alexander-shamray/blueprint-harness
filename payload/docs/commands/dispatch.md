@@ -731,7 +731,11 @@ the idle sign counted, since only its parent's pid, now gone, ties it to the
 command. Each process is known by its pid and its start time, and ended only
 while both still match: on Windows the handle that terminates it is the one
 whose start time was read, and on Linux and macOS the start time is read again
-just before the signal. The act is the script's, so no session issues a
+just before the tree is stopped. A child one of them started meanwhile is
+ended too: on Windows by its parent's pid once the parents are ended, and on
+Linux and macOS, where a killed parent's children go to init, by stopping
+the whole tree, each child a stopped process started included, before any of
+it is killed. The act is the script's, so no session issues a
 `taskkill` the auto-mode classifier would have to judge. Where nothing could
 be ended, nothing is recorded and the call is judged again a minute later.
 
