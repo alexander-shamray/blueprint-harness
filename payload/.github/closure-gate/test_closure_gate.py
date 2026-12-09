@@ -442,6 +442,46 @@ class BeforeItIsPublished(unittest.TestCase):
                     self.assertEqual(2, self.run_gate(*args).returncode)
 
 
+class ADispatchedGroup(unittest.TestCase):
+    """A dispatched executor's description must close each issue of its group or name it as left open.
+
+    The night's body had no `| Closes |` row and named its issue only by its group tag: it closed nothing, agreed with
+    itself, and merged green with the issue still open.
+    """
+
+    def test_a_description_that_closes_nothing_is_refused(self):
+        for body in ("Fixes the gate for #F2-27.\n", "No issue.\n", "| Closes | #6 |\n\nCloses #6\n"):
+            with self.subTest(body=body):
+                problems = check_body(body, REPO, {5})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("#5", problems[0])
+
+    def test_each_issue_closed_or_named_as_left_open_passes(self):
+        body = ("| Closes | #5 (low) |\n\nCloses #5\nRefs #6\nPart of: #7\n"
+                "The rest of #8 waits on a later part, `Refs` **#8**.\n")
+        self.assertEqual([], check_body(body, REPO, {5, 6, 7, 8}))
+
+    def test_a_number_only_mentioned_is_not_named_as_left_open(self):
+        for body in ("Left #5 alone.\n", "Prefs #5\n", "Refs #51\n", "Refs other/repo#5\n"):
+            with self.subTest(body=body):
+                self.assertEqual(1, len(check_body(body, REPO, {5})), body)
+
+    def test_with_no_group_nothing_is_asked(self):
+        self.assertEqual([], check_body("No issue.\n", REPO))
+
+    def test_the_command_line_takes_the_group_only_beside_a_body(self):
+        gate = str(Path(__file__).with_name("closure_gate.py"))
+        with tempfile.TemporaryDirectory() as held:
+            body = Path(held, "body.md")
+            body.write_bytes(b"| Closes | #5 |\n\nCloses #5\n")
+            for group, code in (("5", 0), ("5 6", 1), ("6", 1), ("", 2), ("5,6", 2), ("#5", 2)):
+                with self.subTest(group=group):
+                    result = subprocess.run([sys.executable, gate, "--body", str(body), "--repository", REPO,
+                                             "--group", group], input=b"", capture_output=True)
+                    self.assertEqual(code, result.returncode, result.stderr)
+            self.assertEqual(2, subprocess.run([sys.executable, gate, "--group", "5"], input=b"{}",
+                                               capture_output=True).returncode)
+
 class FailsClosed(unittest.TestCase):
     """The gate must never report a pass over a subject it did not read."""
 

@@ -63,7 +63,9 @@ class PrBodyHelper(unittest.TestCase):
         stub.chmod(0o755)
 
     def run_helper(self, *args, cwd=None, helper=HELPER):
-        env = {**os.environ, "PATH": str(self.dir / "bin") + os.pathsep + os.environ["PATH"]}
+        # A dispatched executor running this suite exports its group, which would judge every body here by it.
+        env = {**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCH_ISSUES"},
+               "PATH": str(self.dir / "bin") + os.pathsep + os.environ["PATH"]}
         return subprocess.run([BASH, str(helper), *(args or ("7", BODY))], cwd=cwd or self.repo, env=env,
                               capture_output=True, text=True, encoding="utf-8")
 
