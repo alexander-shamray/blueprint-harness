@@ -329,6 +329,16 @@ a person:
   anything else above it: the files written, each anchor that missed.
   Two night-time scripts wrote `APPLIED to <path>` and per-file `written`
   lines, and no helper could tell either from a failure.
+- **An edit tests whether it is already made before it tests an anchor**,
+  so a rerun after any route to the same end writes `applied`: a script
+  that checked its anchor first wrote `failed` once a corrected script had
+  made its edit, and the group stayed held (blueprint-harness#1012). A
+  script that writes a pull request's body hands it to `gh-pr-body.sh`,
+  whose check of the Touch set's grammar a `gh api` write skips.
+  `dispatch_board.py handoff` and `replace` refuse a script whose first
+  line naming an anchor, comments aside, comes before one naming
+  `already`, and one that writes a pull request's body without naming
+  `gh-pr-body.sh`.
 
 **With a channel connected, the session runs its own script**
 (`.harness/agent-rules.md`, *Deciding and handing over*). It writes it under
