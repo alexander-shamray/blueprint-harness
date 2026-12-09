@@ -574,6 +574,7 @@ class TheWake(Workspace):
         self.assertIn(f"pairs changed: {'; '.join(lines)}", self.main("status", "--run", self.run_name)[1].splitlines())
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
         self.assertEqual([f"- pairs changed {line}" for line in lines], [l for l in report if "pairs changed" in l])
+        self.assertIn("at most 4 executors at once, 1 at the end", [l for l in report if "wakes, at most" in l][0])
 
     def test_the_runs_pairs_change_within_one_to_twelve_under_its_lock_by_the_session_that_holds_it(self):
         self.start(pairs=4)
