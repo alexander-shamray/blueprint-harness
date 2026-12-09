@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -305,6 +306,63 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(65.0, hw._clock("01:05"))
         self.assertEqual(3 * 86400 + 3600 + 61, hw._clock("3-01:01:01"))
         self.assertAlmostEqual(1.5, hw._clock("0:01.50"))
+
+
+class Signals:
+    """A Linux or macOS process table `os.kill` acts on: a stopped process starts nothing, and a killed one's children
+    go to init."""
+
+    STOP, KILL = 19, 9
+
+    def __init__(self, procs):
+        self.procs = {proc.pid: proc for proc in procs}
+        self.stopped, self.killed = set(), []
+
+    def read(self):
+        return dict(self.procs)
+
+    def kill(self, pid, number):
+        if pid not in self.procs:
+            raise ProcessLookupError(pid)
+        if number == self.STOP:
+            self.stopped.add(pid)
+        elif number == self.KILL:
+            del self.procs[pid]
+            self.killed.append(pid)
+            for child in list(self.procs.values()):
+                if child.ppid == pid:
+                    self.procs[child.pid] = replace(child, ppid=1)
+
+
+class PosixEndTests(unittest.TestCase):
+    def end(self, table, tree):
+        with mock.patch.object(hw.os, "name", "posix"), mock.patch.object(hw.os, "kill", table.kill), \
+                mock.patch.object(hw.signal, "SIGSTOP", Signals.STOP, create=True), \
+                mock.patch.object(hw.signal, "SIGKILL", Signals.KILL, create=True):
+            return hw.end_tree(tree, table.read)
+
+    def test_a_child_started_after_the_snapshot_is_ended_too(self):
+        # The test run started its host after the tree was read: killed first, its parent would hand it to init.
+        shell, tests, host = hw.Proc(SHELL, EXECUTOR, 10.0, 0), hw.Proc(TESTS, SHELL, 11.0, 0), hw.Proc(500, TESTS, 20.0, 0)
+        table = Signals([hw.Proc(EXECUTOR, 1, 1.0, 0), shell, tests, host])
+        ended = self.end(table, {SHELL: shell, TESTS: tests})
+        self.assertEqual({SHELL, TESTS, 500}, {proc.pid for proc in ended})
+        self.assertEqual({SHELL, TESTS, 500}, table.stopped)
+        self.assertEqual({EXECUTOR}, set(table.procs))
+
+    def test_the_sweep_takes_no_process_it_did_not_stop_the_parent_of(self):
+        # One started before its recorded parent holds a reused pid, and one under init is nobody's here.
+        shell = hw.Proc(SHELL, EXECUTOR, 10.0, 0)
+        older, stranger = hw.Proc(501, SHELL, 2.0, 0), hw.Proc(502, 1, 20.0, 0)
+        table = Signals([hw.Proc(EXECUTOR, 1, 1.0, 0), shell, older, stranger])
+        self.assertEqual([shell], self.end(table, {SHELL: shell}))
+        self.assertEqual({EXECUTOR, 501, 502}, set(table.procs))
+
+    def test_a_pid_now_another_process_is_neither_stopped_nor_ended(self):
+        shell = hw.Proc(SHELL, EXECUTOR, 10.0, 0)
+        table = Signals([hw.Proc(EXECUTOR, 1, 1.0, 0), replace(shell, started=500.0)])
+        self.assertEqual([], self.end(table, {SHELL: shell}))
+        self.assertEqual(set(), table.stopped)
 
 
 class RealProcessTests(unittest.TestCase):
