@@ -112,14 +112,12 @@ loads*).
   anchored strings and checks every anchor before writing anything, so it
   applies all its edits or none and names the file on a miss; dry-run the
   anchors and say they matched. Name it without underscores.
-- **With a channel connected, the session runs the script itself**, from
-  `artifacts/handoff/`, as `bash` or `py -3.12` and the script's path: an
-  `ask` rule makes Claude Code prompt for it, under auto mode too, the
-  channel relays the prompt to the owner, and the owner's Allow is the
-  approval (`docs/harness/working-rules.md`, *Hand-back scripts*). A
-  script that runs a command the managed deny core denies or edits outside
-  the checkout, and a run a guard or the classifier refuses, goes to the
-  owner as a line, below, and the message says which it is.
+- **With a channel connected, the session runs the script itself**, as
+  `bash` or `py -3.12` and its path under `artifacts/handoff/`: an `ask`
+  rule prompts for it under auto mode too, the channel relays the prompt,
+  and the owner's Allow is the approval. A script running a command the
+  deny core denies or editing outside the checkout, and a refused run, go
+  as a line, below (`docs/harness/working-rules.md`, *Hand-back scripts*).
 - **Every command the owner runs is one line with its leading `!`**, so it
   pastes straight into the prompt and its output lands in the session. A
   pasted line loses `_` and `*`, so a command holding either goes in a
