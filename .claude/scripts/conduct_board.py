@@ -700,7 +700,7 @@ def ties(directory, found):
             text = item.get("why") or ""
             named = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(text)]
             for key in named + [bare.group(0) for bare in ISSUE.finditer(FOREIGN_REF.sub(" ", text))]:
-                why.setdefault(key, f"{step['repo']}'s {item.get('group')} was handed back for it")
+                why.setdefault(key, f"{step['repo']}'s {one_line(item.get('group'), 40)} was handed back for it")
         for key in _filed(step, night, entries.get(step["id"], {}), read):
             why.setdefault(key, f"{step['id']} in {step['repo']} filed it")
     listed, outside = by_key({name: each for name, each in read.items() if name not in found}), by_key(found)
