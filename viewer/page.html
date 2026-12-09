@@ -98,12 +98,13 @@ const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", t
 const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T00:00` : cond.until);
 const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
-// How long a task has written nothing, in minutes past which it may hang and past which it likely does. An executor
-// is rarely quiet for 15 minutes, a CI wait included, while the conductor sleeps through a whole wait for a step.
-const QUIET = { executor: [15, 30], conductor: [60, 120] };
-const quiet = (at, [late, gone]) => { if (!at) return null; const m = (Date.now() - at * 1e3) / 6e4;
-  const e = el("span", m >= gone ? "bad" : m >= late ? "wait" : "dim",
-    `${m >= late ? "⚠ " : ""}ответ ${spent(at * 1e3)} назад`);
+// How long a task has written nothing. Past QUIET minutes an executor may hang, as dispatch's hang watch counts
+// silence, but a CI wait or a long build is as silent, and only that watch, which sees the commands, judges a hang. The
+// conductor waits on its steps and on the owner in silence, so its age is shown and never marked.
+const QUIET = 15;
+const quiet = (at, marked = true) => { if (!at) return null;
+  const late = marked && Math.round((Date.now() - at * 1e3) / 6e4) >= QUIET;
+  const e = el("span", late ? "wait" : "dim", `${late ? "⚠ " : ""}ответ ${spent(at * 1e3)} назад`);
   e.title = "Когда задача последний раз что-то записала в свой журнал"; return e; };
 const FINISHED = ["done", "verified"], unfolded = new Set();
 let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
@@ -137,7 +138,7 @@ function groupTask(n, g) {
     .filter(Boolean).join(" · ");
   return task(`${n.repo}/${n.run}/${g.id}`, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
     title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason,
-    quiet: quiet(g.activity, QUIET.executor) }, g.log);
+    quiet: quiet(g.activity) }, g.log);
 }
 
 // What is finished, under one line with its number. The list is drawn again and again, so what was opened is kept by key.
@@ -171,7 +172,7 @@ function conductPart(c) {
   h.append(tally({ done: steps(...FINISHED), ...c.open && { running: steps("running"), left: steps("pending") } }, "шаги: "));
   box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
-    quiet: quiet(c.activity, QUIET.conductor) }, c.log));
+    quiet: quiet(c.activity, false) }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
   const finished = c.open ? c.steps.filter(s => FINISHED.includes(s.status)) : [];
