@@ -618,24 +618,30 @@ class TheScope(Workspace):
 
     def test_an_issue_a_night_filed_is_a_reason_and_a_number_it_may_share_is_not(self):
         new, old = "2099-01-01T00:00:00Z", "2020-01-01T00:00:00Z"
-        for said, own, there, elsewhere, surveyed in (
-                (f"add {HARNESS}: {HARNESS}#5: s1 in {BACKEND} filed it", None, new, None, True),
-                (f"name {HARNESS}", new, new, None, True), (f"name {HARNESS}", None, old, None, True),
-                (f"name {HARNESS}", None, new, new, True), (f"name {HARNESS}", None, new, None, False)):
-            with self.subTest(own=own, there=there, elsewhere=elsewhere, surveyed=surveyed):
+        added, named = f"add {HARNESS}: {HARNESS}#5: s1 in {BACKEND} filed it", f"name {HARNESS}"
+        for said, updated in ((added, {HARNESS: new}), (named, {HARNESS: old}), (named, {HARNESS: new, BACKEND: new}),
+                              (named, {HARNESS: new, ADMIN: new}), (named, {HARNESS: new, FRONTEND: new})):
+            with self.subTest(updated=updated):
                 self.issues.clear()
+                self.updated.clear()
                 self.begin()
-                for repo, updated in ((BACKEND, own), (HARNESS, there), (ADMIN, elsewhere)):
-                    if updated:
-                        self.issue(repo, 5, is_open=repo != BACKEND, updated=updated)
                 self.night(filed=[5])
-                if not surveyed:
-                    # A survey read before the night ended, or kept before surveys had a time.
-                    read = cb.load(self.run_dir, "survey.json")
-                    del read[BACKEND]["read"]
-                    cb.save(self.run_dir, "survey.json", read)
+                # The last survey of the scope is of before they were filed, or kept before surveys had a time.
+                read = cb.load(self.run_dir, "survey.json")
+                del read[BACKEND]["read"], read[FRONTEND]["read"]
+                cb.save(self.run_dir, "survey.json", read)
+                for repo, at in updated.items():
+                    self.issue(repo, 5, is_open=repo not in (BACKEND, FRONTEND), updated=at)
                 self.assertTrue(self.look()[0].startswith(said), said)
                 self.forget()
+
+    def test_a_filed_number_ties_nothing_while_a_place_it_may_be_in_does_not_read(self):
+        self.begin()
+        self.issue(HARNESS, 5, updated="2099-01-01T00:00:00Z")
+        self.night(filed=[5])
+        self.put(self.parent / ".todo" / f"{ADMIN}.md", "no list")
+        unread, named = self.look()
+        self.assertTrue(unread.startswith(f"unread {ADMIN}: ") and named.startswith(f"name {HARNESS}"), (unread, named))
 
     def test_an_issue_with_no_tie_is_named_once_and_added_on_the_owners_word_alone(self):
         self.begin()
