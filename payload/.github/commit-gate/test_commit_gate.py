@@ -47,6 +47,12 @@ class Judgement(unittest.TestCase):
         problems = check(7, [commit(trailers=())])
         self.assertIn("carries no `PR: #7` trailer", problems[0])
 
+    def test_before_a_pull_request_exists_only_the_trailer_is_not_asked_for(self) -> None:
+        self.assertEqual(check(None, [commit(trailers=())]), [])
+        self.assertIn("git-reword-pr.sh", check(None, [commit("feat: no scope", trailers=())])[0])
+        self.assertIn("merge commit", check(None, [commit(parents=2)])[0])
+        self.assertEqual(len(check(None, [])), 1)
+
     def test_another_pull_requests_trailer_fails(self) -> None:
         problems = check(7, [commit(trailers=(("PR", "#8"),))])
         self.assertIn("not `PR: #7`", problems[0])
@@ -192,6 +198,12 @@ class Reading(unittest.TestCase):
         try:
             self.assertEqual(main(["--pr", "7", self.base, "HEAD"]), 1)
             self.assertEqual(main(["--pr", "7", self.base, "no-such-ref"]), 2)
+            self.assertEqual(main(["--unpublished", self.base, "HEAD"]), 0)
+            # A call that lost its number is an error, never a range judged without the trailer.
+            for lost in ([], ["--pr", "7", "--unpublished"]):
+                with self.subTest(lost=lost), self.assertRaises(SystemExit) as refused:
+                    main([*lost, self.base, "HEAD"])
+                self.assertEqual(2, refused.exception.code)
         finally:
             os.chdir(previous)
 
