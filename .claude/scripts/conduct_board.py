@@ -683,13 +683,13 @@ def _filed(step, night, entry, read):
     return [f"{names[0]}#{number}" for number, names in places.items() if len(names) == 1]
 
 
-def _survey_since(directory, found):
+def _survey_since(directory, found, tried):
     """Read again what of the scope was last read before the end of a night that may have filed one of `found`'s
-    issues: a survey after a night is of that night's repository alone."""
+    issues, but for what was `tried` just now: a survey after a night is of that night's repository alone."""
     entries, kept = load(directory, "children.json"), load(directory, "survey.json")
     ends = [entry["ended"] for sid, entry in entries.items() if entry.get("ended") and any(
         _changed_in(found, number, entry) for number in load(directory, f"{sid}.result.json").get("filed", []))]
-    old = [name for name in load(directory, "state.json")["repos"] if name not in found
+    old = [name for name in load(directory, "state.json")["repos"] if name not in tried
            and not all(later(kept.get(name, {}).get("read"), end) for end in ends)]
     if old:
         survey(directory, old)
@@ -730,7 +730,7 @@ def look(directory):
             return error
     read = read_each(unreached(directory), attempt)
     found = {name: got for name, got in read.items() if isinstance(got, dict)}
-    _survey_since(directory, found)
+    _survey_since(directory, found, read)
     return found, ties(directory, found), [f"unread {name}: {one_line(got, 200)}" for name, got in read.items()
                                            if name not in found]
 

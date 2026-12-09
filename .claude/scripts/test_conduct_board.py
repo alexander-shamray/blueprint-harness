@@ -657,6 +657,21 @@ class TheScope(Workspace):
         self.assertEqual((0, f"added {HARNESS}, s1 runs it"), self.scope("add", HARNESS, "--owner"))
         self.assertEqual(("the owner", "the owner said so"), tuple(self.state()["added"][0][key] for key in ("by", "why")))
 
+    def test_an_added_repository_out_of_nights_that_does_not_read_holds_nothing_up(self):
+        self.depends_outside()
+        with mock.patch.object(cb, "NIGHTS", 1):
+            self.scope("add", HARNESS)
+        self.wake()
+        self.ended("s1")
+        self.night("s2", filed=[5])
+        self.issue(ADMIN, 5, updated="2099-01-01T00:00:00Z")
+        read = cb.load(self.run_dir, "survey.json")
+        del read[HARNESS]["read"]
+        cb.save(self.run_dir, "survey.json", read)
+        self.put(self.parent / ".todo" / f"{HARNESS}.md", "no list")
+        unread, named = self.look()
+        self.assertTrue(unread.startswith(f"unread {HARNESS}: ") and named.startswith(f"name {ADMIN}"), (unread, named))
+
     def test_a_nights_words_forge_no_line(self):
         self.begin()
         self.issue(HARNESS, 5)
