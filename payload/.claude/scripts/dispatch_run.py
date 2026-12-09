@@ -2801,7 +2801,7 @@ def _unplaced_numbers(tasks_path):
 def watch(root, run, tasks_path):
     """Wait, reading only the task list, for a row a filing helper adds unplaced that was not there when the watch
     began; an issue with no row, as an executor's filing is, waits for the placement after the next exit. It ends
-    too on `pairs` raised past its lowest since the watch began and past what runs, which a conductor does between
+    too on `pairs` raised past its lowest since the last wake and past what runs, which a conductor does between
     exits; on the stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
@@ -2809,7 +2809,9 @@ def watch(root, run, tasks_path):
     pid_file = directory / WATCH_PID
     _write(pid_file, f"{os.getpid()}\n")
     try:
-        seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, None
+        # From the number the last wake shared by, so a raise made while the night launched what it named counts.
+        lowest = load_state(directory).get("woke_pairs")
+        seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
         while True:
             if (directory / "STOP").exists():
                 return "stop file: yes"
@@ -2857,6 +2859,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         raise Refusal(f"{directory / 'state.json'} has no whole number of pairs")
     slots = max(0, pairs - len(active))
     out.append(f"free slots: {slots}")
+    with state_lock(directory):
+        save_state(directory, {**load_state(directory), "woke_pairs": pairs})
     if _watching(directory):
         out.append("watch: running")
     if stop:
