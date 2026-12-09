@@ -1261,10 +1261,16 @@ class WriteTests(unittest.TestCase):
         dr.save_state(self.run_dir, state)
         self.assertEqual((0, ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: held until S2 exit",
                               "#1706: held until S2 exit"]), to_place())
-        # Once no group runs, nothing is held; and a call without --run holds nothing, as before.
-        state["groups"]["S2"]["status"] = "handed-back"
-        dr.save_state(self.run_dir, state)
+        # A group read as `relaunch` or `window` runs again tonight and still holds; one read as `week` or `account`
+        # ends the night, so nothing it holds would be placed: it holds none.
         placed = ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: no row", "#1706: no row"]
+        for status, held in (("relaunch", True), ("window", True), ("week", False), ("account", False),
+                             ("handed-back", False)):
+            with self.subTest(status=status):
+                state["groups"]["S2"]["status"] = status
+                dr.save_state(self.run_dir, state)
+                self.assertEqual("#1705: held until S2 exit" in to_place()[1], held)
+        # Once no group runs, nothing is held; and a call without --run holds nothing, as before.
         self.assertEqual((0, placed), to_place())
         state["groups"]["S2"]["status"] = "running"
         dr.save_state(self.run_dir, state)
