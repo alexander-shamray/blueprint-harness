@@ -3694,6 +3694,26 @@ class ApprovedTests(InRoot):
                       self.launch(NEXT, "--approved"))
         self.assertIsNone(group_state(NEXT, "Z1").get("status"), "a label left on would launch the group again")
 
+    def test_a_label_left_on_a_groups_second_issue_is_enough_for_a_later_night(self):
+        self.labels[1701] = {dr.MERGE_OK}
+        self.returned(rows=[line(), line(number=1701)])
+        self.night()
+        self.assertEqual("", self.move())
+        taken = []
+
+        def gh(argv, cwd):
+            if argv[0] == "gh" and argv[3] == "1701":
+                return 1, "", "HTTP 500"
+            if argv[0] == "gh":
+                taken.append(argv[3])
+            return 0, "", ""
+        with mock.patch.object(dr, "_child", gh):
+            self.assertIn(f"refused: {dr.MERGE_OK} was not taken off #1701", self.launch(NEXT, "--approved"))
+        self.assertEqual(["1700"], taken)
+        self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", NEXT, "Z1"]))
+        del self.labels[1700]
+        self.assertEqual(self.LINE, self.board()[-1])
+
     def test_a_refused_launch_is_not_named_again_that_night(self):
         self.returned()
         self.night()
