@@ -194,14 +194,6 @@ there and not a key of the result for the reason a sync's hold is one
 (`docs/commands/ship.md`, *A sync pull request is reviewed once, for this
 target*): a dispatcher that does not know a key relaunches the result.
 
-**The description names every issue of the group either way.** `verify` reads
-the merge and not what it closed, so a body that closed nothing merged green
-and left its issue open with its row ended (blueprint-harness#1003). The
-helpers that publish a description now refuse one that neither closes each
-issue of the group nor names it `Refs #<n>` or `Part of #<n>`, a low batch's
-issue left out included (`.github/closure-gate/README.md`, *A dispatched
-executor's group*).
-
 `tasks done` prints the first as a `part landed #<n>` line, and the dispatcher
 places the row by what is left and what that depends on. `result` does not print
 it, since a night resumed after that read never runs it again for the group. A
@@ -212,6 +204,14 @@ once it is ready and its files are free. The merged group claims no file while
 the rest runs, though both hold the issue. The dispatcher also comments what is
 left on the issue, since the next executor starts from the issue and `/ship`
 holds no grant to comment there.
+
+**The description names every issue of the group either way.** `verify` reads
+the merge and not what it closed, so a body that closed nothing merged green
+and left its issue open with its row ended (blueprint-harness#1003). The
+helpers that publish a description now refuse one that neither closes each
+issue of the group nor names it `Refs #<n>` or `Part of #<n>`, a low batch's
+issue left out included (`.github/closure-gate/README.md`, *A dispatched
+executor's group*).
 
 **The row waits on the owner all the same** in four cases, the cautious side of
 each:
