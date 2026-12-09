@@ -650,9 +650,7 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
     human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`.
-
-    A row the filing helper left unplaced is replaced, its task, labels and conflicts kept where the caller gives
-    none; any other row is a session's placement, and refused."""
+    A row a filing helper left unplaced is replaced, keeping the cells the caller omits; any other row is refused."""
     tasks = parse_tasks(text)
     key = f"#{issue}"
     old = next((r for r in _rows(tasks) if r.key == key), None)
