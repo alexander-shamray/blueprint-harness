@@ -1159,12 +1159,13 @@ def night_run(repo, entry):
 @dataclass(frozen=True)
 class Night:
     """A running night as the pool counts it: the ceiling its /dispatch reads at each wake, where `path` is its run, and
-    the executors that run holds now."""
+    the executors that run holds now, and whether its board has placed or moved a group yet."""
     sid: str
     repo: str
     path: Path | None
     ceiling: int
     live: int
+    boarded: bool = True
 
     @property
     def held(self):
@@ -1172,8 +1173,10 @@ class Night:
 
     @property
     def floor(self):
-        """What it keeps whatever the pool needs: what runs, and one, since a night with none ends at its next wake."""
-        return max(1, self.live)
+        """What it keeps whatever the pool needs: what runs, and one, since a night with none ends at its next wake;
+        before its first board has placed a group, all it was launched with, since it runs none only for not having
+        looked yet."""
+        return max(1, self.live, 0 if self.boarded else self.ceiling)
 
 
 def _live(state):
@@ -1197,7 +1200,7 @@ def holding(directory, steps, entries):
         except Refusal:
             state = {}
         if state.get("conducted") is True and _number(state.get("pairs")):
-            found.append(Night(step["id"], step["repo"], path, state["pairs"], _live(state)))
+            found.append(Night(step["id"], step["repo"], path, state["pairs"], _live(state), bool(state.get("groups"))))
         else:
             found.append(Night(step["id"], step["repo"], None, share, share))
     return found
@@ -1230,17 +1233,21 @@ def open_night(repo):
 
 
 def share_out(directory, nights, free):
-    """{step id: its executors} for the nights that start now."""
+    """{step id: its executors} for the nights that start now. A fresh night is given no more than the last survey
+    found ready in its repository, and at least one."""
     repos, total, given_out = scope(directory), load(directory, "state.json")["pairs"], {}
     going_on = {step["id"]: open_night(repos[step["repo"]])[1] for step in nights}
+    where = {step["id"]: step["repo"] for step in nights}
     # A night left open keeps the number it opened with, whatever it is called with, so it starts only where that many
     # are free, or alone.
     for sid, pairs in going_on.items():
         if pairs and (pairs <= free or free == total):
             given_out[sid] = pairs
             free -= pairs
-    fresh = [sid for sid, pairs in going_on.items() if not pairs]
-    return {**given_out, **dict(zip(fresh, shares(free, len(fresh))))}
+    fresh, read = [sid for sid, pairs in going_on.items() if not pairs], load(directory, "survey.json")
+    # A repository no survey read keeps its equal part: how much is ready there is not known.
+    return {**given_out, **{sid: min(share, max(1, len(ready_now(directory, where[sid])))) if where[sid] in read
+                            else share for sid, share in zip(fresh, shares(free, len(fresh)))}}
 
 
 def ready_now(directory, name):
