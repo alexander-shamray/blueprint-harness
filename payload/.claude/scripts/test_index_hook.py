@@ -133,6 +133,15 @@ class TheLauncher(unittest.TestCase):
         r = self.launch(path, "SessionStart", "refresh-index.py")
         self.assertEqual((0, "from-python\n"), (r.returncode, r.stdout), r.stderr)
 
+    def test_a_run_ended_by_a_signal_is_not_run_again(self):
+        # The hook may have run, so the next candidate is not started: the line names the status and the candidate.
+        path, d = self.path_with(py="exit 137\n", python3='touch "$(dirname "$0")/ran"; exit 91\n')
+        r = self.launch(path, "PreToolUse", "index-mcp-root.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("did not run (exit 137 under py -3.12)",
+                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertFalse((d / "ran").exists())
+
     def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
         # A `py` with no 3.12 ran neither hook under a blind `py -3.12`,
         # nor did a 3.13 `python3` beside a `py` that runs none.
