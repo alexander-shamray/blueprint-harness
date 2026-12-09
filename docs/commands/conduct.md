@@ -679,6 +679,12 @@ from outside it, so the owner closes it or turns sleep off. Before the
 suspend, each step that failed and each hand-back still waiting on the owner is
 told in Telegram.
 
+Each case sleeps once, kept in `state.json` as what it slept for: once the
+owner has woken the machine, the next turn, which the listener's exit or their
+own message starts, says `stay:` rather than put it back to sleep, until a
+later limit's reset is a new case. `tasklist`, which reads the other sessions,
+is found on `PATH` alone, never in the checkout.
+
 The suspend is `system-sleep.sh`, reused as it is, under an exact grant with no
 `:*` for the reason `/ship`'s has none. A non-zero exit is told to the owner as
 not suspended and changes nothing else: the run is closed or waits as it was.
