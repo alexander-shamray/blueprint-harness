@@ -23,6 +23,15 @@ A commit in `base..head` that:
 
 A range of no commits is refused rather than passed.
 
+## Before the push
+
+`--unpublished` in place of `--pr <n>` judges a branch that has no pull
+request yet, so everything above but the trailer. `commit-form.sh` runs it for
+`/commit` and `/pr`, ahead of the first push, and `git-reword-pr.sh` hands the
+gate the message a pushed commit is to take before it rewrites anything. One
+of the two options is required, so a call that lost its number is an error
+rather than a range judged without the trailer.
+
 ## Why the trailer is read by git
 
 `git interpret-trailers --parse` is the reader, so a `PR: #12` line quoted in

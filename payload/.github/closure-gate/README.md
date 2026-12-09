@@ -20,6 +20,15 @@ disagreement: comparing that direction would make a commit keyword
 mandatory, which no rule here states. A test pins that absence, because the
 symmetry argument is what produces the missing comparison.
 
+## Before it is published
+
+`--body <file> --repository <owner/name>` judges a description no pull request
+has yet: `gh-pr-create.sh` and `gh-pr-body.sh` run it and publish nothing it
+refuses. GitHub's parse does not exist then, so this gate's own reading of the
+closing lines stands in for it against the `| Closes |` row, and the commits
+are not read. It answers early and replaces nothing: the gate below still
+judges the open pull request by GitHub's parse.
+
 ## Where it fails open, and what closes it
 
 Half of what is compared is GitHub's parse and half is this gate's regex, so
