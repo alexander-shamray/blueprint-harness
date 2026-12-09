@@ -220,7 +220,7 @@ class PrCreateHelper(unittest.TestCase):
         self.write(BODY, row + line)
         self.assertEqual(0, self.run_helper(TITLE, BODY).returncode)
 
-    def test_a_dispatched_body_that_closes_nothing_of_its_group_opens_nothing(self):
+    def test_a_dispatched_body_that_passes_over_an_issue_of_its_group_opens_nothing(self):
         # A night's executor opened a body with no `| Closes |` row, and its issue stayed open after a green merge.
         for body, words in (("Fixes the gate for #F2-27.\n", "group holds #5"),
                             ("| Closes | #5 |\n\nCloses #5\n", "group holds #6")):
