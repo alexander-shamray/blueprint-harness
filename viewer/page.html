@@ -15,7 +15,7 @@ body { margin: 0; height: 100vh; display: grid;
   background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
-h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
+h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; } .tally { display: block; }
 nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--run); }
@@ -149,9 +149,16 @@ function stepLine(s) {
   return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
+// A server started before the page was changed sends no counts, and a list it could not read leaves some out.
+const TALLY = { done: "выполнено", running: "в работе", left: "осталось", paused: "на паузе" };
+const tally = (counts, unit = "") => el("small", "tally", unit + Object.entries(TALLY)
+  .filter(([key]) => counts[key] != null).map(([key, word]) => `${word} ${counts[key]}`).join(" · "));
+
 function conductPart(c) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
+  const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
+  h.append(tally({ done: steps(...FINISHED), ...c.open && { running: steps("running"), left: steps("pending") } }, "шаги: "));
   box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет" }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
@@ -166,6 +173,7 @@ function conductPart(c) {
 function nightPart(n) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
+  if (n.counts) h.append(tally(n.counts));
   const finished = n.open ? n.groups.filter(g => FINISHED.includes(g.status)) : [];
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
