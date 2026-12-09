@@ -480,6 +480,11 @@ class AListener(Runs):
         self.assertEqual([], self.slept)
         self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
 
+    def test_a_rebalance_that_fails_is_a_miss_and_not_the_listeners_end(self):
+        with mock.patch.object(cr, "rebalance", side_effect=cr.Refusal("a night's lock is held")):
+            self.assertEqual((0, "ended listen: could not read: a night's lock is held"), self.listen())
+        self.assertEqual([cr.POLL] * (cr.MISSES - 1), self.slept)
+
     def test_one_listener_at_a_time(self):
         self.table[77] = 7.0
         cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "x"})
