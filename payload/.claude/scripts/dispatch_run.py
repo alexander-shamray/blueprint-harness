@@ -851,14 +851,23 @@ def verdict_script(tree, gid, issues, commands):
     """The script `result` writes for the commands an executor ended asking the owner to run, with its resume record,
     so `tasks back` records the hand-back and the conductor asks the owner it as a script question.
 
-    It edits no file of its own, so its receipt is the only sign it ran; a Refusal leaves the hand-back without one.
+    What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one.
     """
-    if os.path.lexists(Path(tree) / RESUME_RECORD):
-        raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
+    script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
+    record = Path(tree) / RESUME_RECORD
+    if os.path.lexists(record):
+        try:
+            earlier = json.loads(_bounded_text(record)).get("script")
+        except (OSError, ValueError, AttributeError, Refusal):
+            earlier = None
+        # Only the dispatcher's own earlier record of this script is replaced, with the receipt its run left.
+        if earlier != script:
+            raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
+        (Path(tree) / f"{script}.receipt").unlink(missing_ok=True)
     if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
         raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
-    script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
-    steps = "".join(f"  {{\n{command}\n  }} || {{ verdict=failed; break; }}\n" for command in commands)
+    # A subshell each, so a command's `cd` moves neither the next one nor the receipt.
+    steps = "".join(f"  (\n{command}\n  ) || {{ verdict=failed; break; }}\n" for command in commands)
     text = ("#!/usr/bin/env bash\n"
             f"# Group {gid}'s executor wrote no result and ended its turn asking the owner to run what follows, in\n"
             "# order, each only after the one before it passed; the dispatcher wrote it from that last message.\n"
@@ -866,7 +875,7 @@ def verdict_script(tree, gid, issues, commands):
             "head=$(git rev-parse HEAD) || exit 1\n"
             "verdict=applied\n"
             f"for once in 1; do\n{steps}done\n"
-            f"printf 'head %s\\n%s\\n' \"$head\" \"$verdict\" > {script}.receipt\n"
+            f"printf 'head %s\\n%s\\n' \"$head\" \"$verdict\" > {script}.receipt || exit 1\n"
             '[ "$verdict" = applied ]\n')
     path = Path(tree) / script
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2270,7 +2279,7 @@ def _reason(decision, end, result):
         named = "; ".join(one_line(command, 200) for command in end.verdict) or "no command"
         if decision == "handed-back":
             why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
-                   else "its relaunch did not run either")
+                   else "the group has had its one relaunch")
             return f"it wrote no result and ended asking the owner to run {named}, which {why}"
         said = f"it wrote no result and ended its turn on a verdict line naming {named}"
         return said if decision == "relaunch" else f"a second session: {said}"
