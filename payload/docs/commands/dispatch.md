@@ -388,7 +388,7 @@ holds:
 | `ended` | `stopped` where the stop file exists; `limit` where a group waits on a window or the week, the week's reading is spent, the API refused the account or the session passed `--limit`; otherwise `night-end` |
 | `limit_reset` | When the last of those limits resets; `null` where one's reset is not known, and for a refused account, which no reset mends |
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
-| `handbacks` | Each group that ended unmerged and waits on a human. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
+| `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
 | `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task |
 | `left` | Every other open issue the list holds, with what holds it |
@@ -758,7 +758,8 @@ well as *Syncs*, since its worktree waits for the owner. Two are left out: one
 stopped by a closed pull request, which the next sync supersedes, and one its
 result says an issue holds, which waits on that fix and not on the owner, unless
 the list keeps the issue from every session: it waits on a human, or is paused
-or tracked. `result.json` leaves the same two out of `handbacks`.
+or tracked. `result.json` leaves out only the first: the conductor finds there
+which issue, perhaps another repository's, a held sync waits for.
 *Resume* has lines of its own for a sync, because `done`, `back` and the
 window's `wait` lead to `tasks`. A sync whose worktree is gone has no other
 way out, so `sync-close` takes it once no executor is alive and no exit is
