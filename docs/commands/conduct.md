@@ -780,12 +780,13 @@ session did. The first real run's figures replace the estimate here.
 ## Grants
 
 The frontmatter grants the two helpers but for the two approvals, the
-`automerge` setting and the hook's own `prompt` (*Approvals*), the run's own files, the suspend and the channel's
-two tools. It denies `claude` as a shell command, since `conduct_run.py run` is
-the only launcher, every agent profile, since it starts sessions and not agents,
-and the issue-filing helpers, since an issue is filed by the repository's own
-night, or by a script of the conductor's own that the owner approved
-(*Approvals*). `bash .claude/scripts/system-sleep.sh` is granted exactly, with
-no `:*` (*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and
-answer files; it also reaches the helpers' JSON, which the session never edits,
-the gap `docs/commands/dispatch.md` states for its own in *Grants*.
+`automerge` setting and the hook's own `prompt` (*Approvals*), the run's own
+files, the suspend and the channel's two tools. It denies `claude` as a shell
+command, since `conduct_run.py run` is the only launcher, every agent profile,
+since it starts sessions and not agents, and the issue-filing helpers, since an
+issue is filed by the repository's own night, or by a script of the conductor's
+own that the owner approved (*Approvals*).
+`bash .claude/scripts/system-sleep.sh` is granted exactly, with no `:*`
+(*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and answer
+files; it also reaches the helpers' JSON, which the session never edits, the
+gap `docs/commands/dispatch.md` states for its own in *Grants*.
