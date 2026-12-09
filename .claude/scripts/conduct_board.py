@@ -22,9 +22,10 @@ import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
                             _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
                             open_issues, owned_issues, parse_tasks, path_which, run_bounded)
-from dispatch_run import (APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
+from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
                           SESSION_ID, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields, _sha256,
-                          _tree_paths, load_state, now, open_run, project_slug, restored, resumes, state_lock)
+                          _tree_paths, load_state, now, open_run, project_slug, restored, resumes, save_state,
+                          state_lock)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -1014,10 +1015,75 @@ def _open(questions):
     return [qid for qid, asked in questions.items() if asked["answered"] is None]
 
 
+def night_run(repo, entry):
+    """A night's /dispatch run: the one it resumed, or the newest conducted one opened since its launch. None where its
+    dispatcher stopped before it opened any."""
+    base = repo.path / "artifacts" / "dispatch"
+    if entry.get("run"):
+        return entry["run"]
+    launched = moment(entry.get("launched"))
+    names = [path.name for path in base.iterdir() if RUN_NAME.fullmatch(path.name)] if base.is_dir() else []
+    for name in sorted(names, reverse=True):
+        try:
+            state = load_state(base / name)
+        except Refusal:
+            continue
+        began = moment(state.get("started"))
+        if state.get("conducted") is True and began and launched and began >= launched:
+            return name
+    return None
+
+
+@dataclass(frozen=True)
+class Night:
+    """A running night as the pool counts it: the ceiling its /dispatch reads at each wake, where `path` is its run, and
+    the executors that run holds now."""
+    sid: str
+    repo: str
+    path: Path | None
+    ceiling: int
+    live: int
+
+    @property
+    def held(self):
+        return max(self.ceiling, self.live)
+
+    @property
+    def floor(self):
+        """What it keeps whatever the pool needs: what runs, and one, since a night with none ends at its next wake."""
+        return max(1, self.live)
+
+
+def _live(state):
+    # A moved group is launched next, so it counts before its `launch` does.
+    return sum(1 for entry in state.get("groups", {}).values() if isinstance(entry, dict)
+               and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
+
+
+def holding(directory, steps, entries):
+    """Each running night as the pool counts it. Before its run opens, or where it is not a conductor's, the share it
+    was launched with, all of it held: its dispatcher may launch that many at its first wake."""
+    repos, found = scope(directory), []
+    for step in (s for s in steps if (s["kind"], s["status"]) == ("run", "running")):
+        entry = entries.get(step["id"], {})
+        share = entry["pairs"] if _number(entry.get("pairs")) else 0
+        repo = repos.get(step["repo"]) or repository(step["repo"])
+        name = None if repo.held else night_run(repo, entry)
+        path = repo.path / "artifacts" / "dispatch" / name if name else None
+        try:
+            state = load_state(path) if path else {}
+        except Refusal:
+            state = {}
+        if state.get("conducted") is True and _number(state.get("pairs")):
+            found.append(Night(step["id"], step["repo"], path, state["pairs"], _live(state)))
+        else:
+            found.append(Night(step["id"], step["repo"], None, share, share))
+    return found
+
+
 def budget(directory, steps, entries):
     """(executors no running night holds, executors running nights hold)"""
-    used = sum(entries.get(step["id"], {}).get("pairs", 0) for step in steps
-               if step["kind"] == "run" and step["status"] == "running")
+    used = sum(night.held for night in holding(directory, steps, entries))
     return load(directory, "state.json")["pairs"] - used, used
 
 
@@ -1053,6 +1119,129 @@ def share_out(directory, nights, free):
             free -= pairs
     fresh = [sid for sid, pairs in going_on.items() if not pairs]
     return {**given_out, **dict(zip(fresh, shares(free, len(fresh))))}
+
+
+def ready_now(directory, name):
+    """The issues of `name` the last survey shows a night could take now: ready, or blocked only on issues it has seen
+    closed since, and not In progress in its task list as that reads now, which a night moves without GitHub knowing."""
+    read = load(directory, "survey.json")
+    found = read.get(name)
+    if not found or found.get("held"):
+        return set()
+    repo = scope(directory).get(name) or repository(name)
+    listed = by_key(read)
+    slugs = {other.slug: other.name for other in scope(directory).values() if other.slug}
+
+    def cleared(issue):
+        others = blockers(f"{name}#{issue['number']}", issue, slugs)
+        return bool(others) and all(key not in listed and key.rsplit("#", 1)[0] in read for key in others)
+    ready = {issue["number"] for issue in found["issues"] if issue["class"] == "ready" or cleared(issue)}
+    try:
+        taken = {row.number for row in parse_tasks(_read(repo.tasks)).in_progress}
+    except (OSError, TypeError, ValueError):
+        taken = set()
+    return ready - taken
+
+
+def released(steps, known, ready):
+    """Each pending night that is after nights still running, and done ones, with an issue `ready` in its repository
+    now: `after` on a night orders the work, and the issues' own *Depends on* say when it can start."""
+    by_id = {step["id"]: step for step in steps}
+
+    def ahead(sid):
+        other = by_id[sid]
+        return other["status"] == "done" or (other["kind"], other["status"]) == ("run", "running")
+    return [step for step in steps if (step["kind"], step["status"]) == ("run", "pending") and step["after"]
+            and all(map(ahead, step["after"])) and any(by_id[sid]["status"] == "running" for sid in step["after"])
+            and ready(step["repo"]) and not _trigger_fault(step, known, launching=True)]
+
+
+def candidates(directory, steps, entries, questions):
+    """The nights that may start now, one to a checkout, by the owner's order and then the plan's: those due, and
+    those released early."""
+    waiting, known, read = set(_open(questions)), facts(directory, steps, entries, questions), {}
+
+    def ready(name):
+        if name not in read:
+            read[name] = ready_now(directory, name)
+        return read[name]
+    due = [step for step in _due(steps) if step["kind"] == "run"] + released(steps, known, ready)
+    busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
+    for step in sorted(due, key=lambda each: _rank(each["repo"])):
+        # One night at a time in one checkout.
+        if step["repo"] not in busy and not waiting & set(step["blocked_by"]):
+            busy.add(step["repo"])
+            nights.append(step)
+    return nights
+
+
+def pool(directory, steps, entries, nights):
+    """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). A running night
+    keeps what it runs and what its ready issues need; a night left waiting takes what a night below it in the owner's
+    order holds and does not run; and what is left raises a running night with ready work, by that order and to four at
+    most."""
+    total, held = load(directory, "state.json")["pairs"], holding(directory, steps, entries)
+    movable = [night for night in held if night.path]
+    ready = {night.repo: ready_now(directory, night.repo) for night in movable}
+    want = {night.sid: max(night.floor, min(SHARE, night.live + len(ready[night.repo]))) for night in movable}
+    ceiling = {night.sid: min(night.ceiling, want[night.sid]) for night in movable}
+
+    def free(ceilings):
+        return total - sum(max(ceilings.get(night.sid, night.ceiling), night.live) for night in held)
+    share = share_out(directory, nights, free(ceiling))
+    waiting = [step for step in nights if step["id"] not in share]
+    if waiting:
+        top, lowered = _rank(waiting[0]["repo"]), dict(ceiling)
+        for night in movable:
+            if _rank(night.repo) > top:
+                lowered[night.sid] = min(lowered[night.sid], night.floor)
+        more = share_out(directory, nights, free(lowered))
+        # Taken only where it starts a night that waited, or it would sit idle in the pool instead.
+        if any(step["id"] in more for step in waiting):
+            share, ceiling = more, lowered
+    left = free(ceiling) - sum(share.values())
+    for night in sorted(movable, key=lambda each: _rank(each.repo)):
+        if left > 0 and want[night.sid] > ceiling[night.sid]:
+            raised = min(want[night.sid], ceiling[night.sid] + left)
+            left -= raised - ceiling[night.sid]
+            ceiling[night.sid] = raised
+    return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
+
+
+def move_ceilings(directory, steps, entries, moves):
+    """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
+    holds by then, and a line for each that moved."""
+    lines = []
+    for night in (night for night in holding(directory, steps, entries) if night.sid in moves):
+        with state_lock(night.path):
+            state = load_state(night.path)
+            was, to = state.get("pairs"), max(moves[night.sid], _live(state), 1)
+            if _number(was) and was != to:
+                save_state(night.path, {**state, "pairs": to})
+                lines.append(f"pool {night.sid} {night.repo}: {was} to {to}")
+    return lines
+
+
+def rebalance(directory):
+    """What the listener does between wakes: move the running nights' ceilings as `wake` would. The nights that could
+    start now it leaves to `wake`, since only the session starts one, and names them."""
+    with state_lock(directory):
+        if stopped(directory):
+            return []
+        steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
+        settle_asks(steps, entries, set(_open(questions)))
+        share, moves = pool(directory, steps, entries, candidates(directory, steps, entries, questions))
+        if share:
+            return _by_number(share)
+        lines = move_ceilings(directory, steps, entries, moves)
+    if lines:
+        _journal(directory, lines)
+    return []
+
+
+def _journal(directory, lines):
+    with open(Path(directory) / "journal.md", "a", encoding="utf-8", newline="\n") as journal:
+        journal.write(f"- {stamp()} {'; '.join(lines)}\n")
 
 
 def settle_asks(steps, entries, waiting):
@@ -1102,17 +1291,12 @@ def wake(directory):
                 if questions[qid]["asked"] is None:
                     questions[qid]["asked"] = stamp()
                     lines.append(f"ask {qid}")
-            due = [s for s in due if s["kind"] != "ask" and not waiting & set(s["blocked_by"])]
-            for step in (s for s in due if s["kind"] == "wait"):
+            for step in (s for s in due if s["kind"] == "wait" and not waiting & set(s["blocked_by"])):
                 _started(step, entries)
                 lines.append(f"wait {step['id']} {step['cond']['type']}")
-            busy = {s["repo"] for s in steps if s["kind"] == "run" and s["status"] == "running"}
-            nights = []
-            for step in (s for s in due if s["kind"] == "run" and s["repo"] not in busy):
-                # One night at a time in one checkout.
-                busy.add(step["repo"])
-                nights.append(step)
-            share = share_out(directory, nights, budget(directory, steps, entries)[0])
+            nights = candidates(directory, steps, entries, questions)
+            share, moves = pool(directory, steps, entries, nights)
+            lines += move_ceilings(directory, steps, entries, moves)
             for step in (s for s in nights if s["id"] in share):
                 _started(step, entries, pairs=share[step["id"]])
                 lines.append(f"launch {step['id']} {step['repo']} --pairs {share[step['id']]}")
@@ -1122,9 +1306,10 @@ def wake(directory):
                 save(directory, "state.json", {**state, "peak": used})
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
-    lines = idle + (lines or _idle(directory, steps, questions))
-    with open(Path(directory) / "journal.md", "a", encoding="utf-8", newline="\n") as journal:
-        journal.write(f"- {stamp()} {'; '.join(lines)}\n")
+    # A ceiling moved is no start: what runs is said beside it.
+    started = [line for line in lines if not line.startswith("pool ")]
+    lines = idle + (lines if started else [*lines, *_idle(directory, steps, questions)])
+    _journal(directory, lines)
     return lines
 
 

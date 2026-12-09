@@ -473,6 +473,13 @@ class AListener(Runs):
         self.assertEqual([cr.POLL, cr.POLL, cr.SETTLE, cr.POLL], self.slept)
         self.assertEqual((0, "none"), self.main("news", "--run", self.run_name))
 
+    def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
+        self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual((0, "start: s2"), self.listen())
+        self.assertEqual([], self.slept)
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
+
     def test_one_listener_at_a_time(self):
         self.table[77] = 7.0
         cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "x"})

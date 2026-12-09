@@ -544,7 +544,7 @@ class TheWake(Workspace):
         self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
         self.ended("s2")
         self.planned(*self.steps().values(), step("s4", HARNESS))
-        self.assertEqual([f"launch s1 {ADMIN} --pairs 2", f"launch s4 {HARNESS} --pairs 2"], self.wake())
+        self.assertEqual([f"launch s4 {HARNESS} --pairs 2", f"launch s1 {ADMIN} --pairs 2"], self.wake())
         self.ended("s1")
         self.assertEqual([f"launch s3 {FRONTEND} --pairs 2"], self.wake())
 
@@ -554,9 +554,9 @@ class TheWake(Workspace):
     def test_the_owner_changes_the_runs_pairs_and_the_next_wake_shares_by_them(self):
         self.start(pairs=2)
         self.planned(step("s1"), step("s2", ADMIN), step("s3", FRONTEND), step("s4", HARNESS))
-        self.assertEqual([f"launch s1 {BACKEND} --pairs 1", f"launch s2 {ADMIN} --pairs 1"], self.wake())
+        self.assertEqual([f"launch s4 {HARNESS} --pairs 1", f"launch s1 {BACKEND} --pairs 1"], self.wake())
         self.assertEqual((0, "pairs 4, free 2"), self.pairs(4))
-        self.assertEqual([f"launch s3 {FRONTEND} --pairs 1", f"launch s4 {HARNESS} --pairs 1"], self.wake())
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 1", f"launch s3 {FRONTEND} --pairs 1"], self.wake())
         self.assertEqual(4, cb.load(self.run_dir, "state.json")["peak"])
         # Lowering it stops nothing that runs, and starts nothing until those running hold fewer than it.
         self.assertEqual((0, "pairs 1, free 0, 3 over it until they end"), self.pairs(1, "terminal"))
@@ -604,6 +604,134 @@ class TheWake(Workspace):
         self.ended("s1")
         self.assertEqual(["end"], self.wake())
         self.assertEqual(3, len((self.run_dir / "journal.md").read_text(encoding="utf-8").splitlines()))
+
+
+class ThePool(Workspace):
+    """The run's executors are one pool, counted by the ceiling each running night's /dispatch reads at its wakes."""
+
+    def dispatched(self, sid, repo, pairs, running=0, moved=0, conducted=True):
+        """The night `sid` opened its /dispatch run in `repo`, with `running` executors and `moved` groups unlaunched."""
+        groups = {f"G{at}": {"status": "running", "rows": []} for at in range(running)}
+        groups.update({f"M{at}": {"rows": []} for at in range(moved)})
+        name = "20261209-100000"
+        path = self.put(self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
+                        json.dumps({"run": name, "conducted": conducted, "pairs": pairs, "groups": groups}))
+        entries = cb.load(self.run_dir, "children.json")
+        entries[sid]["run"] = name
+        cb.save(self.run_dir, "children.json", entries)
+        return path
+
+    def ceiling(self, path):
+        return json.loads(path.read_text(encoding="utf-8"))["pairs"]
+
+    def pairs_line(self):
+        return self.main("status", "--run", self.run_name)[1].splitlines()[1]
+
+    def surveyed(self, repo, *numbers):
+        for number in numbers:
+            self.issue(repo, number)
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+
+    def test_a_night_keeps_what_it_runs_and_what_is_ready_there_and_gives_back_the_rest(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        # Before its run opens its dispatcher may launch its whole share.
+        self.assertEqual("pairs 4, free 0", self.pairs_line())
+        self.surveyed(BACKEND, 2)
+        night = self.dispatched("s1", BACKEND, 4, running=1)
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 2", "none: s1 running"], self.wake())
+        self.assertEqual((2, "pairs 4, free 2"), (self.ceiling(night), self.pairs_line()))
+        # The issue it moved to In progress is no longer ready, and the group it moved counts before its launch.
+        self.tasks(BACKEND, in_progress=["| A2 | 2 | Fix it | `fix/it` | started |"])
+        self.dispatched("s1", BACKEND, 2, running=1, moved=1)
+        self.planned(*self.steps().values(), step("s2", ADMIN))
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
+        self.assertEqual(4, cb.load(self.run_dir, "state.json")["peak"])
+        # Nothing ready and one running: it keeps the one, and a night with none keeps one, or its next wake ends it.
+        self.dispatched("s1", BACKEND, 2, running=0)
+        self.assertEqual([f"pool s1 {BACKEND}: 2 to 1", "none: s1, s2 running"], self.wake())
+
+    def test_a_night_waiting_takes_what_a_lower_night_holds_and_does_not_run(self):
+        self.start(pairs=2)
+        self.planned(step("s1", FRONTEND))
+        self.wake()
+        self.surveyed(FRONTEND, 3)
+        night = self.dispatched("s1", FRONTEND, 2, running=1)
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.planned(*self.steps().values(), step("s2", HARNESS))
+        self.assertEqual([f"pool s1 {FRONTEND}: 2 to 1", f"launch s2 {HARNESS} --pairs 1"], self.wake())
+        self.assertEqual(1, self.ceiling(night))
+
+    def test_a_lower_night_waits_on_what_a_higher_one_holds_for_its_ready_work_and_none_is_stopped(self):
+        self.start(pairs=2)
+        self.planned(step("s1", HARNESS))
+        self.wake()
+        self.surveyed(HARNESS, 3)
+        night = self.dispatched("s1", HARNESS, 2, running=1)
+        self.planned(*self.steps().values(), step("s2", FRONTEND))
+        self.assertEqual(["none: s1 running"], self.wake())
+        # What runs is never taken, whatever waits.
+        self.dispatched("s1", HARNESS, 2, running=2)
+        self.issue(HARNESS, 3, is_open=False)
+        self.main("survey", "--run", self.run_name)
+        self.planned(*self.steps().values())
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual(2, self.ceiling(night))
+
+    def test_what_is_left_raises_a_night_with_ready_work_to_four_at_most(self):
+        self.start(pairs=6)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 3", f"launch s2 {ADMIN} --pairs 3"], self.wake())
+        self.surveyed(BACKEND, 1, 2, 3)
+        backend = self.dispatched("s1", BACKEND, 3, running=3)
+        admin = self.dispatched("s2", ADMIN, 3, running=1)
+        self.assertEqual([f"pool s1 {BACKEND}: 3 to 4", f"pool s2 {ADMIN}: 3 to 1", "none: s1, s2 running"],
+                         self.wake())
+        self.assertEqual((4, 1, "pairs 6, free 1"), (self.ceiling(backend), self.ceiling(admin), self.pairs_line()))
+        # Between wakes the listener moves a ceiling itself, and leaves a night that could start to the session.
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.assertEqual(["s3"], cb.rebalance(self.run_dir))
+        self.dispatched("s1", BACKEND, 4, running=2)
+        self.tasks(BACKEND, in_progress=[f"| A{n} | {n} | Fix it | `fix/it` | started |" for n in (1, 2, 3)])
+        self.main("stop", "--run", self.run_name)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual(4, self.ceiling(backend))
+
+    def test_the_listener_gives_back_what_a_night_no_longer_needs(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        night = self.dispatched("s1", BACKEND, 4, running=1)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual(1, self.ceiling(night))
+        self.assertIn(f"pool s1 {BACKEND}: 4 to 1", (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+
+    def test_a_night_the_owner_started_is_never_moved(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        night = self.dispatched("s1", BACKEND, 4, running=1, conducted=False)
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual((4, "pairs 4, free 0"), (self.ceiling(night), self.pairs_line()))
+
+    def test_a_night_after_a_running_one_starts_once_an_issue_there_is_ready(self):
+        self.start(pairs=4)
+        self.issue(HARNESS, 3)
+        self.issue(BACKEND, 7)
+        self.tasks(BACKEND, task_row(7, f"o/{HARNESS}#3"))
+        self.planned(step("s1", HARNESS), step("s2", after=["s1"], trigger="s1: the harness fixes what it waits on"))
+        self.assertEqual([f"launch s1 {HARNESS} --pairs 4"], self.wake())
+        self.main("survey", "--run", self.run_name)
+        self.dispatched("s1", HARNESS, 4, running=1)
+        # It keeps one for its own ready issue, and the backend's waits on that one.
+        self.assertEqual([f"pool s1 {HARNESS}: 4 to 2", "none: s1 running"], self.wake())
+        # The harness closes what it waits on, and only the harness is read again.
+        self.issue(HARNESS, 3, is_open=False)
+        self.main("survey", "--run", self.run_name, "--repos", HARNESS)
+        self.assertEqual("pending", self.steps()["s2"]["status"])
+        self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 3"], self.wake())
 
 
 class TheScope(Workspace):
@@ -803,7 +931,8 @@ class TheScope(Workspace):
         self.assertEqual([f"launch s5 {HARNESS} --pairs 1", "launch s4 darkstore-backend --pairs 1"], self.wake())
         self.assertEqual(["none: s5, s4 running"], self.wake())
         self.ended("s5")
-        self.assertEqual([f"launch s1 {FRONTEND} --pairs 1"], self.wake())
+        # The backend before the frontend, whatever the plan's order.
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
         self.assertEqual(2, self.state()["peak"])
 
     def test_a_chain_of_filed_issues_ends(self):

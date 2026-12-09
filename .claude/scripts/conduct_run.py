@@ -16,12 +16,12 @@ from pathlib import Path
 
 import conduct_watch
 from conduct_board import (CONDITIONS, add_question, additions, hang_lines, held_here, later, load, moment, new_step,
-                           night_text, open_night, opened, plan, reached, read_repo, run_dir, save, scope, stamp,
-                           stopped, survey, untold)
+                           night_run, night_text, open_night, opened, plan, reached, read_repo, rebalance, run_dir, save,
+                           scope, stamp, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
-from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
-                          now, session_end, state_lock)
+from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _remove_temp, executor_temp, now, session_end,
+                          state_lock)
 
 # The `timeout` /dispatch names on its background tasks, each of which may hold an executor for hours. A `claude -p`
 # gives one two hours at the most unless its environment raises that.
@@ -263,6 +263,11 @@ def listen(directory):
             misses += 1
             if misses >= MISSES:
                 return f"ended listen: could not read: {one_line(error, 200)}"
+        # An executor a night freed is seen here, and so is an issue the survey found ready: what moves only a
+        # night's ceiling is done here, and what starts a night wakes the session.
+        startable = rebalance(directory)
+        if startable:
+            return f"start: {', '.join(startable)}"
         if not untold(directory):
             SLEEP(POLL)
 
@@ -279,28 +284,9 @@ def run(directory, sid):
 
 # What a night left
 
-def _night_run(repo, entry):
-    """The child's run: the one it resumed, or the newest conducted one opened since its launch. None where its
-    dispatcher stopped before it opened any."""
-    base = repo.path / "artifacts" / "dispatch"
-    if entry.get("run"):
-        return entry["run"]
-    launched = moment(entry.get("launched"))
-    names = [path.name for path in base.iterdir() if RUN_NAME.fullmatch(path.name)] if base.is_dir() else []
-    for name in sorted(names, reverse=True):
-        try:
-            state = load_state(base / name)
-        except Refusal:
-            continue
-        began = moment(state.get("started"))
-        if state.get("conducted") is True and began and launched and began >= launched:
-            return name
-    return None
-
-
 def night_result(repo, entry):
     """The night's result.json, checked as the data of another session, or None where it has not reached its end."""
-    name = _night_run(repo, entry)
+    name = night_run(repo, entry)
     if name is None:
         return None
     path, launched = repo.path / "artifacts" / "dispatch" / name / NIGHT_RESULT, moment(entry.get("launched"))

@@ -112,6 +112,7 @@ minutes: give each `timeout` 600000.
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json`. A question with `texts` carries its `script` and each of its `texts` in `files`, by absolute path, and names each repository in `public` as public |
    | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
+   | `pool <step> <repo>: <k> to <m>` | Nothing: the helper moved that night's executors within the pool |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
@@ -128,8 +129,12 @@ minutes: give each `timeout` 600000.
 
    - **A task was stopped before it printed `ended <step>`**: start the same
      task again. The night goes on without its waiter.
-   - **The listener ended**: `news`, one line per issue that changed in the
-     scope since it was last read, `new`, `changed` or `closed`, with its class.
+   - **The listener ended on `start: <steps>`**: those nights can start now,
+     on an executor the pool has free; step 4. (why: docs/commands/conduct.md,
+     *Waking*)
+   - **The listener ended** otherwise: `news`, one line per issue that changed
+     in the scope since it was last read, `new`, `changed` or `closed`, with its
+     class.
      A `ready` one in a repository with no night ahead is a night: plan a
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends. A `closed` one may free what
