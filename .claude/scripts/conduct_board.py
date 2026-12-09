@@ -1660,7 +1660,7 @@ def script_line(qid, asked):
     elif asked["answer"] != "yes":
         how = f"answered {asked['answer']}"
     elif not ran:
-        how = "answered yes, not run by apply"
+        how = "answered yes, who ran it not recorded"
     else:
         who = "run by apply" if ran["by"] == "apply" else "run in the terminal, read by apply"
         how = f"answered yes, {who} {ran['at']}"

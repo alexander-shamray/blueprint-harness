@@ -473,7 +473,8 @@ the script run in the main checkout. It edits no checkout of its own, so its
 receipt is read without a head: the refusal at the question is what keeps an
 old one from answering. `report.md` lists every script question, whose
 script, the answer, whether `apply` ran it or found the owner had in the
-terminal, and its receipt's last line as it reads then.
+terminal, or that no record says, for a question an older helper kept, and
+its receipt's last line as it reads then.
 
 **What the managed deny core refuses cannot be approved from a chat.** The core
 binds the commands a session issues and not what a script runs, so `apply` would
