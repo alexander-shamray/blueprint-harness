@@ -253,12 +253,12 @@ def python_as_py(env, directory):
     return dict(env, PATH=str(directory) + os.pathsep + env["PATH"])
 
 
-# A stand-in interpreter for pick-python.sh's candidates. A probe, any `-c` naming `sys.version_info`, is run by this
-# interpreter as written, with the stand-in's version put for `sys.version_info` and its modules taken as importable,
-# so a launcher's probe is judged by what it says rather than by a match on its text. Any other call is logged, and
-# prints `RAN <name>` and leaves 0. A stand-in with no version fails every call, as a launcher with no such runtime
-# or Windows' Store alias does.
-_STAND_IN = '''import json, re, sys
+# A stand-in interpreter for pick-python.sh's candidates. A probe, a `-c` naming `sys.version_info`, and a hook's run,
+# one naming `runpy`, are run by this interpreter as written, with the stand-in's version put for `sys.version_info`,
+# its modules taken as importable and the hook a stub, so each is judged by what it says rather than by its text. The
+# stub, and any other call, is logged and prints `RAN <name>`; another call then leaves 0. A stand-in with no version
+# fails every call, as a launcher with no such runtime or Windows' Store alias does.
+_STAND_IN = '''import json, re, sys, types
 conf = json.loads(%r)
 args = sys.argv[1:]
 selector = args[0] if conf["name"] == "py" and args else ""
@@ -266,6 +266,20 @@ if selector not in conf["versions"]:
     sys.exit(103)
 lead, args = ([selector], args[1:]) if selector else ([], args)
 version = tuple(conf["versions"][selector])
+
+
+def ran(*_, **__):
+    with open(conf["log"], "a", encoding="utf-8") as log:
+        log.write(" ".join([conf["name"]] + lead + args) + "\\n")
+    print("RAN " + " ".join([conf["name"]] + lead))
+
+
+if "-c" in args and "runpy" in args[args.index("-c") + 1]:
+    at = args.index("-c")
+    code = args[at + 1].replace("sys.version_info", repr(version))
+    sys.modules["runpy"] = types.SimpleNamespace(run_path=ran)
+    sys.argv = ["-c"] + args[at + 2:]
+    exec(compile(code, "<run>", "exec"), {"__name__": "__main__"})
 if "-c" in args and "sys.version_info" in args[args.index("-c") + 1]:
     code = args[args.index("-c") + 1].replace("sys.version_info", repr(version))
     held = re.search(r"import sys, (\\w+)", code)
@@ -275,9 +289,7 @@ if "-c" in args and "sys.version_info" in args[args.index("-c") + 1]:
         code = code.replace(held.group(0), "import sys")
     exec(compile(code, "<probe>", "exec"))
     sys.exit(0)
-with open(conf["log"], "a", encoding="utf-8") as log:
-    log.write(" ".join([conf["name"]] + lead + args) + "\\n")
-print("RAN " + " ".join([conf["name"]] + lead))
+ran()
 '''
 
 
