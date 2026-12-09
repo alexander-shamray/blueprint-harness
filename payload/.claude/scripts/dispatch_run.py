@@ -848,8 +848,9 @@ TEST_WORD = re.compile(r"\b(?:if|elif|while|assert|grep|unless)\b|\[\[")
 ALREADY_WORD = re.compile(r"already", re.IGNORECASE)
 # A pull request description written past `gh-pr-body.sh`, whose check of the Touch set grammar a `gh api` write skips.
 # Read over one call, its continued lines joined, up to the line's end, a shell's `;`, `&` or `|`, or the `]` closing
-# one argument list, so a list of calls is not read as one.
-BODY_WRITE = re.compile(r"\bgh\W+pr\W+edit\b[^\n;&|\]]*--body\b|\bpulls/[^\n;&|\]]*\bbody=|\bbody=[^\n;&|\]]*\bpulls/")
+# one argument list, so a list of calls is not read as one; a subscript's `[...]` inside it is part of the call.
+_CALL = r"(?:[^\n;&|\[\]]|\[[^\n\[\]]*\])*"
+BODY_WRITE = re.compile(rf"\bgh\W+pr\W+edit\b{_CALL}--body\b|\bpulls/{_CALL}\bbody=|\bbody={_CALL}\bpulls/")
 # A line a call goes on past: a shell's `\`, or a list or call left open by a comma or bracket.
 CONTINUED = ("\\", ",", "(", "[", "{")
 
