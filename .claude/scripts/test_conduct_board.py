@@ -778,7 +778,7 @@ class TheIdle(Workspace):
         self.dispatched("s1", BACKEND, 1, running=1)
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
         self.assertEqual(f"idle 3: 1 held by s1 {BACKEND} for 1 ready there, launched at its next wake, an executor's "
-                         "exit; 2 free: what is ready is held by the nights running", self.idle_line())
+                         "exit or its watch's; 2 free: what is ready is held by the nights running", self.idle_line())
         self.ask()
         self.planned(*self.steps().values(), step("s2", FRONTEND, blocked_by=["Q1"]))
         self.surveyed(FRONTEND, 4)
@@ -803,7 +803,7 @@ class TheIdle(Workspace):
         self.dispatched("s1", BACKEND, 4, running=2)
         self.assertEqual(["none: s1 running"], self.wake())
         self.assertEqual(f"idle 4: 2 held by s1 {BACKEND} for 5 ready there, launched at its next wake, an executor's "
-                         f"exit; 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling", self.idle_line())
+                         f"exit or its watch's; 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling", self.idle_line())
 
     def test_the_report_gives_the_hours_executors_stood_idle_and_those_while_work_was_ready(self):
         self.start(pairs=4)

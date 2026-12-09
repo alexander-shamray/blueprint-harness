@@ -438,9 +438,20 @@ it runs, so it writes a conducted night's `pairs` in `state.json`, under the
 run's lock, at its own wakes and between them: down to what the night runs
 and what its ready issues need, up to four when the pool has executors free
 and the night has ready work. `wake` reads the number each time, as it always
-has, and nothing else here reads it. A group a `wake` named before the number
-fell still launches: refused, `tasks back` would mark its rows `OWNER` and
-turn ready work into a question. A night the owner started holds its number.
+has, and so does `watch`. A raised number would otherwise wait for an
+executor's exit, hours on a night whose executors all run, so a conducted
+night keeps a `watch` running whatever its last wake launched, and the watch
+exits on `pairs: <k> to <m>` once the number passes its lowest since the
+watch began and what runs. A group a `wake` named before the number fell is
+refused at `tasks move`, which counts, under the run's lock, the groups
+running, waiting on a limit, or moved and not launched: that refusal comes
+before any row leaves *Remaining*, so the group waits unmarked for a later
+wake, which takes the branch and worktree forked for it. A refusal at
+`launch` was tried and withdrawn (blueprint-harness#996): `tasks back` would
+have marked its rows `OWNER` and turned ready work into a question, and once
+a group is moved the conductor counts it and lowers the night no further. A
+night the owner started holds its number, and `tasks move` counts nothing
+there.
 
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
@@ -580,7 +591,8 @@ An issue filed while the night waits would still wait for the next exit, which
 can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
-start beside, the stop file, no executor left running, or its limit of 110
+start beside, a conductor's raised `pairs` (*The conducted token*), the stop
+file, no executor left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
 the maximum. It reads nothing into the session until then, and nothing from
 GitHub, so it costs no tokens while nothing changes; `wake` names a live one,
