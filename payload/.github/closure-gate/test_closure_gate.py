@@ -482,6 +482,7 @@ class ADispatchedGroup(unittest.TestCase):
             self.assertEqual(2, subprocess.run([sys.executable, gate, "--group", "5"], input=b"{}",
                                                capture_output=True).returncode)
 
+
 class FailsClosed(unittest.TestCase):
     """The gate must never report a pass over a subject it did not read."""
 
