@@ -1,7 +1,8 @@
-"""Refuse a pull request description whose Class and Touch set rows are not the live one's.
+"""Refuse a pull request description whose Class and Touch set rows are not the live one's, but for a widening.
 
-Both rows are final once the pull request is open (`.claude/commands/pr.md`, *The class and the touch set*).
-Run as `pr_body_rows.py <live> <new>`: exit 0 where the rows agree, 1 where they differ."""
+Once the pull request is open the Class row is final and the Touch set row only widens: every earlier token kept as it
+was, and each one added after them with its `(added: why)` reason (`.claude/commands/pr.md`, *The class and the
+touch set*). Run as `pr_body_rows.py <live> <new>`: exit 0 where the rows agree or the new one widens, 1 otherwise."""
 
 import re
 import sys
@@ -12,6 +13,12 @@ LABEL = re.compile(r"^\s*(?:(?:>|[-+*]|\d{1,9}[.)])\s*)*\|?((?:[^|\\]|\\.)*)\|")
 # An autolink such as `<Class:>` keeps what it shows, its one group; every other markup shows nothing.
 MARKUP = re.compile(r"<!--.*?-->|<([A-Za-z][^\s<>]*[:@][^\s<>]*)>|<[^>]*>|\]\([^)]*\)|\]\[[^\]]*\]")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# The one spelling a widening may start from and keep, pr-locality.sh's `touch_at`: a look-alike only ever equals.
+TOUCH_ROW = re.compile(r"^\| *Touch set *\|")
+CLOSING = re.compile(r"\s*\|\s*$")
+# What a widening appends to the row's one cell: each token in backticks with its reason, in the grammar pr-locality.sh
+# reads, no backtick, parenthesis or pipe inside it.
+ADDED = re.compile(r"(?:\s*,\s*`[^`|]+`\s+\(added:[^`()|]*[^`()|\s][^`()|]*\))+")
 
 
 def is_row(line):
@@ -43,11 +50,25 @@ def rows(body):
     return found
 
 
+def widens(live, new):
+    """Whether `new` is the Touch set row `live` with tokens added after its last, each with its reason.
+
+    Only appended, so every earlier token stays as it was: a token dropped, reordered or respelled is a row narrowed
+    or changed, and neither is a widening."""
+    closing = CLOSING.search(live)
+    if not (TOUCH_ROW.match(live) and TOUCH_ROW.match(new) and closing and new.startswith(live[:closing.start()])):
+        return False
+    rest = new[closing.start():]
+    end = CLOSING.search(rest)
+    return end is not None and ADDED.fullmatch(rest[:end.start()]) is not None
+
+
 def main(argv):
     live, new = (rows(Path(name).read_bytes().decode("utf-8")) for name in argv)
-    if live == new:
+    if len(live) == len(new) and all(old == now or widens(old, now) for old, now in zip(live, new)):
         return 0
-    print("the Class and Touch set rows are final once the pull request is open; the live description has:",
+    print("once the pull request is open the Class row is final and the Touch set row only widens, every earlier token "
+          "kept and each added one after them with its (added: why) reason; the live description has:",
           file=sys.stderr)
     for line in live or ["neither row"]:
         print(f"  {line}", file=sys.stderr)
