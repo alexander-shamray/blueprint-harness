@@ -1189,16 +1189,16 @@ def pool(directory, steps, entries, nights):
     def free(ceilings):
         return total - sum(max(ceilings.get(night.sid, night.ceiling), night.live) for night in held)
     share = share_out(directory, nights, free(ceiling))
-    waiting = [step for step in nights if step["id"] not in share]
-    if waiting:
-        top, lowered = _rank(waiting[0]["repo"]), dict(ceiling)
+    for step in (step for step in nights if step["id"] not in share):
+        lowered = dict(ceiling)
         for night in movable:
-            if _rank(night.repo) > top:
+            if _rank(night.repo) > _rank(step["repo"]):
                 lowered[night.sid] = min(lowered[night.sid], night.floor)
-        more = share_out(directory, nights, free(lowered))
-        # Taken only where it starts a night that waited, or it would sit idle in the pool instead.
-        if any(step["id"] in more for step in waiting):
-            share, ceiling = more, lowered
+        # Given to this night alone, from what no night above it was given, so no lower one starts on it.
+        more = share_out(directory, [step], free(lowered) - sum(share.values()))
+        # Taken only where it starts the night that waited, or it would sit idle in the pool instead.
+        if more:
+            share, ceiling = {**share, **more}, lowered
     left = free(ceiling) - sum(share.values())
     for night in sorted(movable, key=lambda each: _rank(each.repo)):
         if left > 0 and want[night.sid] > ceiling[night.sid]:

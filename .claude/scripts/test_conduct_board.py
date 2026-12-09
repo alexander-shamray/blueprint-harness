@@ -663,6 +663,16 @@ class ThePool(Workspace):
         self.assertEqual([f"pool s1 {FRONTEND}: 2 to 1", f"launch s2 {HARNESS} --pairs 1"], self.wake())
         self.assertEqual(1, self.ceiling(night))
 
+    def test_what_a_night_gives_up_for_a_higher_one_starts_no_night_below_it(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.surveyed(BACKEND, 1, 2, 3)
+        night = self.dispatched("s1", BACKEND, 4, running=1)
+        self.planned(*self.steps().values(), step("s2", FRONTEND), step("s3", HARNESS))
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", f"launch s3 {HARNESS} --pairs 3"], self.wake())
+        self.assertEqual(("pending", 1), (self.steps()["s2"]["status"], self.ceiling(night)))
+
     def test_a_lower_night_waits_on_what_a_higher_one_holds_for_its_ready_work_and_none_is_stopped(self):
         self.start(pairs=2)
         self.planned(step("s1", HARNESS))
