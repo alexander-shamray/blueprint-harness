@@ -1416,6 +1416,16 @@ class TheNews(Workspace):
         cb.save(self.run_dir, "children.json", entries)
         self.planned(*(each for sid, each in self.steps().items() if sid != "s5"), step("s6", trigger=f"{BACKEND}#9"))
 
+    def test_a_night_the_owner_added_its_repository_for_is_theirs_and_not_counted(self):
+        nights = [step("s1", ADMIN), step("s2", ADMIN, trigger=f"the owner said so, {ADMIN}#1")]
+        known = cb.facts(self.run_dir, nights, {}, {})
+        self.assertEqual(["s2"], [each["id"] for each in cb.on_issues_alone(known)])
+        state = cb.load(self.run_dir, "state.json")
+        state["added"] = [{"repo": ADMIN, "at": "x", "by": "the owner", "why": "the owner said so", "nights": 2,
+                           "dropped": None, "step": "s2"}]
+        cb.save(self.run_dir, "state.json", state)
+        self.assertEqual([], cb.on_issues_alone(known))
+
     def test_status_says_whether_a_listener_lives(self):
         self.assertIn("listening: no", self.main("status", "--run", self.run_name)[1].splitlines())
         self.table[77] = 7.0
