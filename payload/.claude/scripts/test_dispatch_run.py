@@ -4181,6 +4181,33 @@ class VerdictLineTests(InRoot):
                 receipt = (tree / f"{script}.receipt").read_text(encoding="utf-8").splitlines()
                 self.assertEqual([f"head {head}", verdict], receipt)
 
+    def test_a_refused_replacement_leaves_no_record_of_an_earlier_ending(self):
+        with mock.patch.object(dr, "git", self.git):
+            self.absorb(None, self.envelope(self.SED))
+            line_ = self.absorb(None, self.envelope(self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP))[0]
+        self.assertIn("no script was written: a command is longer than", line_)
+        self.assertTrue((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        # One the record refuses after the earlier was replaced removes both, so `tasks back` records neither.
+        with mock.patch.object(dr, "git", self.git):
+            with self.assertRaises(dr.Refusal):
+                dr.verdict_script(WORKTREE, "S1", [], (self.SED,))
+        self.assertFalse((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        self.assertFalse((Path(WORKTREE) / "artifacts/handoff/verdict-s1.sh").exists())
+
+    def test_an_invalid_result_keeps_its_why_beside_the_verdict(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb({**MERGED_S1, "group": "S2"}, self.envelope(self.ASKED))[0]
+        self.assertTrue(line_.startswith("S1: relaunch - it wrote an invalid result (group 'S2' is not S1"), line_)
+
+    def test_a_relaunch_resumed_unread_is_not_told_it_ended_on_a_verdict(self):
+        entry = {"status": "running", "branch": BRANCH, "worktree": WORKTREE, "verdict_relaunch": True}
+        make_worktree(WORKTREE)
+        with mock.patch.object(dr, "git", lambda root, *a: "1\n" if a[0] == "rev-list" else ""), \
+                mock.patch.object(dr, "helper", lambda root, *a: "[]"):
+            told = dr._left_behind(".", entry, earlier=True)
+        self.assertIn("1 commit ahead", told)
+        self.assertNotIn("verdict", told)
+
     def test_a_refusal_with_no_verdict_is_named_by_the_last_message(self):
         envelope = {**self.envelope(self.ASKED), "result": "I could not finish the review."}
         end = dr.session_end({"exit": 0, "stdout": json.dumps(envelope), "stderr": ""})
