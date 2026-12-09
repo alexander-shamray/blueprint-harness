@@ -338,11 +338,13 @@ a person:
   `dispatch_board.py handoff` and `replace` refuse a script whose first
   test of an anchor, a line naming one beside `if`, `elif`, `while`,
   `assert`, `grep`, `unless` or `[[`, comments aside, comes before any line
-  naming `already`, and one that edits a pull request's description, by
+  naming `already` beside one of those words or in the block such a line
+  opens, the main guard's aside, so a docstring or a `print` above it
+  counts for nothing; and one that edits a pull request's description, by
   `gh pr edit --body` or a `pulls/` write of `body=` in one call, its lines
   continued by `\` or a trailing comma or bracket and its argument list
-  ended by the `]` closing it, a subscript's aside where no bracket is
-  nested in it, as `argv[1]`, without naming `gh-pr-body.sh`. The
+  ended by the `]` closing it, a subscript's aside where at most one more
+  is nested in it, as `argv[ix[0]]`, without naming `gh-pr-body.sh`. The
   script `result` writes for the owner's own commands is not read so.
 
 **With a channel connected, the session runs its own script**
