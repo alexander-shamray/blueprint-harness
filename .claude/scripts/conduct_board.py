@@ -610,7 +610,9 @@ def rewrite(directory, text):
                 fault = _trigger_fault(step, known)
                 if fault:
                     raise Refusal(fault)
-        over = [name for name, left in nights_left(directory, steps).items() if left < 0]
+        # Only what is yet to start can be left out of a plan, so what has started refuses none.
+        ahead = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "pending")}
+        over = [name for name, left in nights_left(directory, steps).items() if left < 0 and name in ahead]
         if over:
             raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
         save(directory, "plan.json", steps)
@@ -632,17 +634,18 @@ def counted_nights(directory, steps):
     a question it is held for, or an answer, a merge's approval among them, that no night before it could have had: those
     are the owner's own."""
     entries, questions = load(directory, "children.json"), load(directory, "questions.json")
-    known, paid, counted = facts(directory, steps, entries, questions), set(), Counter()
+    known, counted = facts(directory, steps, entries, questions), Counter()
     nights = [s for s in steps if s["kind"] == "run" and not entries.get(s["id"], {}).get("skipped")]
     began = {s["id"]: entries.get(s["id"], {}).get("launched") for s in nights if s["status"] != "pending"}
-    for step in nights:
-        before = [s for s in nights if s is not step and s["repo"] == step["repo"] and s["id"] in began
-                  and not later(began[s["id"]], began.get(step["id"]))]
-        answers = {(step["repo"], ref) for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")
-                   if ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])
-                   and all(_newer(ref, step, other, known) for other in before)}
-        counted[step["repo"]] += not answers - paid
-        paid |= answers
+    for place, step in enumerate(nights):
+        # One planned ahead of it counts as one that ran, so a night is judged before that starts as it is after.
+        before = [other for at, other in enumerate(nights) if other is not step and other["repo"] == step["repo"]
+                  and (not later(began[other["id"]], began.get(step["id"])) if other["id"] in began
+                       else at < place and step["id"] not in began)]
+        counted[step["repo"]] += not any(
+            ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])
+            and all(_newer(ref, step, other, known) for other in before)
+            for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or ""))
     return counted
 
 
