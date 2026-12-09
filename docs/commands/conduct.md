@@ -457,10 +457,14 @@ away from it could answer the question and not run what the answer needed
 (#982). Now `question add --kind script --script <path>` asks about one. The
 script and each text it publishes are files under the run's directory or
 `artifacts/handoff/`, read and digested when it is asked, so the files the
-owner is sent are the ones that run, and a text that comes from anywhere else
-cannot be asked about. The question records the repositories the script files
+owner is sent are the ones that run. Only the files the question names are
+held to that; a script that reads from elsewhere is the owner's to see in it.
+The question records the repositories the session declares the script files
 in and which GitHub says are public, one whose visibility does not read
-counted as public, and the Telegram message says so beside the files. A script
+counted as public, and the Telegram message says so beside the files. The
+script runs with `HARNESS_DISPATCHED` set, as `issue_decisions.py` does, so an
+issue it files is placed by the next night's reconcile, not written into a
+task list a night may hold. A script
 that does not spell out its own receipt's name, one name alone, is refused at
 the question, since `apply` could not tell that it ran, and so is one whose
 receipt already reads `applied`. On yes, `apply` takes it as it takes a
