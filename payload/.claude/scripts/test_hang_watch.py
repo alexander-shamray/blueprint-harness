@@ -1,0 +1,321 @@
+"""hang_watch.py and the hang-notice.sh hook: a dispatched executor's hung command noticed and ended alone."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import hang_watch as hw
+
+HOOK = Path(__file__).resolve().parent.parent / "hooks" / "hang-notice.sh"
+NOW = 1_800_000_000.0
+EXECUTOR, MCP, SHELL, TESTS, OTHER = 100, 101, 200, 201, 300
+
+
+def stamp(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def call(key, command, at, tool="Bash", background=False):
+    given = {"command": command, **({"run_in_background": True} if background else {})}
+    return {"type": "assistant", "timestamp": stamp(at),
+            "message": {"content": [{"type": "tool_use", "id": key, "name": tool, "input": given}]}}
+
+
+def answer(key, at):
+    return {"type": "user", "timestamp": stamp(at),
+            "message": {"content": [{"type": "tool_result", "tool_use_id": key, "content": "ok"}]}}
+
+
+class Table:
+    """A process table the test moves forward: each read is the current one, and `ended` what end_tree stopped."""
+
+    def __init__(self, procs):
+        self.procs = {proc.pid: proc for proc in procs}
+        self.ended = []
+
+    def __call__(self):
+        return dict(self.procs)
+
+    def end(self, tree, read=None):
+        ended = [proc for proc in tree.values() if self.procs.get(proc.pid) == proc]
+        for proc in ended:
+            del self.procs[proc.pid]
+        self.ended += ended
+        return ended
+
+    def spend(self, pid, cpu):
+        proc = self.procs[pid]
+        self.procs[pid] = hw.Proc(proc.pid, proc.ppid, proc.started, proc.cpu + cpu, proc.name)
+
+
+def session(started):
+    """The executor and an MCP server it started at launch, as every executor has."""
+    return [hw.Proc(EXECUTOR, 1, started, 50.0), hw.Proc(MCP, EXECUTOR, started + 2, 5.0)]
+
+
+class WatchCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.transcript = self.tmp / "session.jsonl"
+        self.notice = self.tmp / "G1.hang-notice"
+
+    def write(self, *records, wrote):
+        self.transcript.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        os.utime(self.transcript, (wrote, wrote))
+
+    def watch(self, table):
+        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table)
+        patch = mock.patch.object(hw, "end_tree", table.end)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return watch
+
+    def steps(self, watch, table, start, count, spend=None):
+        for minute in range(count):
+            if spend:
+                spend(table, minute)
+            watch.step(start + minute * 60)
+
+
+class HungCommandTests(WatchCase):
+    def test_a_test_run_that_can_never_end_is_ended_and_its_executor_told(self):
+        # A backend night's test run stood two and a half hours blocked for good: nothing written, no CPU.
+        began = NOW - 3 * 3600
+        called = NOW - 40 * 60
+        self.write(call("toolu_tests", "dotnet test", called), wrote=called + 1)
+        table = Table(session(began) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash"),
+                                        hw.Proc(TESTS, SHELL, called + 2, 30.0)])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11)
+        self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
+        self.assertIn(EXECUTOR, table.procs)
+        self.assertIn(MCP, table.procs)
+        key, text = self.notice.read_text(encoding="ascii").splitlines()
+        self.assertEqual("toolu_tests", key)
+        self.assertIn("hung", text)
+        self.assertEqual("dotnet test", watch.report()[0]["command"])
+        self.assertEqual("the executor was not told", watch.report()[0]["followed"])
+
+    def test_a_polling_loop_on_a_dead_container_is_ended(self):
+        # `until docker exec ... await_startup; do sleep 2; done`: the loop's shell spends a little CPU on each pass
+        # and every `docker exec` it starts exits within the minute, so only the shell stands at each read.
+        called = NOW - 35 * 60
+        self.write(call("toolu_loop", "until docker exec db await_startup; do sleep 2; done", called),
+                   wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 3.0, "bash")])
+        watch = self.watch(table)
+
+        def spend(table, minute):
+            if SHELL not in table.procs:
+                return
+            table.spend(SHELL, 1.5)
+            table.procs.pop(400 + minute - 1, None)
+            table.procs[400 + minute] = hw.Proc(400 + minute, SHELL, NOW + minute * 60, 0.05)
+
+        self.steps(watch, table, NOW, 12, spend)
+        self.assertIn(SHELL, {proc.pid for proc in table.ended})
+        self.assertNotIn(MCP, {proc.pid for proc in table.ended})
+
+    def test_a_silent_wait_on_ci_is_never_ended(self):
+        # Silent, idle and old, but a wait /ship step 6 names: Claude Code's own two hours end it first.
+        called = NOW - 100 * 60
+        self.write(call("toolu_ci", "gh pr checks 12 --watch --fail-fast --interval 60", called), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.2, "bash"),
+                                                hw.Proc(TESTS, SHELL, called + 2, 0.4)])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 15)
+        self.assertEqual([], table.ended)
+        self.assertEqual([], watch.hangs)
+        self.assertFalse(self.notice.exists())
+
+    def test_a_background_command_is_never_judged(self):
+        called = NOW - 100 * 60
+        self.write(call("toolu_bg", "sleep 9999", called, background=True), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 15)
+        self.assertEqual([], table.ended)
+
+    def test_a_long_build_using_cpu_is_never_ended(self):
+        called = NOW - 60 * 60
+        self.write(call("toolu_build", "dotnet build", called), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 600.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 15, lambda table, minute: table.spend(SHELL, 45.0))
+        self.assertEqual([], table.ended)
+
+    def test_a_session_still_writing_is_not_hung(self):
+        called = NOW - 60 * 60
+        self.write(call("toolu_q", "pytest", called), wrote=NOW - 60)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        for minute in range(15):
+            os.utime(self.transcript, (NOW + minute * 60, NOW + minute * 60))
+            watch.step(NOW + minute * 60)
+        self.assertEqual([], table.ended)
+
+    def test_an_answered_command_is_not_pending(self):
+        called = NOW - 60 * 60
+        self.write(call("toolu_a", "pytest", called), answer("toolu_a", called + 5), wrote=called + 5)
+        self.assertEqual([], hw.pending_commands(self.transcript))
+
+    def test_the_executor_told_is_recorded_as_told(self):
+        called = NOW - 40 * 60
+        self.write(call("toolu_t", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11)
+        self.assertEqual(1, len(watch.hangs))
+        os.replace(self.notice, f"{self.notice}{hw.TOLD}")
+        os.utime(self.transcript, (NOW + 20 * 60, NOW + 20 * 60))
+        watch.step(NOW + 20 * 60)
+        self.assertEqual("the executor was told and went on", watch.report()[0]["followed"])
+        self.assertIsNone(watch.ended)
+
+    def test_an_executor_silent_after_its_command_was_ended_is_ended(self):
+        called = NOW - 40 * 60
+        self.write(call("toolu_s", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11 + hw.SILENT_AFTER // 60 + 1)
+        self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
+        self.assertIn("wrote nothing", watch.ended)
+
+    def test_an_executor_whose_commands_hang_again_and_again_is_ended(self):
+        # Each time it is told and goes on within the minute, and its next command hangs too.
+        table = Table(session(NOW - 5 * 3600))
+        watch = self.watch(table)
+        current = NOW
+        records = []
+        for count in range(hw.EXECUTOR_HANGS):
+            records.append(call(f"toolu_{count}", f"pytest -k case{count}", current))
+            self.write(*records, wrote=current)
+            table.procs[SHELL + count] = hw.Proc(SHELL + count, EXECUTOR, current + 1, 0.0, "bash")
+            watch.step(current)
+            self.steps(watch, table, current + 30 * 60, 11)
+            current += 42 * 60
+            records.append(answer(f"toolu_{count}", current))
+        self.assertEqual(hw.EXECUTOR_HANGS, len(watch.hangs))
+        self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
+        self.assertIn("hung 3 times", watch.ended)
+
+
+class TreeTests(unittest.TestCase):
+    def test_a_reused_parent_pid_adopts_no_child(self):
+        # A process whose recorded parent pid now names a later process is not that process's child.
+        procs = {1: hw.Proc(1, 0, 100.0, 0), 2: hw.Proc(2, 1, 50.0, 0), 3: hw.Proc(3, 1, 150.0, 0)}
+        self.assertEqual({1, 3}, set(hw.descendants(procs, 1)))
+
+    def test_the_command_tree_leaves_out_the_executor_and_its_servers(self):
+        called = 1000.0
+        procs = {p.pid: p for p in [hw.Proc(EXECUTOR, 1, 10.0, 0), hw.Proc(MCP, EXECUTOR, 12.0, 0),
+                                    hw.Proc(SHELL, EXECUTOR, called + 1, 0, "bash.exe"),
+                                    hw.Proc(TESTS, SHELL, called + 3, 0),
+                                    hw.Proc(OTHER, MCP, called + 2, 0, "sh")]}
+        tree = hw.command_tree(procs, EXECUTOR, hw.Pending("t", "Bash", "x", called))
+        self.assertEqual({SHELL, TESTS}, set(tree))
+
+    def test_behind_the_windows_shim_the_commands_are_claudes_children(self):
+        # `claude.cmd` runs cmd.exe, which starts node: the shells are node's, and the shim is passed through.
+        called, node = 1000.0, 102
+        procs = {p.pid: p for p in [hw.Proc(EXECUTOR, 1, 10.0, 0, "cmd.exe"),
+                                    hw.Proc(node, EXECUTOR, 10.5, 0, "node.exe"),
+                                    hw.Proc(MCP, node, 12.0, 0, "python.exe"),
+                                    hw.Proc(SHELL, node, called + 1, 0, "C:\\Program Files\\Git\\usr\\bin\\bash.exe")]}
+        self.assertEqual({SHELL}, set(hw.command_tree(procs, EXECUTOR, hw.Pending("t", "Bash", "x", called))))
+
+    def test_the_clock_reads_ps_formats(self):
+        self.assertEqual(65.0, hw._clock("01:05"))
+        self.assertEqual(3 * 86400 + 3600 + 61, hw._clock("3-01:01:01"))
+        self.assertAlmostEqual(1.5, hw._clock("0:01.50"))
+
+
+class RealProcessTests(unittest.TestCase):
+    """The platform's own process table and termination, on processes this test starts."""
+
+    def spawn(self):
+        # A parent that starts a child and both sleep, as a shell runs a command.
+        code = ("import subprocess, sys, time; "
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); time.sleep(120)")
+        child = subprocess.Popen([sys.executable, "-c", code])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            tree = hw.descendants(hw.processes(), child.pid)
+            if len(tree) >= 2:
+                return child, tree
+            time.sleep(0.2)
+        self.fail("the child's own child never appeared")
+
+    def test_a_tree_is_ended_whole(self):
+        child, tree = self.spawn()
+        ended = hw.end_tree(tree)
+        self.assertEqual(set(tree), {proc.pid for proc in ended})
+        child.wait(timeout=30)
+        deadline = time.time() + 10
+        while time.time() < deadline and set(tree) & set(hw.processes()):
+            time.sleep(0.2)
+        live = hw.processes()
+        self.assertFalse([pid for pid, proc in tree.items()
+                          if pid in live and abs(live[pid].started - proc.started) <= hw.START_TOLERANCE])
+
+    def test_a_pid_that_now_belongs_to_another_process_is_not_ended(self):
+        # Recorded with another start time, the pid is another process's by now, and it is left running.
+        child, tree = self.spawn()
+        moved = {pid: hw.Proc(pid, proc.ppid, proc.started - 3600, proc.cpu, proc.name) for pid, proc in tree.items()}
+        self.assertEqual([], hw.end_tree(moved))
+        self.assertIsNone(child.poll())
+
+
+@unittest.skipUnless(shutil.which("sh"), "no sh to run the hook under")
+class HookTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.notice = self.tmp / "G1.hang-notice"
+
+    def fire(self, event, notice=True):
+        env = {**os.environ, hw.NOTICE_ENV: str(self.notice)} if notice else {
+            k: v for k, v in os.environ.items() if k != hw.NOTICE_ENV}
+        done = subprocess.run(["sh", str(HOOK)], input=json.dumps(event), capture_output=True, text=True, env=env,
+                              timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return done.stdout
+
+    def failure(self, key):
+        return {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_use_id": key,
+                "error": "Exit code 1"}
+
+    def test_the_ended_commands_result_carries_the_notice_once(self):
+        hw.write_notice(self.notice, hw.Pending("toolu_x1", "Bash", "dotnet test", 0), 2400)
+        out = json.loads(self.fire(self.failure("toolu_x1")))
+        context = out["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual("PostToolUseFailure", out["hookSpecificOutput"]["hookEventName"])
+        self.assertEqual(hw.notice_text(hw.Pending("toolu_x1", "Bash", "dotnet test", 0), 2400), context)
+        self.assertFalse(self.notice.exists())
+        self.assertTrue(hw._told(self.notice, "toolu_x1"))
+        self.assertEqual("", self.fire(self.failure("toolu_x1")))
+
+    def test_another_commands_failure_leaves_the_notice_waiting(self):
+        hw.write_notice(self.notice, hw.Pending("toolu_x1", "Bash", "dotnet test", 0), 2400)
+        self.assertEqual("", self.fire(self.failure("toolu_other")))
+        self.assertTrue(self.notice.exists())
+
+    def test_a_session_with_no_notice_file_named_hears_nothing(self):
+        hw.write_notice(self.notice, hw.Pending("toolu_x1", "Bash", "dotnet test", 0), 2400)
+        self.assertEqual("", self.fire(self.failure("toolu_x1"), notice=False))
+        self.assertTrue(self.notice.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

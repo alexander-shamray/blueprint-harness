@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, field, replace
@@ -30,6 +31,7 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
                             model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
                             strangers, task_list, to_place, unplaced)
+import hang_watch
 from issue_decisions import ENTRY_RE
 from sync_pr import SYNC_HEAD
 
@@ -1514,8 +1516,11 @@ def run_session(root, run, gid):
         except Refusal as unwritten:
             raise Refusal(f"{refusal}; {unwritten}") from None
         raise
+    worktree = Path(root) / entry["worktree"]
+    watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
+                             _notice(directory, gid))
     try:
-        out, err = child.communicate(text.encode("utf-8"))
+        out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
         _remove_temp(scratch)
         _prune_worktrees(root)
@@ -1523,7 +1528,39 @@ def run_session(root, run, gid):
     record = {"exit": child.returncode, "started": started.isoformat(), "ended": ended.isoformat(),
               "seconds": round((ended - started).total_seconds()),
               "stdout": out.decode("utf-8", errors="replace"), "stderr": err.decode("utf-8", errors="replace")}
+    # Only a session something was ended in carries the keys, so a record without them reads as it always did.
+    if watch.hangs:
+        record["hangs"] = watch.report()
+    if watch.ended:
+        record["ended_hung"] = watch.ended
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
+
+
+HANG_STEP = 60.0
+
+
+def _notice(directory, gid):
+    return (Path(directory) / f"{gid}.hang-notice").resolve()
+
+
+def _wait_watching(child, given, watch):
+    """The executor's output once it exits, its commands watched for a hang meanwhile (*A hung command*). The pipes
+    are read on a thread of their own, as `communicate` reads them; a watch step that fails judges nothing."""
+    done = []
+    reader = threading.Thread(target=lambda: done.append(child.communicate(given)), daemon=True)
+    reader.start()
+    while True:
+        reader.join(HANG_STEP)
+        if not reader.is_alive():
+            break
+        try:
+            watch.step(time.time())
+        except Exception as error:
+            # The watch is best effort; the session record it would hold up is not.
+            print(f"hang watch: {type(error).__name__}: {error}", file=sys.stderr)
+    if not done:
+        raise Refusal("the executor's output could not be read")
+    return done[0]
 
 
 def _launch(root, directory, run, gid, entry, flag=False):
@@ -1534,7 +1571,9 @@ def _launch(root, directory, run, gid, entry, flag=False):
     # A relaunch's earlier session was read, so it goes before the launch checks; a record this removal missed is
     # read as absent beside a marker or a refusal line. Its pid goes too: `result --refused` reads a pid file as an
     # executor started, and one this removal missed as the cautious side.
-    _remove_stale(directory / f"{gid}.json", directory / f"{gid}.session.json", directory / f"{gid}.pid")
+    notice = _notice(directory, gid)
+    _remove_stale(directory / f"{gid}.json", directory / f"{gid}.session.json", directory / f"{gid}.pid", notice,
+                  Path(f"{notice}{hang_watch.TOLD}"))
     # Until the executor's pid replaces it, the file names this process, which is alive while it launches: with no
     # file a `resume` in that window would read no executor and relaunch beside this one. A refusal removes it, so
     # `result` reads no pid file as nothing launched, as before.
@@ -1578,8 +1617,9 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     # merged branch can put one there: NO_CWD_SEARCH turns that search off, set once whatever case it came in.
     env = {name: value for name, value in os.environ.items()
            if name != "ANTHROPIC_API_KEY" and name.upper() != NO_CWD_SEARCH.upper()}
+    # Its command limits are its own, whatever the dispatcher inherited, and the hang notice hook reads its file here.
     env.update({"TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), DISPATCHED: "1",
-                NO_CWD_SEARCH: "1"})
+                NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid))})
     started = now()
     # The permission mode is the settings' own, never a flag here (spec section 6.2); the prompt goes on stdin.
     try:
@@ -2281,6 +2321,8 @@ def absorb(root, run, gid, run_refused=None):
     named = transcript if end.session_id is not None else None
     decision = classify(end, result, crashes, now())
     reason = _reason(decision, end, result)
+    if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
+        reason = f"{'' if decision == 'relaunch' else 'a second crash: '}run ended it: {one_line(raw['ended_hung'])}"
     flagged = _unreviewed(entry, result, crashes)
     seen = flagged and reviewer_spawned(named)
     unreviewed = flagged and not seen
@@ -2315,6 +2357,9 @@ def absorb(root, run, gid, run_refused=None):
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if hold:
             entry["held"] = {**hold, "at": raw.get("ended")}
+    hangs = [hang for hang in raw.get("hangs") if isinstance(hang, dict)] if isinstance(raw.get("hangs"), list) else []
+    if hangs:
+        entry["hangs"] = (entry.get("hangs") if isinstance(entry.get("hangs"), list) else []) + hangs
     entry["transcript"] = transcript
     save_state(directory, state)
     shown = entry["transcript"] if entry["transcript"] and os.path.isfile(entry["transcript"]) else "not found"
@@ -2812,6 +2857,7 @@ TOKEN_NAMES = ("input", "cache write", "cache read", "output")
 USAGE_SOURCES = {"modelUsage": "from modelUsage", "usage": "from usage, the last turn alone"}
 UNFINISHED = {None: "moved, never launched", "merged-claimed": "merge claimed, not yet verified"}
 DECIDED = "Decided without the owner"
+HUNG = "Hung commands"
 # How /ship opens a decision the issue left to the owner, so a group the flag did not release is listed for it too.
 OWNER_DECISION = "owner's decision:"
 
@@ -2853,6 +2899,18 @@ def _review_text(entry):
     if entry.get("review_seen") == "transcript":
         return "no rounds reported; a branch-reviewer round in its transcript"
     return f"{_rounds_text(entry.get('rounds'))}; review {entry.get('review_end') or 'not run'}"
+
+
+def _hangs(entry):
+    """Each command `run` ended as hung in the group's sessions; a state written before the watch holds none."""
+    hangs = entry.get("hangs")
+    return [hang for hang in hangs if isinstance(hang, dict)] if isinstance(hangs, list) else []
+
+
+def _hang_line(gid, hang):
+    seconds = hang.get("seconds") if _count(hang.get("seconds")) else 0
+    return (f'{gid}: "{one_line(str(hang.get("command")), 200)}" stood {round(seconds / 60)} min and was ended; '
+            f'{one_line(str(hang.get("followed") or "nothing recorded after it"), 200)}')
 
 
 def _superseded(entry):
@@ -3065,6 +3123,10 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
+    hung = [_hang_line(gid, hang) for gid, entry in entries.items() for hang in _hangs(entry)]
+    if hung:
+        # A section only on a night something hung, so every other night's report reads as it did.
+        sections.insert(REPORT_SECTIONS.index("Interrupted") + 1, (HUNG, hung))
     if flag:
         sections.insert(1, (DECIDED, decided))
     out = []
@@ -3153,6 +3215,9 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     output = spent.pop("output_tokens", 0)
     return {"run": run, "ended": ended, "limit_reset": reset, "merged": merged, "handbacks": handbacks,
             "filed": _filed_overnight(state, entries),
+            "hangs": [{"group": gid, "command": one_line(str(hang.get("command")), 200), "seconds": hang.get("seconds"),
+                       "followed": one_line(str(hang.get("followed") or ""), 200)}
+                      for gid, entry in entries.items() for hang in _hangs(entry)],
             "questions": [{"issue": row.number, "text": one_line(text)} for row, text in questions
                           if row.number in open_set],
             "left": [{"issue": row.number, "why": one_line(why)} for row, why in left if row.number in open_set],

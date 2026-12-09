@@ -446,6 +446,7 @@ holds:
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
 | `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
+| `hangs` | Each command `run` ended as hung, by group, with how long it stood and what followed (*A hung command*) |
 | `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
@@ -684,6 +685,69 @@ its hold, and a `week` group refused on its hold prints `week`, or
 same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
+
+## A hung command
+
+An executor waits on its foreground command, and `run` waits on the
+executor, so a command that never ends held its slot until the owner looked:
+blueprint-harness#954 names a test run that stood 2 h 33 min and a polling
+loop on a dead container that stood 23 min, on one night. The watchdog looks
+for a dead run, and this one was alive. Four things answer it, all in `run`
+and `.claude/scripts/hang_watch.py`, at no token cost.
+
+**An executor's command limits are its own.** `run` starts it with
+`BASH_DEFAULT_TIMEOUT_MS` at ten minutes and `BASH_MAX_TIMEOUT_MS` at two
+hours, whatever the dispatcher inherited: a conducted dispatcher holds twelve
+hours for its waits on `run` (*Waking*), and before this its executors held
+it too. Two hours is the longest wait a runbook names, `/ship` step 6's.
+
+**A hang is more than silence.** A wait on CI and a long build are silent
+too, so once a minute `run` reads three signs, and only all three together
+are a hang: a foreground command the session's transcript, or a subagent's,
+started and holds no result for, standing 30 minutes; nothing under the
+session's transcript folder written for 15; and the command's processes
+using under a tenth of one core over the last 10. A command a runbook names
+as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
+`run-local-suites`, any `--watch`) is judged only past two hours and a
+quarter, so Claude Code's own limit always ends it first. A background
+command is never judged: its session is free.
+
+**Only the command's process tree is ended.** Its processes are the shells
+Claude Code started within seconds of the call, under Claude Code itself or
+the one process a Windows `claude.cmd` shim started, and everything under
+them; a child counts only if it started after its parent, since a parent's
+pid may have been handed out again. The executor, its MCP servers, what they
+start and every earlier command are left alone. Each process is known by its
+pid and its start time, and ended only while both still match: on Windows
+the handle that terminates it is the one whose start time was read, and on
+Linux and macOS the start time is read again just before the signal. The act
+is the script's, so no session issues a `taskkill` the auto-mode classifier
+would have to judge.
+
+**The executor is told it was ended as hung.** Before ending the tree `run`
+writes `<group>.hang-notice` in the run directory, named to the executor in
+`HARNESS_HANG_NOTICE`; the `PostToolUseFailure` hook
+`.claude/hooks/hang-notice.sh` adds it to the ended call's result, matched
+by its `tool_use_id`, and moves the file to `.told`, which is how `run`
+knows the executor heard it. `/ship` says what follows: such a run proves
+nothing, so it is not counted as a result, the cause is looked for, and a
+defect is fixed or filed. The first hang of #954 was counted as one more
+expected failure, and found only because the owner asked.
+
+An executor that writes nothing for ten minutes after its command was ended,
+or whose commands hang three times, is ended whole. Its session record then
+carries `ended_hung`, and `result` reads it as a crash, relaunched once in its
+worktree and then handed back, with the reason saying `run ended it`.
+
+Each hang is kept in the session record's `hangs`, then in the group's
+state, and listed: the report gains a *Hung commands* section on a night
+something hung, and `result.json` a `hangs` list, each with the command, how
+long it stood and what followed. A record or state written before the watch
+holds neither key and reads as it did.
+
+A conductor's report gives a night's hangs under that night's line. Not yet
+here, and left to the rest of #954: the Telegram message when an executor is
+handed back over one.
 
 ## A red main
 
