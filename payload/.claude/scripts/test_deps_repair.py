@@ -292,6 +292,11 @@ class OneIssueACause(Repairing):
         bare = [red(1), red(2, title="Bump y from 1 to 2")]
         bare[0]["headRefName"] = bare[1]["headRefName"] = "y"
         self.assertEqual(2, len(self.bundled(*bare)), "a branch that names no ecosystem says nothing is shared")
+        groups = [red(1, title="Bump the web group across 2 directories with 3 updates"),
+                  red(2, title="Bump the api group across 1 directory with 3 updates")]
+        for row in groups:
+            row["headRefName"] = f"dependabot/npm_and_yarn/g{row['number']}-0a1b2c"
+        self.assertEqual(2, len(self.bundled(*groups)), "a count of directories says nothing is shared")
 
     def test_an_issue_takes_the_causes_its_title_holds_and_the_rest_go_to_another(self):
         found = self.bundled(*(self.pin(n, f"{'long-image-name' * 3}-{n}") for n in range(1, 10)))
