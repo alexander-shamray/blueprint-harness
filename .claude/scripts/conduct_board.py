@@ -628,12 +628,16 @@ def new_step(steps, **fields):
 # The scope
 
 def counted_nights(directory, steps):
-    """{repository: its nights the plan has, started or not}, but for one the owner approved a merge for, whose reason
-    is theirs, and one that was skipped."""
-    entries = load(directory, "children.json")
-    approved = {asked.get("night") for asked in load(directory, "questions.json").values()}
-    return Counter(step["repo"] for step in steps if step["kind"] == "run" and step["id"] not in approved
-                   and not entries.get(step["id"], {}).get("skipped"))
+    """{repository: its nights the plan has, started or not}, but for one that was skipped, and the first there to name
+    an answer of the owner's, a merge's approval among them, or a question it is held for: those are the owner's own."""
+    entries, questions = load(directory, "children.json"), load(directory, "questions.json")
+    paid, counted = set(), Counter()
+    for step in (s for s in steps if s["kind"] == "run" and not entries.get(s["id"], {}).get("skipped")):
+        answers = {(step["repo"], ref) for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")
+                   if ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])}
+        counted[step["repo"]] += not answers - paid
+        paid |= answers
+    return counted
 
 
 def nights_left(directory, steps):
@@ -988,9 +992,11 @@ def _idle(directory, steps, questions):
         return lines
     # The end is read from GitHub now, never from what an earlier survey kept.
     survey(directory)
-    spent = [name for name, nights in nights_left(directory, steps).items() if nights <= 0]
-    read = {name: found for name, found in load(directory, "survey.json").items() if name not in spent}
-    left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, unread_answers(directory, steps))
+    read, answered = load(directory, "survey.json"), unread_answers(directory, steps)
+    spent = {name: read.pop(name) for name, nights in nights_left(directory, steps).items() if nights <= 0}
+    left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, answered)
+    # Out of nights, but for one the owner's answer asks for.
+    left += [key for key in by_key(spent) if key in answered]
     lines = [f"plan: no step moves {one_line(', '.join(left))}"] if left else []
     lines += look_lines(directory)
     return lines if any(line.startswith(("plan: ", "add ")) for line in lines) else [*lines, "end"]
