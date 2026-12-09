@@ -9,7 +9,8 @@
 # helpers exist to close.
 
 # `body` and `commits` cross here on purpose: both are the repository's own
-# text, and the consumer is a parser rather than a model.
+# text. The gate that parses them is one reader, and the session that rewrites
+# its own branch's description is the other, which takes them as data.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"

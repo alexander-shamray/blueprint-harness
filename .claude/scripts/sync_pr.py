@@ -1,4 +1,4 @@
-"""A sync pull request: `list`, `verify <n>`, `review-diff <n> <out>`, `local-suites` and `run-local-suites`.
+"""A sync pull request: `list`, `verify`, `review-diff`, `local-suites`, `run-local-suites` and `required-checks`.
 
 A branch name proves nothing, so `verify` repeats CI's drift gate checks, rendered settings included, before a sync is
 reviewed or launched. What it reads is data, and a read it cannot complete fails (docs/harness-boundaries.md).
@@ -13,6 +13,7 @@ import sys
 import types
 from pathlib import Path
 
+import dispatch_board
 from dispatch_board import path_which, run_bounded
 
 # harness_sync/pr.py writes these; harness_sync/tests/test_sync_pr_constants.py holds them equal.
@@ -34,6 +35,10 @@ ROOT = Path(__file__).resolve().parents[2]
 GH_TIMEOUT = 60
 GIT_TIMEOUT = 120
 LIST_LIMIT = "200"
+RULES_LIMIT = 100
+CHECKS_TIMEOUT = 600
+CHECKS_OF = re.compile(r"the checks of ([0-9a-f]{40})")
+GIT_BASH = "git-bash"  # an argv's first word `run` resolves to Git's bash, never the first bash on PATH
 CITATIONS = 50
 TEXT_CAP = 300
 # Payload suites whose subject is every command or grant in the checkout, the target's own included: they run from
@@ -50,8 +55,13 @@ class Refusal(Exception):
 
 
 def run(argv, cwd=None, timeout=GH_TIMEOUT):
-    """The one runner every gh and git call goes through; a suite swaps it. Returns (code, stdout, stderr)."""
-    exe = path_which(argv[0])
+    """The one runner every gh, git and bash call goes through; a suite swaps it. Returns (code, stdout, stderr).
+
+    `GIT_BASH` is Git's bash, never the first on PATH: on Windows that can be WSL's, which runs no helper here."""
+    try:
+        exe = dispatch_board.git_bash() if argv[0] == GIT_BASH else path_which(argv[0])
+    except dispatch_board.Refusal as error:
+        raise Refusal(str(error)) from None
     if not exe:
         raise Refusal(f"no {argv[0]} on PATH")
     try:
@@ -555,6 +565,62 @@ def run_local_suites(number, pin):
     return 1 if failed else 0
 
 
+def required_contexts():
+    """The status checks main's active rulesets require, by context, from the rules GitHub applies to main."""
+    rules = read_json(["gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/main?per_page={RULES_LIMIT}"])
+    if not isinstance(rules, list):
+        raise Refusal("the rules of main did not arrive as a list")
+    if len(rules) >= RULES_LIMIT:
+        raise Refusal(f"main has {RULES_LIMIT} rules or more, so the listing may be cut")
+    found = set()
+    for rule in rules:
+        if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+            continue
+        checks = (rule.get("parameters") or {}).get("required_status_checks")
+        if not isinstance(checks, list):
+            raise Refusal("a required_status_checks rule of main names no checks")
+        for check in checks:
+            context = check.get("context") if isinstance(check, dict) else None
+            if not isinstance(context, str) or not context:
+                raise Refusal("a required check of main has no context")
+            found.add(context)
+    return found
+
+
+def reported_checks(number, pin):
+    """The names of the checks pr-checks.sh reads on the pull request's head, which must be `pin`.
+
+    Its read is the Actions jobs and the commit statuses, which a fine-grained token can read where check runs are
+    refused. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
+    code, out, err = run([GIT_BASH, ".claude/scripts/pr-checks.sh", str(number)], timeout=CHECKS_TIMEOUT)
+    read_head = CHECKS_OF.search(err)
+    if code not in (0, 1, 8) or read_head is None:
+        raise Refusal(f"pr-checks.sh {number} exited {code}: {_line(err or out)}")
+    if read_head[1] != pin:
+        raise Refusal(f"#{number}: the checks read are of {read_head[1]}, not the pinned oid {pin}; it moved")
+    if code == 8:
+        raise Refusal(f"#{number}: the checks of {pin} are pending or none has reported yet; read again once they "
+                      "settle")
+    return {line.split("\t", 1)[0] for line in out.splitlines() if line.strip()}
+
+
+def required_checks(number, pin):
+    """(missing, report): each check main requires that the head never reported, and the line printed.
+
+    A pull request runs its head's workflow files, so a sync cut before a job became required never reports it and
+    GitHub refuses the merge by policy, while every check the head ran is green. `behind_main` says whether a rebase
+    onto main is what would bring the job in."""
+    oid = fetch_head(number, pin)
+    required = required_contexts()
+    reported = reported_checks(number, oid)
+    missing = sorted(required - reported)
+    code, _, err = run(["git", "merge-base", "--is-ancestor", MAIN, oid])
+    if code not in (0, 1):
+        raise Refusal(f"git merge-base --is-ancestor failed: {_line(err)}")
+    report = {"head": oid, "required": sorted(required), "missing": missing, "behind_main": code == 1}
+    return missing, json.dumps(report)
+
+
 def _number(text):
     if not re.fullmatch(r"[1-9][0-9]{0,8}", text):
         raise argparse.ArgumentTypeError(f"{text!r} is not a pull request number")
@@ -582,6 +648,9 @@ def _parser():
     suites = sub.add_parser("run-local-suites")
     suites.add_argument("number", type=_number)
     suites.add_argument("--head", type=_oid, required=True)
+    required = sub.add_parser("required-checks")
+    required.add_argument("number", type=_number)
+    required.add_argument("--head", type=_oid, required=True)
     return parser
 
 
@@ -613,6 +682,10 @@ def main(argv=None):
             print(args.out)
         elif args.command == "run-local-suites":
             return run_local_suites(args.number, args.head)
+        elif args.command == "required-checks":
+            missing, report = required_checks(args.number, args.head)
+            print(report)
+            return 1 if missing else 0
         else:
             if suites := local_suites():
                 print("\n".join(suites))

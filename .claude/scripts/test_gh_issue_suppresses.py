@@ -4,6 +4,7 @@ The shared harness and the reason it shells out rather than
 re-implementing are `review_helpers.py`'s.
 """
 
+import json
 import os
 import re
 import shutil
@@ -266,7 +267,7 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
     def test_the_listing_helper_fixes_its_field_set(self):
         code = "\n".join(code_lines(ISSUE_LIST.read_text(encoding="utf-8")))
         # `updatedAt` is what /dispatch reads a body again on; without it every copy would be kept.
-        self.assertIn("--json number,title,state,labels,updatedAt)", code)
+        self.assertIn("--json number,title,state,labels,updatedAt,stateReason \\\n", code)
         self.assertNotIn("author", code)
         self.assertNotIn("body", code)
         # No free parameter at all: the sweeps need one listing, always the same
@@ -280,6 +281,23 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
                     [BASH, str(ISSUE_LIST), *args], capture_output=True, text=True, encoding="utf-8"
                 )
                 self.assertEqual(2, result.returncode)
+
+    def test_the_listing_names_a_close_reason_only_where_nothing_landed(self):
+        stub_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, stub_dir, ignore_errors=True)
+        reasons = {1: "", 2: "REOPENED", 3: "COMPLETED", 4: "NOT_PLANNED", 5: "DUPLICATE"}
+        (stub_dir / "issues.json").write_text(json.dumps([{"number": number, "stateReason": reason}
+                                                          for number, reason in reasons.items()]), encoding="utf-8")
+        stub = stub_dir / "gh"
+        # The helper's own --jq filter runs over the list, as `gh` runs it.
+        stub.write_text('#!/usr/bin/env bash\nwhile [ "$1" != --jq ]; do shift; done\n'
+                        'jq -c "$2" < "${BASH_SOURCE[0]%/*}/issues.json"\n', encoding="utf-8", newline="\n")
+        stub.chmod(0o755)
+        result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
+                                env=os.environ | {"PATH": f"{stub_dir}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual(0, result.returncode, result.stderr)
+        kept = {row["number"]: row["stateReason"] for row in json.loads(result.stdout) if "stateReason" in row}
+        self.assertEqual({4: "NOT_PLANNED", 5: "DUPLICATE"}, kept)
 
     def test_a_list_as_long_as_its_limit_is_refused_as_cut(self):
         # gh stops at --limit without a word, so a stub answering with as many

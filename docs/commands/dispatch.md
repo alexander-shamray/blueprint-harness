@@ -51,7 +51,14 @@ reported and keeps the branch.
 From step 0 to the report the dispatcher is the list's only writer (spec
 §4), but for a `/deps` night's repair already running when the run opened,
 whose `tasks done` or `back` the night still writes
-(`docs/commands/deps.md`, *Beside /dispatch*). That every write goes
+(`docs/commands/deps.md`, *Beside /dispatch*), and for the unplaced row a
+filing helper adds for an issue another session files, which the run places
+(*Waking*). A night beside the run
+files each new red cause as a `Dependabot red: <cause>` issue and places no
+row, so the run's own placing of rowless issues picks it up. Its row
+depends on `none`: the night gave the cause to this run because it can be
+tried without the owner, and the cautious `OWNER` would leave it to nobody.
+That every write goes
 through `dispatch_board.py tasks`, never `Edit`, is this design's own
 rule, taken when the plan was reviewed: the list lives outside the
 checkout, so a file grant on it would be the one write this command holds
@@ -157,8 +164,9 @@ row of the group. The issue left out is then open with no row, which is what
 step 2 places after every exit. `tasks place` marks an issue a merged group of
 the run held as `tasks back` marks a returned one, `OWNER` and, on a flagged
 run, `sent back under --berserk` (*The berserk token*), whatever the caller's
-cell says, or a later `wake` would launch it into the same obstacle. It does
-not record it as filed, so *Needs a human* names it as left open by that
+cell says, or a later `wake` would launch it into the same obstacle; only an
+issue a part of landed is placed as its cells say (*An issue landed in parts*).
+It does not record it as filed, so *Needs a human* names it as left open by that
 merge, and `decisions` carries the reason to its *Merged* line.
 
 The dispatcher marks the batch by opening its task `low batch:`, because the
@@ -170,6 +178,54 @@ What the rule does not cover is a stop. A red check or a refused push ends
 the batch as it ends any group, finished issues included, and a batch claims
 every file its rows name, so fewer groups are free beside it. Both grow with
 its size, which is why it has a ceiling.
+
+## An issue landed in parts
+
+An issue can be too large for one pull request, so its executor merges a first
+part and leaves it open. Its rest met no obstacle and is often possible only
+now that the part is on `main`, but it was marked `OWNER` as an issue a low
+batch left out is. Backend's run 20261208-202554 stopped three issues that way,
+with those waiting on them, and none needed a decision (blueprint-harness#955).
+
+**The executor says which of the two it is**, in the result's `decisions`:
+`#<n> part landed: <what landed>; left: <what is left>`, or `#<n> left open:
+<why>`. A rest that needs a human is the second, whatever landed. It is a line
+there and not a key of the result for the reason a sync's hold is one
+(`docs/commands/ship.md`, *A sync pull request is reviewed once, for this
+target*): a dispatcher that does not know a key relaunches the result.
+
+`tasks done` prints the first as a `part landed #<n>` line, and the dispatcher
+places the row by what is left and what that depends on. `result` does not print
+it, since a night resumed after that read never runs it again for the group. A
+session that ends between `tasks done` and `tasks place` still loses the line,
+and the resumed one places the row from the issue alone. `tasks place` then
+keeps the cells it is given, so a later `wake` of the same night takes the row
+once it is ready and its files are free. The merged group claims no file while
+the rest runs, though both hold the issue. The dispatcher also comments what is
+left on the issue, since the next executor starts from the issue and `/ship`
+holds no grant to comment there.
+
+**The row waits on the owner all the same** in four cases, the cautious side of
+each:
+
+- a group of the run merged with the issue and its result names no part of it,
+  or names it as left open too;
+- the result was lost and the merge read from GitHub (*Waking*), so nothing
+  says what landed;
+- the cell the dispatcher gave is missing or holds `OWNER`;
+- `PARTS_A_NIGHT` merges of the run, three, have left the issue open.
+
+The last is what keeps an issue from going round for ever, with the rule that a
+part which merges nothing is a hand-back and goes `tasks back`. Three is a
+choice and not a measurement: the issues seen each listed two or three steps,
+and one still open after three merges is worth a look at its scope. It counts
+one run, so a later night starts again. `tasks place` prints the first two and
+the last as `#<n> waits on the owner: <why>`.
+
+The *Merged* line of each part carries what landed and what is left, uncut where
+another decision is cut at 200 characters, up to 600 for each. An issue at the
+limit is under *Needs a human* with that reason, which its entry in
+`result.json`'s `questions` opens with.
 
 ## The interview
 
@@ -377,6 +433,15 @@ headless session that asked one would wait on nobody, so the call reports it
 and ends; the owner finishes that run in a session of their own. The skipped
 step still writes `night started`, the line a resume reads.
 
+**The conductor moves `pairs`.** Its executors are one pool across the nights
+it runs, so it writes a conducted night's `pairs` in `state.json`, under the
+run's lock, at its own wakes and between them: down to what the night runs
+and what its ready issues need, up to four when the pool has executors free
+and the night has ready work. `wake` reads the number each time, as it always
+has, and nothing else here reads it. A group a `wake` named before the number
+fell still launches: refused, `tasks back` would mark its rows `OWNER` and
+turn ready work into a question. A night the owner started holds its number.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a
@@ -388,9 +453,10 @@ holds:
 | `ended` | `stopped` where the stop file exists; `limit` where a group waits on a window or the week, the week's reading is spent, the API refused the account or the session passed `--limit`; otherwise `night-end` |
 | `limit_reset` | When the last of those limits resets; `null` where one's reset is not known, and for a refused account, which no reset mends |
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
-| `handbacks` | Each group that ended unmerged and waits on a human. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
+| `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
-| `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task |
+| `hangs` | Each command `run` ended as hung, by group, with how long it stood and what followed (*A hung command*) |
+| `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
 
@@ -493,6 +559,48 @@ not retried (spec §2), but once the owner has run its script (*Resume*) or
 approved its pull request (*An approved pull request*); a crash is relaunched
 once (spec §6.4).
 
+What it places is what `to-place` prints, not what the session works out. The
+rule once said every open issue with no row, but `gh-issue-create.sh` and the
+helpers like it add a new issue's row at once, unplaced, which `board` never
+launches, so the two missed each other: on night 20261208-205938 in
+blueprint-backend two issues filed in the morning sat as `U1` and `U2` while
+`wake` printed `launch: none` beside a free place, and the script the session
+had written for the set had the same gap (blueprint-harness#974). `to-place`
+names both kinds, and `tasks place` replaces an unplaced row; a row placed in
+between, against *One writer of the task list*, is refused rather than
+overwritten.
+`wake` says how many rows are unplaced above each `launch:` line and the
+drained and held endings, so a gap left open is never a silent one. Where it
+read the issue list it leaves out a closed issue's row, which is step 0's
+reconcile's; beside a sync or a claimed merge it reads none and counts every
+row. The stop file, the week and the account end the night before the list is
+read.
+
+An issue filed while the night waits would still wait for the next exit, which
+can be hours away. So a wake that leaves a place free, `launch: none` or a
+launch of fewer groups than `free slots`, starts one `watch`, a script that
+reads the task list every minute and exits only on an unplaced row it did not
+start beside, the stop file, no executor left running, or its limit of 110
+minutes, under the two hours a background task gets unless something raises
+the maximum. It reads nothing into the session until then, and nothing from
+GitHub, so it costs no tokens while nothing changes; `wake` names a live one,
+and a second is refused, so exits never stack watches up. An issue with no row
+is left to the placement after the next exit: that is how an executor's filing
+reaches the list, and placing it while its group runs could launch it ahead of
+the merge it builds on.
+
+The exit of another group is no better a moment for it, so `to-place --run`
+holds it: an issue with no row that last changed after the launch of a group
+still running, or waiting to run again as `relaunch` or `window`, and that no
+result read so far names as filed, prints as `held` with the groups it waits
+on, and is placed by the first exit after they have all ended. A `week` or an
+`account` holds nothing, since the next wake ends the night and a held issue
+would end it with no row and in no report. Without the hold, an exit while an
+executor's filing waited for its parent's merge placed it in a group of its
+own, from a `main` that lacked the change it builds on
+(blueprint-harness#984). An issue someone else filed in the night waits the
+same way, at most until those groups end.
+
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
 its tip the head of a row `MERGED` into `main` — has nothing a relaunch could
@@ -586,6 +694,86 @@ its hold, and a `week` group refused on its hold prints `week`, or
 same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
+
+## A hung command
+
+An executor waits on its foreground command, and `run` waits on the
+executor, so a command that never ends held its slot until the owner looked:
+blueprint-harness#954 names a test run that stood 2 h 33 min and a polling
+loop on a dead container that stood 23 min, on one night. The watchdog looks
+for a dead run, and this one was alive. Four things answer it, all in `run`
+and `.claude/scripts/hang_watch.py`, at no token cost.
+
+**An executor's command limits are its own.** `run` starts it with
+`BASH_DEFAULT_TIMEOUT_MS` at ten minutes and `BASH_MAX_TIMEOUT_MS` at two
+hours, whatever the dispatcher inherited: a conducted dispatcher holds twelve
+hours for its waits on `run` (*Waking*), and before this its executors held
+it too. Two hours is the longest wait a runbook names, `/ship` step 6's.
+
+**A hang is more than silence.** A wait on CI and a long build are silent
+too, so once a minute `run` reads three signs, and only all three together
+are a hang: a foreground command the session's transcript, or a subagent's,
+started and holds no result for, standing 30 minutes; nothing under the
+session's transcript folder written for 15; and the command's processes
+using under a tenth of one core over the last 10. That CPU is counted between
+each two readings, a process at a time, so a test host that worked and exited
+still counts, and a busy build whose children turn over is never read as
+idle. A process started since the call whose parent has exited counts too,
+where that parent was read in the command's tree, or descends from one that
+was: an msys `exec` on Windows leaves a command's own process so, out of its
+tree, and another executor's orphan is not this command's. `run` reads the
+processes every five seconds and judges once a minute, so a parent that lived
+between two judgements is still known; one that lived wholly between two of
+those reads is not seen.
+A command a runbook names
+as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
+`run-local-suites`, any `--watch`) is judged only past two hours and a
+quarter, so Claude Code's own limit always ends it first. A background
+command is never judged: its session is free.
+
+**Only the command's process tree is ended.** Its processes are the shells
+Claude Code started within seconds of the call, under Claude Code itself or
+the one process a Windows `claude.cmd` shim started, and everything under
+them; a child counts only if it started after its parent, since a parent's pid
+may have been handed out again. A shell nearer another command call's start, a
+parallel or a background one, is that call's. The executor, its MCP servers,
+what they start and every earlier command are left alone, and so is an orphan
+the idle sign counted, since only its parent's pid, now gone, ties it to the
+command. Each process is known by its pid and its start time, and ended only
+while both still match: on Windows the handle that terminates it is the one
+whose start time was read, and on Linux and macOS the start time is read again
+just before the tree is stopped. A child one of them started meanwhile is
+ended too: on Windows by its parent's pid once the parents are ended, and on
+Linux and macOS, where a killed parent's children go to init, by stopping
+the whole tree, each child a stopped process started included, before any of
+it is killed. The act is the script's, so no session issues a
+`taskkill` the auto-mode classifier would have to judge. Where nothing could
+be ended, nothing is recorded and the call is judged again a minute later.
+
+**The executor is told it was ended as hung.** Before ending the tree `run`
+writes `<group>.hang-notice` in the run directory, named to the executor in
+`HARNESS_HANG_NOTICE`; the `PostToolUseFailure` hook
+`.claude/hooks/hang-notice.sh` adds it to the ended call's result, matched
+by its `tool_use_id`, and moves the file to `.told`, which is how `run`
+knows the executor heard it. `/ship` says what follows: such a run proves
+nothing, so it is not counted as a result, the cause is looked for, and a
+defect is fixed or filed. The first hang of #954 was counted as one more
+expected failure, and found only because the owner asked.
+
+An executor that writes nothing for ten minutes after its command was ended,
+or whose commands hang three times, is ended whole. Its session record then
+carries `ended_hung`, and `result` reads it as a crash, relaunched once in its
+worktree and then handed back, with the reason saying `run ended it`.
+
+Each hang is kept in the session record's `hangs`, then in the group's
+state, and listed: the report gains a *Hung commands* section on a night
+something hung, and `result.json` a `hangs` list, each with the command, how
+long it stood and what followed. A record or state written before the watch
+holds neither key and reads as it did.
+
+A conductor's report gives a night's hangs under that night's line, and the
+conductor sends the owner a Telegram message for each group handed back over
+one, never a question.
 
 ## A red main
 
@@ -719,7 +907,12 @@ therefore asks `sync-launch`'s checks that read no tree before
 never going to happen. `sync-drop`, before the
 report, offers `git-branch-drop.sh` every local branch named as a sync head:
 what merged goes, as does one whose pull request closed with origin's branch
-gone at this tip, which no merge can land and which a worktree does not hold.
+gone at this tip, which no merge can land. A worktree that still holds such a
+branch goes first, through `git-worktree-remove.sh`, which refuses one that is
+not clean, and only where no executor of that sync is alive and the newest run
+has closed it: a hand-back leaves the worktree for a re-take, and once the pull
+request is closed there is none, but a merge the run could not confirm in
+`main` keeps its worktree, as the report says.
 It first offers `git-sync-head-drop.sh` every branch on origin named as a sync
 head, since `harness_sync` deletes a superseded one and nothing deletes a merged
 one: the repository's delete-on-merge would, but that is the owner's setting.
@@ -749,8 +942,12 @@ done` and `back`, and empty `keys`, so it never holds a reported run open.
 confirmed sync as not confirmed in main. One left `verified`, by a failed pull
 or containment read, is named as merged and not confirmed, and claims no rows.
 A closed sync a human owes, each hand-back kind, is under *Needs a human* as
-well as *Syncs*, since its worktree waits for the owner; only one stopped by a
-closed pull request is left out, which the next sync supersedes.
+well as *Syncs*, since its worktree waits for the owner. Two are left out: one
+stopped by a closed pull request, which the next sync supersedes, and one its
+result says an issue holds, which waits on that fix and not on the owner, unless
+the list keeps the issue from every session: it waits on a human, or is paused
+or tracked. `result.json` leaves out only the first: the conductor finds there
+which issue, perhaps another repository's, a held sync waits for.
 *Resume* has lines of its own for a sync, because `done`, `back` and the
 window's `wait` lead to `tasks`. A sync whose worktree is gone has no other
 way out, so `sync-close` takes it once no executor is alive and no exit is
@@ -762,12 +959,35 @@ reviewer runs on its own profile's model (`docs/harness/token-rules.md`,
 
 **Each exit lists again.** A sync's outcome can change what is open, so the
 reads after an exit are `list` and `verify` as well as the issues.
-`sync-launch` refuses a group this run holds, as a hand-back is never
-relaunched, so a sync that stopped on a closed pull request, or was handed back
-with its pull request still open, cannot loop; a new `take` is a new group. A
-later night's re-take finds the worktree and branch the hand-back left, which
-`git-worktree-sync.sh` refuses, so the dispatcher skips the helper and
-`sync-launch`'s checks decide.
+`sync-launch` refuses a group this run holds, so a sync that stopped on a closed
+pull request, or was handed back for a reason only a human can settle, cannot
+loop; a new `take` is a new group. A re-take finds the worktree and branch the
+hand-back left, which `git-worktree-sync.sh` refuses, so the dispatcher skips
+the helper and `sync-launch`'s checks decide.
+
+**A handed-back sync is taken again once the issues that held it are fixed.** A
+review often finds that the sync makes a sentence of the target's own documents
+untrue. The branch is never committed to, so the sentence is filed and the sync
+handed back, and the same night then fixes the issue. On 2026-12-09 a night
+started for one sync did so six minutes later and still ended without it (#956).
+So `absorb` records the issues the result names (`docs/commands/ship.md`, *A
+sync pull request is reviewed once, for this target*), and `sync-ready` and
+`sync-launch` read them:
+
+| The hand-back says | This run | A later run |
+|---|---|---|
+| `taken again once closed:` | Again once a merge into `main` since the hand-back closed each issue | Once each issue is closed, however |
+| `held until superseded:` | Never | Never: a newer sync is a new `take`, and the owner can take this one with `/ship sync #<n>` |
+| Neither | Never | As a new group |
+
+It cannot loop: each re-take needs an issue that was open at the hand-back and
+has landed since, which `gh-issue-closed.sh` reads from the issue's last close,
+and a night takes syncs again at most `SYNC_RETAKES` times in all. A later night
+takes any close, as one made by hand is the owner's word that nothing is owed.
+It launches as any sync does, proved afresh and beside no running group. The
+runbook asks before each `wake`, so a night whose only work is that sync takes
+it before `wake` can call the backlog drained. The record is the runs' own
+`state.json`, so a run whose directory is deleted holds nothing.
 
 ## When the night ends
 
@@ -835,8 +1055,9 @@ report lists the group under *Needs a human* as a crash hand-back or a
 pre-launch refusal, adding nothing to the row.
 
 The report is `report`'s English facts written up in `--lang`, in seven
-sections, the spec's §10's and *Syncs*, eight on a `--berserk` run (*The
-berserk token*), with what only the session saw added:
+sections, the spec's §10's and *Syncs*, one more on a `--berserk` run (*The
+berserk token*) and one more on a night something hung (*A hung command*),
+with what only the session saw added:
 a refused removal, a refused drop, a failed pull, a failed `record`, the
 superseded rows `list` names and a failed verify. It ends with the apply line
 every message here ends with.
@@ -987,8 +1208,22 @@ takes the label off, so a group handed back a second time waits on the owner
 instead of launching on every wake, and a conductor sees an issue without the
 label and may ask again. A group the owner's script resumes first loses the
 label at that launch too, or it would approve what that executor pushes next.
-The issue's timeline keeps who added it and when. A refused launch leaves the
-label, and that run does not name the group again; a later night does.
+The issue's timeline keeps who added it and when.
+
+**A launch refused before the label is taken off leaves it**, and that run does
+not name the group again; a later night does. Every check comes before that, and
+three failures after it refuse the launch with a label already gone:
+
+- `gh` takes the label off one issue at a time, so a failure on a labelled
+  issue after a group's first leaves the label on the one that failed and on
+  those after it, any one of which is enough for a later night;
+- a hand-back store that cannot be written refuses a resumed launch with no
+  label left and the script's record still there;
+- a `state.json` that cannot be written refuses any launch with both spent, and
+  the owner is asked again.
+
+Putting a label back was rejected: it is a second write that can fail as the
+first did, and no helper here adds the label, or a night could approve its own.
 
 **What is accepted.** Nothing reads when the label was added or by whom, so one
 put on an issue before its pull request existed counts for it once. Only an

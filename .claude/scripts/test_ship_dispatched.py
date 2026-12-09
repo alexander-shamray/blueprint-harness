@@ -68,6 +68,11 @@ TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {act
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
 # Step 6's wait where `gh pr checks` is refused, a private target's.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
+# Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
+REPAIR_GRANTS = tuple(f"Bash(bash .claude/scripts/{name}.sh:*)"
+                      for name in ("commit-form", "git-reword-pr", "gh-pr-body", "pr-closure-input"))
+# Step 5's check of the paths a round's brief names, before the reviewer is spawned (test_review_brief.py).
+BRIEF_GRANTS = ("Bash(py -3.12 .claude/scripts/review_brief.py:*)",)
 
 SKIP_WRITE = "Under --dispatched, skip this write"
 WHY = "(why: docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)"
@@ -284,9 +289,38 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
+
+    def test_a_red_gate_over_this_runs_own_text_is_repaired_not_handed_back(self):
+        step = ship_step_6()
+        rule = flat(between(step, "- **A red `commit-gate` or `closure-gate` is repaired", "(why:"))
+        self.assertIn("not handed back**, under --dispatched too", rule)
+        for helper in ("commit-form.sh <n>", "git-reword-pr.sh <n> <commit> artifacts/pr/message.txt",
+                       "gh-pr-body.sh <n> artifacts/pr/body.md"):
+            with self.subTest(helper=helper):
+                self.assertIn(f"bash .claude/scripts/{helper}", rule)
+        self.assertIn("where git diff <reviewed head> HEAD is empty, record HEAD as reviewed and run no round", rule)
+        self.assertIn("is run again after each reword, which moves every later SHA", rule)
+        self.assertIn("a red whose link is the old run's is waited for again", rule)
+        self.assertIn("The same gate red in a run newer than the repair stops", rule)
+        # A refused text is the one helper exit another text answers, so the row that stops on the rest names each.
+        row = flat(between(ship(), "| A helper or a guarded git command exits non-zero", "\n"))
+        self.assertIn("commit-form.sh's 1, gh-pr-create.sh's and gh-pr-body.sh's 4 and git-reword-pr.sh's 9, is "
+                      "written again, and the reword's 7 is finished as step 6 says", row)
+        self.assertIn("a check failing stops, bar the two below", flat(step))
+
+    def test_the_form_is_asked_for_before_the_first_push(self):
+        # /pr pushes, so its check comes ahead of every push line; /commit asks while the commit can still be amended.
+        pr = (ROOT / ".claude" / "commands" / "pr.md").read_text(encoding="utf-8")
+        body = pr.split("---", 2)[2]
+        self.assertLess(body.index("bash .claude/scripts/commit-form.sh"), body.index("git push -u origin"))
+        commit = ROOT / ".claude" / "commands" / "commit.md"
+        self.assertIn("bash .claude/scripts/commit-form.sh", commit.read_text(encoding="utf-8").split("## Steps")[1])
+        for path in (commit, ROOT / ".claude" / "commands" / "pr.md"):
+            self.assertIn(REPAIR_GRANTS[0], grants(path))
+        self.assertLessEqual(set(REPAIR_GRANTS), set(grants(ROOT / ".claude" / "commands" / "pr.md")))
 
     def test_a_hand_back_writes_resume_json_through_the_helper(self):
         bullet = flat(between(ship(), "- **A dispatched hand-back on a denied edit", "\n- **"))
@@ -352,6 +386,26 @@ class LowBatch(unittest.TestCase):
                 self.assertIn(kept, rule)
         dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
         self.assertIn("or that a low batch left open, keeps depends at OWNER", dispatch)
+
+
+class LandedInParts(unittest.TestCase):
+    """The dispatcher places an issue's rest only from the line /ship is told to write, so the two must agree."""
+
+    def test_the_line_ship_writes_is_the_one_the_dispatcher_reads(self):
+        rule = between(flat(ship()), "A dispatched issue too large for one PR", "(why:")
+        self.assertIn("named with Refs and no closing keyword", rule)
+        written = re.search(r"#<n> part landed: <[^>]+>; left: <[^>]+>", rule)[0]
+        self.assertEqual({"#7": ("<what landed>", "<what is left, and any issue or date it waits on>")},
+                         dispatch_run._parts([written.replace("<n>", "7")]))
+        self.assertIn("#<n> left open: <why> instead", rule)
+        self.assertEqual({}, dispatch_run._parts([written.replace("<n>", "7"), "#7 left open: needs a key"]))
+
+    def test_the_dispatcher_places_the_rest_and_lists_it_on_the_issue(self):
+        dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
+        rule = between(dispatch, "For a part landed #<n> line of tasks done", "(why:")
+        for kept in ("depends is what is left's own, or none", "and comment as step 3 does"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
 
 
 class Berserk(unittest.TestCase):

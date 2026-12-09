@@ -648,19 +648,25 @@ def return_to_remaining(text, rows, keys, sent_back=False):
 
 def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
-    waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open, whose
-    row is marked whatever the caller gave: True under --berserk, as `return_to_remaining` takes it."""
+    waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
+    human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`.
+    An unplaced row is replaced, keeping an omitted task, labels and conflicts, and its model in a new group."""
     tasks = parse_tasks(text)
     key = f"#{issue}"
-    for section in (tasks.in_progress, tasks.remaining, tasks.tracking, tasks.paused):
-        if any(r.key == key for r in section):
-            raise Refusal(f"{key} already has a row; a row lives in one table only")
+    old = next((r for r in _rows(tasks) if r.key == key), None)
+    if old is not None and old not in unplaced(tasks):
+        raise Refusal(f"{key} already has a row; a row lives in one table only")
+    lines = _lines(text)
+    if old is not None:
+        _remove(lines, "Remaining", {key})
+        tasks = parse_tasks("\n".join(lines))
     existing = next((g for g in groups(tasks) if g.id == group), None)
-    cells = (str(wave), group, str(issue), task or "Filed by /dispatch; read the issue", labels or "code",
-             depends or "OWNER", model or (existing.model if existing else "Opus"), conflicts or "none")
+    cells = (str(wave), group, str(issue), task or (old.cells[TASK] if old else "Filed by /dispatch; read the issue"),
+             labels or (old.cells[LABELS] if old else "code"), depends or "OWNER",
+             model or (existing.model if existing else old.cells[MODEL] if old else "Opus"),
+             conflicts or (old.cells[CONFLICTS] if old else "none"))
     if sent_back is not None:
         cells = _owner_marked(cells, sent_back)
-    lines = _lines(text)
     _place(lines, _line(cells, _cr(lines)))
     result = "\n".join(lines)
     groups(parse_tasks(result))
@@ -903,6 +909,27 @@ def _caller_cells(cells):
 
 def _rows(tasks):
     return tasks.in_progress + tasks.remaining + tasks.tracking + tasks.paused
+
+
+def unplaced(tasks):
+    """The Remaining rows a filing helper added that no session has placed: `board` never launches one."""
+    return [r for r in tasks.remaining if r.number is not None and UNPLACED in r.cells[DEPENDS]]
+
+
+def to_place(text, open_issues, holds=None):
+    """One line per issue a night places after an exit, by number: each open one with no row, and each row a filing
+    helper left unplaced but for a closed issue's. An issue filed after `open_issues` was read is in no list yet, so
+    its unplaced row is kept. One with no row that `holds` names is printed held, with the groups it waits on: a
+    still-running executor's filing has no row until its result is read, and placed now it could launch ahead of
+    the merge it builds on."""
+    tasks = parse_tasks(text)
+    known = getattr(open_issues, "known", None)
+    closed = frozenset() if known is None else known - open_issues
+    holds = holds or {}
+    found = {n: f"#{n}: held until {', '.join(holds[n])} exit" if n in holds else f"#{n}: no row"
+             for n in set(open_issues) - {r.number for r in _rows(tasks)}}
+    found.update({r.number: f"#{r.number}: unplaced as {r.group}" for r in unplaced(tasks) if r.number not in closed})
+    return [found[n] for n in sorted(found)]
 
 
 def _fresh_group(tasks):
@@ -1437,7 +1464,7 @@ def _placement(directory, issue):
 def _tasks_command(args, today):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, left_open, load_state,
-                              record_handback, reused, run_dir)
+                              part_lines, record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1453,14 +1480,20 @@ def _tasks_command(args, today):
             return rewrite(text, _read(copy) if copy.is_file() else None, source)
         tasks = parse_tasks(text)
         if args.action == "place":
-            # The placed issue has no row yet, so it is never one a sent-back group held.
+            # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
             reason = reused(state, args.group, [f"#{args.issue}"])
             if reason is not None:
                 raise Refusal(reason)
             cells = _placement(directory, args.issue)
-            if left_open(state, args.issue):
-                # A merge that closed only the rest of its group sent this issue back, so it is marked as `back` marks.
-                return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0], **cells)
+            merges = left_open(state.get("groups", {}), args.issue)
+            if merges:
+                why = rest_held(merges, args.issue)
+                if why:
+                    after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
+                # Left out over an obstacle, or its rest a human's, it is marked as `back` marks; else placed as given.
+                mark = why or OWNER.search(cells.get("depends") or "OWNER")
+                return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0] if mark else None,
+                             **cells)
             after.append(lambda: _note_placed(directory, args.issue))
             return place(text, args.wave, args.group, args.issue, **cells)
         if args.action == "move":
@@ -1490,6 +1523,8 @@ def _tasks_command(args, today):
             if status != "verified":
                 raise Refusal(f"{args.group} is {status or 'not launched'}, not a verified merge")
             after.append(lambda: _close(directory, args.group, "done"))
+            # Printed here and not by `result`, which a night resumed after it never runs again for this group.
+            after.extend(functools.partial(print, said) for said in part_lines(entry))
             return delete_in_progress(text, keys)
         if status in ("verified", "merged-claimed"):
             raise Refusal(f"{args.group} is {status}: a claimed merge is verified and done, never sent back")
@@ -1865,6 +1900,9 @@ def _parser():
     b.add_argument("--today")
     b.add_argument("--run")
     b.add_argument("--berserk", action="store_true")
+    p = sub.add_parser("to-place")
+    p.add_argument("--tasks", required=True)
+    p.add_argument("--run")
     t = sub.add_parser("tasks")
     actions = t.add_subparsers(dest="action", required=True)
     # A day session's `done`, `back`, `place` and `rewrite` name no run; its list is the one the config names.
@@ -1967,6 +2005,11 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                 # with no --run is a dry run, which writes nothing.
                 out += dispatch_run.gone_records(root, directory is not None)
             print("\n".join(out))
+        elif args.command == "to-place":
+            listed = OpenIssues.of(open_from())
+            holds = dispatch_run.filing_holds(dispatch_run.load_state(dispatch_run.run_dir(root, args.run)),
+                                              listed) if args.run else None
+            print("\n".join(to_place(_read(args.tasks), listed, holds) or ["none"]))
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":

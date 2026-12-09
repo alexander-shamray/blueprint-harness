@@ -1,4 +1,4 @@
-# Sourced by the three helpers that force a push, never run: the URL the force goes to. A spelled refspec pins the ref
+# Sourced for the helpers that force a push, never run: the URL the force goes to. A spelled refspec pins the ref
 # and not the URL, so `pushurl`, `pushInsteadOf` or `insteadOf` can point the force at another repository, where only
 # that repository's branch not being at the leased commit would stop it. Each helper refuses at its own exit code; why
 # is docs/harness-boundaries.md's (*Grant inventory and push helpers*).

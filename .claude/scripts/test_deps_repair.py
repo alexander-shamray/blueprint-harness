@@ -1,5 +1,7 @@
 """deps_run.py's repair: one issue a red cause, one executor an issue, and what each of its endings leaves."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ from test_deps_run import NOW, OID, OTHER, FakeKernel32, FakeTools, InRoot, cli,
 CAUSE = "bump x from 1 to 2"
 MERGED = "c" * 40
 BOARD = "dispatch_board.py"
+DISPATCH, LATER = "20261203-220000", "20261204-013000"
 
 
 def issue(number, title=f"Dependabot red: {CAUSE}", state="OPEN"):
@@ -101,8 +104,8 @@ class Repairing(InRoot):
         self.now, self.repair, self.ticks = NOW, None, []
         self.state_ = {"deps": {"asked": [], "rerun": [OID, OTHER], "seen": {}, "events": []}}
 
-    def repairs(self, tools, pairs=2, closed=None, resume=()):
-        return deps.Repairs(self.root, self.run_name, tools, self.tasks, pairs, closed, resume)
+    def repairs(self, tools, pairs=2, closed=None, resume=(), beside=None, opened=None):
+        return deps.Repairs(self.root, self.run_name, tools, self.tasks, pairs, closed, resume, beside, opened)
 
     def go(self, tools, halted=lambda: False, **more):
         """One pass over `tools`, its red pull requests already rerun, with one Repairs kept between passes."""
@@ -163,10 +166,41 @@ class OneIssueACause(Repairing):
         self.assertEqual((7, "report", "repair already attempted: #31"), facts(self.go(tools))[-1])
         self.assertEqual([], tools.calls)
 
-    def test_a_cause_with_a_closed_issue_is_reported_not_repaired(self):
-        tools = RepairTools([red()], issues=[issue(31, state="CLOSED")])
+    def test_a_cause_whose_issue_closed_is_asked_once_to_rebase_whoever_repaired_it(self):
+        tools = RepairTools([red()], [red(oid=OTHER)], issues=[issue(31, state="CLOSED")])
+        self.assertEqual((7, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31"),
+                         facts(self.go(tools))[-1])
         self.assertEqual((7, "report", "repaired once by #31 and still red"), facts(self.go(tools))[-1])
+        self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual([], tools.calls)
+
+    def test_an_issue_closed_with_nothing_landed_is_no_repair(self):
+        for reason in ("NOT_PLANNED", "DUPLICATE"):
+            with self.subTest(reason=reason):
+                self.setUp()
+                tools = RepairTools([red()], issues=[{**issue(31, state="CLOSED"), "stateReason": reason}])
+                self.assertEqual((7, "report", "not repaired: #31 was closed with nothing landed"),
+                                 facts(self.go(tools))[-1])
+                self.assertEqual([], tools.writes + tools.calls)
+                self.assertEqual({}, self.records())
+
+    def test_a_rebase_an_earlier_night_asked_for_is_not_asked_again(self):
+        earlier = deps.start_night(self.root, 2, NOW - timedelta(days=1))
+        directory = dr.run_dir(self.root, earlier)
+        state = dr.load_state(directory)
+        state["deps"]["repairs"] = {CAUSE: {"issue": 31, "state": "repaired", "rebased": [7]}}
+        dr.save_state(directory, state)
+        tools = RepairTools([red(), red(8, oid=OTHER, title="Bump x from 1 to 2 in /b")],
+                            issues=[issue(31, state="CLOSED")])
+        self.assertEqual([(7, "report", "repaired once by #31 and still red"),
+                          (8, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31")],
+                         facts(self.go(tools)))
+        self.setUp()
+        earlier = deps.start_night(self.root, 2, NOW - timedelta(days=1))
+        dr.save_state(dr.run_dir(self.root, earlier), state)
+        tools = RepairTools([red()], issues=[issue(31, state="CLOSED")])
+        self.assertEqual([(7, "report", "repaired once by #31 and still red")], facts(self.go(tools)))
+        self.assertEqual({}, self.records())
 
     def test_an_open_issue_outranks_a_closed_one(self):
         found = [issue(30, state="CLOSED"), issue(31), issue(32, state="CLOSED")]
@@ -222,6 +256,61 @@ class OneIssueACause(Repairing):
         self.assertIn(f"- #8 at {OTHER}: build", text)
         self.assertEqual([(7, "wait", "repair started: #40"), (8, "wait", "repair started: #40")], facts(events))
         self.assertEqual([7, 8], self.records()[CAUSE]["prs"])
+
+    def pin(self, number, name, directory="/deploy/images", ecosystem="docker", check="mirror"):
+        row = red(number, oid=f"{number:040x}", title=f"Bump {name} from 1 to 2 in {directory}")
+        row["headRefName"] = f"dependabot/{ecosystem}{directory}/{name}-2"
+        row["checks"] = [{"name": check, "state": "failure"}]
+        return row
+
+    def bundled(self, *rows):
+        return [list(found) for found in deps.bundles(deps.causes(rows))]
+
+    def test_causes_that_fail_one_check_in_one_directory_are_one_issue_and_one_executor(self):
+        rows = [self.pin(1, "redis"), self.pin(2, "postgres"), self.pin(3, "grafana/loki")]
+        self.state_["deps"]["rerun"] = [row["headRefOid"] for row in rows]
+        tools = RepairTools(rows)
+        events = self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+        self.assertEqual("Dependabot red: bump redis from 1 to 2; bump postgres from 1 to 2; "
+                         "bump grafana/loki from 1 to 2", tools.filed[0][0].splitlines()[0])
+        for row in rows:
+            self.assertIn(f"- #{row['number']} at {row['headRefOid']}: mirror", tools.filed[0][0])
+        self.assertEqual(1, len(tools.children))
+        self.assertEqual([(n, "wait", "repair started: #40") for n in (1, 2, 3)], facts(events))
+        self.assertEqual([(n, "wait", "repair running: #40") for n in (1, 2, 3)], facts(self.go(tools))[-3:])
+        cells = json.loads((self.directory / "place-40.json").read_text(encoding="utf-8"))
+        self.assertEqual("Repair the red Dependabot bump: bump redis from 1 to 2 and bump postgres from 1 to 2 and "
+                         "bump grafana/loki from 1 to 2", cells["task"])
+
+    def test_another_check_directory_or_ecosystem_is_another_issue(self):
+        first, one = self.pin(1, "redis"), [["bump redis from 1 to 2"], ["bump y from 1 to 2"]]
+        self.assertEqual([one[0] + one[1]], self.bundled(first, self.pin(2, "y")))
+        for other in ({"check": "build"}, {"directory": "/deploy/other"}, {"ecosystem": "npm_and_yarn"}):
+            with self.subTest(other=other):
+                self.assertEqual(one, self.bundled(first, self.pin(2, "y", **other)))
+        bare = [red(1), red(2, title="Bump y from 1 to 2")]
+        bare[0]["headRefName"] = bare[1]["headRefName"] = "y"
+        self.assertEqual(2, len(self.bundled(*bare)), "a branch that names no ecosystem says nothing is shared")
+        groups = [red(1, title="Bump the web group across 2 directories with 3 updates"),
+                  red(2, title="Bump the api group across 1 directory with 3 updates")]
+        for row in groups:
+            row["headRefName"] = f"dependabot/npm_and_yarn/g{row['number']}-0a1b2c"
+        self.assertEqual(2, len(self.bundled(*groups)), "a count of directories says nothing is shared")
+
+    def test_an_issue_takes_the_causes_its_title_holds_and_the_rest_go_to_another(self):
+        found = self.bundled(*(self.pin(n, f"{'long-image-name' * 3}-{n}") for n in range(1, 10)))
+        self.assertGreater(len(found), 1)
+        self.assertEqual(9, sum(map(len, found)))
+        for causes in found:
+            self.assertGreater(len(causes), 1)
+            self.assertLessEqual(len(deps.ISSUE_TITLE.format(cause=deps.JOIN.join(causes))), 256)
+
+    def test_each_cause_of_a_shared_issue_finds_it(self):
+        shared = [issue(31, title=f"Dependabot red: bump y from 1 to 2; {CAUSE}")]
+        self.assertEqual(("open", 31), deps.cause_state(CAUSE, shared))
+        self.assertEqual(("open", 31), deps.cause_state("bump y from 1 to 2", shared))
+        self.assertEqual(("new", None), deps.cause_state("bump y from 1", shared))
 
     def test_the_issue_ends_with_the_route_sentence(self):
         lines = [line for line in deps.issue_text(CAUSE, [red()]).splitlines() if line.strip()]
@@ -762,51 +851,273 @@ class TheReportNamesEachRepair(Repairing):
         self.assertEqual([], tools.calls)
 
 
-class BesideDispatchAndResuming(Repairing):
+class ACauseBesideAnOpenDispatchRun(Repairing):
+    """The night files the issue, the run places and launches it, and only one of them ever repairs the cause."""
 
-    def test_beside_an_open_dispatch_run_nothing_is_repaired(self):
-        tools = RepairTools([pr(7, title="Bump z from 1 to 2"), red(8, oid=OTHER)], [red(8, oid=OTHER)])
-        events = self.go(tools, closed="/dispatch run 20261203-220000 is open")
-        self.assertEqual([("merge", 7, OID)], tools.writes)
-        self.assertEqual((8, "report", "not repaired: /dispatch run 20261203-220000 is open"), facts(events)[-1])
-        self.assertEqual("Needs a human", deps.section_of([events[-1]]))
-        self.assertEqual([], tools.calls)
-        self.assertNotIn("issues", tools.log)
+    def given(self):
+        """A pass beside an open run, and the night that made it reported: its record is on disk, and a new night's
+        tools list the issue it filed."""
+        tools = RepairTools([red()])
+        events = self.go(tools, beside=lambda: DISPATCH, opened=DISPATCH)
+        state = dr.load_state(self.directory)
+        state["deps"]["repairs"] = self.records()
+        dr.save_state(self.directory, state)
+        return tools, events
 
-    def test_a_dispatch_run_opened_mid_night_stops_the_next_launch(self):
-        tools = RepairTools([red(7)], [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")])
-        opened = []
-        self.repair = deps.Repairs(self.root, self.run_name, tools, self.tasks, 2,
-                                   beside=lambda: opened and "/dispatch run 20261204-013000 is open" or None)
-        self.repair.attend(self.state_["deps"], lambda: None, lambda: False)
+    def next_night(self, *listings, issues=None, **more):
+        self.run_name = deps.start_night(self.root, 2, NOW + timedelta(days=1))
+        self.directory = dr.run_dir(self.root, self.run_name)
+        self.state_ = {"deps": {"asked": [], "rerun": [OID, OTHER], "seen": {}, "events": []}}
+        self.repair = None
+        tools = RepairTools(*(listings or ([red()],)), issues=issues or [issue(40)])
+        return tools, self.go(tools, **more)
+
+    def listed(self, gid="B1", **cells):
+        text = self.tasks.read_text(encoding="utf-8")
+        self.tasks.write_text(db.place(text, 1, gid, 40, **{**deps.place_cells(CAUSE), **cells}), encoding="utf-8",
+                              newline="\n")
+
+    def test_the_cause_is_filed_for_the_run_and_nothing_is_launched(self):
+        tools, events = self.given()
+        self.assertEqual((7, "leave", f"given to /dispatch run {DISPATCH}: #40"), facts(events)[-1])
+        self.assertEqual(f"Dependabot red: {CAUSE}", tools.filed[0][0].splitlines()[0])
+        self.assertEqual([], tools.children)
+
+    def test_the_night_writes_no_task_list_beside_the_run(self):
+        before = self.tasks.read_bytes()
+        tools, _ = self.given()
+        self.go(tools)
+        # The marker is what keeps the filing helper from placing the row itself.
+        self.assertEqual([("gh-issue-hand.sh", "bug", "medium", "code")], tools.calls)
+        self.assertEqual({db.DISPATCHED: "1"}, tools.filed[0][1])
+        self.assertEqual(before, self.tasks.read_bytes())
+
+    def test_a_filing_the_list_does_not_show_yet_is_not_filed_again(self):
+        tools, _ = self.given()
+        self.assertEqual([], tools.issue_list)
         self.go(tools)
         self.assertEqual(1, len(tools.filed))
-        opened.append(1)
-        events = self.go(tools)
-        self.assertEqual(1, len(tools.filed))
-        self.assertEqual(1, len(tools.children))
-        self.assertEqual((8, "report", "not repaired: /dispatch run 20261204-013000 is open"), facts(events)[-1])
-        self.assertEqual((7, "wait", "repair running: #40"), facts(events)[-2])
 
-    def test_a_night_asks_about_dispatch_again_before_each_launch(self):
-        asked = []
-
-        def dispatch_open(root, tasks):
-            asked.append(1)
-            return "20261204-013000" if len(asked) > 1 else None
-        self.now = NOW + timedelta(hours=1)
-        tools = RepairTools([red(7)])
-        state = dr.load_state(self.directory)
-        state["deps"]["rerun"] = [OID]
-        dr.save_state(self.directory, state)
-        with mock.patch.object(deps, "dispatch_open", dispatch_open),                 mock.patch.object(deps, "task_list", lambda root: self.tasks):
-            code, printed = cli(["night", "--until", (self.now + timedelta(minutes=4)).isoformat()],
-                                root=self.root, run_command=lambda argv: 0, clock=lambda: self.now, tools=tools,
-                                sleep=self.sleep, kernel32=FakeKernel32())
-        self.assertEqual(0, code, printed)
+    def test_a_pull_request_not_wholly_dependabot_s_is_not_filed(self):
+        tools = RepairTools([red()])
+        tools.owns[7] = (3, "foreign: a commit by someone else")
+        self.go(tools, beside=lambda: DISPATCH, opened=DISPATCH)
         self.assertEqual([], tools.calls)
-        self.assertIn("not repaired: /dispatch run 20261204-013000 is open",
+
+    def test_a_given_cause_holds_the_night_open_for_nothing(self):
+        tools = RepairTools([red()])
+        self.assertEqual("nothing left to move", self.loop(tools, beside=lambda: DISPATCH, opened=DISPATCH))
+        self.assertEqual(NOW, self.now)
+
+    def test_the_report_names_the_run_and_asks_no_human(self):
+        tools = RepairTools([red()])
+        self.loop(tools, beside=lambda: DISPATCH, opened=DISPATCH)
+        parts = deps.write_report(self.root, self.run_name, []).read_text(encoding="utf-8").split("## ")
+        sections = {part.split("\n")[0]: part for part in parts[1:]}
+        self.assertIn(f"- #7 Bump x from 1 to 2: given to /dispatch run {DISPATCH}: #40", sections["Still waiting"])
+        self.assertIn(f"- {CAUSE}: given to /dispatch run {DISPATCH}: #40", sections["Still waiting"])
+        self.assertEqual("Needs a human\n\n- none\n\n", sections["Needs a human"])
+
+    def test_once_the_run_closed_the_issue_the_night_asks_for_the_rebase(self):
+        for later in (False, True):
+            with self.subTest(later=later):
+                self.setUp()
+                tools, _ = self.given()
+                if later:
+                    tools, events = self.next_night(issues=[issue(40, state="CLOSED")])
+                else:
+                    tools.issue_list = [issue(40, state="CLOSED")]
+                    events = self.go(tools)
+                self.assertEqual([("rebase", 7, OID)], tools.writes)
+                self.assertEqual("Repaired", deps.section_of(events))
+                self.assertEqual([], tools.children)
+
+    def test_a_given_issue_the_owner_declined_is_no_longer_still_waiting(self):
+        tools, _ = self.given()
+        tools.issue_list = [{**issue(40, state="CLOSED"), "stateReason": "NOT_PLANNED"}]
+        self.assertEqual("Needs a human", deps.section_of(self.go(tools)))
+        self.assertEqual("Needs a human", deps._repair_line(self.records()[CAUSE])[0])
+
+    def test_an_untaken_issue_is_the_next_night_s_to_launch_and_is_not_filed_again(self):
+        self.given()
+        tools, events = self.next_night()
+        self.assertEqual(["tasks place", "git-worktree-fork.sh", "tasks move", "launch"], tools.names())
+        self.assertEqual((7, "wait", "repair started: #40"), facts(events)[-1])
+        self.assertEqual((7, "wait", "repair running: #40"), facts(self.go(tools))[-1])
+        self.assertEqual(1, len(tools.children))
+
+    def test_a_shared_issue_taken_up_is_repaired_for_every_cause_its_title_names(self):
+        y = red(8, oid=OTHER, title="Bump y from 1 to 2")
+        self.given()
+        shared = issue(40, f"Dependabot red: {CAUSE}; bump y from 1 to 2")
+        tools, _ = self.next_night([red()], [red(), y], issues=[shared])
+        cells = json.loads((self.directory / "place-40.json").read_text(encoding="utf-8"))
+        self.assertIn(f"{CAUSE} and bump y from 1 to 2", cells["task"])
+        events = self.go(tools)
+        self.assertEqual([(7, "wait", "repair running: #40"), (8, "wait", "repair running: #40")], facts(events)[-2:])
+        self.assertEqual([7, 8], self.records()[f"{CAUSE}; bump y from 1 to 2"]["prs"])
+        self.assertEqual(1, len(tools.children))
+
+    def test_a_record_under_another_name_is_told_by_its_issue_and_kept_as_it_is(self):
+        # As `_adopt` leaves one: a night's group resumed under a name that is not the cause's.
+        for state, action in (("verify", "wait"), ("unconfirmed", "report")):
+            with self.subTest(state=state):
+                self.setUp()
+                self.state_["deps"]["repairs"] = {f"{CAUSE} (night x)": {"issue": 40, "run": self.run_name, "prs": [],
+                                                                         "state": state, "why": "w", "notes": []}}
+                tools = RepairTools([red()], issues=[issue(40, state="CLOSED")])
+                self.repair = self.repairs(tools)
+                self.repair.notes, self.repair.saved = self.state_["deps"], lambda: None
+                self.assertEqual(action, self.go(tools)[-1]["action"])
+                self.assertEqual([], tools.writes)
+                self.assertEqual([state], [record["state"] for record in self.records().values()])
+
+    def test_a_row_the_run_placed_and_left_is_moved_as_it_stands(self):
+        self.given()
+        self.listed("B1")
+        tools, _ = self.next_night()
+        self.assertEqual(["git-worktree-fork.sh", "tasks move", "launch"], tools.names())
+        self.assertEqual("B1", tools.calls[1][7])
+        self.assertEqual([(BOARD, "run", self.run_name, "B1")], [child.argv for child in tools.children])
+        self.assertTrue((self.directory / "B1.task.txt").is_file())
+
+    def test_the_row_the_night_moved_is_one_no_run_can_move_again(self):
+        self.given()
+        self.listed("B1")
+        dispatch = dr.new_run(self.root, 2, "en", NOW + timedelta(days=2))
+        self.run_name = deps.start_night(self.root, 2, NOW + timedelta(days=1))
+        move = ["tasks", "move", "--tasks", str(self.tasks), "B1", "--root", str(self.root)]
+        # An executor's own environment refuses every write, and this suite may run in one.
+        with mock.patch.dict("os.environ"), contextlib.redirect_stderr(io.StringIO()) as said:
+            os.environ.pop(db.DISPATCHED, None)
+            self.assertEqual(0, db.main([*move, "--run", self.run_name]), said.getvalue())
+            self.assertEqual(2, db.main([*move, "--run", dispatch]))
+        self.assertIn("B1 is not a group in Remaining", said.getvalue())
+
+    def test_an_untaken_issue_is_given_to_the_next_run_where_one_is_open(self):
+        self.given()
+        tools, events = self.next_night(beside=lambda: LATER, opened=LATER)
+        self.assertEqual([], tools.calls)
+        self.assertEqual((7, "leave", f"given to /dispatch run {LATER}: #40"), facts(events)[-1])
+
+    def test_a_night_that_began_beside_a_run_launches_nothing_once_it_ended(self):
+        opened = [DISPATCH]
+        tools = RepairTools([red()], [red(), red(8, oid=OTHER, title="Bump y from 1 to 2")])
+        self.go(tools, beside=lambda: opened[0], opened=DISPATCH)
+        state = dr.load_state(self.directory)
+        state["deps"]["repairs"] = self.records()
+        dr.save_state(self.directory, state)
+        opened[0] = None
+        events = self.go(tools)
+        self.assertEqual(["gh-issue-hand.sh"], tools.names())
+        self.assertEqual([(n, "leave", f"not repaired: {deps.RUN_OVER}") for n in (7, 8)], sorted(facts(events)[-2:]))
+
+    def test_an_issue_in_progress_is_left_to_whoever_works_on_it(self):
+        self.given()
+        self.listed("B1")
+        text = self.tasks.read_text(encoding="utf-8")
+        group = db.groups(db.parse_tasks(text))[0]
+        self.tasks.write_text(db.move_to_in_progress(text, group, "fix/x", ".claude/worktrees/x", NOW.date()),
+                              encoding="utf-8", newline="\n")
+        tools, events = self.next_night()
+        self.assertEqual([], tools.calls)
+        self.assertEqual((7, "leave", "#40 is in progress on the task list"), facts(events)[-1])
+        self.assertEqual("Still waiting", deps.section_of(events))
+
+    def test_an_issue_a_run_took_up_and_sent_back_is_never_launched_again(self):
+        self.given()
+        self.listed("B1", depends="OWNER")
+        directory = dr.run_dir(self.root, dr.new_run(self.root, 2, "en", NOW + timedelta(hours=2)))
+        state = dr.load_state(directory)
+        state["groups"]["B1"] = {"status": "returned", "keys": ["#40"]}
+        dr.save_state(directory, state)
+        tools, events = self.next_night()
+        self.assertEqual([], tools.calls)
+        self.assertEqual((7, "report", "repair already attempted: #40"), facts(events)[-1])
+
+    def test_an_untaken_issue_the_owner_must_answer_is_not_launched(self):
+        for name, cells, labels in (("an OWNER row", {"depends": "OWNER"}, []), ("a label", {}, [{"name": "Paused"}]),
+                                    ("a label and no row", None, [{"name": "question"}])):
+            with self.subTest(name=name):
+                self.setUp()
+                self.given()
+                if cells is not None:
+                    self.listed("B1", **cells)
+                tools, events = self.next_night(issues=[{**issue(40), "labels": labels}])
+                self.assertEqual([], tools.calls)
+                self.assertEqual((7, "report", "not repaired: #40 waits on the owner"), facts(events)[-1])
+
+    def test_a_row_that_waits_or_shares_its_group_is_the_next_run_s_alone(self):
+        for name, depends, mate, why in (("waits", "#41", False, "depends on open #41"),
+                                         ("shares", "none", True, "group B1 holds it with other work")):
+            with self.subTest(name=name):
+                self.setUp()
+                self.given()
+                self.listed("B1", depends=depends)
+                if mate:
+                    text = self.tasks.read_text(encoding="utf-8")
+                    self.tasks.write_text(db.place(text, 1, "B1", 41, **deps.place_cells("y")), encoding="utf-8",
+                                          newline="\n")
+                tools, events = self.next_night(issues=[issue(40), issue(41, title="another")])
+                self.assertEqual([], tools.calls)
+                self.assertEqual((7, "leave", f"#40 is left to the next /dispatch run: {why}"), facts(events)[-1])
+
+    def test_an_unplaced_row_is_nobody_s_yet_and_the_night_takes_it(self):
+        self.given()
+        self.listed("U1", depends=db.UNPLACED)
+        tools, _ = self.next_night()
+        self.assertEqual(["git-worktree-fork.sh", "tasks move", "launch"], tools.names())
+
+    def test_a_task_list_that_cannot_be_read_launches_nothing(self):
+        self.given()
+        self.tasks.unlink()
+        tools, events = self.next_night()
+        self.assertEqual([], tools.calls)
+        self.assertIn("not repaired: the task list could not be read", events[-1]["outcome"])
+
+
+class BesideDispatchAndResuming(Repairing):
+
+    def test_a_dispatch_run_opened_mid_night_is_given_the_next_cause(self):
+        tools = RepairTools([red(7)], [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")])
+        opened = []
+        self.go(tools, beside=lambda: opened[0] if opened else None)
+        self.assertEqual(1, len(tools.children))
+        opened.append(LATER)
+        before = len(tools.calls)
+        events = self.go(tools)
+        self.assertEqual(["gh-issue-hand.sh"], tools.names()[before:])
+        self.assertEqual(1, len(tools.children))
+        self.assertEqual([(7, "wait", "repair running: #40"), (8, "leave", f"given to /dispatch run {LATER}: #41")],
+                         facts(events)[-2:])
+
+    def test_a_dispatch_run_opened_while_the_issue_was_filed_is_given_it(self):
+        tools = RepairTools([red(7)])
+        events = self.go(tools, beside=lambda: LATER if tools.filed else None)
+        self.assertEqual(["gh-issue-hand.sh"], tools.names())
+        self.assertEqual([], tools.children)
+        self.assertEqual((7, "leave", f"given to /dispatch run {LATER}: #40"), facts(events)[-1])
+
+    def test_a_night_started_beside_a_run_merges_what_is_green_and_gives_the_run_what_is_red(self):
+        state = dr.load_state(self.directory)
+        state["deps"]["rerun"] = [OTHER]
+        dr.save_state(self.directory, state)
+        tools = RepairTools([pr(7, title="Bump z from 1 to 2"), red(8, oid=OTHER)], [red(8, oid=OTHER)])
+        code, printed = self.night(tools, beside=DISPATCH)
+        self.assertEqual(0, code, printed)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertEqual(["gh-issue-hand.sh"], tools.names())
+        self.assertIn(f"- #8 Bump x from 1 to 2: given to /dispatch run {DISPATCH}: #40",
                       (self.directory / "report.md").read_text(encoding="utf-8"))
+
+    def test_a_read_that_cannot_tell_whether_a_run_is_open_files_and_launches_nothing(self):
+        def unread():
+            raise db.Refusal("state.json is not JSON")
+        tools = RepairTools([red(7)])
+        events = self.go(tools, beside=unread)
+        self.assertEqual([], tools.calls)
+        self.assertEqual((7, "report", "not repaired: whether /dispatch is open here could not be read"),
+                         facts(events)[-1])
 
     def night(self, tools, *flags, beside=None):
         self.now = NOW + timedelta(hours=1)
@@ -941,7 +1252,7 @@ class BesideDispatchAndResuming(Repairing):
         self.unfinished()
         self.state_["deps"]["repairs"] = dr.load_state(self.directory)["deps"]["repairs"]
         tools = RepairTools([])
-        self.go(tools, closed="/dispatch run 20261203-220000 is open")
+        self.go(tools, opened="20261203-220000")
         self.assertEqual(("limit", "not resumed: /dispatch run 20261203-220000 is open"),
                          (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
 

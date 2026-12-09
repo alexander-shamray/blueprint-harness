@@ -9,6 +9,9 @@ import re
 import unittest
 from pathlib import Path
 
+import dispatch_run
+import sync_pr
+
 ROOT = Path(__file__).resolve().parents[2]
 SHIP = ROOT / ".claude" / "commands" / "ship.md"
 ARGUMENT = ROOT / "docs" / "commands" / "ship.md"
@@ -250,10 +253,31 @@ class TheSyncRow(unittest.TestCase):
         # And no round follows: the recheck the step otherwise re-enters is named only to be replaced.
         self.assertNotIn("re-enter", step)
 
+    def test_a_sync_missing_a_required_check_is_rebased_once_and_a_stop_names_the_checks(self):
+        # A head cut before `build` became required was refused by policy and stopped, naming no check.
+        step = bullet("Step 6")
+        self.assertIn("After a failed gh-pr-merge.sh, sync_pr.py required-checks <n> --head <oid> runs", step)
+        self.assertIn("1 with behind_main true rebases once, then step 6 again", step)
+        self.assertIn("another 1 stops naming missing, and 2 its error", step)
+        argument = flat(ARGUMENT.read_text(encoding="utf-8"))
+        self.assertIn("A sync cut before a check became required is rebased once, not stopped.", argument)
+        # The subcommand the prose names is the one sync_pr.py parses.
+        args = sync_pr._parser().parse_args(["required-checks", "7", "--head", "a" * 40])
+        self.assertEqual(("required-checks", 7, "a" * 40), (args.command, args.number, args.head))
+
     def test_a_dispatched_sync_names_its_group(self):
         step = bullet("Under --dispatched")
         self.assertIn("the group is sync-<n>", step)
         self.assertIn("issues is []", step)
+        # Held to the constants `sync_hold` reads, so neither side is reworded alone.
+        for opening in (dispatch_run.RETAKEN, dispatch_run.REPLACED):
+            self.assertIn(opening, step)
+            self.assertIn(opening, flat(ARGUMENT.read_text(encoding="utf-8")))
+        written = step[step.index(dispatch_run.RETAKEN):].split(".")[0].replace("<n>", "7")
+        self.assertEqual({"until": "closed", "issues": ["#7"]}, dispatch_run.sync_hold([written]))
+        payload = f"{dispatch_run.REPLACED} " + re.search(r"spelled (\S+#<n>)", step)[1].replace("<n>", "8")
+        self.assertEqual({"until": "superseded", "issues": ["alexander-shamray/blueprint-harness#8"]},
+                         dispatch_run.sync_hold([payload]))
         report = flat(ship()[ship().index("\n## Report"):])
         self.assertIn("or sync-<n> for sync #<n>", report)
 
