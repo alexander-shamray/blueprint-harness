@@ -257,11 +257,13 @@ finds an open issue under the title reports the cause and starts nothing:
 a migration an executor could not do is the owner's, not a nightly spend.
 The one open issue a night does launch is one given to a `/dispatch` run
 that never took it up (*Beside /dispatch*).
-A closed issue with a pull request of the cause still red is a repair
-that landed, whoever made it: the night asks Dependabot once for the
-rebase that closes the pull request, and one asked already, on this night
-or an earlier one, is reported as repaired once and still red. A newer
-version is a new cause.
+An issue closed as completed with a pull request of the cause still red is
+a repair that landed, whoever made it: the night asks Dependabot once for
+the rebase that closes the pull request, and one asked already, on this
+night or an earlier one, is reported as repaired once and still red. One
+closed as not planned or as a duplicate is the owner's no, with nothing
+landed to rebase onto, and is reported as that. A newer version is a new
+cause.
 Only an issue the repository's owner opened counts as either: a title is
 anyone's to type, so a stranger's issue under it is reported as that and
 neither stands for a repair nor starts one.
