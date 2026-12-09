@@ -723,18 +723,17 @@ command is never judged: its session is free.
 **Only the command's process tree is ended.** Its processes are the shells
 Claude Code started within seconds of the call, under Claude Code itself or
 the one process a Windows `claude.cmd` shim started, and everything under
-them; a child counts only if it started after its parent, since a parent's
-pid may have been handed out again. A shell nearer another command call's
-start, a parallel or a background one, is that call's. The executor, its MCP
-servers, what they start and every earlier command are left alone, and so is
-an orphan the idle sign counted, since nothing ties it to the command. Each
-process is known by its pid and its start time, and ended only while both
-still match: on Windows
-the handle that terminates it is the one whose start time was read, and on
-Linux and macOS the start time is read again just before the signal. The act
-is the script's, so no session issues a `taskkill` the auto-mode classifier
-would have to judge. Where nothing could be ended, nothing is recorded and
-the call is judged again a minute later.
+them; a child counts only if it started after its parent, since a parent's pid
+may have been handed out again. A shell nearer another command call's start, a
+parallel or a background one, is that call's. The executor, its MCP servers,
+what they start and every earlier command are left alone, and so is an orphan
+the idle sign counted, since only its parent's pid, now gone, ties it to the
+command. Each process is known by its pid and its start time, and ended only
+while both still match: on Windows the handle that terminates it is the one
+whose start time was read, and on Linux and macOS the start time is read again
+just before the signal. The act is the script's, so no session issues a
+`taskkill` the auto-mode classifier would have to judge. Where nothing could
+be ended, nothing is recorded and the call is judged again a minute later.
 
 **The executor is told it was ended as hung.** Before ending the tree `run`
 writes `<group>.hang-notice` in the run directory, named to the executor in
