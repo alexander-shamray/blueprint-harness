@@ -438,10 +438,9 @@ it runs, so it writes a conducted night's `pairs` in `state.json`, under the
 run's lock, at its own wakes and between them: down to what the night runs
 and what its ready issues need, up to four when the pool has executors free
 and the night has ready work. `wake` reads the number each time, as it always
-has. A group a `wake` named before the number fell is refused at `launch`
-once the night's active groups reach it, and goes `tasks back` as any refused
-launch does, so the pool is never passed; a night the owner started holds its
-number and is never refused so.
+has, and nothing else here reads it. A group a `wake` named before the number
+fell still launches: refused, `tasks back` would mark its rows `OWNER` and
+turn ready work into a question. A night the owner started holds its number.
 
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
