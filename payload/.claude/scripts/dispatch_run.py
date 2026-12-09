@@ -1290,14 +1290,6 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
     # Only a fresh move leaves no status; a launch over a later one would remove its executor's pid and record.
     if entry.get("status") is not None:
         raise Refusal(f"{gid} is {entry['status']}, not moved and unlaunched")
-    # A conductor lowers a night's `pairs` between its wakes and gives the rest to another night, so a group the last
-    # `wake` named before that is refused here, or the conductor's pool is passed (docs/commands/dispatch.md,
-    # *The conducted token*).
-    running = [other for other, held in state.get("groups", {}).items()
-               if other != gid and isinstance(held, dict) and held.get("status") in ACTIVE]
-    if state.get("conducted") is True and _number(state.get("pairs")) and len(running) >= state["pairs"]:
-        raise Refusal(f"{gid} is not launched: the conductor lowered this night to {state['pairs']} executors, and "
-                      f"{len(running)} run")
     # `wake` already held this row back; a launch it never named is refused here, in code, whatever the session read.
     held_rows = strangers(group, owned_source())
     if held_rows:
