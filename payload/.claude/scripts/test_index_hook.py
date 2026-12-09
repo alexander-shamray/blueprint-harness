@@ -195,7 +195,8 @@ class TheHeldStatus(unittest.TestCase):
                     file.write(held)
                 self.addCleanup(os.unlink, file.name)
                 r = subprocess.run([BASH, "-c", '. "$1"; out="$2"; held_status; printf %s "$rc"', "held", helper,
-                                    Path(file.name).as_posix()], capture_output=True, text=True, timeout=60)
+                                    Path(file.name).as_posix()], capture_output=True, text=True, encoding="utf-8",
+                                   timeout=60)
                 self.assertEqual((0, status), (r.returncode, r.stdout), r.stderr)
 
 if __name__ == "__main__":
