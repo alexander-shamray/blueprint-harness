@@ -852,9 +852,10 @@ report clean because it was told to. The quoted `./` is load-bearing: Git
 Bash's MSYS layer rewrites a bare `origin/main:docs/…` argument into a Windows
 path and git refuses the revision, so this is the spelling that runs on every
 platform the harness job covers. The copy is still written by this session, so
-the reviewer cannot tell a branch-edited copy apart by reading it; it names
-the bar path in its `bar` field and `read` list, fails closed on an empty one
-or one without *What counts as a finding*.
+the reviewer cannot tell a branch-edited copy apart by reading it, which is
+`review_brief.py`'s to refuse; the reviewer names the bar path in its `bar`
+field and `read` list, and fails closed on an empty one or one without *What
+counts as a finding*.
 Its `skipped` holds `locality` or `bar` and nothing else, because this chain
 stops on any other entry: a vocabulary the profile writes and the runbook does
 not read is a round that read everything and stopped the chain (measured in
@@ -954,6 +955,32 @@ nothing looks like a branch with nothing wrong in it, and only one of those is
 worth merging on. The report gives the round number against the ceiling on
 every round, so a count the next resume throws away is at least visible in the
 run that spent it.
+
+**A round lost to this session's own brief is run once more.** An executor
+handed the reviewer the checkout's `docs/harness/working-rules.md` as the bar,
+the reviewer rightly read nothing, and the run stopped though it had named the
+cause itself (#975, from blueprint-backend#2570). `/dispatch` never relaunches
+a stopped group, so a green pull request waited for an owner with nothing to
+decide. The retry mends that and nothing else. It needs a reply in the declared
+shape and a fault this session can point to in what it sent, so a missing
+agent, a reply that is not the JSON and an empty `read` nobody can explain
+still stop. The failed try reviewed nothing, so it is neither a verdict nor one
+of the seven rounds. It is once for each round, because a second failure says
+the cause was not the one this session named. The input is prepared as for any
+round, so a retry is no way to a softer bar or to a reviewer told what the
+author thinks. The result and the pull request's body name it, since a reader
+of `rounds` alone would not see it; a sync's body is the sync workflow's own,
+so there the report and the result carry it.
+
+**`review_brief.py` checks the paths first, so the retry is rarely needed.**
+It takes the paths the brief will name and refuses one that is missing, is a
+link or is not directly under this checkout's `artifacts/review/`, an empty
+diff or bar, and a bar whose text is not `origin/main`'s
+`docs/harness/working-rules.md`, which a bar copied from the branch is not
+once the branch edits it. It prints the paths absolute, and the brief names
+those, so what was checked is what is handed over. It does not read the diff
+against git: a diff of the wrong range passes it, and step 5.1's lines are
+what hold the range.
 
 **Why the ceiling fixes small findings and batches the lows.** Filing one
 issue per open finding left about one new issue behind each pull request, so
