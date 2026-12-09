@@ -62,9 +62,9 @@ class PrBodyHelper(unittest.TestCase):
             """), encoding="utf-8", newline="\n")
         stub.chmod(0o755)
 
-    def run_helper(self, *args, cwd=None):
+    def run_helper(self, *args, cwd=None, helper=HELPER):
         env = {**os.environ, "PATH": str(self.dir / "bin") + os.pathsep + os.environ["PATH"]}
-        return subprocess.run([BASH, str(HELPER), *(args or ("7", BODY))], cwd=cwd or self.repo, env=env,
+        return subprocess.run([BASH, str(helper), *(args or ("7", BODY))], cwd=cwd or self.repo, env=env,
                               capture_output=True, text=True, encoding="utf-8")
 
     def assert_refused(self, out, code, words):
@@ -81,6 +81,19 @@ class PrBodyHelper(unittest.TestCase):
         self.assertEqual(FIXED.encode("utf-8"), (self.dir / "sent").read_bytes())
         self.assertFalse((self.repo / BODY).exists())
 
+    def test_a_helper_called_by_a_relative_path_finds_its_gates(self):
+        # The harness as a checkout holds it, so the path to the gates is relative too.
+        for rel in (".claude/scripts", ".github/closure-gate"):
+            (self.repo / rel).mkdir(parents=True)
+        for name in ("gh-pr-body.sh", "published-text.sh", "pick-python.sh", "git-pr-rewrite.sh", "gh-read-bound.sh",
+                     "git-push-url.sh", "pr_body_rows.py"):
+            (self.repo / ".claude" / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
+        gate = "closure-gate/closure_gate.py"
+        (self.repo / ".github" / gate).write_bytes((SCRIPTS.parents[1] / ".github" / gate).read_bytes())
+        (self.repo / "sub").mkdir()
+        out = self.run_helper("7", "../" + BODY, cwd=self.repo / "sub", helper="../.claude/scripts/gh-pr-body.sh")
+        self.assertEqual(0, out.returncode, out.stderr)
+
     def test_a_failed_update_keeps_the_file_for_the_retry(self):
         self.gh(api_exit=1)
         self.assertEqual(1, self.run_helper().returncode)
@@ -89,7 +102,8 @@ class PrBodyHelper(unittest.TestCase):
     def test_a_changed_class_or_touch_set_row_is_refused_and_the_live_rows_shown(self):
         for new in (FIXED.replace("| Class | A |", "| Class | B |"), FIXED.replace("`src/**`", "`src/**`, `docs/x.md`"),
                     FIXED.replace("| Class | A |\n", ""), FIXED.replace("| Class | A |", " | class | A |"),
-                    FIXED.replace(TABLE, "```\n" + TABLE + "```\n"), FIXED + "\n| Class | A |\n"):
+                    FIXED.replace(TABLE, "```\n" + TABLE + "```\n"), FIXED + "\n| Class | A |\n",
+                    FIXED + "\n| <b>Class</b> | B |\n", FIXED + "\n| [Class](x) | B |\n"):
             with self.subTest(new=new):
                 self.body(new)
                 out = self.run_helper()
@@ -153,6 +167,12 @@ class TheRowsRead(unittest.TestCase):
         for space in ("\f", "\v", "\u00a0"):
             with self.subTest(space=space):
                 self.assertEqual([], rows(f"```\n```{space}\n| Class | B |\n"))
+
+    def test_every_spelling_that_could_show_as_a_row_is_one(self):
+        for line in ("Class | B", "  > - | **Class:** | B |", "| Touch  set | x |", "| [Touch set][r] | x |",
+                     "| <Class:> | B |", "| C1ass | B |", "1. | `class` | B |"):
+            with self.subTest(line=line):
+                self.assertEqual([line], rows(line))
 
     def test_prose_is_not_a_row(self):
         self.assertEqual([], rows("The class of a change.\nclass A | B in a regex\n"))
