@@ -334,14 +334,15 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `timeout`, then
    `py -3.12 .claude/scripts/dispatch_board.py usage <run>`, then
    `py -3.12 .claude/scripts/dispatch_board.py report <run> --tasks <list>`,
-   which prints the seven sections' facts in English. For each issue a
+   which prints the sections' facts in English. For each issue a
    *Needs a human* line's `point of failure on` names, write its reason to
    `<dir>/interview/<n>-failure.txt` and run `issue_decisions.py comment <n>
    --comment-file <file> --run <run>`. Then write
    `<dir>/report.md` in `--lang` with those sections in that order —
    **Merged**, **Needs a human**, **Interrupted**, **Filed overnight**,
    **Left in the backlog**, **Usage**, **Syncs**, with **Decided without the
-   owner** after *Merged* on a `--berserk` run — adding what only this
+   owner** after *Merged* on a `--berserk` run and **Hung commands** after
+   *Interrupted* on a night something hung — adding what only this
    session saw: `list`'s `rest` rows and each failed `verify` of a `take`,
    under *Syncs*, with `sync-drop`'s lines; each refused removal, each refused
    drop, each failed `record` and each

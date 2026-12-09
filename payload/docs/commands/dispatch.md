@@ -1037,8 +1037,9 @@ report lists the group under *Needs a human* as a crash hand-back or a
 pre-launch refusal, adding nothing to the row.
 
 The report is `report`'s English facts written up in `--lang`, in seven
-sections, the spec's §10's and *Syncs*, eight on a `--berserk` run (*The
-berserk token*), with what only the session saw added:
+sections, the spec's §10's and *Syncs*, one more on a `--berserk` run (*The
+berserk token*) and one more on a night something hung (*A hung command*),
+with what only the session saw added:
 a refused removal, a refused drop, a failed pull, a failed `record`, the
 superseded rows `list` names and a failed verify. It ends with the apply line
 every message here ends with.
