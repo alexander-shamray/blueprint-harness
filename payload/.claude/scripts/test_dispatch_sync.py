@@ -518,6 +518,17 @@ class SyncDrop(Bound):
         self.assertIn(f"kept {BRANCH}: {GID}'s executor from run {RUN} is still running", run_cli(["sync-drop"]))
         self.assertTrue(self.tree.is_dir())
 
+    def test_a_worktree_the_newest_run_has_not_closed_stays(self):
+        # The report says of a merge it could not confirm in main that its worktree is left in place.
+        self.ended()
+        for status in ("verified", "week"):
+            with self.subTest(status=status):
+                record_sync(status=status)
+                self.assertIn(f"kept {BRANCH}: {GID} is {status} in run {RUN}, not closed", run_cli(["sync-drop"]))
+                self.assertTrue(self.tree.is_dir())
+        dr.save_state(state_dir("20271231-220000"), {"run": "20271231-220000", "pairs": 2, "groups": {}})
+        self.assertIn(f"removed {WORKTREE}; dropped {BRANCH}", run_cli(["sync-drop"]))
+
     def test_a_branch_that_has_not_ended_keeps_its_worktree(self):
         # 7 is a sync still open, which a hand-back's re-take needs the worktree of.
         stub(".", "git-branch-drop.sh", 'echo "$1 has not landed" >&2; exit 7\n')
