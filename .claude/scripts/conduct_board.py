@@ -1594,6 +1594,7 @@ def report(directory):
             skipped = entries.get(step["id"], {}).get("skipped")
             lines.append(f"- {step['id']} {step['status']}, trigger {one_line(step['trigger'], 120)}: "
                          f"{night_text(night) if night else 'not started' if skipped else 'no result read'}")
+            lines += hang_lines(night)
             tokens = night.get("tokens") or {}
             own = entries.get(step["id"], {}).get("tokens") or [0, 0, 0.0]
             spent = [a + b + c for a, b, c in
@@ -1673,6 +1674,15 @@ def script_line(qid, asked):
         receipt = "unreadable"
     public = f", publishes in public {', '.join(asked['public'])}" if asked.get("public") else ""
     return f"- {qid}, {whose} {asked['script']}{public}: {how}; receipt: {receipt}"
+
+
+def hang_lines(night):
+    """A line per command the night's `run` ended as hung; a result.json written before the watch holds none."""
+    hangs = night.get("hangs") if isinstance(night.get("hangs"), list) else []
+    return [f"  - hung in {one_line(str(hang.get('group')), 40)}: \"{one_line(str(hang.get('command')), 120)}\" stood "
+            f"{round(hang['seconds'] / 60) if type(hang.get('seconds')) is int else '?'} min; "
+            f"{one_line(str(hang.get('followed') or 'nothing recorded after it'), 120)}"
+            for hang in hangs if isinstance(hang, dict)]
 
 
 def night_text(night):
