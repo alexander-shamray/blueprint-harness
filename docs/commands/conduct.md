@@ -158,6 +158,18 @@ night starts. An issue that must wait for another repository's says so in its
 row's *Depends on*, which the dispatcher holds by itself
 (`docs/harness/task-list.md`, *Placing a row in Remaining*).
 
+**`after` on a night does not wait for the whole night.** A pending `run`
+whose `after` holds nights still running, and steps done, starts as soon as
+the last survey shows an issue of its repository ready now: ready, or blocked
+only on issues seen closed since, and not *In progress* in its task list as
+that reads now. The issue's own *Depends on* is what says it can start, so no
+step is written by hand for each tie; until one is ready, the step waits for
+those nights to end, as before. A `wait` or an `ask` in `after` is a barrier
+still, and a tie the issues cannot carry, a sync above all, goes through one.
+The trigger is judged at the early start too, so a step it names that is still
+running counts as one that may yet bring something, as it does when a plan is
+written.
+
 ## No idle relaunch
 
 A plan that could start a night for no reason is a plan that loops, one night
@@ -225,8 +237,9 @@ issue is named once, and again after a restart.
 and `state.json` keeps under `added` when, by whom and why; `status` and
 `report.md` print it. The night stands in the plan by the owner's order, the
 harness, then the backends, then the frontends: `wake` gives executors out in
-the plan's order. It is after no other step, so the order holds nobody back,
-and it takes its share from the run's own executors (*Budget*). Which syncs
+that order, and in the plan's within it. It is after no other step, so the
+order holds nobody back, and it takes its share from the run's own executors
+(*Budget*). Which syncs
 follow a harness night is the session's to plan, as for one planned at the
 start.
 
@@ -263,22 +276,53 @@ that, with the next change adding its own.
 
 `--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
 the owner's choice. Whether this machine carries six at once is unmeasured; the
-report says how many were reserved at once. A night's share is fixed when it
-starts: the free executors over the nights ready now, rounded down, at least
-one and at most four, which is `/dispatch`'s own ceiling. One that does not fit
-waits. A conducted night left open keeps the number it opened with, whatever
-`--pairs` the call names, so it is given that share, once that many are free or
-nothing else runs. `children.json` records each share, so a resume counts the
-same. A checkout holds one night at a time.
+report says how many were reserved at once. A checkout holds one night at a
+time.
+
+**One pool, counted by what each night may run.** A night starts with a share:
+the free executors over the nights ready now, rounded down, at least one and at
+most four, which is `/dispatch`'s own ceiling, given by the owner's order, the
+harness, then the backends, then the frontends, and by the plan's within it.
+One that does not fit waits. A conducted night left open keeps the number it
+opened with, whatever `--pairs` the call names, so it is given that share, once
+that many are free or nothing else runs. `children.json` records each share.
+From then on the pool counts the night by the `pairs` its own run's
+`state.json` holds, which its `wake` reads each time, or by what that run holds
+where that is more: each group running or waiting on a limit, and each moved
+and not yet launched. Until the run opens, the share counts whole, since its
+first wake may launch all of it.
+
+**The conductor moves that number**, under the night's own lock, so no share
+stays reserved for work that is not there:
+
+- A running night keeps what it runs, and what its repository's ready issues
+  need beside it, at most four, and never less than one, since a night with
+  none ends at its next wake. The rest goes back to the pool at once. Ready is
+  read from the last survey, without the issues its task list now holds *In
+  progress*, which a night moves without GitHub knowing.
+- A night left waiting for an executor takes what a night below it in the
+  owner's order holds and does not run, and only where that starts it. No
+  running executor is stopped, and no lower night takes from a higher one.
+- What is left raises a running night with ready work, in the owner's order.
+
+`wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
+it moved; the listener does it between wakes (*Waking*). A number lowered
+between a night's `wake` and its `launch` refuses that launch, and the group
+goes back (`docs/commands/dispatch.md`, *The conducted token*); a repository
+whose sync has not brought that refusal yet can pass the pool by the groups one
+`wake` named, until they end. A raised number is taken at the night's next
+wake, which an executor's exit starts, so a night whose executors all run uses
+it only when one ends. A night the owner started, without `--conducted`, is
+counted by the share it was given and never moved.
 
 The owner may change the number while the run is open, in the terminal or in
 Telegram, and `start`, which names the open run, never does. `pairs <n> --by
 terminal|telegram` takes 1 to 12 under the run's lock, and `state.json` keeps
 each change: when, from what to what, and where the owner asked; `status` and
 the report list them. `wake` reads the number on every call, so the next one
-shares by it. A lower number stops no night: nothing more is started until the
-nights running hold fewer executors than it. A night's own share stays what it
-started with.
+shares by it. A lower number stops no night and takes from none what it runs:
+nothing more is started or raised until the nights running hold fewer
+executors than it.
 
 ## Waking
 
@@ -287,6 +331,14 @@ polls, sleeps or reads a transcript: each wake re-sends its context
 (`docs/harness/token-rules.md`, *Waits*). `wake` marks a step as started
 when it prints it, and the share with it, so two wakes in a row start nothing
 twice and a line lost with its session is found by `resume`.
+
+**The listener sees a freed executor.** An executor's exit wakes its night and
+not the conductor, so the listener, between its reads of GitHub, reads each
+running night's `state.json` and the survey and moves the nights' numbers as
+`wake` would (*Budget*), each move a line in `journal.md`. Where a night could
+start, which only the session can do, it ends with `start: <steps>`, and the
+session runs `wake`. A move costs no wake of the session, and the reads are
+five minutes apart, so a freed executor waits that long at most.
 
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
