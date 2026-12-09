@@ -1232,8 +1232,8 @@ class WriteTests(unittest.TestCase):
         self.assertEqual("none\n", out.getvalue())
 
     def test_to_place_holds_an_issue_with_no_row_a_running_group_may_have_filed_until_its_result_is_read(self):
-        # blueprint-harness#984: an executor's filing has no row until its result is read, and an exit of another
-        # group placed it in a group of its own, from a `main` without the change it builds on.
+        # An executor's filing has no row until its result is read, and an exit of another group placed it in a
+        # group of its own, from a `main` without the change it builds on.
         self.write(FIXTURE)
         self.start()
         state = dr.load_state(self.run_dir)
