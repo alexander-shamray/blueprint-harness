@@ -2014,7 +2014,7 @@ def session_end(raw):
     cost = _cost((envelope or {}).get("total_cost_usd"))
     last = envelope.get("result") if envelope and isinstance(envelope.get("result"), str) else ""
     commands = tuple(" ".join(d["tool_input"]["command"].split()) for d in listed
-                     if isinstance(d, dict) and isinstance(d.get("tool_input"), dict)
+                     if isinstance(d, dict) and d.get("tool_name") == "Bash" and isinstance(d.get("tool_input"), dict)
                      and isinstance(d["tool_input"].get("command"), str) and d["tool_input"]["command"].strip())
     said = [text.strip() for text in last.splitlines() if text.strip()]
     return SessionEnd(code, bool(is_error), limited, resets, usage, denials, session, source, models, cost,
