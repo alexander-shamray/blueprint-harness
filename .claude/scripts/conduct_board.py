@@ -1214,10 +1214,10 @@ def _own_file(directory, path):
 def _public(repo):
     """Whether GitHub says `repo` is public; one whose visibility does not read is taken as public."""
     gh = path_which("gh")
-    code, out, _ = _child([gh, "repo", "view", repo.slug, "--json", "isPrivate"], repo.path) if gh else (1, "", "")
     try:
+        code, out, _ = _child([gh, "repo", "view", repo.slug, "--json", "isPrivate"], repo.path) if gh else (1, "", "")
         return code != 0 or json.loads(out)["isPrivate"] is not True
-    except (ValueError, LookupError, TypeError):
+    except (Refusal, ValueError, LookupError, TypeError):
         return True
 
 

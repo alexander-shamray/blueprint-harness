@@ -1353,6 +1353,11 @@ class TheConductorsOwnScripts(Workspace):
         with mock.patch.object(cb, "_child", lambda *_: (1, "", "denied")):
             self.assertEqual([BACKEND], cb.own_script(self.run_dir, script, [texts], [BACKEND])["public"])
 
+        def hung(*_):
+            raise cb.Refusal("gh took over 60 s")
+        with mock.patch.object(cb, "_child", hung):
+            self.assertEqual([BACKEND], cb.own_script(self.run_dir, script, [texts], [BACKEND])["public"])
+
     def test_yes_runs_it_once_in_the_main_checkout_and_the_report_says_so(self):
         self.own(self.written())
         self.assertEqual((0, "applied"), self.apply())
