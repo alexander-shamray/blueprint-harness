@@ -20,8 +20,9 @@ pick_python() {
 }
 
 # `run_hook <hook>` runs `.claude/hooks/<hook>` under the first candidate in the same order whose run proves it started
-# on the floor, with no probe started first: 91 is the hook's 0, and 92 its failure, whose status ends the output. Any
-# other status proves nothing and the next is tried; none is 127, with `python` empty. The index wrappers take it.
+# on the floor, with no probe started first: 91 is the hook's 0, and 92 its failure, whose status ends the output. A
+# status that shows the hook was never reached tries the next, none being 127 with `python` empty; any other, a signal's
+# among them, is returned as it is, since the hook may have run and is not run twice. The index wrappers take it.
 run_hook() {
   local status=127
   # Each run is waited on in the background, the same one fork, so a TERM to this shell, a bound's, reaches the run
@@ -32,18 +33,19 @@ run_hook() {
     $python -P -c "$hook_run" "$1" <&0 &
     wait "$!"
     status=$?
+    # 1 is the floor's, 2 a refused `-P`, 49 the Store alias's, 100 to 119 the `py` launcher's and 126 and 127 the
+    # shell's; 0 is no run of the program at all.
     case "$status" in
-      91 | 92) break ;;
+      0 | 1 | 2 | 49 | 1[01][0-9] | 126 | 127) status=127 ;;
+      *) break ;;
     esac
-    status=127
   done
   trap - TERM
   case "$status" in
     91) return 0 ;;
-    92) return 92 ;;
+    127) python= ;;
   esac
-  python=
-  return 127
+  return "$status"
 }
 
 # What `run_hook` starts. Below 3.11 `-P` is refused with 2 and below 3.12 this leaves 1, so neither proves a start;
