@@ -84,6 +84,8 @@ ERROR_ACCESS_DENIED = 5
 CLAUDE_COMMAND = None
 # Windows runs a bare executable name from the current directory before PATH unless this is set.
 NO_CWD_SEARCH = "NoDefaultCurrentDirectoryInExePath"
+# The group's issues, which the closure gate holds a description to before an executor publishes it.
+DISPATCH_ISSUES = "HARNESS_DISPATCH_ISSUES"
 # The root of the executors' temp directories, the system's when None; a suite points it at its own directory.
 TEMP_ROOT = None
 # How /ship opens the line of a sync's hand-back, in its result's `decisions`, that names what holds it. A line there and
@@ -1680,6 +1682,8 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     if not command[0]:
         raise Refusal("no claude on PATH")
     _remove_stale(worktree / "artifacts" / "dispatch" / run / f"{gid}.json")
+    # A sync holds none; a description that closes nothing of its group is refused before it is published.
+    issues = _field(entry, gid, "issues", _numbers_list, [])
     scratch = executor_temp(root, run, gid)
     # Parallel executors sharing the system temp directory ran each other's scratch scripts. The marker makes the
     # task-list helper refuse the executor's writes: the dispatcher is the list's one writer while it runs.
@@ -1687,10 +1691,12 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     # The npm `claude.cmd` shim runs a bare `node`, which Windows looks for in the worktree before PATH, and any
     # merged branch can put one there: NO_CWD_SEARCH turns that search off, set once whatever case it came in.
     env = {name: value for name, value in os.environ.items()
-           if name != "ANTHROPIC_API_KEY" and name.upper() != NO_CWD_SEARCH.upper()}
+           if name not in ("ANTHROPIC_API_KEY", DISPATCH_ISSUES) and name.upper() != NO_CWD_SEARCH.upper()}
     # Its command limits are its own, whatever the dispatcher inherited, and the hang notice hook reads its file here.
     env.update({"TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), DISPATCHED: "1",
                 NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid))})
+    if issues:
+        env[DISPATCH_ISSUES] = " ".join(str(number) for number in sorted(set(issues)))
     started = now()
     # The permission mode is the settings' own, never a flag here (spec section 6.2); the prompt goes on stdin.
     try:
