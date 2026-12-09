@@ -3653,6 +3653,9 @@ class ResumeTests(InRoot):
             ("run(['gh', 'api', 'repos/o/r/pulls/7', '-X', 'PATCH', '-f', f'body={text}'])\n",
              "writes a pull request's body past gh-pr-body.sh"),
             ("run(['gh', 'pr', 'edit', '7', '--body-file', 'body.md'])\n", "past gh-pr-body.sh"),
+            # A call split over lines is one write, a list's continuation or a shell's.
+            ("run(['gh', 'api', 'repos/o/r/pulls/7',\n     '-X', 'PATCH', '-f', f'body={text}'])\n", "past gh-pr-body.sh"),
+            ("gh pr edit 7 \\\n  --body-file body.md\n", "past gh-pr-body.sh"),
         ]
         for text, why in cases:
             with self.subTest(why=why):
@@ -4385,12 +4388,13 @@ class VerdictLineTests(InRoot):
                          dr._reason("handed-back", end, None))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_a_command_the_script_checks_would_refuse_in_a_hand_written_script_is_still_written(self):
         # The owner's own command is no hand-written edit, so the anchor and description checks do not read it.
         command = "gh pr edit 7 --body-file body.md"
         with mock.patch.object(dr, "git", self.git):
             line_ = self.absorb(None, self.envelope(command, refused=command))[0]
         self.assertIn("artifacts/handoff/verdict-s1.sh runs it once the owner approves", line_)
+
+
+if __name__ == "__main__":
+    unittest.main()
