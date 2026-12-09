@@ -1425,6 +1425,13 @@ class TheNews(Workspace):
                            "dropped": None, "step": "s2"}]
         cb.save(self.run_dir, "state.json", state)
         self.assertEqual([], cb.on_issues_alone(known))
+        # The id alone is no proof: a night under it in another repository, or once the addition is taken back, counts.
+        moved = [step("s1", BACKEND), *(step(sid, BACKEND, trigger=f"{BACKEND}#1") for sid in ("s3", "s2"))]
+        alone = cb.on_issues_alone(cb.facts(self.run_dir, moved, {}, {}))
+        self.assertEqual(["s3", "s2"], [each["id"] for each in alone])
+        state["added"][0]["dropped"] = "y"
+        cb.save(self.run_dir, "state.json", state)
+        self.assertEqual(["s2"], [each["id"] for each in cb.on_issues_alone(known)])
 
     def test_status_says_whether_a_listener_lives(self):
         self.assertIn("listening: no", self.main("status", "--run", self.run_name)[1].splitlines())

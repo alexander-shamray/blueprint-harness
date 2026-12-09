@@ -719,10 +719,11 @@ def on_issues_alone(known):
     began = {step["id"]: known.entries.get(step["id"], {}).get("launched") for step in nights
              if step["status"] != "pending"}
     # A night planned on the owner's word when they added its repository is theirs, as an answer is.
-    owners = {record.get("step") for record in additions(known.directory) if record["by"] == "the owner"}
+    owners = {(record.get("step"), record["repo"]) for record in additions(known.directory)
+              if record["by"] == "the owner" and not record["dropped"]}
     alone = []
     for place, step in enumerate(nights):
-        if step["id"] in owners:
+        if (step["id"], step["repo"]) in owners:
             continue
         same = [(at, other) for at, other in enumerate(nights) if other is not step and other["repo"] == step["repo"]]
         # Those it is judged against: a started night, the nights started before it; a pending one, as a rewrite does.
