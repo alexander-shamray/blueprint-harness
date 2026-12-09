@@ -719,7 +719,10 @@ therefore asks `sync-launch`'s checks that read no tree before
 never going to happen. `sync-drop`, before the
 report, offers `git-branch-drop.sh` every local branch named as a sync head:
 what merged goes, as does one whose pull request closed with origin's branch
-gone at this tip, which no merge can land and which a worktree does not hold.
+gone at this tip, which no merge can land. A worktree that still holds such a
+branch goes first, through `git-worktree-remove.sh`, which refuses one that is
+not clean, and only where no executor of that sync is alive: a hand-back leaves
+the worktree for a re-take, and once the pull request is closed there is none.
 It first offers `git-sync-head-drop.sh` every branch on origin named as a sync
 head, since `harness_sync` deletes a superseded one and nothing deletes a merged
 one: the repository's delete-on-merge would, but that is the owner's setting.
