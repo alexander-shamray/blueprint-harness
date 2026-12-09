@@ -2094,6 +2094,30 @@ class WakeTests(InRoot):
                                        "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
         self.assertEqual("launch: C1", self.wake(moved)[-1])
 
+    def test_a_conducted_night_lowered_after_its_wake_moves_no_group_past_its_pairs(self):
+        # The conductor lowered the night from 2 to 1 between the `wake` that named A1 and B1 and their moves.
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `src/b/z.cs` | code | none | Opus | none |"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        self.assertEqual("launch: A1 B1", self.wake(tasks_of(a1, b1))[-1])
+
+        def pairs(number):
+            dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": number})
+        pairs(1)
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        listed = Path("todo.md").read_text(encoding="utf-8")
+        refused = run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "B1"])
+        self.assertIn("refused: pool: the conductor lowered this night to 1, all held by the groups it runs or "
+                      "moved; B1 stays in Remaining", refused)
+        # Never moved, so nothing goes `tasks back` and no row is marked for the owner.
+        self.assertEqual(listed, Path("todo.md").read_text(encoding="utf-8"))
+        self.assertNotIn("B1", dr.load_state(state_dir())["groups"])
+        self.assertNotIn("OWNER", next(text for text in listed.splitlines() if "| B1 |" in text))
+        pairs(2)
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "B1"]))
+        # A night the owner started is never lowered, and is never refused by this count either.
+        self.assertIsNone(dr.over_pool({"pairs": 1, "groups": {"A1": {"rows": []}}}, "B1"))
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -2238,12 +2262,14 @@ class WakeTests(InRoot):
         for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
                       "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
                       "`to place: ", "`running: none`",
-                      "`stop file: yes`", "`watched "):
+                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "A `pool:` refusal of `tasks move`"):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
         # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
         watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
         self.assertIn("`launch: none` included", watched)
+        # A conducted night watches with every slot taken, or a raised `pairs` waits for an executor's exit.
+        self.assertIn("or on any `--conducted` night,", watched)
         self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
 
     def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
@@ -2668,6 +2694,27 @@ class WatchTests(InRoot):
             record(RUN, "S9", status="handed-back")
         self.assertEqual("running: none", self.watch(exited))
         self.assertEqual(1, len(self.slept))
+
+    def test_a_raised_pairs_ends_it_once_an_executor_more_may_run(self):
+        # A conductor raises a night whose executors all run between their exits, which would wake it hours later.
+        record(RUN, "S8", status="running")
+
+        def raised(step):
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**state, "pairs": 3})
+        self.assertEqual("pairs: 2 to 3", self.watch(raised))
+        self.assertEqual(1, len(self.slept))
+
+    def test_a_pairs_lowered_and_raised_counts_from_its_lowest_and_past_what_runs(self):
+        record(RUN, "S8", status="running")
+        moves = {1: 1, 2: 2, 3: 3}
+
+        def moved(step):
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**state, "pairs": moves.get(step, 3)})
+        # Back to 2 beside two running is no free executor; 3 is.
+        self.assertEqual("pairs: 1 to 3", self.watch(moved))
+        self.assertEqual(3, len(self.slept))
 
     def test_a_second_watch_is_refused_while_one_runs(self):
         pid = state_dir() / dr.WATCH_PID

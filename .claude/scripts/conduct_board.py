@@ -1389,8 +1389,8 @@ def idle_line(directory, steps, entries, questions):
         kept = min(left, night.held - night.live)
         if kept > 0:
             left -= kept
-            why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit"
-                   if night.repo in ready else "which runs none and keeps one until its next wake ends it"
+            why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit or "
+                   "its watch's" if night.repo in ready else "which runs none and keeps one until its next wake ends it"
                    if not night.live else "until the next pool move gives it back")
             parts.append(f"{kept} held by {night.sid} {night.repo} {why}")
     if left:
