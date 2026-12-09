@@ -190,10 +190,11 @@ def _kind(name):
     return Path(name.replace("\\", "/")).name.lower().lstrip("-").removesuffix(".exe")
 
 
-def command_tree(procs, executor, pending):
+def command_tree(procs, executor, pending, calls=()):
     """The processes of `pending`'s command: each shell Claude Code started within seconds of its tool call, and
     everything under it. Claude Code is the executor, or the one process its Windows shim started; the executor, its
-    MCP servers, what those start and every earlier command are left out."""
+    MCP servers, what those start and every earlier command are left out. A shell nearer another of `calls`, the
+    session's command calls with their start times, is that call's: a parallel or background command is not this."""
     under = descendants(procs, executor)
     host = executor
     while host in under and _kind(under[host].name) in SHIMS:
@@ -201,12 +202,24 @@ def command_tree(procs, executor, pending):
         if len(children) != 1:
             break
         host = children[0]
+    def nearest(proc):
+        gap = abs(pending.started - proc.started)
+        return not any(call.id != pending.id and abs(call.started - proc.started) < gap for call in calls)
+
     roots = [pid for pid, proc in under.items() if proc.ppid == host and pid != host and _kind(proc.name) in SHELLS
-             and pending.started - SPAWN_BEFORE <= proc.started <= pending.started + SPAWN_AFTER]
+             and pending.started - SPAWN_BEFORE <= proc.started <= pending.started + SPAWN_AFTER and nearest(proc)]
     tree = {}
     for pid in roots:
         tree.update(descendants(under, pid))
     return tree
+
+
+def orphans(procs, pending):
+    """Processes started since the call whose parent has exited. An msys `exec` on Windows leaves a command's own
+    process so, out of every tree; it is counted for the idle sign, so a busy one is never read as idle, but never
+    ended, since nothing ties it to the command."""
+    return {pid: proc for pid, proc in procs.items()
+            if proc.ppid not in procs and proc.started >= pending.started - SPAWN_BEFORE}
 
 
 def _end_windows(proc):
@@ -281,7 +294,13 @@ def _tail_lines(path, tail):
 def pending_commands(path, tail=TAIL):
     """Each foreground command the transcript at `path` started and holds no result for, oldest first. A tool result
     comes after its call, so a call in the tail has its result there too."""
-    calls, answered = {}, set()
+    calls, answered, background = command_calls(path, tail)
+    return [call for key, call in calls.items() if key not in answered and key not in background]
+
+
+def command_calls(path, tail=TAIL):
+    """Every command call in the transcript's tail by id, the ids answered, and the ids run in the background."""
+    calls, answered, background = {}, set(), set()
     for line in _tail_lines(path, tail):
         try:
             record = json.loads(line)
@@ -296,13 +315,14 @@ def pending_commands(path, tail=TAIL):
                 continue
             given = part.get("input")
             if (part.get("type") != "tool_use" or part.get("name") not in COMMAND_TOOLS or not isinstance(given, dict)
-                    or given.get("run_in_background") is True or not isinstance(given.get("command"), str)
-                    or not TOOL_USE_ID.fullmatch(str(part.get("id")))):
+                    or not isinstance(given.get("command"), str) or not TOOL_USE_ID.fullmatch(str(part.get("id")))):
                 continue
             started = _stamp(record.get("timestamp"))
             if started is not None:
                 calls[part["id"]] = Pending(part["id"], part["name"], given["command"], started)
-    return [call for key, call in calls.items() if key not in answered]
+                if given.get("run_in_background") is True:
+                    background.add(part["id"])
+    return calls, answered, background
 
 
 def session_files(transcript):
@@ -360,16 +380,26 @@ class Watch:
         self.samples, self.hangs, self.ended = {}, [], None
         self.last_end = None
 
-    def _idle(self, key, current, tree):
-        used = sum(proc.cpu for proc in tree.values())
+    def _idle(self, key, current, measured):
+        """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old.
+        Between each two readings a process counts what it used since the first, or all it used where it started
+        since: a sum over the tree would fall when a busy child exits, and read a working build as idle."""
+        reading = dict(measured)
         samples = [sample for sample in self.samples.get(key, []) if current - sample[0] <= IDLE_SPAN * 2]
-        samples.append((current, used))
+        samples.append((current, reading))
         self.samples[key] = samples
-        old = [sample for sample in samples if current - sample[0] >= IDLE_SPAN]
-        if not old:
+        start = max((at for at, sample in enumerate(samples) if current - sample[0] >= IDLE_SPAN), default=None)
+        if start is None:
             return False
-        then, spent = old[-1]
-        return used - spent < IDLE_SHARE * (current - then)
+
+        def since(earlier, proc):
+            was = earlier.get(proc.pid)
+            same = was is not None and abs(was.started - proc.started) <= START_TOLERANCE
+            return max(0.0, proc.cpu - was.cpu) if same else proc.cpu
+
+        used = sum(since(earlier, proc) for (_, earlier), (_, later) in zip(samples[start:], samples[start + 1:])
+                   for proc in later.values())
+        return used < IDLE_SHARE * (current - samples[start][0])
 
     def _end_executor(self, procs, why):
         tree = descendants(procs, self.executor)
@@ -397,17 +427,17 @@ class Watch:
                                          "was ended"):
                 return
         quiet = current - wrote >= QUIET
-        for path in files:
-            if path.suffix != ".jsonl":
-                continue
+        transcripts = [path for path in files if path.suffix == ".jsonl"]
+        calls = [call for path in transcripts for call in command_calls(path)[0].values()]
+        for path in transcripts:
             for pending in pending_commands(path):
                 stood = current - pending.started
                 if any(hang["id"] == pending.id for hang in self.hangs):
                     continue
-                tree = command_tree(procs, self.executor, pending)
+                tree = command_tree(procs, self.executor, pending, calls)
                 if not tree:
                     continue
-                idle = self._idle(pending.id, current, tree)
+                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending)})
                 if stood < limit_for(pending.command) or not quiet or not idle:
                     continue
                 self._hung(procs, pending, stood, tree, current)
@@ -415,13 +445,19 @@ class Watch:
                     return
 
     def _hung(self, procs, pending, stood, tree, current):
+        """End the command, or the executor on its last allowed hang. Where nothing could be ended, nothing is
+        recorded, so the next step judges the call again."""
         if len(self.hangs) + 1 >= EXECUTOR_HANGS:
             why = f"its commands hung {EXECUTOR_HANGS} times"
-            self.hangs.append(self._record(pending, stood, len(tree), current, "the executor was ended: " + why))
-            self._end_executor(procs, why)
+            if self._end_executor(procs, why):
+                self.hangs.append(self._record(pending, stood, len(tree), current, "the executor was ended: " + why))
             return
+        # Written first, so the notice is waiting when the ended call's result reaches the hook.
         write_notice(self.notice, pending, stood)
         ended = end_tree(tree, self.read)
+        if not ended:
+            Path(self.notice).unlink(missing_ok=True)
+            return
         self.hangs.append(self._record(pending, stood, len(ended), current, None))
         self.last_end = current
 
