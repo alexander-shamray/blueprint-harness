@@ -652,8 +652,9 @@ def _left_behind(root, entry, earlier=False):
     except (Refusal, ValueError, TypeError):
         pass
     # Never the command itself: the message is the executor's text, and the clause is built from none.
-    early = ("it ended its turn on a verdict line naming a command of its own, so run that yourself, and write no "
-             "status table and no verdict line before the result" if entry.get("verdict_relaunch") is True else "")
+    early = ("it ended its turn asking the owner to run a command it was never refused, so take that step "
+             "yourself, and write no status table and no verdict line before the result"
+             if entry.get("verdict_relaunch") is True else "")
     if not parts and not early:
         return ""
     left = f", and left {', '.join(parts)}" if parts else ""
@@ -2468,7 +2469,7 @@ def absorb(root, run, gid, run_refused=None):
                  usage=_add_counts(spent, end.usage), usage_sources=sources, usage_models=models,
                  cost_usd=sum(costs) if costs else None, usage_uncounted=uncounted, denials=end.denials,
                  reason=reason, unreviewed=unreviewed, review_seen="transcript" if seen else None,
-                 verdict_relaunch=decision == "relaunch" and end.verdict is not None)
+                 verdict_relaunch=decision == "relaunch" and bool(end.verdict))
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
     if end.resets_at is not None:
