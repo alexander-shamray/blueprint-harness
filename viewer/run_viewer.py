@@ -71,9 +71,9 @@ def count(value):
     return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
 
 
-def awaited(reason, pr):
+def awaited(reason, repo, pr):
     """The issue a sync's hand-back waits for: the first its reason names that is no pull request, its own included."""
-    return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] != f"#{pr}"), None)
+    return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] not in (f"#{pr}", f"{repo}#{pr}")), None)
 
 
 def modified(path):
@@ -269,7 +269,7 @@ class Runs:
         # left a dirty tree or a refused session, and is theirs to look at.
         waits = None
         if entry.get("kind") == "sync" and status == "handed-back":
-            waits = awaited(str(result.get("reason") or entry.get("reason") or ""), entry.get("pr"))
+            waits = awaited(str(result.get("reason") or entry.get("reason") or ""), path.name, entry.get("pr"))
             status = "unmerged" if waits else status
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
