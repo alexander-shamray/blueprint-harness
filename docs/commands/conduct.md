@@ -201,13 +201,17 @@ run's own business when one of these ties it to the run:
 | A night of the run filed it | The same, whose `filed` holds bare numbers: one the night's own repository does not hold, and that changed in one place alone since the night began |
 
 A number the night's own repository holds is never taken for another's, and
-one is tied only once every listed repository has been read since that night
-ended, for which `look` surveys the scope again where it must. So a tie can be
-missed and not invented, and a missed one is named to the owner like an issue
-with no tie. The helper judges the tie and not the session, reading
-GitHub again when it adds. `--owner` is the owner's word instead, which is the
-session's to report truthfully: all it lets in is a night in a repository the
-owner listed. Each issue is named once, and again after a restart.
+one is tied only once every listed repository that is conducted has been read
+since that night ended, for which `look` surveys the scope again where it must.
+So a tie is rather missed than invented, and a missed one is named to the owner
+like an issue with no tie. One can still be invented for a number filed in a
+repository not conducted yet, whose changes no survey reads: it costs the owner
+a `drop`, or two nights in a repository they listed.
+
+The helper judges the tie and not the session, reading GitHub again when it
+adds. `--owner` is the owner's word instead, which is the session's to report
+truthfully: all it lets in is a night in a repository the owner listed. Each
+issue is named once, and again after a restart.
 
 `scope add` writes the scope, the survey and the night under the run's lock,
 and `state.json` keeps under `added` when, by whom and why; `status` and
