@@ -6,6 +6,7 @@ the run already open. Why it is shaped so is docs/commands/conduct.md's.
 
 import argparse
 import contextlib
+import csv
 import json
 import os
 import re
@@ -68,6 +69,10 @@ DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
 ELEVATED = re.compile(r"(?<![\w-])(?:sudo|gsudo|runas)(?![\w-])", re.IGNORECASE)
 TITLE = 60
 GIVEN = 200_000
+# A usage limit that resets sooner than this is waited out awake: the owner would only have to wake the machine.
+LIMIT_SLEEP = 3600
+# The image every Claude Code session runs as on Windows, the conductor's own and each night's and executor's.
+CLAUDE_IMAGE = "claude.exe"
 
 
 # Files
@@ -226,8 +231,9 @@ def _take(directory, me):
             save(directory, "state.json", state)
 
 
-def start(pairs, lang, names=None, fixed=False):
-    """(the run's name, whether it was open already); the calling session holds it either way."""
+def start(pairs, lang, names=None, fixed=False, sleep=False):
+    """(the run's name, whether it was open already); the calling session holds it either way. An open run keeps what
+    it was started with, but that `sleep` turns its --sleep on: the owner typed it in the terminal."""
     if pairs not in PAIRS:
         raise Refusal(f"--pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
     if not LANG.fullmatch(lang):
@@ -242,6 +248,8 @@ def start(pairs, lang, names=None, fixed=False):
             if held.get("pid") != me["pid"] and conduct_watch.alive(held.get("pid"), held.get("started")):
                 raise Refusal(f"run {existing} is held by another session, pid {held['pid']}")
             _take(run_dir(existing), me)
+            if sleep:
+                set_sleep(run_dir(existing), True, "terminal")
             return existing, True
         name = now().strftime("%Y%m%d-%H%M%S")
         directory = base / name
@@ -250,7 +258,7 @@ def start(pairs, lang, names=None, fixed=False):
         except OSError as error:
             raise Refusal(f"could not create {directory}: {error}") from None
         save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "fixed": fixed,
-                                       "started": stamp()})
+                                       "sleep": sleep, "started": stamp()})
         save(directory, "plan.json", [])
         _take(directory, me)
         # Last, so no reader finds an open run that is not whole.
@@ -295,6 +303,71 @@ def pairs_changes(directory):
     """Each change of the run's number of executors since `start`. A run opened before there could be one has no key."""
     return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
             for record in load(directory, "state.json").get("pairs_changed", [])]
+
+
+# Sleep
+
+def set_sleep(directory, on, by):
+    """Turn the open run's --sleep on or off, on the owner's word `by` names. state.json keeps it, so a resumed run has
+    it, and keeps each change."""
+    with state_lock(directory):
+        state = load(directory, "state.json")
+        if bool(state.get("sleep")) != on:
+            state.setdefault("sleep_changed", []).append({"at": stamp(), "to": _on(on), "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, "sleep": on})
+    return f"sleep {_on(on)}"
+
+
+def _on(value):
+    return "on" if value else "off"
+
+
+def sleep_changes(directory):
+    """Each change of the run's --sleep since `start`. A run opened before there could be one has no key."""
+    return [f"{record['to']} at {record['at']} by {record['by']}"
+            for record in load(directory, "state.json").get("sleep_changed", [])]
+
+
+def claude_sessions(me):
+    """The pids of the Claude Code processes on this machine other than `me`, the session asking."""
+    code, out, err = _child(["tasklist", "/FI", f"IMAGENAME eq {CLAUDE_IMAGE}", "/FO", "CSV", "/NH"], ROOT)
+    if code:
+        raise Refusal(f"tasklist exited {code}: {one_line(err or out, 200)}")
+    # With none running it prints an INFO line, which is no CSV row of the image.
+    rows = csv.reader(out.splitlines())
+    return sorted(int(row[1]) for row in rows
+                  if len(row) > 1 and row[0].lower() == CLAUDE_IMAGE and row[1].isdecimal() and int(row[1]) != me)
+
+
+def sleep_check(directory):
+    """`sleep: <why>` where the session may suspend the machine now, as its turn's last act; `stay: <why>` otherwise.
+    A closed run may sleep; an open one only where nothing runs but waits on usage limits an hour or more away."""
+    state, steps = load(directory, "state.json"), plan(directory)
+    entries, questions = load(directory, "children.json"), load(directory, "questions.json")
+    if not state.get("sleep"):
+        return "stay: --sleep is off"
+    asked = _by_number(_open(questions))
+    if asked:
+        return f"stay: {', '.join(asked)} open, whose answer could not arrive"
+    limits = [step for step in steps if step["status"] == "running" and step["kind"] == "wait"
+              and step["cond"]["type"] == "limit-reset"]
+    live = [step["id"] for step in steps if step not in limits
+            and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
+    if live:
+        return f"stay: {', '.join(live)} alive"
+    why = "the run is closed"
+    if opened() == state["run"]:
+        others = [step["id"] for step in steps if step["status"] == "running" and step not in limits]
+        if others or not limits:
+            return f"stay: the run is open, and {', '.join(others) or 'nothing'} runs but a usage limit's wait"
+        reset = min(moment(step["cond"]["until"]) for step in limits)
+        if (reset - now()).total_seconds() < LIMIT_SLEEP:
+            return f"stay: a usage limit resets at {reset.isoformat(timespec='minutes')}, within the hour"
+        why = f"every night waits on a usage limit, the first reset at {reset.isoformat(timespec='minutes')}"
+    sessions = claude_sessions(holder()["pid"])
+    if sessions:
+        return f"stay: another Claude Code session runs, pid {', '.join(map(str, sessions))}"
+    return f"sleep: {why}"
 
 
 # The survey
@@ -1366,7 +1439,8 @@ def unread_answers(directory, steps):
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
-    lines = [f"run {state['run']}, --lang {state['lang']}, {', '.join(state['repos'])}", pairs_line(directory)]
+    lines = [f"run {state['run']}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
+             f"{', '.join(state['repos'])}", pairs_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     if additions(directory):
@@ -1840,6 +1914,8 @@ def report(directory):
         f"of {state['pairs']} executors at once"
     lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
+              f"- --sleep {_on(state.get('sleep'))} at the end",
+              *(f"- --sleep turned {change}" for change in sleep_changes(directory)),
               f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
               if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
@@ -1921,6 +1997,7 @@ def _parser():
     s.add_argument("--lang", default="ru")
     s.add_argument("--repos")
     s.add_argument("--fixed-scope", action="store_true")
+    s.add_argument("--sleep", action="store_true")
     s = sub.add_parser("survey")
     s.add_argument("--repos")
     which = s.add_mutually_exclusive_group(required=True)
@@ -1931,6 +2008,10 @@ def _parser():
     s = sub.add_parser("pairs")
     s.add_argument("pairs", type=int)
     s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
+    s.add_argument("--run", required=True)
+    s = sub.add_parser("sleep")
+    s.add_argument("switch", choices=("on", "off", "check"))
+    s.add_argument("--by", choices=tuple(ASKED_IN))
     s.add_argument("--run", required=True)
     sub.add_parser("prompt")
     for name in APPROVALS:
@@ -1981,14 +2062,17 @@ def main(argv=None):
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
         if args.command == "start":
-            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope)
+            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope, args.sleep)
             print(name)
             return 3 if existed else 0
         if args.command == "survey" and args.dry_run:
             print("\n".join(survey(names=_list(args.repos) or None)))
             return 0
         directory = run_dir(args.run)
-        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", *APPROVALS):
+        if args.command == "sleep" and args.switch != "check" and not args.by:
+            raise Refusal(f"sleep {args.switch} needs --by terminal or --by telegram")
+        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", *APPROVALS) or (
+                args.command == "sleep" and args.switch != "check"):
             held_here(directory)
         if args.command == "survey":
             print("\n".join(survey(directory, _list(args.repos) or None)))
@@ -2003,6 +2087,10 @@ def main(argv=None):
             print("\n".join(news(directory) or ["none"]))
         elif args.command == "pairs":
             print(set_pairs(directory, args.pairs, args.by))
+        elif args.command == "sleep" and args.switch == "check":
+            print(sleep_check(directory))
+        elif args.command == "sleep":
+            print(set_sleep(directory, args.switch == "on", args.by))
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
