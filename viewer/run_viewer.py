@@ -311,25 +311,30 @@ class Runs:
         except (Refusal, ValueError):
             return None
 
-    def _counts(self, path, directory, is_open, groups):
-        """How many issues the night finished and, while it is open, how many run, remain and are paused. `groups` is
-        its (record, what the page is given) pairs. A sync has no keys, so it is in no number."""
+    def _counts(self, path, nights, is_open):
+        """How many issues these nights of one repository finished and, where `is_open`, how many run, remain and are
+        paused. A night is what `_night` gives. A sync has no keys, so it is in no number."""
         done, running, closing = set(), set(), set()
-        for entry, shown in groups:
-            keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
-            keys = {key for key in keys if isinstance(key, str)}
-            if shown["status"] in FINISHED:
-                done |= keys
-            if shown["alive"]:
-                running |= keys
-            # A merged group's rows stay in In progress until the dispatcher closes it.
-            if entry.get("status") == "verified":
-                closing |= keys
+        for directory, _, night_open, groups in nights:
+            finished = set()
+            for entry, shown in groups:
+                keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
+                keys = {key for key in keys if isinstance(key, str)}
+                if shown["status"] in FINISHED:
+                    finished |= keys
+                if shown["alive"]:
+                    running |= keys
+                # A merged group's rows stay in In progress until the dispatcher closes it.
+                if night_open and entry.get("status") == "verified":
+                    closing |= keys
+            if not night_open:
+                # What was still open as the night ended. An older night left no such file, and nothing is subtracted.
+                result = read_json(directory / NIGHT_RESULT)
+                lists = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
+                finished -= {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)}
+            done |= finished
         if not is_open:
-            # What was still open as the night ended. An older night left no such file, and nothing is subtracted.
-            result = read_json(directory / NIGHT_RESULT)
-            lists = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
-            return {"done": len(done - {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)})}
+            return {"done": len(done)}
         tasks = self._tasks(path)
         if tasks is None:
             return {"done": len(done - running), "running": len(running), "left": None, "paused": None}
@@ -339,23 +344,47 @@ class Runs:
         return {"done": len(done - running - again), "running": len(running), "left": len(tasks.remaining),
                 "paused": len(tasks.paused) or None}
 
-    def night(self, name, run):
-        path = self._repo(name)
+    def _night(self, path, run):
+        """A night's directory, its state, whether it is open, and its groups as (record, what the page is given)."""
         directory = path / "artifacts" / "dispatch" / run
         state = read_json(directory / "state.json")
         groups = state.get("groups") if isinstance(state.get("groups"), dict) else {}
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
-        groups = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
-        return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
-                "open": is_open, "counts": self._counts(path, directory, is_open, groups),
-                "groups": [shown for _, shown in groups]}
+        return directory, state, is_open, [(e, self._group(path, directory, gid, e)) for gid, e in groups.items()
+                                           if isinstance(e, dict)]
 
-    def conduct(self, run):
+    def night(self, name, run):
+        path = self._repo(name)
+        night = _, state, is_open, groups = self._night(path, run)
+        return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
+                "open": is_open, "counts": self._counts(path, [night], is_open), "groups": [shown for _, shown in groups]}
+
+    def _total(self, run, until, names, is_open):
+        """A conductor run's counts over the repositories it holds, from the nights it started before `until`, the name
+        of the next run. An issue two nights worked on is one."""
+        counts = []
+        for name, path in self.repos().items():
+            if name in names:
+                base = path / "artifacts" / "dispatch"
+                began = [night for night in self._names(base) if run <= night < until
+                         and read_json(base / night / "state.json").get("conducted") is True]
+                counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
+        total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}
+        if not is_open:
+            return {"done": total["done"]}
+        # With one list unread, the sum of the others would pass for the whole.
+        if len(counts) < len(names) or any(c["left"] is None for c in counts):
+            return {**total, "left": None, "paused": None}
+        return {**total, "paused": total["paused"] or None}
+
+    def conduct(self, run, until):
         directory = self.root / "artifacts" / "conduct" / run
         state, questions = read_json(directory / "state.json"), read_json(directory / "questions.json")
         steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
         is_open = read_text(directory.parent / "open").strip() == run
+        names = {n for n in state["repos"] if isinstance(n, str)} if isinstance(state.get("repos"), list) else set()
         return {"run": run, "started": state.get("started"), "open": is_open,
+                "counts": self._total(run, until, names, is_open) if names else None,
                 "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
                               for q, v in questions.items() if isinstance(v, dict)],
@@ -375,7 +404,8 @@ class Runs:
                 if night["groups"] or night["open"]:
                     nights.append(night)
                     taken += 1
-        conducts = [self.conduct(run) for run in self._names(self.root / "artifacts" / "conduct")[:limit]]
+        runs = self._names(self.root / "artifacts" / "conduct")[:limit]
+        conducts = [self.conduct(run, until) for run, until in zip(runs, ["~", *runs])]
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True)}
 
     def _conductor(self, run):
