@@ -43,6 +43,23 @@ def assert_launched_on_the_floor(case, command, guard):
     case.assertIn("FLOOR = (3, 12)", prover)
 
 
+def assert_starts_no_program_the_shell_replaces(case, wrapper):
+    """An index wrapper cuts its own directory and holds its output through `held-output.sh`, which reaches `mktemp`
+    only off Git Bash or past a failure: Git Bash starts two processes for each program, on every call."""
+    code = code_lines(wrapper.read_text(encoding="utf-8"))
+    for program in ("dirname", "cat", "basename", "mktemp"):
+        with case.subTest(program=program):
+            case.assertEqual([], [line for line in code if re.search(rf"(?<![\w-]){program}(?![\w-])", line)])
+    for needed in ('. "$here/held-output.sh"', "hold_output " + wrapper.stem, "  show_held"):
+        with case.subTest(needed=needed):
+            case.assertIn(needed, code)
+    helper = code_lines((HOOKS / "held-output.sh").read_text(encoding="utf-8"))
+    case.assertEqual(2, sum("$(mktemp)" in line for line in helper), helper)
+    # Git Bash alone: Cygwin's `/tmp` is one directory for every user.
+    case.assertEqual(1, sum(line.strip() == "msys)" for line in helper))
+    case.assertEqual([], [line for line in helper if "cygwin" in line or "TMPDIR" in line])
+
+
 class Declared(NamedTuple):
     chained: tuple  # its commands its Ship checks run before /ship pushes
     ceilings: dict  # its split commands' runbook ceilings, in bytes
