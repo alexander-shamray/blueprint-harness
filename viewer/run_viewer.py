@@ -11,7 +11,7 @@ import re
 import secrets
 import sys
 import threading
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -358,16 +358,18 @@ class Runs:
                 "open": is_open, "counts": self._counts(path, [night], is_open), "groups": [shown for _, shown in groups]}
 
     def _total(self, run, until, names, is_open):
-        """A conductor run's counts from every night begun from its start to `until`, the name of the next run, the
-        owner's as well, and an older one it went on with, while the step that did still names it: a step launched again
-        forgets it. Each repository the run holds or such a night ran in adds its list. An issue of two nights is one."""
+        """A conductor run's counts from every night begun from its start to `until`, when it closed or the next began,
+        the owner's as well, and an older one it went on with while the step that did still names it: a step launched
+        again forgets it. Each repository the run holds or such a night ran in adds its list. An issue of two nights is
+        one."""
         children = read_json(self.root / "artifacts" / "conduct" / run / "children.json").values()
         resumed = [(child.get("repo"), child.get("run")) for child in children if isinstance(child, dict)]
         counts = []
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
             # The conductor keeps its answers in a run directory, and /deps opens one too: neither is a /dispatch night.
-            began = [night for night in reversed(self._names(base)) if (run <= night < until or (name, night) in resumed)
+            began = [night for night in reversed(self._names(base))
+                     if (run <= night < until or (name, night) in resumed)
                      and "kind" not in read_json(base / night / "state.json")]
             if name in names or began:
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
@@ -385,6 +387,10 @@ class Runs:
         steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
         is_open = read_text(directory.parent / "open").strip() == run
         names = {n for n in state["repos"] if isinstance(n, str)} if isinstance(state.get("repos"), list) else set()
+        # A run's report is written as it closes, and a night's name is the local time it began.
+        ended = None if is_open else modified(directory / "report.md")
+        if ended:
+            until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "counts": self._total(run, until, names, is_open) if names else None,
                 "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
