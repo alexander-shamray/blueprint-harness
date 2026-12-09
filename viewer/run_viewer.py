@@ -84,6 +84,14 @@ def modified(path):
         return None
 
 
+def last_write(transcript):
+    """When a session last wrote: its transcript, or a file its subagents keep in the folder named as it, as dispatch's
+    hang watch reads a session's silence."""
+    folder = transcript.with_suffix("")
+    files = [transcript, *(p for p in folder.rglob("*") if p.is_file())] if folder.is_dir() else [transcript]
+    return max((at for at in map(modified, files) if at is not None), default=None)
+
+
 # Transcripts
 
 def cut(text):
@@ -282,7 +290,7 @@ class Runs:
         if working and file:
             live = self.progress.of(file)
             shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
-                         activity=modified(file))
+                         activity=last_write(file))
         return shown
 
     def _holding(self, path, entry, reason):
@@ -393,7 +401,7 @@ class Runs:
             until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
         log = self._conductor(run)
         return {"run": run, "started": state.get("started"), "open": is_open,
-                "activity": modified(log) if is_open and log else None,
+                "activity": last_write(log) if is_open and log else None,
                 "counts": self._total(run, until, names, is_open) if names else None,
                 "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
