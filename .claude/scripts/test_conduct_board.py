@@ -1418,6 +1418,10 @@ class TheNews(Workspace):
         cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "2026-12-09T10:00:00.000+05:00"})
         self.assertIn("listening: since 2026-12-09T10:00:00.000+05:00",
                       self.main("status", "--run", self.run_name)[1].splitlines())
+        # A listener on a stopped run would end at once and wake the session, for as long as a night runs on.
+        self.table.pop(77)
+        self.main("stop", "--run", self.run_name)
+        self.assertIn("listening: none, the run is stopped", self.main("status", "--run", self.run_name)[1].splitlines())
 
 
 class TheCommand(unittest.TestCase):
