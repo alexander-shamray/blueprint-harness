@@ -887,11 +887,12 @@ open work nobody could do. So it is filed as the ceiling files it, the report
 says so, and the run continues. The base no longer denies an edit under
 `.claude/` (`docs/harness-boundaries.md`, *What bounds a session now*), so a
 finding there is fixed here like any other. A fix that needs a file outside
-the touch set is filed the same way, under `--dispatched` too: no helper or
-grant edits an open pull request's body, so its class and touch set rows
-cannot be widened to admit the file, and a fix made anyway is a locality
-finding of its own. #806 found it, from blueprint-admin#902, whose first round
-asked for a `README.md` fix outside its declared class.
+the touch set is filed the same way, under `--dispatched` too:
+`gh-pr-body.sh` refuses a description that changes an open pull request's
+class and touch set rows, so they cannot be widened to admit the file, and a
+fix made anyway is a locality finding of its own. #806 found it, from
+blueprint-admin#902, whose first round asked for a `README.md` fix outside its
+declared class.
 
 **Why a full pass rather than a recheck** when a fix closed a `bug`-severity
 finding or the fixes since the last full pass change more than 400 lines: a
@@ -1047,6 +1048,33 @@ something the merge can refuse.
 `mergeable` must be `MERGEABLE` and every check must pass. **A merge onto a
 red `main` is not a recommended option**, so a failed check stops here and is
 reported as what it is.
+
+**A red `commit-gate` or `closure-gate` judges text, and the text is this
+run's to change.** Every other red check is about the tree, the base or `main`,
+and stops. These two read the commit messages and the description, which no
+build or review depends on, and a run that could change neither handed a
+finished pull request to the owner over two lines (#949, from
+darkstore-frontend#39, whose remaining issues then waited on it). `/commit`,
+`/pr` and `gh-pr-create.sh` now refuse both before they are published, so this
+is the route for a text that slipped past them: a branch pushed by another
+route, or a disagreement only GitHub's own parse shows.
+
+**A reword does not undo a clean review.** A round reads the diff and the tree,
+and `git-reword-pr.sh` refuses to publish a rewrite whose final tree is not the
+one it started from. So the new head differs from a reviewed one in its SHAs
+and one message, `git diff` between the two is empty, and that read, not the
+helper's word, is what lets the run record the new head as reviewed. The checks
+are not excused: they ran on a commit that is no longer the head, and the run
+returns to the top of the step for them. A rebase is the other case, since a
+replay onto a new base can change content, and it takes a recheck.
+
+**The wait after a new description drops `--fail-fast`.** The edit starts a new
+run on the same head, and until that run reports its own leg the newest
+`closure-gate` is the red one the edit answers, on which `--fail-fast` returns
+at once. Without it the watch lasts while anything is pending. A gate red again
+over the text written to answer it stops, so the repair ends. A sync's text is
+`harness_sync`'s, and its branch takes no commit, so a red gate there stays the
+stop.
 
 **A conflicted branch is a branch update, not a stop.** This row used to call
 it a question about the caller's tree, while `docs/harness/working-rules.md`,
@@ -1563,8 +1591,9 @@ report shows in place of the report nobody read.
 **A low batch hands back one issue, not all of them.** Its issues share a
 severity and perhaps nothing else, so one that meets either case is left out
 and the others merge (`docs/commands/dispatch.md`, *Low batches*). That is
-settled before the PR opens, since no helper edits its body after and the
-closing lines are in it; a hand-back found later is the whole group's.
+settled before the PR opens: after that the issue's edits are in commits a
+round has read, which rewording their closing lines does not take out, so a
+hand-back found later is the whole group's.
 
 **`--berserk` lifts the second of those, for one run.** A run the owner started
 with `/dispatch --berserk` asks nothing first, so a decision the issue reserves
