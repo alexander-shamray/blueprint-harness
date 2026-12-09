@@ -1281,6 +1281,33 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
                 self.assertIn("not a guard this launcher runs", out.stderr)
         self.assertEqual(([], {}), (box.ran(), self.saw(box)))
 
+    def test_guards_that_overrun_their_shared_budget_refuse_rather_than_time_out(self):
+        # The harness ends a hook at its timeout and admits the call, so a verdict the first guard held would be
+        # lost while a later one ran on. The copy's budget is cut to a second; the shipped one is held below.
+        box = self.box_of(guard_git_argv=self.DENY % "held", rescue_snapshot="import time\ntime.sleep(60)\n")
+        prover = box.hooks / "run-guard.py"
+        shipped = prover.read_text(encoding="utf-8")
+        self.assertEqual(1, shipped.count("\nBUDGET = 50\n"))
+        prover.write_text(shipped.replace("\nBUDGET = 50\n", "\nBUDGET = 1\n"), encoding="utf-8", newline="\n")
+        for path in ("probed", "remembered"):
+            with self.subTest(path=path):
+                start = time.monotonic()
+                out = self.launch(box)
+                self.assertLess(time.monotonic() - start, 30)
+                self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+                self.assertIn("did not finish within 1 s together", out.stderr)
+        self.assertEqual(["run-guard.python3"], box.marks())
+
+    def test_the_shared_budget_is_below_the_timeout_the_guards_run_under(self):
+        # No guard command sets a timeout, so each runs under the harness's default of sixty seconds.
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        guards = [hook for entries in settings["hooks"].values() for entry in entries for hook in entry["hooks"]
+                  if "run-guard.sh" in hook["command"]]
+        self.assertEqual(3, len(guards), guards)
+        for hook in guards:
+            self.assertNotIn("timeout", hook)
+        self.assertLess(self.prover().BUDGET, 60)
+
     def test_a_verdict_that_cannot_be_written_refuses(self):
         box = self.box_of(guard_sed_crlf=self.DENY % "unwritten")
         self.launch(box)

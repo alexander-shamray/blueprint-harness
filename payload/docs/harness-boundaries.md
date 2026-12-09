@@ -1161,7 +1161,12 @@ and nothing else.
   if any, is then written as its guard wrote it. Two verdicts on standard
   output would parse as none and let the call through, so two, or any guard
   leaving another status, is a refusal by exit 2 with each verdict on
-  standard error. A guard that cannot be opened runs none of them. The
+  standard error. A guard that cannot be opened runs none of them. They
+  share the hook's one timeout, sixty seconds by default, where each had its
+  own, and a hook the harness ends there admits the call, a refusal the argv
+  guard already held included; so `run-guard.py` gives the guards 50 seconds
+  together, and past that refuses by exit 2 from a timer's thread. The
+  rescue hook's 45 seconds of git are inside it (*The rescue hook*). The
   probed path takes the same route for several guards, on `run-guard.py`'s
   91, since a shell cannot hand one standard input to three children; one
   guard alone is still run bare there.
@@ -1452,8 +1457,9 @@ config when it chooses, and `test_render.py` holds the list off the base.
   does a forced or deleting push with no remote-tracking ref to save, whose
   remedy is a fetch, or, for a branch the remote does not hold yet, a push
   without force. Each git call shares one 45-second budget, under the hook's
-  sixty, and a snapshot that overruns it is refused rather than left to the
-  timeout, which admits. A command it cannot read is not its business, as
+  sixty and the 50 seconds the launcher gives the `Bash` guards together
+  (*The guard launcher*), and a snapshot that overruns it is refused rather
+  than left to the timeout, which admits. A command it cannot read is not its business, as
   *The guards' threat model* says of every guard, so a crash while reading
   admits the command and leaves its traceback on stderr.
 - **Whose repository.** It runs git in the project's own repository alone,
@@ -1876,7 +1882,8 @@ evaluation is recorded as no verdict first so a cycle ends. The scanners as a
 whole grow faster than linearly: measured, 200,000 plain characters took 6
 seconds and 1,000,000 took 58, against a default timeout of 60. So a command
 past `LENGTH_BUDGET` is refused before any scan runs, which fails closed where
-the timeout fails open.
+the timeout fails open; the launcher's shared budget holds that refusal
+against the guards that run after this one (*The guard launcher*).
 
 ## The ext transport and pinned grants
 
