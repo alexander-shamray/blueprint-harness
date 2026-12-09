@@ -302,7 +302,7 @@ class Runs:
         tasks = self._tasks(path)
         if tasks is None:
             return {"done": len(done - running), "running": len(running), "left": None, "paused": None}
-        # An issue that is listed again landed only in part.
+        # An issue that is listed again was left open by its group's merge.
         again = {row.key for row in (*tasks.remaining, *tasks.tracking, *tasks.paused)}
         again |= {row.key for row in tasks.in_progress} - closing
         return {"done": len(done - running - again), "running": len(running), "left": len(tasks.remaining),
