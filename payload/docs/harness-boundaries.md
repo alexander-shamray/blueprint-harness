@@ -1459,9 +1459,9 @@ config when it chooses, and `test_render.py` holds the list off the base.
   without force. Each git call shares one 45-second budget, under the hook's
   sixty and the 50 seconds the launcher gives the `Bash` guards together
   (*The guard launcher*), and a snapshot that overruns it is refused rather
-  than left to the timeout, which admits. A command it cannot read is not its business, as
-  *The guards' threat model* says of every guard, so a crash while reading
-  admits the command and leaves its traceback on stderr.
+  than left to the timeout, which admits. A command it cannot read is not
+  its business, as *The guards' threat model* says of every guard, so a crash
+  while reading admits the command and leaves its traceback on stderr.
 - **Whose repository.** It runs git in the project's own repository alone,
   the one `CLAUDE_PROJECT_DIR` or else the session's directory belongs to,
   with its linked worktrees, and in that with `core.fsmonitor` off. Another
