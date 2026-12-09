@@ -80,10 +80,10 @@ class PrCreateHelper(unittest.TestCase):
             """), encoding="utf-8")
         gh.chmod(0o755)
 
-    def run_helper(self, *args, cwd=None):
+    def run_helper(self, *args, cwd=None, helper=HELPER):
         env = dict(os.environ)
         env["PATH"] = str(self.stub) + os.pathsep + env["PATH"]
-        return subprocess.run([BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8",
+        return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8",
                               cwd=str(cwd or self.repo), env=env)
 
     def gh_calls(self):
@@ -202,6 +202,32 @@ class PrCreateHelper(unittest.TestCase):
                 self.assertEqual(title, argv[argv.index("--title") + 1])
                 self.assertEqual("acme/widgets", argv[argv.index("--repo") + 1])
 
+    def test_a_body_whose_closes_row_and_lines_differ_opens_nothing(self):
+        row, line = "| Closes | #5 (high) |\n", "\nCloses #5\n"
+        for body, words in ((line, "the `| Closes |` row does not say so"), (row, "GitHub links nothing for it"),
+                            (row + "\nCloses #6\n", "merging closes #6")):
+            with self.subTest(body=body):
+                self.write(BODY, body)
+                self.calls.unlink(missing_ok=True)
+                out = self.run_helper(TITLE, BODY)
+                self.assertEqual(4, out.returncode, out.stderr)
+                self.assertIn(words, out.stderr)
+                self.assertEqual(["repo view"], self.gh_calls(), "a refused body was published")
+                self.assertTrue((self.repo / BODY).is_file(), "the body is kept for the retry")
+        self.write(BODY, row + line)
+        self.assertEqual(0, self.run_helper(TITLE, BODY).returncode)
+
+    def test_a_gate_that_cannot_start_opens_nothing(self):
+        # The helpers copied out of the tree have no gate beside them, which has judged nothing and is no pass.
+        alone = self.dir / "a" / "b" / "scripts"
+        alone.mkdir(parents=True)
+        for name in ("gh-pr-create.sh", "published-text.sh", "pick-python.sh"):
+            (alone / name).write_bytes((SCRIPTS / name).read_bytes())
+        out = self.run_helper(TITLE, BODY, helper=alone / "gh-pr-create.sh")
+        self.assertEqual(3, out.returncode, "a text that could not be judged is not one a new text answers")
+        self.assertIn("so nothing was judged", out.stderr)
+        self.assertEqual(["repo view"], self.gh_calls())
+
     def test_a_failed_create_keeps_both_inputs_for_the_retry(self):
         self.stub_gh(create_exit=1)
         out = self.run_helper(TITLE, BODY)
@@ -217,10 +243,11 @@ def frontmatter_grants(name):
 
 
 RAW_CREATE = "gh pr create"
+RAW_EDIT = "gh pr edit"
 
 
-def grants_raw_create(grant):
-    """Whether one `allowed-tools` item admits `gh pr create`: its own spelling, a prefix rule that reaches it, or a
+def grants_raw(grant, raw=RAW_CREATE):
+    """Whether one `allowed-tools` item admits `raw`: its own spelling, a prefix rule that reaches it, or a
     wildcard pattern it matches. A bare `Bash` or `Bash(*)` is another case's to refuse."""
     rule = re.fullmatch(r"Bash\((.+)\)", grant)
     if not rule:
@@ -228,12 +255,12 @@ def grants_raw_create(grant):
     pattern = rule.group(1).strip()
     if pattern.endswith(":*"):
         prefix = pattern[:-2].rstrip()
-        return RAW_CREATE.startswith(prefix) or prefix.startswith(RAW_CREATE)
-    return pattern.startswith(RAW_CREATE) or ("*" in pattern and fnmatch.fnmatchcase(RAW_CREATE, pattern))
+        return raw.startswith(prefix) or prefix.startswith(raw)
+    return pattern.startswith(raw) or ("*" in pattern and fnmatch.fnmatchcase(raw, pattern))
 
 
 class TheCommandsOpenThroughTheHelper(unittest.TestCase):
-    """The raw grant is withdrawn from every command, and the two that open a pull request are granted the helper."""
+    """No command holds the raw create or the raw edit, and the two that open a pull request are granted the helper."""
 
     GRANT = "Bash(bash .claude/scripts/gh-pr-create.sh:*)"
 
@@ -242,7 +269,8 @@ class TheCommandsOpenThroughTheHelper(unittest.TestCase):
         for path in sorted(COMMANDS.glob("*.md")):
             seen += 1
             with self.subTest(command=path.name):
-                self.assertEqual([], [grant for grant in frontmatter_grants(path.name) if grants_raw_create(grant)])
+                self.assertEqual([], [grant for grant in frontmatter_grants(path.name)
+                                      if grants_raw(grant) or grants_raw(grant, RAW_EDIT)])
         self.assertGreater(seen, 5, "found almost no commands")
 
     def test_a_prefix_grant_that_reaches_the_raw_form_is_caught(self):
@@ -250,10 +278,13 @@ class TheCommandsOpenThroughTheHelper(unittest.TestCase):
         for grant in ("Bash(gh:*)", "Bash(gh pr:*)", "Bash(gh pr create:*)", "Bash(gh pr create --fill)",
                       "Bash(gh pr *)", "Bash(gh *)"):
             with self.subTest(grant=grant):
-                self.assertTrue(grants_raw_create(grant))
+                self.assertTrue(grants_raw(grant))
+        for grant in ("Bash(gh pr:*)", "Bash(gh pr edit:*)", "Bash(gh pr *)"):
+            with self.subTest(grant=grant):
+                self.assertTrue(grants_raw(grant, RAW_EDIT))
         for grant in ("Bash(gh pr checks:*)", "Bash(bash .claude/scripts/gh-pr-create.sh:*)", "Read", "Bash(git:*)"):
             with self.subTest(grant=grant):
-                self.assertFalse(grants_raw_create(grant))
+                self.assertFalse(grants_raw(grant) or grants_raw(grant, RAW_EDIT))
 
     def test_pr_and_ship_are_granted_the_helper(self):
         # The positive control: withdrawing the raw grant and granting nothing would pass the case above and break
