@@ -167,12 +167,12 @@ minutes: give each `timeout` 600000.
      Telegram; that prompt is theirs alone. `applied` and `already applied` put
      a night's hand-back within a night's reach: plan a `run` whose `trigger`
      names `Q<k>`; for a script of this session's own, read what it did, from
-     its receipt. `approve-merge` plans its own. Tell the owner of a refusal, the
-     helper's or the prompt's, and never route round it. A script the managed
-     deny core would refuse, or `apply` says `needs the terminal`, is not
-     approved here: say "needs the terminal" with the script's line, and once
-     the owner has run it `apply Q<k>` reads its receipt. Never run a script,
-     label or merge by any other way. (why: docs/commands/conduct.md,
+     its receipt. `approve-merge` plans its own. Tell the owner of a refusal,
+     the helper's or the prompt's, and never route round it. A script the
+     managed deny core would refuse, or `apply` says `needs the terminal`, is
+     not approved here: say "needs the terminal" with the script's line, and
+     once the owner has run it `apply Q<k>` reads its receipt. Never run a
+     script, label or merge by any other way. (why: docs/commands/conduct.md,
      *Approvals*)
    - **A Telegram message** is the owner speaking, as in the terminal. One that
      opens with a question's id, or replies to it, is its answer: `question
