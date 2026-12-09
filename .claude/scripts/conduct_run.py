@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, held_here, load, moment, new_step, night_text, open_night, plan,
+from conduct_board import (CONDITIONS, add_question, additions, held_here, load, moment, new_step, night_text, open_night, plan,
                            reached, read_repo, run_dir, save, stamp, stopped)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
@@ -176,7 +176,7 @@ def condition(repo, cond):
 def _wait(directory, step):
     """Watch the step's condition until it comes or cannot."""
     sid, cond, misses = step["id"], step["cond"], 0
-    repo = reached(directory, step["repo"]) if step["repo"] else None
+    repo = reached(directory, step["repo"], left=True) if step["repo"] else None
     limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
     _note(directory, sid, ("outcome",), **_process(os.getpid()))
     while True:
@@ -452,6 +452,10 @@ def resume(directory):
             if asked["answered"] is None:
                 asked["asked"] = None
         save(directory, "questions.json", questions)
+        # So may what was named to them outside the scope, but for a repository they took out of it.
+        gone = {record["repo"] for record in additions(directory) if record["dropped"]}
+        save(directory, "outside.json", {name: told for name, told in load(directory, "outside.json").items()
+                                         if name in gone})
     return lines or ["nothing was running"]
 
 

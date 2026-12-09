@@ -19,7 +19,7 @@ import conduct_board as cb
 import conduct_run as cr
 import conduct_watch
 import dispatch_run as dr
-from test_conduct_board import ADMIN, BACKEND, FRONTEND, NIGHT, Workspace, step, task_row, wait
+from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
 
 CHILD = 70
 # The process table itself, which the cases below put a stand-in over.
@@ -109,6 +109,39 @@ class Runs(Workspace):
     def envelope(self, sid="s1", **fields):
         self.put(self.run_dir / f"{sid}.out", json.dumps({"type": "result", "is_error": False, "result": "done",
                                                           **fields}))
+
+
+class AChangedScope(Runs):
+    def test_a_wait_in_a_repository_taken_out_goes_on_and_what_was_turned_down_is_not_named_again(self):
+        self.start(6, "--repos", BACKEND)
+        self.issue(HARNESS, 5)
+        self.issue(ADMIN, 6)
+        self.main("scope", "add", HARNESS, "--owner", "--run", self.run_name)
+        self.planned(wait("s2", HARNESS, "issue-closed", 5))
+        self.wake()
+        self.assertEqual((0, f"{HARNESS} is out of the run"), self.main("scope", "drop", HARNESS, "--run", self.run_name))
+        named = (0, f"name {ADMIN}, 1 a night could take: #6 Title")
+        self.assertEqual(named, self.main("scope", "look", "--run", self.run_name))
+        self.assertEqual((0, "rewait s2"), self.helper("resume"))
+        self.assertEqual(named, self.main("scope", "look", "--run", self.run_name))
+        self.issue(HARNESS, 5, is_open=False)
+        self.run_step("s2")
+        self.assertEqual(["s2 done: issue-closed"], self.absorb("s2"))
+
+    def test_a_run_opened_before_the_scope_could_grow_goes_on(self):
+        old_run(self)
+        self.issue(BACKEND, 2490, is_open=False)
+        self.assertEqual(3, self.main("start")[0])
+        self.assertEqual((0, "rewait s2"), self.helper("resume"))
+        self.run_step("s2")
+        self.assertEqual(["s2 done: issue-closed"], self.absorb("s2"))
+        self.assertEqual(["ask Q1"], self.wake())
+        with mock.patch.object(cb, "decide"):
+            self.assertEqual((0, "released s3"), self.answer("Q1"))
+        self.assertEqual([f"launch s3 {FRONTEND} --pairs 4"], self.wake())
+        self.ends_with(repo=FRONTEND, merged=[], filed=[])
+        self.run_step("s3")
+        self.assertIn("s3 done", self.absorb("s3")[0])
 
 
 class ANight(Runs):

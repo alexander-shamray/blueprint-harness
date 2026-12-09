@@ -183,6 +183,63 @@ that, two repositories could each be started because the other's night ended,
 for ever. The price is a change that came before its wait was started, which
 the wait did not see: name the step or the issue behind it beside the wait.
 
+## Adding a repository
+
+`--repos` is where a run starts, and work it has to wait for can appear
+elsewhere: a night reviews a harness sync, files what it finds in
+`blueprint-harness` and gives the sync back, and no step of a run without the
+harness could ever move it (#963). So a listed repository can join an open run.
+
+`scope look` reads the listed repositories outside the scope, and `wake` does
+the same before it prints `end`. An issue there that a night could take is the
+run's own business when one of these ties it to the run:
+
+| Tie | Read from |
+|---|---|
+| An issue in the scope waits on it, itself or through another issue | The surveys |
+| A night of the run handed work back, a sync above all, and its reason names the issue | The night's `result.json` |
+| A night of the run filed it | The same, whose `filed` holds bare numbers: one the night's own repository does not hold, and that changed in one place alone since the night began |
+
+A number the night's own repository holds is never taken for another's, so a
+tie can be missed and not invented, and a missed one is named to the owner like
+an issue with no tie. The helper judges the tie and not the session, reading
+GitHub again when it adds. `--owner` is the owner's word instead, which is the
+session's to report truthfully: all it lets in is a night in a repository the
+owner listed. Each issue is named once, and again after a restart.
+
+`scope add` writes the scope, the survey and the night under the run's lock,
+and `state.json` keeps under `added` when, by whom and why; `status` and
+`report.md` print it. The night stands in the plan by the owner's order, the
+harness, then the backends, then the frontends: `wake` gives executors out in
+the plan's order. It is after no other step, so the order holds nobody back,
+and it takes its share from the run's own executors (*Budget*). Which syncs
+follow a harness night is the session's to plan, as for one planned at the
+start.
+
+**It ends.** A harness night's syncs start nights, what those file is a change
+in the harness, and so *No idle relaunch* alone would let them follow one
+another for as long as each files something. An addition is therefore good for
+two nights, the one it was made for and one for what came of it, and the run
+adds a repository by itself once. `plan rewrite` refuses a third, an issue left
+there no longer holds the run open, and it is named to the owner, whose `add`
+is good for two more, the first of which still needs something that changed. A
+night `approve-merge` planned is the owner's own and is not counted. A
+repository the run started with has no such number.
+
+**The owner's two limits.** `--fixed-scope` at `start` refuses every addition,
+the owner's included, and reads nothing outside. `scope drop` takes an added
+repository out until a night there has started, and the run does not add it by
+itself again. The plan is rewritten first, since what else hung on that night is
+the session's to judge. A wait still running there, and an open question, go on
+to their end.
+
+**The scripts change under an open run.** A harness night merges, and the main
+checkout the run is conducted from moves to the new `conduct_board.py` and
+`conduct_run.py`. So a run's files stay readable by the next version: a new key
+is optional when read, an old one keeps its meaning, and
+`test_conduct_board.py` holds a run as it was written before this section to
+that, with the next change adding its own.
+
 ## Budget
 
 `--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
@@ -367,8 +424,9 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs, language, scope, the sessions that held it |
+| `state.json` | Pairs, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
+| `outside.json` | The issues outside the scope the owner was told of |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
 | `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |
@@ -399,9 +457,10 @@ alive, it sends one message per stop (`README.md`, *The conduct watchdog*).
 
 `wake` prints `end` when nothing runs, nothing is asked and every open issue
 in scope is paused, tracking, dated, waiting on the owner or in a repository
-not conducted, or is blocked only by such issues. It reads them from GitHub
-then, not from an earlier survey. An issue that is none of those prints as
-`plan:`, which the session answers with a step or a question.
+not conducted, or is blocked only by such issues or by one no night of the run
+can reach, and no repository is to be added (*Adding a repository*). It reads
+them from GitHub then, not from an earlier survey. An issue that is none of
+those prints as `plan:`, which the session answers with a step or a question.
 
 `report` closes the run only when nothing runs and no question is open, so a
 run that waits on an answer is still open when the answer comes. After `stop`

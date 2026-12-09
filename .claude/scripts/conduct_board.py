@@ -12,7 +12,8 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -43,6 +44,10 @@ NAMED = re.compile(rf"\b(?:{STEP_ID.pattern}|{QUESTION_ID.pattern})\b|{ISSUE.pat
 BLOCKER = re.compile(r"(?<![\w/.-])#([0-9]+)")
 IN_PROGRESS = "in progress"
 GROUPED = "grouped with "
+# The nights an addition is good for: one for what it was added for, and one for what the syncs after that file there.
+NIGHTS = 2
+# Which repository's night is started first where not all can be, by how its name ends.
+ORDER = ("-harness", "-backend")
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 MERGE_OK = "agent-merge-ok"
@@ -172,14 +177,23 @@ def scope(directory):
     return {repo.name: repo for repo in repositories(load(directory, "state.json").get("repos"))}
 
 
-def reached(directory, name):
-    """A repository of the run's scope that work may happen in."""
+def reached(directory, name, left=False):
+    """A repository of the run's scope that work may happen in; with `left`, one taken out of it too, where a wait may
+    still run or a question be open."""
     repo = scope(directory).get(name)
+    if repo is None and left and any(record["repo"] == name for record in additions(directory)):
+        repo = repository(name)
     if repo is None:
         raise Refusal(f"{name} is not in this run's scope")
     if repo.held:
         raise Refusal(f"nothing is run, asked or recorded in {name}: {repo.held}")
     return repo
+
+
+def additions(directory):
+    """Every addition to the scope since `start`, those taken back included. A run opened before there were any, or by
+    a conduct_board.py that knew none, has no such key."""
+    return load(directory, "state.json").get("added", [])
 
 
 # The run
@@ -196,13 +210,14 @@ def holder():
 def _take(directory, me):
     save(directory, "lock.json", me)
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    state = load(directory, "state.json")
-    if SESSION_ID.fullmatch(session) and session not in state.setdefault("sessions", []):
-        state["sessions"].append(session)
-        save(directory, "state.json", state)
+    with state_lock(directory):
+        state = load(directory, "state.json")
+        if SESSION_ID.fullmatch(session) and session not in state.setdefault("sessions", []):
+            state["sessions"].append(session)
+            save(directory, "state.json", state)
 
 
-def start(pairs, lang, names=None):
+def start(pairs, lang, names=None, fixed=False):
     """(the run's name, whether it was open already); the calling session holds it either way."""
     if pairs not in PAIRS:
         raise Refusal(f"--pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
@@ -225,7 +240,8 @@ def start(pairs, lang, names=None):
             directory.mkdir()
         except OSError as error:
             raise Refusal(f"could not create {directory}: {error}") from None
-        save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "started": stamp()})
+        save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "fixed": fixed,
+                                       "started": stamp()})
         save(directory, "plan.json", [])
         _take(directory, me)
         # Last, so no reader finds an open run that is not whole.
@@ -285,10 +301,12 @@ def _group_class(row, remaining, judged):
 
 
 def read_repo(repo, today):
-    """A repository's open issues with their classes, and when GitHub last changed each one it holds."""
+    """A repository's open issues with their classes, when GitHub last changed each one it holds, and since when that
+    has been read."""
+    at = stamp()
     if repo.held:
         listed, owned = _held_issues(repo)
-        return {"held": repo.held, "updated": {},
+        return {"held": repo.held, "read": at, "updated": {},
                 "issues": [{"number": issue.number, "class": "no-harness", "title": _title(issue, owned),
                             "why": repo.held} for issue in listed.values() if issue.open]}
     listed, owned, open_set = all_issues(repo.path), owned_issues(repo.path), open_issues(repo.path)
@@ -313,7 +331,8 @@ def read_repo(repo, today):
         if kind == "ready" and number in rows:
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
-    return {"held": None, "updated": {str(n): at for n, at in open_set.updated.items()}, "issues": issues}
+    return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
+            "issues": issues}
 
 
 def _title(issue, owned):
@@ -342,6 +361,14 @@ def survey_lines(name, found):
     return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]]
 
 
+def read_each(repos, read):
+    """{repository: what `read` gives for it}, side by side: one with two thousand issues takes over a minute to
+    list, and a run reads six."""
+    today = date.today()
+    with ThreadPoolExecutor(max(1, len(repos))) as pool:
+        return dict(zip((repo.name for repo in repos), pool.map(lambda repo: read(repo, today), repos)))
+
+
 def survey(directory=None, names=None):
     """Read the run's repositories, or the `names` among them, and keep what was read; with no run, keep nothing."""
     if directory is not None:
@@ -350,22 +377,31 @@ def survey(directory=None, names=None):
         if outside:
             raise Refusal(f"{', '.join(outside)} is not in this run's scope")
         names = names or inside
-    repos, today = repositories(names), date.today()
-    # Side by side: one with two thousand issues takes over a minute to list, and a run reads six.
-    with ThreadPoolExecutor(len(repos)) as pool:
-        read = dict(zip((repo.name for repo in repos), pool.map(lambda repo: read_repo(repo, today), repos)))
+    read = read_each(repositories(names), read_repo)
     if directory is not None:
         with state_lock(directory):
-            kept = load(directory, "survey.json")
-            kept.update(read)
-            save(directory, "survey.json", kept)
+            kept, inside = {**load(directory, "survey.json"), **read}, load(directory, "state.json")["repos"]
+            # One taken out of the scope while it was read is no part of the survey.
+            save(directory, "survey.json", {name: found for name, found in kept.items() if name in inside})
     return [line for name, found in read.items() for line in survey_lines(name, found)]
+
+
+def by_key(read):
+    return {f"{name}#{issue['number']}": issue for name, found in read.items() for issue in found["issues"]}
+
+
+def blockers(key, issue, slugs):
+    """The issues a blocked one waits on, or none where its reason names no issue."""
+    if issue["class"] != "blocked" or not issue["why"].startswith(("depends on open", GROUPED)):
+        return []
+    here = [f"{key.rsplit('#', 1)[0]}#{number}" for number in BLOCKER.findall(FOREIGN_REF.sub(" ", issue["why"]))]
+    return [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(issue["why"])] + here
 
 
 def movable(read, slugs, answered=()):
     """Each open issue the survey `read` shows that waits on none of SETTLED, itself or through what blocks it. One in
     `answered` has an answer no night has read yet: its row says OWNER until one does."""
-    listed = {f"{name}#{issue['number']}": issue for name, found in read.items() for issue in found["issues"]}
+    listed = by_key(read)
 
     def waits(key, seen=()):
         issue = listed.get(key)
@@ -376,12 +412,8 @@ def movable(read, slugs, answered=()):
             return False
         if issue["class"] != "blocked":
             return issue["class"] in SETTLED
-        if not issue["why"].startswith(("depends on open", GROUPED)):
-            return False
-        name = key.rsplit("#", 1)[0]
-        blockers = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(issue["why"])]
-        blockers += [f"{name}#{number}" for number in BLOCKER.findall(FOREIGN_REF.sub(" ", issue["why"]))]
-        return bool(blockers) and all(waits(other, (*seen, key)) for other in blockers)
+        others = blockers(key, issue, slugs)
+        return bool(others) and all(waits(other, (*seen, key)) for other in others)
     return [key for key in listed if not waits(key)]
 
 
@@ -432,10 +464,13 @@ def _shape_fault(step, repos, questions):
             return f"{sid}'s cond {told}"
         if step.get("repo") is None and CONDITIONS[cond["type"]] == "until":
             return None
+    if step["status"] != "pending":
+        # `rewrite` holds it to what it was when it started, and its repository may have left the scope since.
+        return None
     repo = repos.get(step.get("repo")) if isinstance(step.get("repo"), str) else None
     if repo is None:
         return f"{sid} names {step.get('repo')!r}, which is no repository of this run"
-    if repo.held and step["status"] == "pending":
+    if repo.held:
         return f"{sid} is in {repo.name}, where nothing is run: {repo.held}"
     return None
 
@@ -575,6 +610,9 @@ def rewrite(directory, text):
                 fault = _trigger_fault(step, known)
                 if fault:
                     raise Refusal(fault)
+        over = [name for name, left in nights_left(directory, steps).items() if left < 0]
+        if over:
+            raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
         save(directory, "plan.json", steps)
     return len(steps)
 
@@ -585,6 +623,205 @@ def new_step(steps, **fields):
     steps.append({"id": sid, "repo": None, "after": [], "blocked_by": [], "status": "pending", "trigger": None,
                   "cond": None, **fields})
     return sid
+
+
+# The scope
+
+def counted_nights(directory, steps):
+    """{repository: its nights the plan has, started or not}, but for one the owner approved a merge for, whose reason
+    is theirs, and one that was skipped."""
+    entries = load(directory, "children.json")
+    approved = {asked.get("night") for asked in load(directory, "questions.json").values()}
+    return Counter(step["repo"] for step in steps if step["kind"] == "run" and step["id"] not in approved
+                   and not entries.get(step["id"], {}).get("skipped"))
+
+
+def nights_left(directory, steps):
+    """{repository added to the run: the nights a plan may still give it}. What a harness night files starts syncs, and
+    what they file would start the next one, each a change the trigger rule lets through: only a number ends that."""
+    used = counted_nights(directory, steps)
+    return {record["repo"]: record["nights"] - used[record["repo"]] for record in additions(directory)
+            if not record["dropped"]}
+
+
+def unreached(directory):
+    """The listed repositories no night of this run will be in: outside its scope, or added and out of nights, the last
+    one ended."""
+    state, steps = load(directory, "state.json"), plan(directory)
+    if state.get("fixed"):
+        return []
+    ahead = {step["repo"] for step in steps if step["kind"] == "run" and step["status"] in ("pending", "running")}
+    spent = {name for name, left in nights_left(directory, steps).items() if left <= 0} - ahead
+    return [repo for repo in repositories() if not repo.held and (repo.name not in state["repos"] or repo.name in spent)]
+
+
+def _filed(directory, step, night, found):
+    """The issues outside the scope that a night filed. Its result has bare numbers, so one its own repository holds is
+    that repository's, and any other is that of the one place it changed since the night began."""
+    entry = load(directory, "children.json").get(step["id"], {})
+    own = load(directory, "survey.json").get(step["repo"], {})
+    if not later(own.get("read"), entry.get("ended")):
+        return []
+    filed = []
+    for number in {str(each) for each in night.get("filed", [])} - set(own["updated"]):
+        places = [name for name, read in found.items() if later(read["updated"].get(number), entry.get("launched"))]
+        filed += [f"{places[0]}#{number}"] if len(places) == 1 else []
+    return filed
+
+
+def ties(directory, found):
+    """{issue: the run's reason for it}, of the issues in `found` a night could take: a night of the run filed it, gave
+    work back for it, or something in the scope waits on it, itself or through another issue."""
+    slugs = {repo.slug: repo.name for repo in repositories() if repo.slug}
+    why = {}
+    for step in (s for s in plan(directory) if s["kind"] == "run"):
+        night = load(directory, f"{step['id']}.result.json")
+        for item in night.get("handbacks", []):
+            text = item.get("why") or ""
+            named = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(text)]
+            for key in named + [bare.group(0) for bare in ISSUE.finditer(FOREIGN_REF.sub(" ", text))]:
+                why.setdefault(key, f"{step['repo']}'s {item.get('group')} was handed back for it")
+        for key in _filed(directory, step, night, found):
+            why.setdefault(key, f"{step['id']} in {step['repo']} filed it")
+    inside = {name: read for name, read in load(directory, "survey.json").items() if name not in found}
+    listed, outside = by_key(inside), by_key(found)
+    waiting = [*listed, *why]
+    for key in waiting:
+        issue = listed.get(key) or outside.get(key)
+        for other in blockers(key, issue, slugs) if issue else ():
+            if other not in why:
+                why[other] = f"{key} waits on it"
+                waiting.append(other)
+    return {key: reason for key, reason in why.items() if outside.get(key, {}).get("class") == "ready"}
+
+
+def look(directory):
+    """({repository `unreached` gives: what was read there}, {issue there: the run's reason for it}, a line for each
+    that could not be read, which holds nothing up)"""
+    def attempt(repo, today):
+        try:
+            return read_repo(repo, today)
+        except (Refusal, OSError) as error:
+            return error
+    read = read_each(unreached(directory), attempt)
+    found = {name: got for name, got in read.items() if isinstance(got, dict)}
+    return found, ties(directory, found), [f"unread {name}: {one_line(got, 200)}" for name, got in read.items()
+                                           if name not in found]
+
+
+def _reasons(tied, name):
+    return "; ".join(f"{key}: {why}" for key, why in tied.items() if key.rsplit("#", 1)[0] == name)
+
+
+def look_lines(directory):
+    """`add` for each repository the run has a reason to add and may, and `name`, once for each issue, for what only the
+    owner can bring in."""
+    found, tied, lines = look(directory)
+    before = {record["repo"] for record in additions(directory)}
+    with state_lock(directory):
+        named = load(directory, "outside.json")
+        for name, read in found.items():
+            if name not in before and _reasons(tied, name):
+                lines.append(f"add {name}: {one_line(_reasons(tied, name))}")
+                continue
+            told = named.setdefault(name, [])
+            new = [issue for issue in read["issues"] if issue["class"] == "ready" and issue["number"] not in told]
+            if new:
+                told += [issue["number"] for issue in new]
+                lines.append(one_line(f"name {name}, {len(new)} a night could take: " + "; ".join(
+                    ", ".join(filter(None, (f"#{issue['number']} {issue['title']}",
+                                            tied.get(f"{name}#{issue['number']}")))) for issue in new)))
+        save(directory, "outside.json", named)
+    return lines
+
+
+def _refuse_addition(directory, repo, owner):
+    state = load(directory, "state.json")
+    if state.get("fixed"):
+        raise Refusal("the owner started this run with --fixed-scope, so it stays in the repositories it has")
+    if stopped(directory):
+        raise Refusal("the run is stopped, so nothing is added to it")
+    if repo.held:
+        raise Refusal(f"nothing is run, asked or recorded in {repo.name}: {repo.held}")
+    if repo.name in state["repos"] and nights_left(directory, plan(directory)).get(repo.name, 1) > 0:
+        raise Refusal(f"{repo.name} is in this run's scope")
+    if not owner and any(record["repo"] == repo.name for record in additions(directory)):
+        raise Refusal(f"{repo.name} was added to this run before, so adding it again is the owner's to say")
+
+
+def _rank(name):
+    return next((at for at, end in enumerate(ORDER) if name.endswith(end)), len(ORDER))
+
+
+def add_repo(directory, name, owner=False):
+    """Take a listed repository into the run, on the run's own reason or on the `owner`'s word, and plan its night; that
+    night's step. It is placed before those of a lower order and after nothing, so it waits on none of them."""
+    repo = repositories([name])[0]
+    _refuse_addition(directory, repo, owner)
+    if owner:
+        read, why = read_repo(repo, date.today()), "the owner said so"
+        newest = sorted((str(issue["number"]) for issue in read["issues"] if issue["class"] == "ready"),
+                        key=lambda number: read["updated"].get(number, ""), reverse=True)
+        trigger = ", ".join([why, *(f"{name}#{number}" for number in newest[:5])])
+    else:
+        found, tied, unread = look(directory)
+        why = trigger = one_line(_reasons(tied, name))
+        if not why:
+            raise Refusal("; ".join(line for line in unread if line.startswith(f"unread {name}:"))
+                          or f"the run has no reason for {name}: nothing of it waits on a ready issue there, and none "
+                             "of its nights filed one; the owner can add it")
+        read = found[name]
+    with state_lock(directory):
+        _refuse_addition(directory, repo, owner)
+        state, steps = load(directory, "state.json"), plan(directory)
+        used = counted_nights(directory, steps)[name]
+        planned = [s["id"] for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", name, "pending")]
+        if not planned:
+            planned = [new_step(steps, kind="run", repo=name, trigger=trigger, why=f"added to the run: {why}")]
+            step = steps.pop()
+            lower = (at for at, other in enumerate(steps) if (other["kind"], other["status"]) == ("run", "pending")
+                     and _rank(other["repo"]) > _rank(name))
+            steps.insert(next(lower, len(steps)), step)
+            known = facts(directory, steps, load(directory, "children.json"), load(directory, "questions.json"))
+            fault = _trigger_fault(step, replace(known, read={**known.read, name: read}))
+            if fault:
+                raise Refusal(fault)
+        state.setdefault("added", []).append({"repo": name, "at": stamp(), "by": "the owner" if owner else "the run",
+                                              "why": why, "nights": used + NIGHTS, "dropped": None})
+        if name not in state["repos"]:
+            state["repos"].append(name)
+        # The scope before the plan: a step in a repository outside it is one nothing could start.
+        save(directory, "state.json", state)
+        save(directory, "survey.json", {**load(directory, "survey.json"), name: read})
+        save(directory, "plan.json", steps)
+    return planned[0]
+
+
+def drop_repo(directory, name):
+    """Take an added repository out again, until a night there has started."""
+    with state_lock(directory):
+        state, read, named = (load(directory, each) for each in ("state.json", "survey.json", "outside.json"))
+        added = [record for record in state.get("added", []) if record["repo"] == name and not record["dropped"]]
+        if not added:
+            raise Refusal(f"{name} was not added to this run")
+        there = [step for step in plan(directory) if step["repo"] == name]
+        started = [step["id"] for step in there if step["kind"] == "run" and step["status"] != "pending"]
+        if started:
+            raise Refusal(f"{started[0]} has started in {name}, so it stays in the run")
+        planned = _ids(there, "pending")
+        if planned:
+            raise Refusal(f"the plan has {', '.join(planned)} in {name}; rewrite it without them first")
+        added[-1]["dropped"] = stamp()
+        state["repos"].remove(name)
+        # What the owner has just turned down is not named to them again.
+        named[name] = [issue["number"] for issue in read.pop(name, {"issues": []})["issues"]]
+        for each, value in (("state.json", state), ("survey.json", read), ("outside.json", named)):
+            save(directory, each, value)
+
+
+def added_lines(directory):
+    return [f"{record['repo']} {record['at']} by {record['by']}, {record['why']}"
+            + (f", taken out {record['dropped']}" if record["dropped"] else "") for record in additions(directory)]
 
 
 # Waking
@@ -735,9 +972,12 @@ def _idle(directory, steps, questions):
         return lines
     # The end is read from GitHub now, never from what an earlier survey kept.
     survey(directory)
-    left = movable(load(directory, "survey.json"), {r.slug: r.name for r in scope(directory).values() if r.slug},
-                   unread_answers(directory, steps))
-    return [f"plan: no step moves {one_line(', '.join(left))}" if left else "end"]
+    spent = [name for name, nights in nights_left(directory, steps).items() if nights <= 0]
+    read = {name: found for name, found in load(directory, "survey.json").items() if name not in spent}
+    left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, unread_answers(directory, steps))
+    lines = [f"plan: no step moves {one_line(', '.join(left))}"] if left else []
+    lines += look_lines(directory)
+    return lines if any(line.startswith(("plan: ", "add ")) for line in lines) else [*lines, "end"]
 
 
 def unread_answers(directory, steps):
@@ -758,6 +998,8 @@ def status_lines(directory):
     free, _ = budget(directory, steps, entries)
     lines = [f"run {state['run']}, --lang {state['lang']}, {', '.join(state['repos'])}",
              f"pairs {state['pairs']}, free {free}"]
+    if additions(directory):
+        lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
@@ -860,7 +1102,7 @@ def decide(repo, *args):
 
 
 def _record(directory, qid, asked, text, unblock, close):
-    repo, number = reached(directory, asked["repo"]), str(asked["issue"])
+    repo, number = reached(directory, asked["repo"], left=True), str(asked["issue"])
     run = Path(directory).name
     place = _decided_in(repo, run)
     if not asked.get("recorded"):
@@ -1083,6 +1325,8 @@ def report(directory):
     questions, entries = load(directory, "questions.json"), load(directory, "children.json")
     read, waiting = load(directory, "survey.json"), _open(questions)
     lines = [f"# /conduct {state['run']}", "", f"Started {state['started']}, written {stamp()}."]
+    if additions(directory):
+        lines += ["", "## Added to the run", "", *(f"- {line}" for line in added_lines(directory))]
     for name in state["repos"]:
         lines += ["", f"## {name}", ""]
         held = read.get(name, {}).get("held")
@@ -1147,6 +1391,7 @@ def _parser():
     s.add_argument("--pairs", type=int, default=6)
     s.add_argument("--lang", default="ru")
     s.add_argument("--repos")
+    s.add_argument("--fixed-scope", action="store_true")
     s = sub.add_parser("survey")
     s.add_argument("--repos")
     which = s.add_mutually_exclusive_group(required=True)
@@ -1165,6 +1410,14 @@ def _parser():
     s = sub.add_parser("plan").add_subparsers(dest="action", required=True).add_parser("rewrite")
     s.add_argument("--run", required=True)
     s.add_argument("--from", dest="source", required=True)
+    actions = sub.add_parser("scope").add_subparsers(dest="action", required=True)
+    for name in ("look", "add", "drop"):
+        s = actions.add_parser(name)
+        s.add_argument("--run", required=True)
+        if name != "look":
+            s.add_argument("repo")
+        if name == "add":
+            s.add_argument("--owner", action="store_true")
     actions = sub.add_parser("question").add_subparsers(dest="action", required=True)
     s = actions.add_parser("add")
     s.add_argument("--kind", choices=QUESTION_KINDS, required=True)
@@ -1192,14 +1445,14 @@ def main(argv=None):
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
         if args.command == "start":
-            name, existed = start(args.pairs, args.lang, _list(args.repos) or None)
+            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope)
             print(name)
             return 3 if existed else 0
         if args.command == "survey" and args.dry_run:
             print("\n".join(survey(names=_list(args.repos) or None)))
             return 0
         directory = run_dir(args.run)
-        if args.command in ("wake", "plan", "question", *APPROVALS):
+        if args.command in ("wake", "plan", "question", "scope", *APPROVALS):
             held_here(directory)
         if args.command == "survey":
             print("\n".join(survey(directory, _list(args.repos) or None)))
@@ -1217,6 +1470,13 @@ def main(argv=None):
         elif args.command == "question":
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")
+        elif args.command == "scope" and args.action == "look":
+            print("\n".join(look_lines(directory) or ["none"]))
+        elif args.command == "scope" and args.action == "add":
+            print(f"added {args.repo}, {add_repo(directory, args.repo, args.owner)} runs it")
+        elif args.command == "scope":
+            drop_repo(directory, args.repo)
+            print(f"{args.repo} is out of the run")
         elif args.command == "apply":
             print(apply(directory, args.question))
         elif args.command == "approve-merge":
