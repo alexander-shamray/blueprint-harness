@@ -758,6 +758,75 @@ class ThePool(Workspace):
         self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 3"], self.wake())
 
 
+class TheIdle(Workspace):
+    """`status` says why each executor no night runs is idle, and the report adds up the hours they stood so."""
+
+    dispatched, surveyed = ThePool.dispatched, ThePool.surveyed
+
+    def idle_line(self):
+        return self.main("status", "--run", self.run_name)[1].splitlines()[2]
+
+    def test_status_says_why_each_idle_executor_is_idle(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.dispatched("s1", BACKEND, 4, running=0)
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
+        self.assertEqual(f"idle 4: 1 held by s1 {BACKEND} which runs none and keeps one until its next wake ends it; "
+                         "3 free: nothing in scope is ready", self.idle_line())
+        self.surveyed(BACKEND, 2)
+        self.dispatched("s1", BACKEND, 1, running=1)
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
+        self.assertEqual(f"idle 3: 1 held by s1 {BACKEND} for 1 ready there, launched at its next wake, an executor's "
+                         "exit; 2 free: what is ready is held by the nights running", self.idle_line())
+        self.ask()
+        self.planned(*self.steps().values(), step("s2", FRONTEND, blocked_by=["Q1"]))
+        self.surveyed(FRONTEND, 4)
+        self.assertTrue(self.idle_line().endswith(f"2 free: s2 {FRONTEND} waits on the owner for Q1"))
+        self.answer("Q1")
+        self.assertTrue(self.idle_line().endswith("2 free: s2 may start at the next wake"))
+        self.assertIn(f"launch s2 {FRONTEND} --pairs 2", self.wake())
+        self.assertTrue(self.idle_line().startswith(f"idle 1: 1 held by s1 {BACKEND} for 1 ready"))
+        self.main("stop", "--run", self.run_name)
+        self.dispatched("s1", BACKEND, 2, running=2)
+        self.assertEqual("idle: none", self.idle_line())
+
+    def test_a_night_at_four_leaves_the_rest_free_and_says_so(self):
+        self.start(pairs=6)
+        self.planned(step("s1"))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.surveyed(BACKEND, 1, 2, 3, 4, 5)
+        self.dispatched("s1", BACKEND, 4, running=4)
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual(f"idle 2: 2 free: s1 {BACKEND} runs 4, /dispatch's ceiling", self.idle_line())
+
+    def test_the_report_gives_the_hours_executors_stood_idle_and_those_while_work_was_ready(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.surveyed(BACKEND, 2)
+        self.dispatched("s1", BACKEND, 4, running=1)
+        self.wake()
+        # Three idle, one of them held for the ready issue, counted two hours ago.
+        state = cb.load(self.run_dir, "state.json")
+        self.assertEqual((3, 1), (state["idle"]["idle"], state["idle"]["usable"]))
+        state["idle"]["at"] = (cb.moment(state["idle"]["at"]) - timedelta(hours=2)).isoformat()
+        cb.save(self.run_dir, "state.json", state)
+        # The listener's pass counts too, by what the count before it found.
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        counted = cb.load(self.run_dir, "state.json")["idle"]
+        self.assertEqual((6.0, 2.0), (round(counted["hours"], 2), round(counted["ready_hours"], 2)))
+        self.main("stop", "--run", self.run_name)
+        self.ended("s1")
+        code, path = self.main("report", "--run", self.run_name)
+        self.assertIn("- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all",
+                      Path(path).read_text(encoding="utf-8").splitlines())
+
+    def test_hours_add_up_from_no_count_or_a_broken_one_as_none(self):
+        self.assertEqual((0.0, 0.0), cb.idle_hours(None, cb.stamp()))
+        self.assertEqual((1.0, 0.5), cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
+
+
 class TheScope(Workspace):
     """A listed repository joins an open run, on the run's own reason or the owner's word, for a number of nights."""
 
@@ -1163,7 +1232,7 @@ class AnOlderRun(Workspace):
         # What an older script still running there reads is as it was, the new repository among the rest.
         state = cb.load(self.run_dir, "state.json")
         self.assertEqual({**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
-                         {key: value for key, value in state.items() if key != "added"})
+                         {key: value for key, value in state.items() if key not in ("added", "idle")})
         self.assertEqual(0, self.main("report", "--run", OLD_RUN)[0])
 
 
