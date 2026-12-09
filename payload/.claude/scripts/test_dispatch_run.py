@@ -93,7 +93,9 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
         "temp": {name: os.environ.get(name) for name in ("TMP", "TEMP", "TMPDIR")},
         "dispatched": os.environ.get("HARNESS_DISPATCHED"), "api_key": os.environ.get("ANTHROPIC_API_KEY"),
         "no_cwd_search": [value for name, value in os.environ.items()
-                          if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"]}
+                          if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
+        "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
+        "notice": os.environ.get("HARNESS_HANG_NOTICE")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
 with open(os.path.join(here, "reply.bin"), "rb") as handle:
@@ -785,6 +787,22 @@ class LaunchTests(InRoot):
         # case-sensitive; Windows keeps one name per variable whatever was sent.
         self.assertEqual(["1"], seen["no_cwd_search"])
 
+    def test_run_gives_the_executor_command_limits_of_its_own(self):
+        # A conducted dispatcher holds twelve hours, which a hung foreground command in an executor inherited.
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        inherited = {"BASH_DEFAULT_TIMEOUT_MS": "43200000", "BASH_MAX_TIMEOUT_MS": "43200000"}
+        with mock.patch.dict(os.environ, inherited):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual({"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "7200000"}, seen["limits"])
+        self.assertTrue(Path(seen["notice"]).is_absolute())
+        self.assertTrue(Path(seen["notice"]).parent.samefile(state_dir()), seen["notice"])
+
+    def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        session = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        self.assertFalse({"hangs", "ended_hung"} & set(session))
+
     def test_run_removes_the_executors_temp_directory_once_it_exits(self):
         # Each launch's mkdtemp directory outlived its executor and piled up under the system temp root.
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
@@ -1233,7 +1251,7 @@ class ClassifyTests(InRoot):
 
 
 class ResultCommandTests(InRoot):
-    def absorb(self, data, envelope=SUCCESS, code=0, crashes=0, in_run_directory=None, **fields):
+    def absorb(self, data, envelope=SUCCESS, code=0, crashes=0, in_run_directory=None, session=None, **fields):
         record(RUN, "S1", **{"status": "running", "branch": BRANCH, "worktree": WORKTREE, "crashes": crashes,
                              **fields})
         # Each call stands for a launch and its session, and a launch removes what the session before it left here.
@@ -1250,10 +1268,26 @@ class ResultCommandTests(InRoot):
             target.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         stdout = envelope if isinstance(envelope, str) else json.dumps(envelope)
         (state_dir() / "S1.session.json").write_text(json.dumps(
-            {"exit": code, "started": NOW.isoformat(), "ended": NOW.isoformat(), "stdout": stdout, "stderr": ""}),
-            encoding="utf-8")
+            {"exit": code, "started": NOW.isoformat(), "ended": NOW.isoformat(), "stdout": stdout, "stderr": "",
+             **(session or {})}), encoding="utf-8")
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
+
+    def test_an_executor_run_ended_for_its_hangs_is_a_crash_that_says_so(self):
+        hang = {"tool": "Bash", "command": "pytest", "seconds": 2400, "processes": 2, "ended": NOW.isoformat(),
+                "told": False, "followed": "the executor was ended: its commands hung 3 times"}
+        ended = {"ended_hung": "its commands hung 3 times", "hangs": [hang]}
+        self.assertEqual("S1: relaunch - run ended it: its commands hung 3 times",
+                         self.absorb(None, envelope="", code=1, session=ended)[0])
+        self.assertEqual([hang], group_state(RUN, "S1")["hangs"])
+        self.assertEqual("S1: crash-hand-back - a second crash: run ended it: its commands hung 3 times",
+                         self.absorb(None, envelope="", code=1, crashes=1, session=ended,
+                                     hangs=[hang])[0])
+        self.assertEqual([hang, hang], group_state(RUN, "S1")["hangs"], "each session's hangs are kept")
+
+    def test_a_session_record_written_before_the_watch_reads_as_it_did(self):
+        self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
+        self.assertNotIn("hangs", group_state(RUN, "S1"))
 
     def test_result_records_the_prs_title(self):
         self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
@@ -2780,6 +2814,16 @@ class ReportTests(InRoot):
         self.assertIn("S1 claude-sonnet-5-5: 4950 tokens (input 44, cache write 0, cache read 0, output 4906)", usage)
         self.assertIn("S1 claude-opus-5-5: 3882 tokens (input 14, cache write 0, cache read 0, output 3868)", usage)
 
+    def test_a_night_something_hung_on_lists_each_hang(self):
+        hang = {"command": "until docker exec db await_startup; do sleep 2; done", "seconds": 1380,
+                "followed": "the executor was told and went on"}
+        record(RUN, "S1", status="running", hangs=[hang, "garbled"])
+        lines = self.report()
+        self.assertEqual(self.SECTIONS[:3] + ["## Hung commands"] + self.SECTIONS[3:],
+                         [text for text in lines if text.startswith("## ")])
+        self.assertEqual(['S1: "until docker exec db await_startup; do sleep 2; done" stood 23 min and was ended; '
+                          "the executor was told and went on"], self.section(lines, "## Hung commands"))
+
     def test_each_usage_row_says_which_field_it_came_from(self):
         full = "from modelUsage"
         last = "from usage, the last turn alone"
@@ -3196,8 +3240,9 @@ class ResumeTests(InRoot):
         state["groups"]["Z1"].update(reason="a deny refused the workflow edit", cost_usd=0.5, usage={
             "input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4})
         dr.save_state(state_dir(), state)
+        hang = {"command": "dotnet test", "seconds": 9180, "followed": "the executor was told and went on"}
         record(RUN, "S1", status="done", closed_from="verified", pr=1690, merge_oid=OID, filed=[1701], cost_usd=1.25,
-               usage=SESSION_USAGE)
+               usage=SESSION_USAGE, hangs=[hang])
         later = line(number=1711, gid="Z2", depends="2026-11-09")
         text = self.listed().replace("\n\n## Tracking", f"\n{later}\n\n## Tracking", 1)
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
@@ -3213,6 +3258,8 @@ class ResumeTests(InRoot):
             "handbacks": [{"group": "Z1", "issues": [1700], "script": script,
                            "sha256": self.store()[RESUMED_TREE]["sha256"], "why": "a deny refused the workflow edit"}],
             "filed": [1701],
+            "hangs": [{"group": "S1", "command": "dotnet test", "seconds": 9180,
+                       "followed": "the executor was told and went on"}],
             "questions": [{"issue": 1700, "text": "a deny refused the workflow edit"}],
             "left": [{"issue": 1711, "why": "waits until 2026-11-09"}],
             "tokens": {"input": 6 + 58 + 108512 + 1544936, "output": 4 + 8774, "cost_usd": 1.75}}, data)

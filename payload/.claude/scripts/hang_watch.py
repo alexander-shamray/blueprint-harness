@@ -1,0 +1,438 @@
+"""A dispatched executor's hung command, noticed by more than silence and ended alone.
+
+`dispatch_run.py run` stands beside each executor and asks `Watch.step` once a minute while it waits, at no token
+cost. Why each sign and limit is what it is: docs/commands/dispatch.md, *A hung command*.
+"""
+
+import json
+import os
+import re
+import subprocess
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+# What an executor is started with, whatever its dispatcher inherited: a conducted night's twelve hours would hold a
+# hung foreground command as long. Two hours is the longest wait the runbooks name, `/ship` step 6's.
+COMMAND_DEFAULT_MS = 600000
+COMMAND_MAX_MS = 7200000
+LIMITS = {"BASH_DEFAULT_TIMEOUT_MS": str(COMMAND_DEFAULT_MS), "BASH_MAX_TIMEOUT_MS": str(COMMAND_MAX_MS)}
+NOTICE_ENV = "HARNESS_HANG_NOTICE"
+TOLD = ".told"
+
+COMMAND_TOOLS = ("Bash", "PowerShell")
+# A command is hung only when all three hold: it has stood this long, nothing the session or a subagent of it wrote
+# moved for QUIET, and its process tree used under IDLE_SHARE of one core over the last IDLE_SPAN.
+HANG_AFTER = 30 * 60
+QUIET = 15 * 60
+IDLE_SPAN = 10 * 60
+IDLE_SHARE = 0.10
+# A wait a runbook names stands past COMMAND_MAX_MS before it is judged, so Claude Code's own limit always ends it
+# first: a silent wait on CI is never ended here.
+WAIT_HANG_AFTER = COMMAND_MAX_MS / 1000 + 15 * 60
+NAMED_WAITS = re.compile(r"\bgh\s+pr\s+checks\b|\bpr-checks\.sh\b|\bgh\s+run\s+watch\b|\brun-local-suites\b"
+                         r"|--watch\b")
+# An executor that hangs this often, or writes nothing for SILENT_AFTER once its command was ended, is ended itself,
+# and `absorb` reads its session as a crash.
+EXECUTOR_HANGS = 3
+SILENT_AFTER = 10 * 60
+# A command's own processes start within seconds of its tool call; one started before is the session's, an MCP
+# server's or another command's.
+SPAWN_BEFORE = 5.0
+SPAWN_AFTER = 30.0
+START_TOLERANCE = 2.0
+# What Claude Code runs a command under, and the npm shim a Windows `claude.cmd` starts first.
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
+SHIMS = frozenset({"cmd"})
+TAIL = 4 << 20
+TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+@dataclass(frozen=True)
+class Proc:
+    pid: int
+    ppid: int
+    started: float
+    cpu: float
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class Pending:
+    id: str
+    tool: str
+    command: str
+    started: float
+
+
+# Processes
+
+def _filetime(value):
+    return (value.dwHighDateTime << 32) + value.dwLowDateTime
+
+
+def _kernel():
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4)
+    kernel.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    return kernel
+
+
+def _times(kernel, handle):
+    """(started in epoch seconds, CPU seconds) of an open process handle, or None."""
+    import ctypes
+    from ctypes import wintypes
+    created, exited, system, user = (wintypes.FILETIME() for _ in range(4))
+    if not kernel.GetProcessTimes(handle, *map(ctypes.byref, (created, exited, system, user))):
+        return None
+    # A FILETIME counts 100 ns from 1601, the epoch from 1970.
+    return _filetime(created) / 1e7 - 11644473600, (_filetime(system) + _filetime(user)) / 1e7
+
+
+def _windows_processes():
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel = _kernel()
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return {}
+    rows = []
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            rows.append((entry.th32ProcessID, entry.th32ParentProcessID, entry.szExeFile))
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+    found = {}
+    for pid, ppid, name in rows:
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            # A process this user may not query cannot be known by its start time, so it is none of an executor's.
+            continue
+        try:
+            times = _times(kernel, handle)
+        finally:
+            kernel.CloseHandle(handle)
+        if times:
+            found[pid] = Proc(pid, ppid, *times, name)
+    return found
+
+
+def _clock(text):
+    """Seconds in ps's `[[dd-]hh:]mm:ss[.ff]`, as etime and time print them on Linux and macOS."""
+    days, _, rest = text.rpartition("-")
+    seconds = 0.0
+    for part in rest.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds + (int(days) * 86400 if days else 0)
+
+
+def _posix_processes():
+    try:
+        done = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "time=", "-o", "comm="],
+                              capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    current, found = time.time(), {}
+    for line in done.stdout.splitlines():
+        try:
+            pid, ppid, elapsed, cpu, name = line.split(None, 4)
+            found[int(pid)] = Proc(int(pid), int(ppid), current - _clock(elapsed), _clock(cpu), name)
+        except ValueError:
+            continue
+    return found
+
+
+def processes():
+    """Every process this user can read, by pid; empty where none can be listed."""
+    return _windows_processes() if os.name == "nt" else _posix_processes()
+
+
+def descendants(procs, root):
+    """`root` and every process under it. A child is one started after its parent: a parent pid alone may be a
+    process that exited and whose pid was handed out again, and a process then started under it is nobody's child
+    here."""
+    children = {}
+    for proc in procs.values():
+        children.setdefault(proc.ppid, []).append(proc)
+    found, queue = {}, [procs[root]] if root in procs else []
+    while queue:
+        proc = queue.pop()
+        if proc.pid in found:
+            continue
+        found[proc.pid] = proc
+        queue += [child for child in children.get(proc.pid, ())
+                  if child.pid != proc.pid and child.started >= proc.started - START_TOLERANCE]
+    return found
+
+
+def _kind(name):
+    return Path(name.replace("\\", "/")).name.lower().lstrip("-").removesuffix(".exe")
+
+
+def command_tree(procs, executor, pending):
+    """The processes of `pending`'s command: each shell Claude Code started within seconds of its tool call, and
+    everything under it. Claude Code is the executor, or the one process its Windows shim started; the executor, its
+    MCP servers, what those start and every earlier command are left out."""
+    under = descendants(procs, executor)
+    host = executor
+    while host in under and _kind(under[host].name) in SHIMS:
+        children = [proc.pid for proc in under.values() if proc.ppid == host and proc.pid != host]
+        if len(children) != 1:
+            break
+        host = children[0]
+    roots = [pid for pid, proc in under.items() if proc.ppid == host and pid != host and _kind(proc.name) in SHELLS
+             and pending.started - SPAWN_BEFORE <= proc.started <= pending.started + SPAWN_AFTER]
+    tree = {}
+    for pid in roots:
+        tree.update(descendants(under, pid))
+    return tree
+
+
+def _end_windows(proc):
+    kernel = _kernel()
+    handle = kernel.OpenProcess(0x1001, False, proc.pid)  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        # The handle holds the process, so the one whose start time matched is the one terminated.
+        times = _times(kernel, handle)
+        if not times or abs(times[0] - proc.started) > START_TOLERANCE:
+            return False
+        return bool(kernel.TerminateProcess(handle, 1))
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _end_posix(proc, read):
+    now = read().get(proc.pid)
+    if now is None or abs(now.started - proc.started) > START_TOLERANCE:
+        return False
+    try:
+        os.kill(proc.pid, 9)
+    except OSError:
+        return False
+    return True
+
+
+def end_tree(tree, read=processes):
+    """End each process of `tree` that is still the one recorded, by pid and start time, parents first so none
+    starts another; then any child one of them started meanwhile. Returns the processes ended."""
+    def end(proc):
+        return _end_windows(proc) if os.name == "nt" else _end_posix(proc, read)
+
+    def depth(proc):
+        steps, seen = 0, {proc.pid}
+        while proc.ppid in tree and proc.ppid not in seen:
+            proc = tree[proc.ppid]
+            seen.add(proc.pid)
+            steps += 1
+        return steps
+
+    ended = [proc for proc in sorted(tree.values(), key=depth) if end(proc)]
+    gone = {proc.pid: proc for proc in ended}
+    late = [proc for proc in read().values() if proc.ppid in gone and proc.pid not in tree
+            and proc.started >= gone[proc.ppid].started - START_TOLERANCE]
+    return ended + [proc for proc in late if end(proc)]
+
+
+# The session's own record
+
+def _stamp(value):
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError, TypeError):
+        return None
+
+
+def _tail_lines(path, tail):
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - tail))
+            data = handle.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    return lines[1:] if size > tail else lines
+
+
+def pending_commands(path, tail=TAIL):
+    """Each foreground command the transcript at `path` started and holds no result for, oldest first. A tool result
+    comes after its call, so a call in the tail has its result there too."""
+    calls, answered = {}, set()
+    for line in _tail_lines(path, tail):
+        try:
+            record = json.loads(line)
+            parts = record["message"]["content"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        for part in parts if isinstance(parts, list) else ():
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
+                answered.add(part["tool_use_id"])
+                continue
+            given = part.get("input")
+            if (part.get("type") != "tool_use" or part.get("name") not in COMMAND_TOOLS or not isinstance(given, dict)
+                    or given.get("run_in_background") is True or not isinstance(given.get("command"), str)
+                    or not TOOL_USE_ID.fullmatch(str(part.get("id")))):
+                continue
+            started = _stamp(record.get("timestamp"))
+            if started is not None:
+                calls[part["id"]] = Pending(part["id"], part["name"], given["command"], started)
+    return [call for key, call in calls.items() if key not in answered]
+
+
+def session_files(transcript):
+    """The session's transcript and every file its subagents wrote, under the folder named as the session."""
+    found = [Path(transcript)]
+    folder = Path(transcript).with_suffix("")
+    if folder.is_dir():
+        found += [path for path in folder.rglob("*") if path.is_file()]
+    return found
+
+
+def last_write(paths):
+    stamps = []
+    for path in paths:
+        try:
+            stamps.append(os.stat(path).st_mtime)
+        except OSError:
+            continue
+    return max(stamps, default=None)
+
+
+def limit_for(command):
+    return WAIT_HANG_AFTER if NAMED_WAITS.search(command) else HANG_AFTER
+
+
+def notice_text(pending, stood):
+    return (f"dispatch_run ended this {pending.tool} command as hung after {round(stood / 60)} min: it had stood "
+            f"past its limit, nothing in the session moved for {QUIET // 60} min and its processes used no CPU. It did "
+            "not fail: it proves nothing, so do not count it as a result. Find why it hung, then fix the defect or "
+            "file it, as /ship says of a command ended as hung.")
+
+
+def write_notice(path, pending, stood):
+    """The notice `.claude/hooks/hang-notice.sh` hands the executor beside the ended command's result: its id on one
+    line, the text JSON-escaped on the next, written whole or not at all."""
+    text = json.dumps(notice_text(pending, stood), ensure_ascii=True)[1:-1]
+    staged = Path(f"{path}.new")
+    staged.write_text(f"{pending.id}\n{text}\n", encoding="ascii", newline="\n")
+    os.replace(staged, path)
+
+
+def _told(path, key):
+    try:
+        return Path(f"{path}{TOLD}").read_text(encoding="ascii").split("\n", 1)[0] == key
+    except OSError:
+        return False
+
+
+class Watch:
+    """One executor's commands, sampled once a step. `find` names the session's transcript, None until there is one;
+    `read` lists processes. A failure to read either judges nothing on that step."""
+
+    def __init__(self, executor, find, notice, read=processes):
+        self.executor, self.find, self.notice, self.read = executor, find, notice, read
+        self.samples, self.hangs, self.ended = {}, [], None
+        self.last_end = None
+
+    def _idle(self, key, current, tree):
+        used = sum(proc.cpu for proc in tree.values())
+        samples = [sample for sample in self.samples.get(key, []) if current - sample[0] <= IDLE_SPAN * 2]
+        samples.append((current, used))
+        self.samples[key] = samples
+        old = [sample for sample in samples if current - sample[0] >= IDLE_SPAN]
+        if not old:
+            return False
+        then, spent = old[-1]
+        return used - spent < IDLE_SHARE * (current - then)
+
+    def _end_executor(self, procs, why):
+        tree = descendants(procs, self.executor)
+        ended = end_tree(tree, self.read)
+        if ended:
+            self.ended = why
+        return bool(ended)
+
+    def step(self, current):
+        if self.ended:
+            return
+        transcript = self.find()
+        procs = self.read()
+        if transcript is None or self.executor not in procs:
+            return
+        files = session_files(transcript)
+        wrote = last_write(files) or 0.0
+        for hang in self.hangs:
+            hang["told"] = hang["told"] or _told(self.notice, hang["id"])
+        if self.last_end is not None and wrote > self.last_end:
+            # It went on: a later silence is a wait of its own, judged as any other.
+            self.last_end = None
+        if self.last_end is not None and current - self.last_end >= SILENT_AFTER:
+            if self._end_executor(procs, f"it wrote nothing for {SILENT_AFTER // 60} min after its hung command "
+                                         "was ended"):
+                return
+        quiet = current - wrote >= QUIET
+        for path in files:
+            if path.suffix != ".jsonl":
+                continue
+            for pending in pending_commands(path):
+                stood = current - pending.started
+                if any(hang["id"] == pending.id for hang in self.hangs):
+                    continue
+                tree = command_tree(procs, self.executor, pending)
+                if not tree:
+                    continue
+                idle = self._idle(pending.id, current, tree)
+                if stood < limit_for(pending.command) or not quiet or not idle:
+                    continue
+                self._hung(procs, pending, stood, tree, current)
+                if self.ended:
+                    return
+
+    def _hung(self, procs, pending, stood, tree, current):
+        if len(self.hangs) + 1 >= EXECUTOR_HANGS:
+            why = f"its commands hung {EXECUTOR_HANGS} times"
+            self.hangs.append(self._record(pending, stood, len(tree), current, "the executor was ended: " + why))
+            self._end_executor(procs, why)
+            return
+        write_notice(self.notice, pending, stood)
+        ended = end_tree(tree, self.read)
+        self.hangs.append(self._record(pending, stood, len(ended), current, None))
+        self.last_end = current
+
+    @staticmethod
+    def _record(pending, stood, count, current, followed):
+        return {"id": pending.id, "tool": pending.tool, "command": pending.command, "seconds": round(stood),
+                "processes": count, "ended": datetime.fromtimestamp(current).astimezone().isoformat(),
+                "told": False, "followed": followed}
+
+    def report(self):
+        """The hangs as `run` writes them into the session record."""
+        return [{key: value for key, value in hang.items() if key != "id"} | {
+            "followed": hang["followed"] or ("the executor was told and went on" if hang["told"]
+                                             else "the executor was not told")} for hang in self.hangs]
