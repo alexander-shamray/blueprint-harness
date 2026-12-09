@@ -251,9 +251,14 @@ class CountTests(Case):
                 self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
 
     def test_a_finished_night_says_only_what_it_finished(self):
-        self.tasks(remaining=[3, 8])
+        # The list is today's, so it says nothing of this night.
+        self.tasks(remaining=[4, 8])
         self.put(self.night / "report.md", "done")
-        self.assertEqual({"done": 2}, self.counts(B1=("done", 3, 4), B2=("handed-back", 5)))
+        for result, done in (({"questions": [{"issue": 3}], "left": [{"issue": 6}, {"issue": 8}]}, 1), ({}, 3), ("{", 3),
+                             ({"questions": 5, "left": [7, {"issue": []}]}, 3)):
+            self.put(self.night / "result.json", result)
+            with self.subTest(result):
+                self.assertEqual({"done": done}, self.counts(B1=("done", 3, 4), B2=("handed-back", 5), B3=("done", 6)))
 
     def test_keys_out_of_shape_are_passed_over(self):
         for keys in (5, None, [[], 7]):
