@@ -2705,6 +2705,13 @@ class WatchTests(InRoot):
         self.assertEqual("pairs: 2 to 3", self.watch(raised))
         self.assertEqual(1, len(self.slept))
 
+    def test_a_raise_made_before_it_starts_counts_from_the_number_the_wake_read(self):
+        # The conductor raised the night while it launched what its wake named, before the watch's first read.
+        record(RUN, "S8", status="running")
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_pairs": 2, "pairs": 3})
+        self.assertEqual("pairs: 2 to 3", self.watch())
+        self.assertEqual([], self.slept)
+
     def test_a_pairs_lowered_and_raised_counts_from_its_lowest_and_past_what_runs(self):
         record(RUN, "S8", status="running")
         moves = {1: 1, 2: 2, 3: 3}
@@ -4105,7 +4112,7 @@ class StateLockTests(InRoot):
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
                           "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
-                          "undo", "verify"], sorted(writers))
+                          "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
