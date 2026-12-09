@@ -1143,7 +1143,7 @@ class TheApprovals(Workspace):
         self.handed_back()
         seen = []
 
-        def run(_argv, cwd, _timeout):
+        def run(_argv, cwd, _timeout, _env=None):
             seen.append((Path(cwd), "ANTHROPIC_API_KEY" in os.environ))
             return 0, b"", b""
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), mock.patch.object(cb, "run_bounded", run):
@@ -1401,6 +1401,13 @@ class TheConductorsOwnScripts(Workspace):
         self.put(self.run_dir / "planted.py", "")
         self.own(script)
         self.refuses_to_apply("left no receipt")
+
+    def test_it_runs_as_an_executor_so_an_issue_it_files_writes_no_task_list(self):
+        marked = "import os\nassert os.environ.get('HARNESS_DISPATCHED') == '1'\n" + OWN % "applied"
+        self.own(self.written(marked))
+        with mock.patch.dict(os.environ):
+            os.environ.pop("HARNESS_DISPATCHED", None)
+            self.assertEqual((0, "applied"), self.apply())
 
     def test_a_script_under_the_handoff_directory_is_asked_about_too(self):
         script = self.written(where=self.root / "artifacts" / "handoff")
