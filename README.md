@@ -140,13 +140,14 @@ repository's task list, *Remaining* including what waits on another issue or on
 the owner. A list that cannot be read leaves its two numbers out. A finished
 night says only how many it finished: the issues of its merged groups, less
 those its `result.json`, where it left one, names as still open. The conductor's
-heading counts its steps and, above them, the issues of the whole run: those the
-nights it started or went on with finished or run, an issue of two nights once,
-and the rows of the task list of every repository it holds, one with no open
-night included. If one of those lists cannot be read, the two numbers are left
-out. The log closes when its task leaves the list or is folded away. A harness
-sync handed back over an issue is shown as waiting for that issue's fix, and is
-not counted among what waits for the owner, unless the task list keeps the issue
+heading counts its steps and, above them, the issues of the whole run: those
+finished or run by the nights it started, and by an older one a step of it went
+on with and has not been launched again since, an issue of two nights once, and
+the rows of the task list of every repository it holds, one with no open night
+included. If one of those lists cannot be read, the two numbers are left out.
+The log closes when its task leaves the list or is folded away. A harness sync
+handed back over an issue is shown as waiting for that issue's fix, and is not
+counted among what waits for the owner, unless the task list keeps the issue
 from every session: it waits on the owner, or is paused or tracked. The list's
 edge is dragged to set its width, which the browser keeps. From the main
 checkout:
