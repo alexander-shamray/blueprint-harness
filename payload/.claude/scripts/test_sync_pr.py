@@ -1,4 +1,5 @@
-"""sync_pr.py: list, verify, review-diff and local-suites, over a real checkout with a bare origin and a fake gh."""
+"""sync_pr.py: list, verify, review-diff, local-suites and required-checks, over a real checkout with a bare origin and
+a fake gh."""
 
 import contextlib
 import hashlib
@@ -97,8 +98,15 @@ class FakeGh:
         self.truncated = False
         self.fail = None  # a substring of the gh argv that fails
         self.calls = []
+        self.rules = []  # what main's rules read answers
+        self.checks = None  # what pr-checks.sh answers: (code, stdout, stderr)
 
     def __call__(self, argv, cwd=None, timeout=60):
+        if argv[:2] == ["bash", ".claude/scripts/pr-checks.sh"]:
+            self.calls.append(list(argv))
+            if self.checks is None:
+                raise AssertionError(f"unexpected checks read {argv}")
+            return self.checks
         if argv[0] != "gh":
             done = subprocess.run(argv, cwd=self.root, capture_output=True, encoding="utf-8",
                                   errors="replace", check=False)
@@ -113,6 +121,8 @@ class FakeGh:
             return 0, json.dumps(special or (self.compare if "/compare/main..." in argv[2] else self.compare_old)), ""
         if argv[1] == "api" and "/git/trees/" in argv[2]:
             return 0, json.dumps({"truncated": self.truncated, "tree": self.tree}), ""
+        if argv[1] == "api" and argv[2].startswith("repos/{owner}/{repo}/rules/branches/main"):
+            return 0, json.dumps(self.rules), ""
         raise AssertionError(f"unexpected gh call {argv}")
 
 
@@ -758,6 +768,119 @@ class ListTests(SyncCase):
         self.assertIn("pr list", err)
 
 
+def required(*contexts):
+    return {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
+            "parameters": {"strict_required_status_checks_policy": False,
+                           "required_status_checks": [{"context": c, "integration_id": 15368} for c in contexts]}}
+
+
+class RequiredChecksTests(SyncCase):
+    """darkstore-backend's sync: one cut before `build` became a required job never ran it, so every check it reported
+    was green and GitHub refused the merge by policy. The ruleset's checks are compared with the head's."""
+
+    RULES = [{"type": "deletion", "parameters": {}}, required("sync-tool", "build")]
+
+    def reports(self, oid, *names, code=0):
+        self.gh.checks = (code, "".join(f"{name}\tsuccess\n" for name in names), f"the checks of {oid}\n")
+
+    def main_gains_build(self):
+        """Main moves on past the head's base, adding the job the ruleset now requires."""
+        self.write({".github/workflows/ci.yml": "jobs:\n  sync-tool: {}\n  build: {}\n"})
+        git(self.root, "add", "-A")
+        git(self.root, *SEED, "commit", "-q", "-m", "ci: a build job")
+        git(self.root, "push", "-q", "origin", "main")
+
+    def read(self, oid):
+        code, out, err = self.cli("required-checks", "7", "--head", oid)
+        return code, (json.loads(out) if out else None), err
+
+    def test_a_head_cut_before_a_required_job_is_named_and_behind_main_so_it_is_rebased_not_stopped(self):
+        oid = self.start()
+        self.main_gains_build()
+        self.gh.rules = self.RULES
+        self.reports(oid, "sync-tool")
+        code, report, err = self.read(oid)
+        self.assertEqual(1, code, err)
+        self.assertEqual({"head": oid, "required": ["build", "sync-tool"], "missing": ["build"],
+                          "behind_main": True}, report)
+        # The rebase onto main is what brings the job in: the replayed head runs main's workflow and reports it.
+        git(self.root, "checkout", "-q", "-b", "work", oid)
+        git(self.root, *SEED, "rebase", "-q", "main")
+        rebased = git(self.root, "rev-parse", "HEAD").strip()
+        git(self.root, "push", "-q", "--force", "origin", f"work:{HEAD_NAME}")
+        git(self.root, "checkout", "-q", "main")
+        self.gh.prs[0]["headRefOid"] = rebased
+        self.reports(rebased, "build", "sync-tool")
+        code, report, err = self.read(rebased)
+        self.assertEqual((0, [], False), (code, report["missing"], report["behind_main"]), err)
+
+    def test_a_missing_check_on_a_head_level_with_main_is_not_behind(self):
+        oid = self.start()
+        self.gh.rules = self.RULES
+        self.reports(oid, "sync-tool", code=1)
+        code, report, err = self.read(oid)
+        self.assertEqual((1, ["build"], False), (code, report["missing"], report["behind_main"]), err)
+
+    def test_every_required_check_reported_is_exit_0(self):
+        oid = self.start()
+        self.gh.rules = self.RULES
+        self.reports(oid, "build", "sync-tool", "extra")
+        code, report, err = self.read(oid)
+        self.assertEqual((0, []), (code, report["missing"]), err)
+
+    def test_no_required_check_rule_requires_nothing(self):
+        oid = self.start()
+        self.gh.rules = [{"type": "pull_request", "parameters": {}}]
+        self.reports(oid, "sync-tool")
+        code, report, err = self.read(oid)
+        self.assertEqual((0, [], []), (code, report["required"], report["missing"]), err)
+
+    def test_checks_read_of_another_head_are_refused(self):
+        oid = self.start()
+        self.gh.rules = self.RULES
+        self.reports("c" * 40, "build", "sync-tool")
+        code, report, err = self.read(oid)
+        self.assertEqual((2, None), (code, report))
+        self.assertIn(f"the checks read are of {'c' * 40}, not the pinned oid {oid}", err)
+
+    def test_pending_checks_are_refused_since_a_job_not_yet_started_is_not_listed(self):
+        oid = self.start()
+        self.gh.rules = self.RULES
+        self.reports(oid, "sync-tool", code=8)
+        code, report, err = self.read(oid)
+        self.assertEqual((2, None), (code, report))
+        self.assertIn("pending or none has reported yet", err)
+
+    def test_a_checks_read_that_fails_is_refused(self):
+        oid = self.start()
+        self.gh.rules = self.RULES
+        self.gh.checks = (3, "", f"the checks of {oid}\nthe jobs of run 5 did not arrive whole\n")
+        code, _, err = self.read(oid)
+        self.assertEqual(2, code)
+        self.assertIn("pr-checks.sh 7 exited 3", err)
+
+    def test_an_unreadable_or_cut_rule_listing_is_refused(self):
+        oid = self.start()
+        self.reports(oid, "sync-tool")
+        for rules, text in (({"message": "Not Found"}, "did not arrive as a list"),
+                            ([{"type": "deletion"}] * sync_pr.RULES_LIMIT, "the listing may be cut"),
+                            ([{"type": "required_status_checks", "parameters": {}}], "names no checks"),
+                            ([required("")], "has no context")):
+            with self.subTest(text=text):
+                self.gh.rules = rules
+                code, _, err = self.read(oid)
+                self.assertEqual(2, code)
+                self.assertIn(text, err)
+
+    def test_a_moved_head_reads_nothing_further(self):
+        self.start()
+        self.gh.rules = self.RULES
+        code, _, err = self.read("c" * 40)
+        self.assertEqual(2, code)
+        self.assertIn("is not the pinned oid", err)
+        self.assertFalse(any("rules" in " ".join(c) or "pr-checks" in " ".join(c) for c in self.gh.calls))
+
+
 class ReviewDiffTests(SyncCase):
     def out_path(self):
         return str(self.root / "artifacts/review/sync-7-r1.diff")
@@ -1090,6 +1213,15 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "the runner's timeout did not arrive within 90 s")
         self.assertIn("took over 2 s", str(outcome.get("error")))
         self.assertLess(took, 30, "the call waited out the drain, so the grandchild outlived the timeout")
+
+    def test_bash_is_gits_and_a_relay_is_refused(self):
+        # From Python a bare `bash` on Windows is System32's WSL relay, which runs none of the helpers.
+        with mock.patch.object(dispatch_board, "git_bash", side_effect=dispatch_board.Refusal("no Git bash")):
+            with self.assertRaisesRegex(sync_pr.Refusal, "no Git bash"):
+                sync_pr.run(["bash", "-c", "true"], cwd=self.root)
+        with mock.patch.object(dispatch_board, "git_bash", return_value=shutil.which("bash")) as found:
+            self.assertEqual(0, sync_pr.run(["bash", "-c", "true"], cwd=self.root)[0])
+        found.assert_called_once_with()
 
     def test_output_is_utf8_with_line_endings_folded(self):
         argv = self.script("crlf.sh", "printf 'один\\r\\nдва\\n'\n")

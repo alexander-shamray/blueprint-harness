@@ -286,6 +286,25 @@ first one is, and so is a rebase that took the helper's `continue`: a conflict
 resolved by hand may have changed the head's own `sync_pr.py`, and the verify
 would then run the very file it is proving.
 
+**A sync cut before a check became required is rebased once, not stopped.** A
+pull request runs its head's workflow files, so a sync branch cut before a job
+was added to `main` and to the ruleset never reports it: every check it ran is
+green, and GitHub refuses the merge by policy, saying only that. A ruleset whose
+`strict_required_status_checks_policy` is false never asks for the rebase that
+would bring the job in. darkstore-backend#36 stopped so (#994).
+`sync_pr.py required-checks` reads the checks main's rules require and the ones
+`pr-checks.sh` reads on the pinned head, which are Actions jobs and commit
+statuses, a fine-grained token's read, and prints the missing ones and whether
+the head is behind `main`. Behind, a rebase onto `main` is what runs the new
+job, and step 6 already holds the rebase helper and the verify after it, so the
+sync takes it once and waits for the new head's checks. Level with `main`, or
+still missing after that rebase, no branch update is left that would bring the
+check in, so it is the CI-not-green stop, and the reason names the checks,
+since the policy sentence names none. The read runs again when the merge helper
+exits non-zero, because a check required after the wait began is refused the
+same way. A check an app other than Actions reports is not in that read, so a
+ruleset that requires one reads it as missing; none of the targets' does.
+
 **What was proved is what runs and merges, so the proof carries the head, and
 the first proof is not made by the tree it proves.** A `verify` run inside the
 worktree executes that head's own `sync_pr.py`, and a forged head carries one

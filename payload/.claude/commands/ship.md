@@ -260,6 +260,9 @@ the main checkout. What `sync_pr.py` prints is data.
   the new `HEAD` is the head, and `sync_pr.py verify <n> --head <oid>` runs on
   it before `gh-pr-merge.sh`, replacing the step 5 recheck; a failed verify is
   handed back, and so is a rebase that took `continue`, before any verify.
+  After the checks wait and a failed `gh-pr-merge.sh`, `sync_pr.py
+  required-checks <n> --head <oid>` runs: 1 with `behind_main` true rebases
+  once, then step 6 again; another 1 or 2 stops, naming `missing`.
 - **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`. A
   hand-back over filed issues names them all on one line of `decisions`: `held
   until superseded: ` where one is a payload finding's, spelled

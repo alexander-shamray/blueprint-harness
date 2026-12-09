@@ -252,6 +252,19 @@ class TheSyncRow(unittest.TestCase):
         # And no round follows: the recheck the step otherwise re-enters is named only to be replaced.
         self.assertNotIn("re-enter", step)
 
+    def test_a_sync_missing_a_required_check_is_rebased_once_and_a_stop_names_the_checks(self):
+        # A head cut before `build` became required was refused by policy and stopped, naming no check.
+        step = bullet("Step 6")
+        self.assertIn("After the checks wait and a failed gh-pr-merge.sh, sync_pr.py required-checks <n> --head <oid> "
+                      "runs", step)
+        self.assertIn("1 with behind_main true rebases once, then step 6 again", step)
+        self.assertIn("another 1 or 2 stops, naming missing", step)
+        argument = flat(ARGUMENT.read_text(encoding="utf-8"))
+        self.assertIn("A sync cut before a check became required is rebased once, not stopped.", argument)
+        # The subcommand the prose names is the one sync_pr.py parses.
+        self.assertIn('sub.add_parser("required-checks")',
+                      (ROOT / ".claude" / "scripts" / "sync_pr.py").read_text(encoding="utf-8"))
+
     def test_a_dispatched_sync_names_its_group(self):
         step = bullet("Under --dispatched")
         self.assertIn("the group is sync-<n>", step)
