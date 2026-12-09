@@ -629,12 +629,18 @@ def new_step(steps, **fields):
 
 def counted_nights(directory, steps):
     """{repository: its nights the plan has, started or not}, but for one that was skipped, and the first there to name
-    an answer of the owner's, a merge's approval among them, or a question it is held for: those are the owner's own."""
+    a question it is held for, or an answer, a merge's approval among them, that no night before it could have had: those
+    are the owner's own."""
     entries, questions = load(directory, "children.json"), load(directory, "questions.json")
-    paid, counted = set(), Counter()
-    for step in (s for s in steps if s["kind"] == "run" and not entries.get(s["id"], {}).get("skipped")):
+    known, paid, counted = facts(directory, steps, entries, questions), set(), Counter()
+    nights = [s for s in steps if s["kind"] == "run" and not entries.get(s["id"], {}).get("skipped")]
+    began = {s["id"]: entries.get(s["id"], {}).get("launched") for s in nights if s["status"] != "pending"}
+    for step in nights:
+        before = [s for s in nights if s is not step and s["repo"] == step["repo"] and s["id"] in began
+                  and not later(began[s["id"]], began.get(step["id"]))]
         answers = {(step["repo"], ref) for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")
-                   if ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])}
+                   if ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])
+                   and all(_newer(ref, step, other, known) for other in before)}
         counted[step["repo"]] += not answers - paid
         paid |= answers
     return counted

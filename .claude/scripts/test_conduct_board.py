@@ -787,6 +787,9 @@ class TheScope(Workspace):
         self.assertEqual([f"launch s2 {HARNESS} --pairs 4"], self.wake())
         self.ended("s2")
         self.assertEqual(["end"], self.wake())
+        # An answer its own night has had pays for no other, whatever else the trigger names.
+        one, two = self.steps().values()
+        self.assertEqual(-2, cb.nights_left(self.run_dir, [one, {**two, "trigger": "more"}, again])[HARNESS])
 
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
