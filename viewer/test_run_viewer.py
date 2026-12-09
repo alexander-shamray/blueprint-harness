@@ -243,6 +243,11 @@ class OverviewTests(Case):
         self.put(log, json.dumps(said("Hi")) + "\n")
         os.utime(log, (0, 1_000_000))
         self.assertEqual(1_000_000, self.runs.overview(5)["conducts"][0]["activity"])
+        # A subagent writes to a folder of its own, and its session is not quiet while it does.
+        agent = log.with_suffix("") / "subagents" / "agent-a.jsonl"
+        self.put(agent, json.dumps(said("Reviewing")) + "\n")
+        os.utime(agent, (0, 1_000_600))
+        self.assertEqual(1_000_600, self.runs.overview(5)["conducts"][0]["activity"])
         # A closed run hangs on nothing.
         self.put(base / "open", "")
         self.assertIsNone(self.runs.overview(5)["conducts"][0]["activity"])
