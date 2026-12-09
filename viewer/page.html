@@ -158,6 +158,7 @@ function conductPart(c) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
   const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
+  if (c.counts) h.append(tally(c.counts, "задачи: "));
   h.append(tally({ done: steps(...FINISHED), ...c.open && { running: steps("running"), left: steps("pending") } }, "шаги: "));
   box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет" }, c.log));
