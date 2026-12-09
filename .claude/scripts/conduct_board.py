@@ -1202,7 +1202,7 @@ def handback(directory, repo, number):
 
 def _own_file(directory, path):
     """A file of the conductor's, as its path from the main checkout and its digest: under the run's directory or
-    HANDOFF, so a script cannot be asked about that reads what it publishes from anywhere the owner was not shown."""
+    HANDOFF. Only the files a question names are held to it; the owner reads the script for anything else."""
     full = (ROOT / path).resolve()
     if not any(full.is_relative_to(place.resolve()) for place in (Path(directory), ROOT / HANDOFF)):
         raise Refusal(f"{one_line(path, 100)} is not a file under {Path(directory).relative_to(ROOT).as_posix()} or "
