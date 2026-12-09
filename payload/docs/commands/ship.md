@@ -300,9 +300,11 @@ job, and step 6 already holds the rebase helper and the verify after it, so the
 sync takes it once and waits for the new head's checks. Level with `main`, or
 still missing after that rebase, no branch update is left that would bring the
 check in, so it is the CI-not-green stop, and the reason names the checks,
-since the policy sentence names none. The read runs again when the merge helper
-exits non-zero, because a check required after the wait began is refused the
-same way. A check an app other than Actions reports is not in that read, so a
+since the policy sentence names none. The read follows a refused landing and
+never precedes the merge: `docs/harness/working-rules.md` *Pull requests*
+rebases an open pull request only once GitHub refuses its landing or reports
+it conflicting, and a check that never reported is refused only at the merge.
+A check an app other than Actions reports is not in that read, so a
 ruleset that requires one reads it as missing; none of the targets' does.
 
 **What was proved is what runs and merges, so the proof carries the head, and
