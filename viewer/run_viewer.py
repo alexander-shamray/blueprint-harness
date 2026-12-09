@@ -361,12 +361,14 @@ class Runs:
 
     def _total(self, run, until, names, is_open):
         """A conductor run's counts over the repositories it holds, from the nights it started before `until`, the name
-        of the next run. An issue two nights worked on is one."""
+        of the next run, and the older ones it went on with. An issue two nights worked on is one."""
+        children = read_json(self.root / "artifacts" / "conduct" / run / "children.json").values()
+        resumed = [(child.get("repo"), child.get("run")) for child in children if isinstance(child, dict)]
         counts = []
         for name, path in self.repos().items():
             if name in names:
                 base = path / "artifacts" / "dispatch"
-                began = [night for night in self._names(base) if run <= night < until
+                began = [night for night in self._names(base) if (run <= night < until or (name, night) in resumed)
                          and read_json(base / night / "state.json").get("conducted") is True]
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
         total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}

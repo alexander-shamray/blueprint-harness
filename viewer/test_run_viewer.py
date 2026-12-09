@@ -379,6 +379,13 @@ class TotalTests(ListCase):
         self.began("20260101-040404", ("done", 6))
         self.assertEqual(1, self.total()["done"])
 
+    def test_an_older_night_the_run_went_on_with_is_counted(self):
+        for repo in (self.repo, self.shed):
+            self.began("20251231-010101", ("running", 1), ("done", 3), repo=repo)
+        self.put(self.conductor / RUN / "children.json", {"s1": {"repo": "shop", "run": "20251231-010101"}, "s2": 5,
+                                                          "s3": {"repo": "shop", "run": []}})
+        self.assertEqual({"done": 1, "running": 1, "left": 0}, self.total())
+
     def test_every_night_is_counted_however_few_are_listed(self):
         for hour in range(2, 6):
             self.began(f"20260101-0{hour}0000", ("done", hour), ended=True)
