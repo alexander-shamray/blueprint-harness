@@ -83,7 +83,7 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
   returned: ["↩", "wait", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
   window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
-  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"],
+  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"], unmerged: ["⏳", "wait", "не слито"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"] };
 const state = s => STATES[s] || ["○", "dim", s || "не начато"];
@@ -124,8 +124,8 @@ const groupState = g => g.status === "running" && g.alive === false ? ["✗", "b
 function groupTask(n, g) {
   const [icon, cls, word] = groupState(g);
   const over = g.status !== "running";
-  const info = [word, (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`,
-    g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model,
+  const info = [g.waits ? `${word}, ждёт исправления ${g.waits}` : word,
+    (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`, g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model,
     g.activity && `запись ${spent(g.activity * 1000)} назад`].filter(Boolean).join(" · ");
   return task(`${n.repo}/${n.run}/${g.id}`, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
     title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason }, g.log);
