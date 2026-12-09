@@ -925,6 +925,32 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
         self.assertEqual((7, "wait", "repair running: #40"), facts(self.go(tools))[-1])
         self.assertEqual(1, len(tools.children))
 
+    def test_a_shared_issue_taken_up_is_repaired_for_every_cause_its_title_names(self):
+        y = red(8, oid=OTHER, title="Bump y from 1 to 2")
+        self.given()
+        shared = issue(40, f"Dependabot red: {CAUSE}; bump y from 1 to 2")
+        tools, _ = self.next_night([red()], [red(), y], issues=[shared])
+        cells = json.loads((self.directory / "place-40.json").read_text(encoding="utf-8"))
+        self.assertIn(f"{CAUSE} and bump y from 1 to 2", cells["task"])
+        events = self.go(tools)
+        self.assertEqual([(7, "wait", "repair running: #40"), (8, "wait", "repair running: #40")], facts(events)[-2:])
+        self.assertEqual([7, 8], self.records()[f"{CAUSE}; bump y from 1 to 2"]["prs"])
+        self.assertEqual(1, len(tools.children))
+
+    def test_a_record_under_another_name_is_told_by_its_issue_and_kept_as_it_is(self):
+        # As `_adopt` leaves one: a night's group resumed under a name that is not the cause's.
+        for state, action in (("verify", "wait"), ("unconfirmed", "report")):
+            with self.subTest(state=state):
+                self.setUp()
+                self.state_["deps"]["repairs"] = {f"{CAUSE} (night x)": {"issue": 40, "run": self.run_name, "prs": [],
+                                                                         "state": state, "why": "w", "notes": []}}
+                tools = RepairTools([red()], issues=[issue(40, state="CLOSED")])
+                self.repair = self.repairs(tools)
+                self.repair.notes, self.repair.saved = self.state_["deps"], lambda: None
+                self.assertEqual(action, self.go(tools)[-1]["action"])
+                self.assertEqual([], tools.writes)
+                self.assertEqual([state], [record["state"] for record in self.records().values()])
+
     def test_a_row_the_run_placed_and_left_is_moved_as_it_stands(self):
         self.given()
         self.listed("B1")
