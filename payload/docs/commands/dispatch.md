@@ -1065,8 +1065,21 @@ takes the label off, so a group handed back a second time waits on the owner
 instead of launching on every wake, and a conductor sees an issue without the
 label and may ask again. A group the owner's script resumes first loses the
 label at that launch too, or it would approve what that executor pushes next.
-The issue's timeline keeps who added it and when. A refused launch leaves the
-label, and that run does not name the group again; a later night does.
+The issue's timeline keeps who added it and when.
+
+**A launch refused before the label is taken off leaves it**, and that run does
+not name the group again; a later night does. Every check comes before that, and
+three failures after it refuse the launch with a label already gone:
+
+- `gh` takes the label off one issue at a time, so a failure on a group's second
+  labelled issue leaves only that one's, which is enough for a later night;
+- a hand-back store that cannot be written refuses a resumed launch with no
+  label left and the script's record still there;
+- a `state.json` that cannot be written refuses any launch with both spent, and
+  the owner is asked again.
+
+Putting a label back was rejected: it is a second write that can fail as the
+first did, and no helper here adds the label, or a night could approve its own.
 
 **What is accepted.** Nothing reads when the label was added or by whom, so one
 put on an issue before its pull request existed counts for it once. Only an
