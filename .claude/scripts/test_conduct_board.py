@@ -798,7 +798,12 @@ class TheIdle(Workspace):
         self.surveyed(BACKEND, 1, 2, 3, 4, 5)
         self.dispatched("s1", BACKEND, 4, running=4)
         self.assertEqual(["none: s1 running"], self.wake())
-        self.assertEqual(f"idle 2: 2 free: s1 {BACKEND} runs 4, /dispatch's ceiling", self.idle_line())
+        self.assertEqual(f"idle 2: 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling", self.idle_line())
+        # Running two of the four it holds, with more ready than two, it is at four and no move raises it.
+        self.dispatched("s1", BACKEND, 4, running=2)
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual(f"idle 4: 2 held by s1 {BACKEND} for 5 ready there, launched at its next wake, an executor's "
+                         f"exit; 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling", self.idle_line())
 
     def test_the_report_gives_the_hours_executors_stood_idle_and_those_while_work_was_ready(self):
         self.start(pairs=4)

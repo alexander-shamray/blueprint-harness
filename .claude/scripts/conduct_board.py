@@ -1398,11 +1398,11 @@ def _free_why(directory, steps, entries, questions, held, ready):
         night = running.get(name)
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         asked = _by_number(waiting & set(pending[0]["blocked_by"])) if pending else []
-        if night and night.live >= SHARE:
-            why.append(f"{night.sid} {name} runs {SHARE}, /dispatch's ceiling")
+        if night and night.held >= SHARE:
+            why.append(f"{night.sid} {name} holds {SHARE}, /dispatch's ceiling")
         elif night and not night.path:
             why.append(f"{night.sid} {name} is counted at the share it was launched with")
-        elif night and night.held < night.live + len(ready[name]):
+        elif night and night.held < min(SHARE, night.live + len(ready[name])):
             why.append(f"{night.sid} {name} is raised at the next pool move")
         elif night:
             continue

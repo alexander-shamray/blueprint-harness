@@ -322,8 +322,9 @@ or `idle: none`, for the executors no night runs: held by a night beyond what
 it runs, for its ready issues until its next wake launches them, or as the one
 a night with none keeps until that wake ends it; or free, with why no night
 takes them: the run stopped, a night that may start at the next wake, nothing
-in scope ready, what is ready held already, a night at four, one raised at the
-next move, or a pending step waiting on the owner or on the steps before it.
+in scope ready, what is ready held already, a night holding four, one raised
+at the next move, or a pending step waiting on the owner or on the steps before
+it.
 `wake` and the listener's pass each count the idle executors, and how many of
 them ready work could take, an issue to an executor and four to a repository as
 the pool counts it, and add the time since the count before, at what that one
