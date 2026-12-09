@@ -6,13 +6,14 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import types
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv
-from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE  # run_viewer puts its directory on the path
+from dispatch_board import DEPENDS, HEADERS, NUMBER_AT, SECTIONS, WAVE  # run_viewer puts its directory on the path
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 OTHER = "99999999-2222-3333-4444-555555555555"
@@ -128,6 +129,27 @@ class OverviewTests(Case):
         # The record keeps a long reason cut, and the executor's own file keeps it whole.
         self.put(self.night / "A1.json", {"reason": "Fix #7"})
         self.assertEqual("#7", self.group()["waits"])
+
+    def test_a_sync_waits_for_the_issues_the_dispatcher_recorded(self):
+        for issues, waits in ((["#847", "owner/blueprint-harness#958"], "#847, blueprint-harness#958"), ([], "#7"),
+                              ("#847", "#7")):
+            self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="Fix #7",
+                       held={"until": "closed", "issues": issues})
+            with self.subTest(issues):
+                self.assertEqual(("unmerged", waits), tuple(self.group()[k] for k in ("status", "waits")))
+
+    def test_a_sync_held_by_an_issue_only_the_owner_can_move_is_theirs(self):
+        def row(number, depends):
+            cells = {DEPENDS: depends}
+            return types.SimpleNamespace(key=f"#{number}", cells=[cells.get(i, "") for i in range(DEPENDS + 1)])
+        listed = types.SimpleNamespace(paused=[row(3, "")], tracking=[row(4, "")], in_progress=[],
+                                       remaining=[row(1, "none"), row(2, "OWNER")])
+        with mock.patch.object(rv.Runs, "_tasks", return_value=listed):
+            for number, status in ((1, "unmerged"), (2, "handed-back"), (3, "handed-back"), (4, "handed-back")):
+                self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="r",
+                           held={"until": "closed", "issues": [f"#{number}"]})
+                with self.subTest(number):
+                    self.assertEqual(status, self.group()["status"])
 
     def test_no_other_group_waits_for_a_fix(self):
         for kind, ended in ((None, "handed-back"), ("sync", "crash-hand-back"), ("sync", "stopped"), ("sync", "verified")):

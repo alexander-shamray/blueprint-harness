@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
-from dispatch_board import Refusal, parse_tasks  # noqa: E402
+from dispatch_board import DEPENDS, OWNER, Refusal, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive,  # noqa: E402
                           project_slug)
 
@@ -269,7 +269,7 @@ class Runs:
         # left a dirty tree or a refused session, and is theirs to look at.
         waits = None
         if entry.get("kind") == "sync" and status == "handed-back":
-            waits = awaited(str(result.get("reason") or entry.get("reason") or ""), path.name, entry.get("pr"))
+            waits = self._holding(path, entry, str(result.get("reason") or entry.get("reason") or ""))
             status = "unmerged" if waits else status
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
@@ -283,6 +283,18 @@ class Runs:
             shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
                          activity=modified(file))
         return shown
+
+    def _holding(self, path, entry, reason):
+        """What a handed-back sync waits for, None where that is the owner: the issues the dispatcher recorded, unless
+        the task list keeps one from every session, or the one the reason names in a run from before it recorded any."""
+        held = entry.get("held") if isinstance(entry.get("held"), dict) else {}
+        issues = [i for i in held["issues"] if isinstance(i, str)] if isinstance(held.get("issues"), list) else []
+        if not issues:
+            return awaited(reason, path.name, entry.get("pr"))
+        tasks = self._tasks(path)
+        owners = {row.key for row in (*tasks.paused, *tasks.tracking)} | {
+            row.key for row in tasks.remaining if OWNER.search(row.cells[DEPENDS])} if tasks else set()
+        return None if owners & set(issues) else ", ".join(issue.rpartition("/")[2] for issue in issues)
 
     @staticmethod
     def _tasks(path):
