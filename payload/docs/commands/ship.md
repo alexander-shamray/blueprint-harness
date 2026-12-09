@@ -1858,6 +1858,8 @@ argument's leading `#<group>-<n>[+<n>]` tag, which the launcher builds, and
 the executor's own worktree, under the gitignored `artifacts/`, where the
 dispatcher copies it from. `Write` is already granted, so the result adds
 no grant; one that needed a grant would be a wider change than the
-design's §6.2, and the suite pins the list. The one grant beyond it is the
+design's §6.2, and the suite pins the list. Two grants go beyond it: the
 hand-back record's helper, `dispatch_board.py handoff`, since a record
-typed with `Write` named a receipt the dispatcher never found.
+typed with `Write` named a receipt the dispatcher never found, and
+`dispatch_board.py held`, which step 5.2's widening asks before it adds a
+path another executor of the night may hold.
