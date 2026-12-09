@@ -124,10 +124,10 @@ reason's grammar is `docs/harness-boundaries.md`'s, *Pull request reads and
 the locality verdict*. A reason that does not fit that grammar or one line
 goes on a line under the table, never in the row, which `pr-locality.sh`
 refuses. Before the PR opens, a file outside the set widens the row, its
-reason beside it, or changes the class — never silently. Once it is open both
-rows are final, and `gh-pr-body.sh` refuses a description that changes either:
-a file outside them is a review finding, answered by a narrower diff or its
-fix filed, not made.
+reason beside it, or changes the class — never silently. Once it is open the
+class is final and the row only grows, unasked, for a fix the PR needs in a
+file its class admits, each new token appended with its reason
+(`gh-pr-body.sh` checks); `Closes` may add issues. Else narrow, or file it.
 
 ### What the branch closes
 
