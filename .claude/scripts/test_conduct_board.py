@@ -1833,14 +1833,21 @@ class TheSleep(Workspace):
 
     def test_claude_sessions_are_read_from_the_process_table_without_the_asking_one(self):
         table = '"claude.exe","10","Console","1","300,000 K"\r\n"Claude.exe","42","Console","1","9 K"\r\n'
-        with mock.patch.object(cb, "_child", return_value=(0, table, "")):
-            self.assertEqual([42], CLAUDE_SESSIONS(10))
-        info = "INFO: No tasks are running which match the specified criteria.\r\n"
-        with mock.patch.object(cb, "_child", return_value=(0, info, "")):
-            self.assertEqual([], CLAUDE_SESSIONS(10))
-        with mock.patch.object(cb, "_child", return_value=(1, "", "ERROR: bad filter")):
-            with self.assertRaisesRegex(dr.Refusal, "tasklist exited 1: ERROR: bad filter"):
+        tasklist = "C:/Windows/System32/tasklist.exe"
+        with mock.patch.object(cb, "path_which", lambda name: None):
+            with self.assertRaisesRegex(dr.Refusal, "no tasklist on PATH"):
                 CLAUDE_SESSIONS(10)
+        with mock.patch.object(cb, "path_which", {"tasklist": tasklist}.get):
+            with mock.patch.object(cb, "_child", return_value=(0, table, "")) as child:
+                self.assertEqual([42], CLAUDE_SESSIONS(10))
+            # Resolved on PATH alone, so a tasklist.exe planted in the checkout never answers for the process table.
+            self.assertEqual(tasklist, child.call_args.args[0][0])
+            info = "INFO: No tasks are running which match the specified criteria.\r\n"
+            with mock.patch.object(cb, "_child", return_value=(0, info, "")):
+                self.assertEqual([], CLAUDE_SESSIONS(10))
+            with mock.patch.object(cb, "_child", return_value=(1, "", "ERROR: bad filter")):
+                with self.assertRaisesRegex(dr.Refusal, "tasklist exited 1: ERROR: bad filter"):
+                    CLAUDE_SESSIONS(10)
 
 
 class TheNews(Workspace):
