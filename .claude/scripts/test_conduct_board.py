@@ -806,6 +806,30 @@ class TheScope(Workspace):
         one, two = self.steps().values()
         self.assertEqual(-2, cb.nights_left(self.run_dir, [one, {**two, "trigger": "more"}, again])[HARNESS])
 
+    def test_an_answer_a_planned_night_will_have_pays_for_none_after_it(self):
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        self.wake()
+        self.ask()
+        self.answer("Q1")
+        self.issue(HARNESS, 7, updated="2099-01-01T00:00:00Z")
+        self.ended("s1")
+        self.main("survey", "--run", self.run_name)
+        one, two, sync = self.steps()["s1"], step("s2", HARNESS, trigger=f"{HARNESS}#7"), step("s3")
+        third = step("s4", HARNESS, after=["s3"], trigger="Q1 and s3")
+        self.assertIn("more nights in", self.plan(one, two, sync, third)[1])
+        # With no night ahead of it to take the answer, it is the one the answer pays for.
+        self.planned(one, sync, {**third, "after": [], "trigger": "Q1"})
+
+    def test_nights_that_have_started_refuse_no_plan(self):
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        self.wake()
+        state = self.state()
+        state["added"][0]["nights"] = 0
+        cb.save(self.run_dir, "state.json", state)
+        self.planned(*self.steps().values(), step("s2"))
+
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
         self.scope("add", HARNESS)
