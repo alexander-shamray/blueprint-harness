@@ -66,6 +66,8 @@ TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {act
 # A dispatched hand-back's resume.json is the helper's to write, so the receipt it names is derived, never typed:
 # the one grant beyond section 6.2's list, which GRANTS_BEFORE's rule above otherwise holds.
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
+# Step 5.2's widening of an open pull request's Touch set, which under the token first asks what the night holds.
+HELD_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py held:*)",)
 # Step 6's wait where `gh pr checks` is refused, a private target's.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
 # Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
@@ -290,7 +292,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
 

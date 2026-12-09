@@ -603,8 +603,9 @@ for path in "${verdicts[@]}"; do
   verdict=outside
   [ -z "${hits[i]:-}" ] || verdict=inside
   # The class's verdict overrides the row's, because no row may declare a path
-  # its class does not admit. On an open pull request both rows are final, so
-  # either verdict is resolved by a narrower diff or by filing the fix.
+  # its class does not admit. On an open pull request the class is final and
+  # the row only widens, so `outside-class` is resolved by a narrower diff or by
+  # filing the fix, and `outside` by those or a widened row.
   [ -n "${class_hits[i]:-}" ] || verdict=outside-class
   # A path the policy keeps for the owner, or one the tree ignores, is refused by the gate whatever the rows declare,
   # so no row can make it `inside` either.

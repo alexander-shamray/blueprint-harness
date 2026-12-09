@@ -159,10 +159,10 @@ produces (`docs/harness-local.md` *Review examples*):
 1. **Incomplete reconciliation**: a rule or fix this change states that
    the corpus still violates in the same change set.
 2. **A file outside the declared touch set**, resolved by a narrower
-   diff, never by a widened row or a different class: both rows are final
-   once the pull request is open, so a fix that needs a file outside them
-   is filed, not made (`.claude/commands/pr.md`, *The class and the touch
-   set*). Where the
+   diff, or, for a fix the pull request needs in a file its class admits,
+   by a Touch set row widened with the file's `(added: why)` reason; never
+   by a different class, which is final once the pull request is open
+   (`.claude/commands/pr.md`, *The class and the touch set*). Where the
    target has no contract, or its locality check prints nothing or cannot
    run, say so and skip; never infer a class.
 
