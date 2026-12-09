@@ -1166,7 +1166,9 @@ and nothing else.
   own, and a hook the harness ends there admits the call, a refusal the argv
   guard already held included; so `run-guard.py` gives the guards 50 seconds
   together, and past that refuses by exit 2 from a timer's thread. The
-  rescue hook's 45 seconds of git are inside it (*The rescue hook*). The
+  rescue hook's 45 seconds of git (*The rescue hook*) start when it does,
+  after the argv guard, so where that guard took more than the difference
+  the launcher refuses first; the call is refused either way. The
   probed path takes the same route for several guards, on `run-guard.py`'s
   91, since a shell cannot hand one standard input to three children; one
   guard alone is still run bare there.
