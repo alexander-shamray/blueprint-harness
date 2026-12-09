@@ -2170,7 +2170,7 @@ class WakeTests(InRoot):
         self.assertEqual(["free slots: 0", "weekly: not read, no source is set", "launch: none"], self.wake()[-3:])
 
     def test_wake_counts_the_unplaced_rows_when_it_launches_nothing(self):
-        # Night 20261208-205938: `launch: none` beside a free place, with #2571 and #2574 unplaced and unnamed.
+        # Night 20261208-205938: `launch: none` beside a free place, with two rows unplaced and unnamed.
         record(RUN, "S9", status="running")
         held = [line(number=1701, gid="U1", depends=db.UNPLACED), line(number=1702, gid="U2", depends=db.UNPLACED)]
         lines = self.wake(tasks_of(line(depends="OWNER"), *held))

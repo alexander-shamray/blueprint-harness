@@ -1180,7 +1180,7 @@ class WriteTests(unittest.TestCase):
         return next(r for r in db.parse_tasks(text).remaining if r.number == number)
 
     def test_an_issue_filed_by_the_helper_during_a_night_is_placed_over_its_unplaced_row(self):
-        # blueprint-backend's night 20261208-205938: #2571, filed at 07:48 as U1, was in no set the dispatcher placed.
+        # blueprint-backend's night 20261208-205938: an issue filed at 07:48 as U1 was in no set the dispatcher placed.
         self.start()
         self.write(FIXTURE)
         row = self.filed()
@@ -1199,7 +1199,7 @@ class WriteTests(unittest.TestCase):
         self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
 
     def test_a_row_another_session_placed_first_is_refused_and_kept(self):
-        # The set was printed while #1700 was unplaced; a day session's regrouping landed before the night's place.
+        # The set was printed while the row was unplaced; a day session's regrouping landed before the night's place.
         self.start()
         self.write(FIXTURE)
         self.filed()
