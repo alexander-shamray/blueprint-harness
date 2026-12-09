@@ -115,6 +115,7 @@ minutes: give each `timeout` 600000.
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
+   | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start one
@@ -129,10 +130,8 @@ minutes: give each `timeout` 600000.
      task again. The night goes on without its waiter.
    - **The listener ended**: `news`, one line per issue that changed in the
      scope since it was last read, `new`, `changed` or `closed`, with its class.
-     One in a repository whose night runs is that night's, but a new one
-     waiting on the owner. A `ready` one in a repository with no night ahead
-     is a night: plan a `run` whose `trigger` names `<repo>#<n>`; one a
-     pending night there takes needs nothing. An `owner` or `paused` one is a
+     A `ready` one in a repository with no night ahead is a night: plan a
+     `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends. A `closed` one may free what
      waited on it. `listening already` and `ended listen: …` say why no news
      came; the second goes to Telegram. (why: docs/commands/conduct.md,
