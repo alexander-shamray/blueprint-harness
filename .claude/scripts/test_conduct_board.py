@@ -1617,7 +1617,7 @@ class TheAutomerge(Workspace):
                                      "headRefOid": HEAD}
         self.checks, self.checked, self.label = 0, HEAD, 0
         self.files = [("src/app.ts", ""), ("docs/b.md", "docs/a.md")]
-        self.closes = f"https://github.com/o/{BACKEND}/issues/7"
+        self.closes = [f"https://github.com/o/{BACKEND}/pull/5"]
         for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
                       mock.patch.object(cb, "helper", lambda *_: json.dumps(self.read))):
             patch.start()
@@ -1632,8 +1632,10 @@ class TheAutomerge(Workspace):
             self.assertEqual(f"repos/o/{BACKEND}/pulls/5/files", argv[3])
             return 0, "".join(f"{path}\t{before}\n" for path, before in self.files), ""
         if argv[1:3] == ["pr", "view"]:
-            return 0, json.dumps({"changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD,
-                                  "closingIssuesReferences": [{"number": 7, "url": self.closes}]}), ""
+            return 0, json.dumps({"changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD}), ""
+        if argv[1:3] == ["issue", "view"]:
+            self.assertEqual(["7", "--repo", f"o/{BACKEND}"], argv[3:6])
+            return 0, json.dumps({"closedByPullRequestsReferences": [{"url": url} for url in self.closes]}), ""
         return self.label, "", "HTTP 403" if self.label else ""
 
     def automerge(self, switch="on", by="telegram"):
@@ -1646,7 +1648,7 @@ class TheAutomerge(Workspace):
         return self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
 
     def labelled(self):
-        return [call for call in self.calls if call[0] == "issue"]
+        return [call for call in self.calls if call[:2] == ["issue", "edit"]]
 
     def test_the_owner_turns_it_on_or_off_and_the_run_keeps_each_change(self):
         self.assertIn("automerge off", self.main("status", "--run", self.run_name)[1].splitlines()[0])
@@ -1736,10 +1738,22 @@ class TheAutomerge(Workspace):
         self.count = 101
         self.refused("lists 2 of its 101 files")
 
-    def test_a_pull_request_that_closes_another_issue_is_the_owners(self):
+    def test_a_pull_request_that_is_not_the_one_closing_the_issue_is_the_owners(self):
+        for closes in ([], [f"https://github.com/o/{FRONTEND}/pull/5"],
+                       [f"https://github.com/o/{BACKEND}/pull/5", f"https://github.com/o/{BACKEND}/pull/6"]):
+            with self.subTest(closes=closes):
+                self.setUp()
+                self.automerge()
+                self.closes = closes
+                self.refused("pull request(s), not by PR #5 alone")
+
+    def test_another_question_open_on_the_issue_holds_the_merge_for_the_owner(self):
         self.automerge()
-        self.closes = f"https://github.com/o/{FRONTEND}/issues/7"
-        self.refused("does not close #7")
+        self.ask("Which option?", "--issue", f"{BACKEND}#7")
+        code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+        self.assertEqual((0, "Q2, asked: automerge leaves it to the owner, Q1 on the issue is still open"),
+                         (code, said))
+        self.assertEqual([], self.calls)
 
     def test_a_label_that_did_not_land_leaves_the_question_open(self):
         self.automerge()

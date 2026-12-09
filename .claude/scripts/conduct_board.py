@@ -2055,14 +2055,13 @@ def _not_automerged(repo, pr, number):
         return f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}"
     rows = [line.split("\t") for line in out.splitlines() if line]
     paths = [path for row in rows for path in row if path]
-    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json",
-                             "headRefOid,changedFiles,closingIssuesReferences"], repo.path)
+    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json", "headRefOid,changedFiles"],
+                            repo.path)
     if code:
         return f"PR #{pr} did not read, gh exited {code}: {one_line(err or out, 200)}"
     try:
         read = json.loads(out)
         files_head, count = read["headRefOid"], read["changedFiles"]
-        closes = {str(each["url"]).casefold() for each in read["closingIssuesReferences"]}
     except (ValueError, LookupError, TypeError):
         return f"PR #{pr} did not read as a pull request"
     # Read after the files, so a push since the state's read is a head that moved, whatever the files read showed.
@@ -2070,9 +2069,18 @@ def _not_automerged(repo, pr, number):
         return f"PR #{pr} moved from {head} while it was read"
     if len(rows) != count:
         return f"PR #{pr} lists {len(rows)} of its {count} files"
-    # The label names the issue, and the night finishes the pull request that closes it: the two must be one.
-    if f"https://github.com/{repo.slug}/issues/{number}".casefold() not in closes:
-        return f"PR #{pr} does not close #{number}"
+    # The label names the issue and the night finishes the pull request sent back for it, so this one must be the only
+    # pull request that closes the issue.
+    code, out, err = _child([gh, "issue", "view", str(number), "--repo", repo.slug, "--json",
+                             "closedByPullRequestsReferences"], repo.path)
+    if code:
+        return f"#{number} did not read, gh exited {code}: {one_line(err or out, 200)}"
+    try:
+        closing = {str(each["url"]).casefold() for each in json.loads(out)["closedByPullRequestsReferences"]}
+    except (ValueError, LookupError, TypeError):
+        return f"#{number}'s pull requests did not read as a list"
+    if closing != {f"https://github.com/{repo.slug}/pull/{pr}".casefold()}:
+        return f"#{number} is closed by {len(closing)} pull request(s), not by PR #{pr} alone"
     guarded = [path for path in paths if GUARDED.search(path)]
     if guarded:
         more = f" and {len(guarded) - 1} more" if len(guarded) > 1 else ""
@@ -2083,10 +2091,14 @@ def _not_automerged(repo, pr, number):
 def automerge(directory, qid):
     """What the run's automerge setting made of the merge question `qid`, just added: answered yes and labelled, or
     left open, and why, for the owner to answer."""
-    asked = load(directory, "questions.json")[qid]
+    questions = load(directory, "questions.json")
+    asked = questions[qid]
     repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
+    # The label lifts a reserved decision too, which the owner answers in a question of its own before the merge.
+    held = [q for q in _open(questions) if q != qid and (questions[q]["repo"], questions[q]["issue"]) ==
+            (asked["repo"], asked["issue"])]
     try:
-        why = _not_automerged(repo, pr, asked["issue"])
+        why = f"{held[0]} on the issue is still open" if held else _not_automerged(repo, pr, asked["issue"])
         if why is None:
             night = _label_merge(directory, qid, repo, asked, f"the automerge setting answered {qid}, PR #{pr}")
     except Refusal as error:
