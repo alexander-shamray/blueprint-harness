@@ -38,6 +38,7 @@ LIST_LIMIT = "200"
 RULES_LIMIT = 100
 CHECKS_TIMEOUT = 600
 CHECKS_OF = re.compile(r"the checks of ([0-9a-f]{40})")
+GIT_BASH = "git-bash"  # an argv's first word `run` resolves to Git's bash, never the first bash on PATH
 CITATIONS = 50
 TEXT_CAP = 300
 # Payload suites whose subject is every command or grant in the checkout, the target's own included: they run from
@@ -56,9 +57,9 @@ class Refusal(Exception):
 def run(argv, cwd=None, timeout=GH_TIMEOUT):
     """The one runner every gh, git and bash call goes through; a suite swaps it. Returns (code, stdout, stderr).
 
-    `bash` is Git's, never the first on PATH: on Windows that can be WSL's, which runs no helper here."""
+    `GIT_BASH` is Git's bash, never the first on PATH: on Windows that can be WSL's, which runs no helper here."""
     try:
-        exe = dispatch_board.git_bash() if argv[0] == "bash" else path_which(argv[0])
+        exe = dispatch_board.git_bash() if argv[0] == GIT_BASH else path_which(argv[0])
     except dispatch_board.Refusal as error:
         raise Refusal(str(error)) from None
     if not exe:
@@ -591,7 +592,7 @@ def reported_checks(number, pin):
 
     Its read is the Actions jobs and the commit statuses, which a fine-grained token can read where check runs are
     refused. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
-    code, out, err = run(["bash", ".claude/scripts/pr-checks.sh", str(number)], timeout=CHECKS_TIMEOUT)
+    code, out, err = run([GIT_BASH, ".claude/scripts/pr-checks.sh", str(number)], timeout=CHECKS_TIMEOUT)
     read_head = CHECKS_OF.search(err)
     if code not in (0, 1, 8) or read_head is None:
         raise Refusal(f"pr-checks.sh {number} exited {code}: {_line(err or out)}")

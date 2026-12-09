@@ -102,7 +102,7 @@ class FakeGh:
         self.checks = None  # what pr-checks.sh answers: (code, stdout, stderr)
 
     def __call__(self, argv, cwd=None, timeout=60):
-        if argv[:2] == ["bash", ".claude/scripts/pr-checks.sh"]:
+        if argv[:2] == [sync_pr.GIT_BASH, ".claude/scripts/pr-checks.sh"]:
             self.calls.append(list(argv))
             if self.checks is None:
                 raise AssertionError(f"unexpected checks read {argv}")
@@ -1218,9 +1218,9 @@ class RunnerTests(unittest.TestCase):
         # From Python a bare `bash` on Windows is System32's WSL relay, which runs none of the helpers.
         with mock.patch.object(dispatch_board, "git_bash", side_effect=dispatch_board.Refusal("no Git bash")):
             with self.assertRaisesRegex(sync_pr.Refusal, "no Git bash"):
-                sync_pr.run(["bash", "-c", "true"], cwd=self.root)
+                sync_pr.run([sync_pr.GIT_BASH, "-c", "true"], cwd=self.root)
         with mock.patch.object(dispatch_board, "git_bash", return_value=shutil.which("bash")) as found:
-            self.assertEqual(0, sync_pr.run(["bash", "-c", "true"], cwd=self.root)[0])
+            self.assertEqual(0, sync_pr.run([sync_pr.GIT_BASH, "-c", "true"], cwd=self.root)[0])
         found.assert_called_once_with()
 
     def test_output_is_utf8_with_line_endings_folded(self):
