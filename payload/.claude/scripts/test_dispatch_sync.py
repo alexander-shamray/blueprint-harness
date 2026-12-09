@@ -1186,7 +1186,8 @@ class Runbook(unittest.TestCase):
 
     def test_the_report_has_seven_sections(self):
         text = self.text()
-        self.assertIn("prints the seven sections' facts", text)
+        self.assertIn("prints the sections' facts", text)
+        self.assertIn("**Hung commands** after *Interrupted* on a night something hung", text)
         self.assertIn("**Usage**, **Syncs**", text)
         self.assertIn("list's rest rows and each failed verify of a take, under *Syncs*", text)
         self.assertIn("seven sections", flat(ARGUMENT.read_text(encoding="utf-8")))
