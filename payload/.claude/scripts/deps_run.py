@@ -27,6 +27,7 @@ ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
 GROUP_TITLE = re.compile(r"bump the \S+ group\b")
+UNNAMED_DIRECTORIES = re.compile(r"\sacross \d+ director(?:y|ies)\b")
 
 
 def failed_checks(pr: dict) -> list[str]:
@@ -783,9 +784,9 @@ def causes(red: list[dict]) -> dict[str, list[dict]]:
 
 def place_of(pr: dict) -> tuple | None:
     """What a bump edits and fails: its ecosystem, its directory and its failed checks; None for a branch that names
-    no ecosystem."""
+    no ecosystem or a group's title that counts its directories and names none."""
     parts = (pr.get("headRefName") or "").split("/")
-    if len(parts) < 3 or parts[0] != "dependabot":
+    if len(parts) < 3 or parts[0] != "dependabot" or UNNAMED_DIRECTORIES.search(pr["title"]):
         return None
     directory = DIRECTORY.search(PREFIX.sub("", pr["title"].strip()))
     return parts[1], directory.group().split()[-1] if directory else "/", tuple(failed_checks(pr))
@@ -836,7 +837,8 @@ def issue_text(cause: str, prs: list[dict]) -> str:
 
 
 def file_cause(cause: str, prs: list[dict], tools) -> int:
-    """File the cause's issue and return its number. The helper places no row under the marker: the night does."""
+    """File the cause's issue and return its number. The helper places no row under the marker: the night does,
+    or the `/dispatch` run it gives the issue to."""
     code, out, err = tools.call("gh-issue-hand.sh", "bug", SEVERITY, "code", stdin=issue_text(cause, prs),
                                 env={board.DISPATCHED: "1"})
     if code:
