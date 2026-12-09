@@ -400,6 +400,90 @@ class AWait(Runs):
         self.assertEqual(["s1 pending: the run is stopped"], self.absorb())
 
 
+class AListener(Runs):
+    def setUp(self):
+        super().setUp()
+        self.probes = []
+        probe = mock.patch.object(cr, "_probe", self.probe)
+        probe.start()
+        self.addCleanup(probe.stop)
+        self.start(6, "--repos", f"{BACKEND},{ADMIN}")
+        self.issue(BACKEND, 1)
+        self.issue(ADMIN, 1)
+        cb.survey(self.run_dir)
+
+    def probe(self, repo):
+        """What GitHub's newest changes would show: here, every issue the workspace holds."""
+        self.probes.append(repo.name)
+        return {str(number): at for number, at in self.updated.get(repo.name, {}).items()}
+
+    def listen(self):
+        return self.helper("listen")
+
+    def test_a_change_is_read_after_a_pause_and_ends_the_listener_once(self):
+        def filed():
+            if len(self.slept) == 1:
+                self.issue(BACKEND, 2, updated="2026-12-02T00:00:00Z")
+            if len(self.slept) == 2:
+                # Filed while the listener waits for more: the same wake.
+                self.issue(BACKEND, 3, updated="2026-12-02T00:01:00Z")
+        self.meanwhile = filed
+        self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([cr.POLL, cr.SETTLE], self.slept)
+        self.assertEqual({BACKEND, ADMIN}, set(self.probes))
+        self.assertEqual((0, f"new {BACKEND}#2 ready Title\nnew {BACKEND}#3 ready Title"),
+                         self.main("news", "--run", self.run_name))
+        self.assertEqual(os.getpid(), cb.load(self.run_dir, "listener.json")["pid"])
+
+    def test_news_kept_from_before_a_restart_ends_it_at_once(self):
+        self.issue(ADMIN, 2)
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual((0, "news"), self.listen())
+        self.assertEqual(([], []), (self.slept, self.probes))
+
+    def test_what_a_running_night_changes_is_left_to_it_and_a_stop_ends_the_listener(self):
+        self.planned(step("s1"))
+        self.wake()
+
+        def night():
+            if len(self.slept) == 2:
+                self.issue(BACKEND, 1, "question", updated="2026-12-02T00:00:00Z")
+            if len(self.slept) == 4:
+                self.main("stop", "--run", self.run_name)
+        self.meanwhile = night
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        self.assertEqual([cr.POLL, cr.POLL, cr.SETTLE, cr.POLL], self.slept)
+        self.assertEqual((0, "none"), self.main("news", "--run", self.run_name))
+
+    def test_one_listener_at_a_time(self):
+        self.table[77] = 7.0
+        cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "x"})
+        self.assertEqual((0, "listening already"), self.listen())
+        self.table.pop(77)
+        self.meanwhile = lambda: self.main("stop", "--run", self.run_name)
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+
+    def test_an_hour_of_reads_that_fail_ends_the_listener(self):
+        with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")):
+            self.assertEqual((0, "ended listen: could not read: no network"), self.listen())
+        self.assertEqual([cr.POLL] * (cr.MISSES - 1), self.slept)
+
+    def test_the_probe_is_one_list_of_the_newest_changes(self):
+        repo = cb.repositories([BACKEND])[0]
+        done = (0, json.dumps([{"number": 4, "updatedAt": "2026-12-02T00:00:00Z"}]), "")
+        with mock.patch.object(cr, "_child", return_value=done) as child:
+            self.assertEqual({"4": "2026-12-02T00:00:00Z"}, PROBE(repo))
+        argv = child.call_args.args[0]
+        self.assertEqual(["issue", "list", "--repo", f"o/{BACKEND}", "--state", "all", "--limit", str(cr.PROBE),
+                          "--search", "sort:updated-desc", "--json", "number,updatedAt"], argv[1:])
+        with mock.patch.object(cr, "_child", return_value=(0, "{", "")):
+            self.assertRaises(cr.Refusal, PROBE, repo)
+
+
+# The probe itself, which AListener puts a stand-in over.
+PROBE = cr._probe
+
+
 # A session that takes the prompt, opens a night in the directory it was started in and leaves its result there.
 SESSION = """import datetime, json, os, pathlib, sys
 prompt = sys.stdin.read()

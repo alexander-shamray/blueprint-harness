@@ -15,8 +15,9 @@ from datetime import datetime
 from pathlib import Path
 
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, additions, held_here, load, moment, new_step, night_text, open_night, plan,
-                           reached, read_repo, run_dir, save, stamp, stopped)
+from conduct_board import (CONDITIONS, add_question, additions, held_here, later, load, moment, new_step, night_text,
+                           open_night, opened, plan, reached, read_repo, run_dir, save, scope, stamp, stopped, survey,
+                           untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
@@ -29,6 +30,10 @@ LOOK = 15
 POLL = 300
 # About an hour of reads that fail is a condition nobody can see, not one that has not come yet.
 MISSES = 12
+# The issues GitHub changed last in a repository, read in one request each poll; a survey lists every one.
+PROBE = 30
+# How long the listener waits once it sees a change, so that issues filed together are one wake.
+SETTLE = 120
 SLEEP = time.sleep
 SPAWN = subprocess.Popen
 # A process group and a console of its own, so the child goes on when its waiter or the session ends.
@@ -197,6 +202,65 @@ def _wait(directory, step):
         # What tells a condition that came from one that had held all along.
         _note(directory, sid, unmet=stamp())
         SLEEP(POLL)
+
+
+# The listener
+
+def _probe(repo):
+    """{issue number: updatedAt} of the issues GitHub changed last in `repo`."""
+    gh = path_which("gh")
+    if not gh:
+        raise Refusal("no gh on PATH")
+    code, out, err = _child([gh, "issue", "list", "--repo", repo.slug, "--state", "all", "--limit", str(PROBE),
+                             "--search", "sort:updated-desc", "--json", "number,updatedAt"], repo.path)
+    if code:
+        raise Refusal(f"gh issue list in {repo.slug} exited {code}: {one_line(err or out, 200)}")
+    try:
+        return {str(item["number"]): item["updatedAt"] for item in json.loads(out)}
+    except (ValueError, LookupError, TypeError):
+        raise Refusal(f"gh issue list in {repo.slug} did not print a list of issues") from None
+
+
+def _stale(directory):
+    """The repositories of the scope where GitHub changed an issue after the last survey read it."""
+    kept = load(directory, "survey.json")
+    stale = []
+    for repo in scope(directory).values():
+        known = kept.get(repo.name, {}).get("updated", {})
+        if not repo.held and any(number not in known or later(at, known[number])
+                                 for number, at in _probe(repo).items()):
+            stale.append(repo.name)
+    return stale
+
+
+def listen(directory):
+    """Wait until GitHub changes an issue of the scope in a way the session has not been told of, and end then, so its
+    exit wakes the session: idle waiting costs no tokens, and what changed together is one wake."""
+    me = _process(os.getpid())
+    with state_lock(directory):
+        held = load(directory, "listener.json")
+        if held.get("pid") != me["pid"] and _alive(held):
+            return "listening already"
+        save(directory, "listener.json", {**me, "since": stamp()})
+    misses = 0
+    while True:
+        if stopped(directory) or opened() != directory.name:
+            return "ended listen: the run is stopped or closed"
+        # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
+        if untold(directory):
+            return "news"
+        try:
+            stale = _stale(directory)
+            if stale:
+                SLEEP(SETTLE)
+                survey(directory, stale, told=False)
+            misses = 0
+        except Refusal as error:
+            misses += 1
+            if misses >= MISSES:
+                return f"ended listen: could not read: {one_line(error, 200)}"
+        if not untold(directory):
+            SLEEP(POLL)
 
 
 def run(directory, sid):
@@ -464,9 +528,9 @@ def resume(directory):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="conduct_run.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "absorb", "resume"):
+    for name in ("run", "absorb", "resume", "listen"):
         s = sub.add_parser(name)
-        if name != "resume":
+        if name in ("run", "absorb"):
             s.add_argument("step")
         s.add_argument("--run", dest="name", required=True)
     args = parser.parse_args(argv)
@@ -474,6 +538,9 @@ def main(argv=None):
         directory = run_dir(args.name)
         if args.command == "run":
             print(run(directory, args.step))
+            return 0
+        if args.command == "listen":
+            print(listen(directory))
             return 0
         held_here(directory)
         print("\n".join(absorb(directory, args.step) if args.command == "absorb" else resume(directory)))

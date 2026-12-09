@@ -183,6 +183,13 @@ that, two repositories could each be started because the other's night ended,
 for ever. The price is a change that came before its wait was started, which
 the wait did not see: name the step or the issue behind it beside the wait.
 
+Issues alone can loop as well: a night files an issue in another repository,
+whose night, started for it, files one back, and each is a change the rule
+lets through. So past a repository's first night, `plan rewrite` gives it at
+most three whose trigger names issues and no step or question; a fourth names
+the owner's answer to a question, one message that says whether the run goes
+on there. The open run's plan when this was added had none past a first.
+
 ## Adding a repository
 
 `--repos` is where a run starts, and work it has to wait for can appear
@@ -297,6 +304,40 @@ A child is started otherwise as `dispatch_run.py` starts an executor: its own
 temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and
 the prompt on stdin. It does not carry `HARNESS_DISPATCHED`, which would
 refuse a dispatcher its own list.
+
+## News
+
+A run takes in what is filed while it works, not only what a night's end or
+the owner's word makes it read (#948). Issues opened in the run
+`20261208-202554` between its first two surveys, half an hour apart, joined
+its plan only because the owner asked for the second.
+
+**The listener**, `conduct_run.py listen`, is a background task of its own,
+and its exit is the wake, so waiting for news costs no tokens. Every five
+minutes it asks GitHub for the thirty issues each repository of the scope
+changed last, one request where a survey lists them all, and compares their
+times with what `survey.json` last read. Where one is newer, it waits two
+minutes, so issues filed together are one wake, then surveys those
+repositories. `survey` keeps in `news.json` what changed since the read
+before it: an issue `new`, reopened or of another class (`changed`), or
+`closed`. The listener ends once one of those is news to the session, and
+`news` prints them, each once. A survey the session runs itself prints its
+issues, so what it finds is told at once.
+
+What the listener finds in a repository whose night runs is that night's: its
+first step places what is new, and what it changes there is its own work, so
+none of it wakes the session but a new issue waiting on the owner, which no
+night takes and is asked in Telegram then rather than after the night. An
+issue opened and closed between two reads wakes nobody either.
+
+A `ready` issue in a repository with no night ahead is a night planned for
+it, under *No idle relaunch*: GitHub changed it after the last night there
+ended, or there was none. A restarted session reads `news` before it starts
+the listener again, and the listener reads first, so what was filed while no
+session held the run is found the same way. `report.md` lists each issue
+first read during the run and what the last survey shows of it. One listener
+runs at a time: it records its pid in `listener.json`, a second one ends as
+`listening already`, and `status` says whether one lives.
 
 ## What a night returns
 
@@ -438,6 +479,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `state.json` | Pairs, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
+| `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
 | `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |
