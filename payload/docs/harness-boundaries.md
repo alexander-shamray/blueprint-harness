@@ -690,7 +690,19 @@ the settings timeout, and on a stall, or any non-zero exit, prints one
 `additionalContext` line naming the hook that did not run. It leaves with 0
 either way, since exit 2 under these events blocks the prompt or the call,
 and it writes the hook's output to a file and not a pipe, so a launcher's
-orphaned child cannot hold it past the bound. It takes the hook's name from
+orphaned child cannot hold it past the bound. Both wrappers find their own
+directory by cutting `BASH_SOURCE`, and read the file back with the shell's
+`read`, so neither starts `dirname` or `cat`; and under Git Bash, whose
+`/tmp` is the user's own temp directory, the file is made there under
+`noclobber`, which refuses a name that exists, never under `TMPDIR`, which
+may name a shared directory. `noclobber` lets a name through that is no
+regular file, so what was made is used only as the user's own regular file
+and no link, and `mktemp` starts where any of that fails. Every other host
+shares its temp directory and keeps `mktemp`, whose mode and name the shell
+cannot give a file. Git Bash starts two processes for each program
+it runs, so on 2026-12-09 this took a hint from 19 processes to 13 and a
+root check or refresh from 16 to 10; the `rm` that clears the file is two of
+them, and the probe below three. It takes the hook's name from
 its argument and hands it to `runpy.run_path` under `.claude/hooks/`, so it
 runs those two names alone, a closed set as `index-hook.sh`'s is: any other,
 a path included, exits 0 with a line on stderr and starts nothing. **It wraps
