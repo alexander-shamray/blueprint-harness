@@ -480,6 +480,12 @@ class AListener(Runs):
         self.assertEqual([], self.slept)
         self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
 
+    def test_a_night_that_could_start_is_seen_while_github_cannot_be_read(self):
+        self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
+        self.wake()
+        with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")):
+            self.assertEqual((0, "start: s2"), self.listen())
+
     def test_a_rebalance_that_fails_is_a_miss_and_not_the_listeners_end(self):
         with mock.patch.object(cr, "rebalance", side_effect=cr.Refusal("a night's lock is held")):
             self.assertEqual((0, "ended listen: could not read: a night's lock is held"), self.listen())
