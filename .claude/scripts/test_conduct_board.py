@@ -548,6 +548,51 @@ class TheWake(Workspace):
         self.ended("s1")
         self.assertEqual([f"launch s3 {FRONTEND} --pairs 2"], self.wake())
 
+    def pairs(self, number, by="telegram"):
+        return self.main("pairs", number, "--by", by, "--run", self.run_name)
+
+    def test_the_owner_changes_the_runs_pairs_and_the_next_wake_shares_by_them(self):
+        self.start(pairs=2)
+        self.planned(step("s1"), step("s2", ADMIN), step("s3", FRONTEND), step("s4", HARNESS))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 1", f"launch s2 {ADMIN} --pairs 1"], self.wake())
+        self.assertEqual((0, "pairs 4, free 2"), self.pairs(4))
+        self.assertEqual([f"launch s3 {FRONTEND} --pairs 1", f"launch s4 {HARNESS} --pairs 1"], self.wake())
+        self.assertEqual(4, cb.load(self.run_dir, "state.json")["peak"])
+        # Lowering it stops nothing that runs, and starts nothing until those running hold fewer than it.
+        self.assertEqual((0, "pairs 1, free 0, 3 over it until they end"), self.pairs(1, "terminal"))
+        self.ended("s1")
+        self.planned(*self.steps().values(), step("s5", REPOS[4]))
+        self.ended("s2")
+        self.ended("s3")
+        self.assertEqual(["none: s4 running"], self.wake())
+        self.ended("s4")
+        self.assertEqual([f"launch s5 {REPOS[4]} --pairs 1"], self.wake())
+        changed = cb.load(self.run_dir, "state.json")["pairs_changed"]
+        self.assertEqual([(2, 4, "the owner in Telegram"), (4, 1, "the owner in the terminal")],
+                         [(each["from"], each["to"], each["by"]) for each in changed])
+        lines = [f"{each['from']} to {each['to']} at {each['at']} by {each['by']}" for each in changed]
+        self.assertIn(f"pairs changed: {'; '.join(lines)}", self.main("status", "--run", self.run_name)[1].splitlines())
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([f"- pairs changed {line}" for line in lines], [l for l in report if "pairs changed" in l])
+
+    def test_the_runs_pairs_change_within_one_to_twelve_under_its_lock_by_the_session_that_holds_it(self):
+        self.start(pairs=4)
+        for number in (0, 13):
+            with self.subTest(number=number):
+                self.assertEqual((2, f"refused: pairs {number} is outside 1 to 12"), self.pairs(number))
+        self.assertEqual((0, "pairs 4, free 4"), self.pairs(4))
+        self.assertNotIn("pairs_changed", cb.load(self.run_dir, "state.json"))
+        self.assertNotIn("pairs changed", self.main("status", "--run", self.run_name)[1])
+        held, save = [], cb.save
+        key = os.path.normcase(os.path.abspath(self.run_dir))
+        with mock.patch.object(cb, "save", lambda *args: (held.append((args[1], key in dr._STATE_HELD)), save(*args))):
+            self.assertEqual((0, "pairs 12, free 12"), self.pairs(12))
+        self.assertEqual([("state.json", True)], held)
+        self.table[20] = 2000.0
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
+            self.assertIn("does not hold the run", self.pairs(6)[1])
+        self.assertEqual(12, cb.load(self.run_dir, "state.json")["pairs"])
+
     def test_stop_launches_nothing_more_and_ends_once_nothing_runs(self):
         self.start()
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"]))
