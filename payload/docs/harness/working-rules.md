@@ -330,6 +330,22 @@ a person:
   Two night-time scripts wrote `APPLIED to <path>` and per-file `written`
   lines, and no helper could tell either from a failure.
 
+**With a channel connected, the session runs its own script**
+(`.harness/agent-rules.md`, *Deciding and handing over*). It writes it under
+`artifacts/handoff/` and runs `bash artifacts/handoff/<script>` or `py -3.12
+artifacts/handoff/<script>`. The base settings' `ask` rules cover those two
+spellings, and the same under `.claude/worktrees/<slug>/` from the main
+checkout, and nothing wider, so Claude Code prompts for each, under auto mode
+too, where the classifier would otherwise decide it unasked; the Telegram
+channel relays that prompt to the owner with Allow and Deny
+(`claude/channel/permission`), where a `!` line could not be pasted. Allow is
+the owner's approval, Deny the owner's no, and the receipt is read as for any
+script. A session with no channel, a script that runs a command the managed
+deny core denies or edits outside the checkout, which no prompt may approve,
+and a run a guard or the classifier refuses keep the `!` line, the message
+saying which. A headless session never runs one: its prompt has nobody to
+answer it.
+
 A `/ship --dispatched` executor writes its script under
 `artifacts/handoff/` in its own worktree, since the dispatcher removes the
 executor's temp directory when it exits, and describes the hand-back

@@ -172,6 +172,25 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(out["hooks"]["Stop"], [extra])
         self.assertEqual(list(out["hooks"]), ["PreToolUse", "SessionStart", "Stop"])
 
+    def test_the_rendered_settings_ask_before_a_hand_back_script_runs_and_before_nothing_else(self) -> None:
+        # An ask rule prompts under auto mode too, and a channel relays that prompt to the owner's phone, so a command
+        # owed to the owner is run by the session and the prompt is the approval (`.harness/agent-rules.md`).
+        from harness_sync.render import _covers
+        ask = render_settings(json.loads(BASE.read_text(encoding="utf-8")), cfg())["permissions"]["ask"]
+
+        def asked(command: str) -> bool:
+            return any(_covers(rule, f"Bash({command})") for rule in ask)
+        for command in ("bash artifacts/handoff/fix-settings.sh", "py -3.12 artifacts/handoff/file-issue.py",
+                        "bash .claude/worktrees/conductshare/artifacts/handoff/verdict-g1.sh",
+                        "py -3.12 .claude/worktrees/x/artifacts/handoff/apply-again.py"):
+            with self.subTest(command=command):
+                self.assertTrue(asked(command))
+        for command in ("bash artifacts/other.sh", "bash .claude/scripts/pr-state.sh 1", "py -3.12 artifacts/x.py",
+                        "python artifacts/handoff/x.py", "cat artifacts/handoff/x.sh",
+                        "py -3.12 .claude/scripts/dispatch_board.py handoff G1 artifacts/handoff/x.sh"):
+            with self.subTest(command=command):
+                self.assertFalse(asked(command))
+
     def test_dump_matches_the_base_form(self) -> None:
         raw = BASE.read_bytes().decode("utf-8").replace("\r\n", "\n")
         self.assertEqual(dump_settings(json.loads(raw)), raw)
