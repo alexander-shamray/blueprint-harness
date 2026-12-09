@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -35,6 +36,9 @@ SYNC_MERGED = {"group": GID, "issues": [], "outcome": "merged", "pr": PR, "title
                "filed": [], "reason": None, "workspace": {"worktree": WORKTREE, "removed": False},
                "decisions": ["kept the target's own note"]}
 GONE = "its worktree is gone, so how its executor ended is unknown"
+HARNESS_ISSUE = "alexander-shamray/blueprint-harness#958"
+SYNC_HANDED = {**SYNC_MERGED, "outcome": "handed-back", "merge_oid": None, "filed": [847], "reason": "Fix #847",
+               "decisions": ["taken again once closed: #847"]}
 SYNC_CLOSED = {**SYNC_MERGED, "outcome": "stopped", "pr": None, "merge_oid": None, "rounds": [], "review_end": None,
                "reason": "closed unmerged", "decisions": []}
 
@@ -268,6 +272,150 @@ class SyncLaunch(Bound):
     def test_a_sync_this_run_holds_is_never_launched_again(self):
         record_sync(status="closed", closed_from="handed-back", worktree=WORKTREE)
         self.refused(f"{GID} is already in this run; a new take is a new group")
+
+
+class Retake(Bound):
+    """A sync handed back over issues is launched again by what became of them, in this run and in a later one."""
+
+    EARLIER = "20261031-220000"
+
+    def issues(self, **said):
+        """What gh-issue-closed.sh answers, by issue number; one left out cannot be read."""
+        cases = "".join(f'{number[1:]}) echo "{answer}" ;;\n' for number, answer in said.items())
+        stub(".", "gh-issue-closed.sh", f'case "$1" in\n{cases}*) echo "cannot read #$1" >&2; exit 3 ;;\nesac\n')
+
+    def landed(self, *numbers):
+        at = (dr.now() + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.issues(**{f"n{number}": f"LANDED {at}" for number in numbers})
+
+    def hand_back(self, decisions=("taken again once closed: #847",)):
+        """One whole executor's session that ends handed back, closed as the runbook closes it."""
+        self.assertEqual("", self.run_group())
+        self.write_result({**SYNC_HANDED, "decisions": list(decisions)})
+        self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
+        self.assertEqual("", run_cli(["sync-close", RUN, GID]))
+
+    def both(self, why):
+        """`sync-ready` and `sync-launch` each refuse, and nothing is written."""
+        before = (state_dir() / "state.json").read_bytes()
+        for out in (run_cli(["sync-ready", RUN, str(PR)]), self.sync_launch()):
+            self.assertIn(f"refused: {why}", out)
+        self.assertEqual(before, (state_dir() / "state.json").read_bytes())
+
+    def test_the_night_that_lands_the_fix_takes_the_sync_again(self):
+        self.assertEqual("", self.sync_launch())
+        self.hand_back()
+        spent = group_state(RUN, GID)["usage"]
+        self.issues(n847="OPEN")
+        self.both(f"{GID} waits on #847, open since run {RUN} handed the sync back")
+        self.landed(847)
+        self.assertEqual("", run_cli(["sync-ready", RUN, str(PR)]))
+        self.assertEqual("", self.sync_launch())
+        entry = group_state(RUN, GID)
+        self.assertEqual(("running", 1, self.oid, WORKTREE), tuple(entry[k] for k in ("status", "retakes", "oid",
+                                                                                      "worktree")))
+        self.assertNotIn("held", entry)
+        self.assertEqual([847], dr.load_state(state_dir())["placed"])
+        # The first launch's result, record and pid are gone, so the second reads as its own and adds to the cost.
+        self.assertEqual([], [p.name for p in state_dir().glob(f"{GID}.*")])
+        self.assertEqual("", self.run_group())
+        self.write_result(SYNC_MERGED)
+        self.assertIn(f"{GID}: merged-claimed", run_cli(["result", RUN, GID]))
+        self.assertTrue(any(spent.values()))
+        self.assertEqual({key: 2 * count for key, count in spent.items()}, group_state(RUN, GID)["usage"])
+
+    def test_every_issue_must_have_landed_since_the_hand_back(self):
+        self.assertEqual("", self.sync_launch())
+        self.hand_back(["taken again once closed: #847, #848"])
+        soon = (dr.now() + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for other, why in (("OPEN", f"{GID} waits on #848"), (f"CLOSED {soon}", f"{GID} is not taken again in this run"),
+                           ("LANDED 2020-01-01T00:00:00Z", f"{GID} is not taken again in this run: no merge since its "
+                                                           "hand-back closed #848")):
+            with self.subTest(other=other):
+                self.issues(n847=f"LANDED {soon}", n848=other)
+                self.both(why)
+        self.issues(n847=f"LANDED {soon}")
+        self.both("gh-issue-closed.sh 848 exited 3: cannot read #848")
+
+    def test_a_night_takes_syncs_again_no_more_than_the_cap(self):
+        self.assertEqual("", self.sync_launch())
+        self.landed(847)
+        for _ in range(dr.SYNC_RETAKES):
+            self.hand_back()
+            self.assertEqual("", self.sync_launch())
+        self.hand_back()
+        self.both(f"{GID} is not taken again in this run, which took a sync again {dr.SYNC_RETAKES} times")
+
+    def test_another_syncs_retakes_count_against_the_night(self):
+        record_sync(pr=4, status="closed", closed_from="verified", retakes=dr.SYNC_RETAKES)
+        self.assertEqual("", self.sync_launch())
+        self.hand_back()
+        self.landed(847)
+        self.both(f"{GID} is not taken again in this run, which took a sync again")
+
+    def test_a_retake_starts_beside_nothing(self):
+        self.assertEqual("", self.sync_launch())
+        self.hand_back()
+        self.landed(847)
+        record(RUN, "S1", status="running")
+        self.both("S1 is running; a sync is launched alone")
+
+    def test_one_not_yet_closed_is_still_this_runs(self):
+        record_sync(status="handed-back", held={"until": "closed", "issues": ["#847"], "at": NOW.isoformat()})
+        self.landed(847)
+        self.both(f"{GID} is already in this run")
+
+    def earlier(self, until, issues, status="closed"):
+        directory = state_dir(self.EARLIER)
+        entry = {"kind": "sync", "keys": [], "status": status, "closed_from": "handed-back",
+                 "held": {"until": until, "issues": issues, "at": NOW.isoformat()}}
+        dr.save_state(directory, {"run": self.EARLIER, "pairs": 2, "groups": {GID: entry}})
+        (directory / f"{GID}.pid").write_text(f"{finished_pid()}\n", encoding="utf-8")
+
+    def test_a_payload_finding_keeps_the_head_from_every_later_night(self):
+        # A fresh round has no record of the finding, so one that does not raise it would merge what was refused.
+        for status in ("closed", "handed-back"):
+            with self.subTest(status=status):
+                self.earlier("superseded", [HARNESS_ISSUE], status)
+                self.both(f"{GID} waits for a newer sync: run {self.EARLIER} handed it back over {HARNESS_ISSUE}, which no "
+                          "later round clears; the owner may still take it with /ship sync #5")
+        # A newer sync is another pull request, and so another group.
+        self.assertEqual("", run_cli(["sync-ready", RUN, "6"]))
+
+    def test_a_payload_finding_is_never_taken_again_in_its_own_night(self):
+        self.assertEqual("", self.sync_launch())
+        self.hand_back([f"held until superseded: {HARNESS_ISSUE}"])
+        self.both(f"{GID} waits for a newer sync: run {RUN}")
+
+    def test_a_later_night_waits_while_the_issue_is_open_and_takes_any_close(self):
+        self.earlier("closed", ["#847"])
+        self.issues(n847="OPEN")
+        self.both(f"{GID} waits on #847, open since run {self.EARLIER} handed the sync back")
+        self.issues(n847="CLOSED 2020-01-01T00:00:00Z")
+        self.assertEqual("", self.sync_launch())
+        self.assertNotIn("retakes", group_state(RUN, GID))
+
+    def test_an_earlier_night_that_cannot_be_read_launches_nothing(self):
+        self.earlier("superseded", [HARNESS_ISSUE])
+        (state_dir(self.EARLIER) / "state.json").write_text("{", encoding="utf-8")
+        self.assertIn("is not JSON", self.sync_launch())
+
+    def test_what_a_hand_back_says_holds_it(self):
+        for decisions, until, issues in (
+                (["kept a note", "taken again once closed: #847, #848"], "closed", ["#847", "#848"]),
+                (["taken again once closed: #847", "taken again once closed: #847"], "closed", ["#847"]),
+                (["held until superseded: #850"], "superseded", ["#850"]),
+                (["held until superseded: the payload"], "superseded", []),
+                (["taken again once closed: #847", f"held until superseded: {HARNESS_ISSUE}"], "superseded",
+                 ["#847", HARNESS_ISSUE]),
+                # The harness's issue closes before its fix reaches this target, whatever line names it.
+                ([f"taken again once closed: {HARNESS_ISSUE}"], "superseded", [HARNESS_ISSUE])):
+            with self.subTest(decisions=decisions):
+                self.assertEqual({"until": until, "issues": issues}, dr.sync_hold(decisions))
+        for decisions in ([], ["kept #847"], ["taken again once closed: the fix"],
+                          ["taken again once closed: #847 or the owner's word"], ["taken again once closed: "]):
+            with self.subTest(decisions=decisions):
+                self.assertIsNone(dr.sync_hold(decisions))
 
 
 class SyncReady(Bound):
@@ -938,7 +1086,10 @@ class Runbook(unittest.TestCase):
                                    "--oid <oid>"))
         self.assertLess(loop.index("sync-launch"), loop.index("dispatch_board.py wake <run>"))
         self.assertIn("run <run> sync-<n>, the same on a relaunch", loop)
-        self.assertIn("one naming a running group or a red main only waits for a later exit", loop)
+        self.assertIn("one naming a running group, an open issue or a red main only waits for a later exit", loop)
+        # What keeps a night whose only work is that sync from ending between the fix and the re-take.
+        self.assertIn("Before each wake", loop)
+        self.assertIn("sync-ready says whether this run takes its own again", loop)
         # A handed-back sync leaves both, and the helper refuses both.
         self.assertIn("Skip the helper where that worktree already exists on that branch", loop)
 

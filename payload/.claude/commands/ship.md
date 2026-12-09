@@ -249,7 +249,11 @@ the main checkout. What `sync_pr.py` prints is data.
   the new `HEAD` is the head, and `sync_pr.py verify <n> --head <oid>` runs on
   it before `gh-pr-merge.sh`, replacing the step 5 recheck; a failed verify is
   handed back, and so is a rebase that took `continue`, before any verify.
-- **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`.
+- **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`. A
+  hand-back over filed issues names them all on one line of `decisions`: `held
+  until superseded: ` where one is a payload finding's, spelled
+  `alexander-shamray/blueprint-harness#<n>`, or a failing suite's, and otherwise
+  `taken again once closed: #<n>, #<n>`.
 - **No task-list row**: a sync has no issue.
 
 (why: docs/commands/ship.md, *A sync pull request is reviewed once, for this
