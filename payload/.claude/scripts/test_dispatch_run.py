@@ -95,7 +95,7 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
         "no_cwd_search": [value for name, value in os.environ.items()
                           if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
         "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
-        "notice": os.environ.get("HARNESS_HANG_NOTICE")}
+        "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
 with open(os.path.join(here, "reply.bin"), "rb") as handle:
@@ -780,6 +780,21 @@ class LaunchTests(InRoot):
         run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
         seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
         self.assertEqual("1", seen["dispatched"])
+
+    def test_run_hands_the_executor_its_groups_issues_for_the_closure_gate(self):
+        # A dispatched description that closed nothing merged green and left its issue open.
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE, issues=[1702, 1701, 1702])
+        with mock.patch.dict(os.environ, {"HARNESS_DISPATCH_ISSUES": "9"}):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual("1701 1702", seen["issues"])
+
+    def test_a_group_with_no_issues_hands_none_on_whatever_the_dispatcher_inherited(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE, issues=[])
+        with mock.patch.dict(os.environ, {"HARNESS_DISPATCH_ISSUES": "9"}):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertIsNone(seen["issues"])
 
     def test_run_keeps_the_dispatchers_api_key_from_the_executor(self):
         # Inherited, the key outranked the owner's subscription login, and a drained API balance crashed every launch.

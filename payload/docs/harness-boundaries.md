@@ -3527,7 +3527,10 @@ step 6 runs only lines 1 and 8, step 0's finished teardown is skipped, and it
 never writes the task list, not even for an issue it files or closes, which goes
 only in its result's `filed`: `dispatch_run.py` sets `HARNESS_DISPATCHED` in
 its environment, under which every `tasks` write refuses, `--run` too, and the
-filing helper places no row. The dispatcher grants no agent type and
+filing helper places no row. It sets `HARNESS_DISPATCH_ISSUES` to the
+group's issues too, and a description that passes one of them over is refused
+before it is published (`.github/closure-gate/README.md`, *A dispatched
+executor's group*). The dispatcher grants no agent type and
 denies every profile under `.claude/agents/`, because it spawns sessions.
 
 **No grant was added for this.** Both spikes, one on docs and one on code,

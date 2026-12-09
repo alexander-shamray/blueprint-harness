@@ -194,6 +194,14 @@ there and not a key of the result for the reason a sync's hold is one
 (`docs/commands/ship.md`, *A sync pull request is reviewed once, for this
 target*): a dispatcher that does not know a key relaunches the result.
 
+**The description names every issue of the group either way.** `verify` reads
+the merge and not what it closed, so a body that closed nothing merged green
+and left its issue open with its row ended (blueprint-harness#1003). The
+helpers that publish a description now refuse one that neither closes each
+issue of the group nor names it `Refs #<n>` or `Part of #<n>`, a low batch's
+issue left out included (`.github/closure-gate/README.md`, *A dispatched
+executor's group*).
+
 `tasks done` prints the first as a `part landed #<n>` line, and the dispatcher
 places the row by what is left and what that depends on. `result` does not print
 it, since a night resumed after that read never runs it again for the group. A
