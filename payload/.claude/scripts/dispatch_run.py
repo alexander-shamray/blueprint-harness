@@ -1682,7 +1682,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     if not command[0]:
         raise Refusal("no claude on PATH")
     _remove_stale(worktree / "artifacts" / "dispatch" / run / f"{gid}.json")
-    # A sync holds none; a description that closes nothing of its group is refused before it is published.
+    # A sync holds none; a description that passes over an issue of its group is refused before it is published.
     issues = _field(entry, gid, "issues", _numbers_list, [])
     scratch = executor_temp(root, run, gid)
     # Parallel executors sharing the system temp directory ran each other's scratch scripts. The marker makes the
