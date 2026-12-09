@@ -1462,8 +1462,12 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
         # The dispatcher is the task list's one writer while its run is open, and a resumed repair writes it.
         earlier = [] if closed else unfinished_nights(root)
         repair = Repairs(root, run, tools, tasks, args.pairs, closed, earlier, beside)
+        until = args.until or cutoff_after(clock(), args.cutoff)
+        # Printed before the first pass, for a caller whose task is stopped: run again after the cutoff with a time of
+        # day, the night would read it as tomorrow's.
+        print(f"night {run} --until {until.isoformat()}", flush=True)
         with Awake(kernel32):
-            night_loop(root, run, tools, repair, args.until or cutoff_after(clock(), args.cutoff), clock, sleep)
+            night_loop(root, run, tools, repair, until, clock, sleep)
     print(write_report(root, run, [] if problems else usage_lines(root, run, tools)), flush=True)
     return 3 if problems else 0
 

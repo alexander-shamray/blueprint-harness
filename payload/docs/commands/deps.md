@@ -338,6 +338,35 @@ Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
 scheduled task has no terminal to fail in.
 
+## The background task limit
+
+The scheduler's night has no limit but its cutoff. One started by `/deps` is
+a background task, and Claude Code may stop that at its `timeout`. The
+runbook names twelve hours, and a headless session whose maximum nothing
+raised gives two by the documentation (`docs/commands/dispatch.md`,
+*Waking*). A night can need more than either: one started at 17:00 has
+thirteen hours to a 06:00 cutoff, and then up to two more for an executor
+still running.
+
+**A stopped night is run again, not bounded to the limit.** The session
+cannot tell which limit it has, and a night cut to two hours would leave
+unmerged what a rebase or a check was about to make green. Running it again
+costs one turn and loses nothing saved: the stopped run has no report, so
+the next night resumes it, with the heads it asked about and the repairs it
+started.
+
+It is run again with `--until`, not `--cutoff`. Stopped just before 06:00
+and run again just after, a night given the time of day would read it as
+tomorrow's and merge through the owner's day, as a chain's second night
+would. So the night prints `night <run> --until <moment>` before its first
+pass, where a stopped task's output still holds it, and the session copies
+the flag. Past that moment the night reads no pull request, ends what
+repairs it can and writes the report step 3 reads.
+
+Where the stop ended the task and not the script under it, the second night
+refuses as still running, exit 1. That line is the reply: the first night
+goes on and writes `report.md` in the run the line names.
+
 ## Grants
 
 The command grants one shell line, `py -3.12

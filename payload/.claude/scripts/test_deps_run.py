@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1263,6 +1264,18 @@ class ANightFromItsCommandLine(InRoot):
         tools = FakeTools([pr(7, checks=(("build", "pending"),))])
         self.night(tools, "--until", (NOW + timedelta(minutes=7)).isoformat(), "--cutoff", "06:00")
         self.assertEqual(2, tools.log.count("list"))
+
+    def test_a_night_prints_its_end_as_until_before_its_first_read(self):
+        # A task stopped mid-night leaves only what was printed by then.
+        tools, printed = FakeTools([]), []
+        listed = tools.list_prs
+
+        def list_prs():
+            printed.append(sys.stdout.getvalue())
+            return listed()
+        tools.list_prs = list_prs
+        self.night(tools, "--cutoff", "06:00")
+        self.assertEqual(f"night {RUN} --until {NOW.replace(hour=6).isoformat()}\n", printed[0])
 
     def test_a_moment_that_is_not_one_exits_2(self):
         for until in ("06:00", "tomorrow", "2026-12-04T06:00:00"):

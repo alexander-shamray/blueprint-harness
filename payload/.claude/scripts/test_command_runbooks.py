@@ -345,6 +345,19 @@ class AHeadlessSessionsWaitsNameTheirLimit(unittest.TestCase):
         self.assertIn("dispatch_board.py resume <run> <g>", loop)
 
 
+class DepsRunsAStoppedNightAgain(unittest.TestCase):
+    """A night can outlast its task's limit, and `--cutoff` read after the cutoff would mean tomorrow's."""
+
+    def test_step_2_runs_it_again_to_the_moment_the_night_printed(self):
+        text = collapsed(COMMANDS / "deps.md")
+        step = text[text.index("2. **Run the night**"):text.index("3. **Give the report as the reply.**")]
+        self.assertIn("**Stopped at its time limit**", step)
+        self.assertIn("`--until <moment>` its first line printed in place of `--cutoff`", step)
+        # The flag the runbook copies is the one the night prints.
+        script = (COMMANDS.parent / "scripts" / "deps_run.py").read_text(encoding="utf-8")
+        self.assertIn('print(f"night {run} --until {until.isoformat()}"', script)
+
+
 class DispatchSendsAStoppedWindowGroupBack(unittest.TestCase):
     """A `wait` that saw the stop file leaves its group `window`, which the report would list as interrupted."""
 
