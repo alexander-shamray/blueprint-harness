@@ -3596,9 +3596,9 @@ under `.claude/` is no longer one since the Edit-deny lift.
 `/dispatch --berserk` lifts the second for one run and releases rows that wait
 on the owner; it lifts no deny, guard or stop, and a row that reaches
 `.claude/` needs no flag (`docs/commands/dispatch.md`, *Ready and free*).
-The owner's `agent-merge-ok` on an issue answers both for the one open pull
-request a run left, and launches that group once more
-(`docs/commands/dispatch.md`, *An approved pull request*).
+`agent-merge-ok` on an issue, the owner's or their conductor setting's,
+answers both for the one open pull request a run left, and launches that group
+once more (`docs/commands/dispatch.md`, *An approved pull request*).
 `--dispatched` also changes the executor: it never tears down its workspace,
 step 6 runs only lines 1 and 8, step 0's finished teardown is skipped, and it
 never writes the task list, not even for an issue it files or closes, which goes
