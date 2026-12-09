@@ -13,10 +13,25 @@ case "$INDEX_HOOK" in
   *) echo "index-hook.sh: not a hook this launcher runs: $INDEX_HOOK" >&2; exit 0 ;;
 esac
 # A file, not a substitution: any orphaned child of an interpreter or launcher could hold a pipe open past the hook.
-out="$(mktemp)"
+# Git Bash's `/tmp` is the user's own temp directory, so there the file is made under noclobber, which refuses a name
+# that exists, and no `mktemp` starts; never under TMPDIR, which may name a shared one. Noclobber lets a name through
+# that is no regular file, so what was made is used only as this user's own regular file and no link. Every other
+# host shares its temp directory and keeps `mktemp`.
+case "$OSTYPE" in
+  msys | cygwin)
+    out="/tmp/index-hook.$$.$RANDOM"
+    set -C
+    { [ ! -e "$out" ] && [ ! -L "$out" ] && : > "$out" && [ -f "$out" ] && [ -O "$out" ] && [ ! -L "$out" ]; } \
+      2> /dev/null || out="$(mktemp)"
+    set +C
+    ;;
+  *) out="$(mktemp)" ;;
+esac
 trap 'rm -f "$out"' EXIT
 # pick-python.sh's choice, the one rule every launcher takes; none found is 127, into the line below.
-. "$(dirname "${BASH_SOURCE[0]}")/../scripts/pick-python.sh"
+here="${BASH_SOURCE[0]%[\\/]*}"
+[ "$here" != "${BASH_SOURCE[0]}" ] || here=.
+. "$here/../scripts/pick-python.sh"
 rc=0
 if pick_python; then
   $python -P -c \
@@ -27,7 +42,9 @@ else
   python='no Python 3.12 or newer'
 fi
 if [ "$rc" -eq 0 ]; then
-  cat "$out"
+  # Read back by the shell itself, to the end of the file, since nothing in it is a NUL.
+  IFS= read -r -d '' held < "$out" || :
+  printf '%s' "$held"
 else
   printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"The code-index hook %s did not run (exit %s under %s), so %s."}}\n' \
     "$event" "$INDEX_HOOK" "$rc" "$python" "$lost"

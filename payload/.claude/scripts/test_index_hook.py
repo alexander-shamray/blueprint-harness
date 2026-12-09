@@ -6,6 +6,7 @@ run each registered command's arguments through the launcher with stand-in inter
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ import unittest
 from pathlib import Path
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, interpreter_stand_ins, setUpModule)
+    BASH, SCRIPTS, SETTINGS, code_lines, interpreter_stand_ins, setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "index-hook.sh"
 LAUNCHER = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"'
@@ -146,6 +147,16 @@ class TheLauncher(unittest.TestCase):
                            text=True, encoding="utf-8", timeout=60,
                            env=dict(os.environ, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent)))
         self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
+
+    def test_the_wrapper_starts_no_program_for_what_the_shell_does_itself(self):
+        # Git Bash starts two processes for each program it runs, on every call of every session: the wrapper cuts
+        # its own directory, reads its file back itself, and reaches `mktemp` only off Git Bash or past a failure.
+        code = code_lines(WRAPPER.read_text(encoding="utf-8"))
+        for program in ("dirname", "cat", "basename"):
+            with self.subTest(program=program):
+                self.assertEqual([], [line for line in code if re.search(rf"(?<![\w-]){program}(?![\w-])", line)])
+        self.assertEqual(2, sum("$(mktemp)" in line for line in code), code)
+        self.assertEqual(1, sum(line.strip().startswith("msys | cygwin)") for line in code))
 
     def test_a_hook_outside_the_set_starts_nothing(self):
         path, d = self.path_with(python3='touch "$(dirname "$0")/ran"\n')

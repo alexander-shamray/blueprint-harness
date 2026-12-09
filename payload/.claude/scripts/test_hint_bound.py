@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, SETTINGS, interpreter_stand_ins, setUpModule
+from review_helpers import BASH, SCRIPTS, SETTINGS, code_lines, interpreter_stand_ins, setUpModule
 
 WRAPPER = SCRIPTS.parent / "hooks" / "hint-bound.sh"
 # A shim's answer to pick-python.sh's version probe, ahead of what it does when the hook runs.
@@ -120,6 +120,16 @@ class HintBound(unittest.TestCase):
     def test_a_hook_that_answers_with_nothing_leaves_nothing(self):
         r, _ = self.run_wrapper("PreToolUse", "index-search-hint.py", "exit 0\n")
         self.assertEqual((0, ""), (r.returncode, r.stdout))
+
+    def test_the_wrapper_starts_no_program_for_what_the_shell_does_itself(self):
+        # Git Bash starts two processes for each program it runs, on every call of every session: the wrapper cuts
+        # its own directory, reads its file back itself, and reaches `mktemp` only off Git Bash or past a failure.
+        code = code_lines(WRAPPER.read_text(encoding="utf-8"))
+        for program in ("dirname", "cat", "basename"):
+            with self.subTest(program=program):
+                self.assertEqual([], [line for line in code if re.search(rf"(?<![\w-]){program}(?![\w-])", line)])
+        self.assertEqual(2, sum("$(mktemp)" in line for line in code), code)
+        self.assertEqual(1, sum(line.strip().startswith("msys | cygwin)") for line in code))
 
     def test_a_hook_outside_the_set_starts_nothing(self):
         # A `py` that leaves a mark if it runs at all: a name outside the two hints must not reach an interpreter.
