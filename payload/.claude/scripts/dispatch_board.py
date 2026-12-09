@@ -400,9 +400,7 @@ def held_paths(text, group, paths, bodies_from, branch_source):
     if not wanted:
         raise Refusal("held takes the paths the widening adds")
     out = []
-    for row in others:
-        branch = row_branch(row)
-        claim = in_progress_claim(row, bodies, branch_source(branch) if branch else frozenset())
+    for claim, row in _held(Tasks(in_progress=others), bodies, branch_source):
         who = claim.ident or row.key
         if claim.unknown:
             out.append(f"{who} holds paths it does not name")
