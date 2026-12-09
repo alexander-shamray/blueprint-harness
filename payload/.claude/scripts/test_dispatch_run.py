@@ -4119,15 +4119,19 @@ class VerdictLineTests(InRoot):
         with mock.patch.object(dr, "git", lambda root, *a: "0\n" if a[0] == "rev-list" else ""), \
                 mock.patch.object(dr, "helper", lambda root, *a: "[]"):
             told = dr._left_behind(".", entry)
-        self.assertIn("ended its turn on a verdict line naming a command of its own, so run that yourself, and write "
-                      "no status table and no verdict line before the result", told)
+        self.assertIn("ended its turn asking the owner to run a command it was never refused, so take that step "
+                      "yourself, and write no status table and no verdict line before the result", told)
+        # NOTHING TO APPLY names no step to take, so its relaunch is told none.
+        with mock.patch.object(dr, "git", self.git):
+            self.absorb(None, {**SUCCESS, "result": f"{self.TABLE}\u2705 NOTHING TO APPLY"})
+        self.assertFalse(group_state(RUN, "S1")["verdict_relaunch"])
         self.assertNotIn(self.ASKED, told)
 
     def test_a_relaunch_that_ends_on_it_again_asks_the_owner(self):
         with mock.patch.object(dr, "git", self.git):
             line_ = self.absorb(None, self.envelope(self.ASKED), crashes=1)[0]
         self.assertIn("S1: handed-back - it wrote no result and ended asking the owner to run "
-                      f"{self.ASKED}, which its relaunch did not run either: artifacts/handoff/verdict-s1.sh", line_)
+                      f"{self.ASKED}, which the group has had its one relaunch: artifacts/handoff/verdict-s1.sh", line_)
 
     def test_a_refused_command_is_written_as_a_script_for_the_owner_to_approve(self):
         with mock.patch.object(dr, "git", self.git):
