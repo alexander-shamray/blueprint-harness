@@ -628,7 +628,8 @@ class TheScope(Workspace):
         self.assertIn(f"no reason for {BACKEND}", self.scope("add", BACKEND)[1])
 
     def test_a_sync_a_night_handed_back_for_an_issue_is_a_reason(self):
-        for text in (f"found o/{HARNESS}#5 (a bug)", f"{HARNESS}#5 supersedes it"):
+        for text in (f"found o/{HARNESS}#5 (a bug)", f"{HARNESS}#5 supersedes it",
+                     f"waits for a newer sync, which the fix of o/{HARNESS}#5 brings: a bug"):
             with self.subTest(text=text):
                 self.begin()
                 self.issue(HARNESS, 5)
