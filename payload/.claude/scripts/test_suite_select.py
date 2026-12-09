@@ -41,7 +41,7 @@ def selectors():
 
 # How a class runs a script that lists the checkout for it, which `LISTING` cannot see since the text spells no
 # listing: `test_sweep_slices` runs `sweep-slices.sh` over the checkout as `Sweep(self, REPO)`, or over a clone of
-# its HEAD as `Sweep(self, *own_clone(self))`. A comment, a module constant and a `Sweep` over a fixture repository
+# its tree as `Sweep(self, *own_clone(self))`. A comment, a module constant and a `Sweep` over a fixture repository
 # are not a run over the checkout.
 SCRIPT_LISTERS = re.compile(r"\bSweep\(self, (?:REPO\b|\*own_clone\(self\))")
 

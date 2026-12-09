@@ -593,7 +593,8 @@ growing — a line for a whole tree after the lines for its parts, and one
 for every tracked file at the root, so a new service or build file is owned
 the day it lands — while a new top-level tree refuses the run until a line
 of the row file gives it a row; the payload's suite partitions each
-checkout's own tree, so that refusal reaches CI first.
+checkout's own tree, its uncommitted and untracked files included, so that
+refusal reaches the change that adds the tree before its commit.
 
 **A row bounds what an auditor reports, never what it may read**, and
 collapsing those two loses real defects quietly. Reachability is evidence a
