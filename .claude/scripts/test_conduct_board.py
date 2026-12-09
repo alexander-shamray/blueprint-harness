@@ -1460,6 +1460,25 @@ class TheApprovals(Workspace):
         self.assertEqual(2, self.apply()[0])
         self.assertEqual(["once"], self.edits())
 
+    def test_a_replaced_hand_back_is_asked_and_run_as_the_repository_records_it(self):
+        # `replace` moved the record to a corrected script; the night's result still names the one that failed.
+        failed = self.put(self.tree / "artifacts" / "handoff" / "edit.py", SCRIPT % (HEAD, "failed"))
+        fixed = self.put(self.tree / "artifacts" / "handoff" / "fix.py",
+                         SCRIPT.replace("edit.py.receipt", "fix.py.receipt") % (HEAD, "applied"))
+        dr._save_handbacks(self.parent / BACKEND, {WORKTREE: {
+            "run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
+            "script": "artifacts/handoff/fix.py", "receipt": "artifacts/handoff/fix.py.receipt",
+            "paths": ["edited.txt"], "sha256": dr._sha256(fixed),
+            "rows": {"#8": {"marked": "OWNER", "before": "none"}}}})
+        self.planned(step("s1"))
+        cb.save(self.run_dir, "s1.result.json", {"handbacks": [
+            {"issues": [8], "script": failed.as_posix(), "sha256": dr._sha256(failed)}]})
+        self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
+        self.assertTrue(Path(cb.load(self.run_dir, "questions.json")["Q1"]["script"]).samefile(fixed))
+        self.assertEqual(0, self.answer("Q1", "yes")[0])
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+
     def test_apply_refuses_a_hand_back_the_repository_no_longer_holds(self):
         self.handed_back()
         dr._save_handbacks(self.parent / BACKEND, {})

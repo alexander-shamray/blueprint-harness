@@ -1629,8 +1629,18 @@ def _part(name, text):
 
 
 def handback(directory, repo, number):
-    """The hand-back of an issue in the newest night read, with the script and digest its result names."""
-    nights = [step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
+    """The hand-back of an issue as its repository records it now, which `replace` may have moved to a corrected
+    script, or else in the newest night read, with the script and digest its result names."""
+    root = reached(directory, repo).path.resolve()
+    try:
+        records = _handbacks(root)
+    except Refusal:
+        records = {}
+    for worktree, record in records.items():
+        if (isinstance(record, dict) and number in (record.get("issues") or [])
+                and isinstance(record.get("script"), str) and isinstance(record.get("sha256"), str)):
+            return {"script": f"{(root / worktree).as_posix()}/{record['script']}", "sha256": record["sha256"]}
+    nights =[step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
     entries = load(directory, "children.json")
     for sid in sorted(nights, key=lambda s: entries.get(s, {}).get("ended") or "", reverse=True):
         for item in load(directory, f"{sid}.result.json").get("handbacks", []):

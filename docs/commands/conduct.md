@@ -523,8 +523,10 @@ assumes two-step verification on it.
 
 Two kinds of question carry what they approve, so that a later act can be held
 to it: `merge`, with its pull request, and `script`, with a script's path and
-digest: a night's hand-back's copied from the night's result and never from the
-session, or one of the conductor's own read from the file when it is asked.
+digest: a night's hand-back's copied from its repository's `handbacks.json`,
+where `dispatch_board.py replace` may have recorded a corrected script, or else
+from the night's result, and never from the session; or one of the conductor's
+own read from the file when it is asked.
 Both are answered yes or no.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
