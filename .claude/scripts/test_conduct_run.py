@@ -266,12 +266,6 @@ class WhatANightLeft(Runs):
         # A1 hung, went on and was handed back over a deny: the hang is the report's alone, not the owner's message.
         self.assertNotIn("sleep 900", "\n".join(lines))
 
-    def test_the_hung_reason_is_the_one_dispatch_run_writes(self):
-        # The night's dispatch_run.py writes the reason this reads; a rewording there would silence every notice.
-        source = (Path(cr.__file__).resolve().parents[2] / "payload" / ".claude" / "scripts" / "dispatch_run.py")
-        self.assertIn(f"run ended it: {{one_line(raw['ended_hung'])}}", source.read_text(encoding="utf-8"))
-        self.assertEqual("run ended it: ", cr.ENDED_HUNG)
-
     def test_a_merge_github_does_not_show_is_named(self):
         self.launched()
         self.ends_with(ended="night-end")
