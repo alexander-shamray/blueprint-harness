@@ -313,8 +313,8 @@ class RealProcessTests(unittest.TestCase):
     def spawn(self):
         # A parent that starts a child and both sleep, as a shell runs a command.
         code = ("import subprocess, sys, time; "
-                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); time.sleep(120)")
-        child = subprocess.Popen([sys.executable, "-c", code])
+                "subprocess.Popen([sys.executable, '-P', '-c', 'import time; time.sleep(120)']); time.sleep(120)")
+        child = subprocess.Popen([sys.executable, "-P", "-c", code])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
         deadline = time.time() + 30
@@ -365,7 +365,8 @@ class HookTests(unittest.TestCase):
     def fire(self, event, notice=True):
         env = {**os.environ, hw.NOTICE_ENV: str(self.notice)} if notice else {
             k: v for k, v in os.environ.items() if k != hw.NOTICE_ENV}
-        done = subprocess.run(["sh", str(HOOK)], input=json.dumps(event), capture_output=True, text=True, env=env,
+        done = subprocess.run(["sh", str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
+                              encoding="utf-8", env=env,
                               timeout=60)
         self.assertEqual(0, done.returncode, done.stderr)
         return done.stdout
