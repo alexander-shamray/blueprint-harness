@@ -231,8 +231,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    **A free slot is watched**: once a `launch:` line, `launch: none`
    included, is acted on, where it named fewer groups than `free slots`, or
-   on any `--conducted` night, and no `watch: running` was printed, start
-   one background task,
+   on a `--conducted` night, and no `watch: running` was printed, start one
+   background task,
    `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
 
    **Launch a group** `<g>`: write its task in one line to
@@ -252,8 +252,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
    of the three launches nothing: once `tasks move` has run, `tasks back` the
    group, and name the refusal in the report. A `pool:` refusal of `tasks
-   move` marks nothing: a later wake naming the group reuses this fork. Then
-   start **one background task** (`run_in_background`):
+   move` marks nothing, and a later launch of the group skips the fork.
+   Then start **one background task** (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
