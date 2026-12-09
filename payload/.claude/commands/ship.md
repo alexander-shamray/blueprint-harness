@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, steps 1 and 5's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, steps 1 and 5's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -633,8 +633,9 @@ target*)
      head; a check failing stops, bar the two below.
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
-     .claude/scripts/commit-form.sh <n>` names each commit, and the closure is
-     `/pr`'s, *What the branch closes*, with the files both helpers take:
+     .claude/scripts/commit-form.sh <n>` names each commit, and is run again
+     after each reword, which moves every later SHA; the closure is `/pr`'s,
+     *What the branch closes*, with the files both helpers take:
 
      ```bash
      bash .claude/scripts/git-reword-pr.sh <n> <commit> artifacts/pr/message.txt
@@ -645,8 +646,9 @@ target*)
      A reword moves the SHAs and not the tree, so the review stands: where
      `git diff <reviewed head> HEAD` is empty, record `HEAD` as reviewed and
      run no round. Then return to the **top of this step**. A new description
-     keeps the head, whose old red stands until the edit's own run replaces
-     it, so that wait drops `--fail-fast`. The same gate red again stops.
+     keeps the head, whose old red stands until the edit's own run reports, so
+     that wait drops `--fail-fast`, and a red whose link is the old run's is
+     waited for again. The same gate red in a run newer than the repair stops.
      (why: docs/commands/ship.md, *Step 6: the gates*)
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3

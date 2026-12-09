@@ -1055,9 +1055,16 @@ and stops. These two read the commit messages and the description, which no
 build or review depends on, and a run that could change neither handed a
 finished pull request to the owner over two lines (#949, from
 darkstore-frontend#39, whose remaining issues then waited on it). `/commit`,
-`/pr` and `gh-pr-create.sh` now refuse both before they are published, so this
-is the route for a text that slipped past them: a branch pushed by another
-route, or a disagreement only GitHub's own parse shows.
+`/pr` and `gh-pr-create.sh` now ask both gates before anything is published, so
+this is the route for a text that slipped past them: a branch pushed by another
+route, an issue a commit closes and the description omits, which no check reads
+before the pull request is open, or a disagreement only GitHub's own parse
+shows.
+
+**One commit at a time, and the form is asked again after each.** A reword
+rewrites every commit above the one it names, so a second SHA from the first
+reading names nothing on the branch and the helper refuses it at exit 4, which
+is a stop.
 
 **A reword does not undo a clean review.** A round reads the diff and the tree,
 and `git-reword-pr.sh` refuses to publish a rewrite whose final tree is not the
@@ -1071,8 +1078,11 @@ replay onto a new base can change content, and it takes a recheck.
 **The wait after a new description drops `--fail-fast`.** The edit starts a new
 run on the same head, and until that run reports its own leg the newest
 `closure-gate` is the red one the edit answers, on which `--fail-fast` returns
-at once. Without it the watch lasts while anything is pending. A gate red again
-over the text written to answer it stops, so the repair ends. A sync's text is
+at once. Without it the watch lasts while anything is pending, which is nothing
+in the seconds before GitHub lists the new run, so a red that still links the
+old run has not read the new text and is waited for again. `pr-checks.sh` prints
+no link: there the wait starts a minute after the edit. A gate red in a run
+newer than the repair stops, so the repair ends. A sync's text is
 `harness_sync`'s, and its branch takes no commit, so a red gate there stays the
 stop.
 
