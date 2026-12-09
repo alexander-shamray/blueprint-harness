@@ -22,9 +22,9 @@ import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
                             _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
                             open_issues, owned_issues, parse_tasks, path_which, run_bounded)
-from dispatch_run import (APPLIED, HANDBACK_KEYS, HANDBACKS, LANG, PROJECTS, RUN_NAME, SESSION_ID, TOKEN_KEYS,
-                          _bounded_text, _handbacks, _receipt_lines, _resume_fields, _sha256, _tree_paths, load_state,
-                          now, open_run, project_slug, restored, resumes, state_lock)
+from dispatch_run import (APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
+                          SESSION_ID, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields, _sha256,
+                          _tree_paths, load_state, now, open_run, project_slug, restored, resumes, state_lock)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -61,6 +61,8 @@ APPROVAL_CALL = re.compile(rf"conduct_board.*\b(?:{'|'.join(APPROVALS)})\b", re.
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
 DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
+# A command that asks for an administrator, which a chat cannot give.
+ELEVATED = re.compile(r"(?<![\w-])(?:sudo|gsudo|runas)(?![\w-])", re.IGNORECASE)
 TITLE = 60
 GIVEN = 200_000
 
@@ -1198,16 +1200,69 @@ def handback(directory, repo, number):
     raise Refusal(f"no night read here handed {repo}#{number} back with a script")
 
 
-def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None):
+def _own_file(directory, path):
+    """A file of the conductor's, as its path from the main checkout and its digest: under the run's directory or
+    HANDOFF, so a script cannot be asked about that reads what it publishes from anywhere the owner was not shown."""
+    full = (ROOT / path).resolve()
+    if not any(full.is_relative_to(place.resolve()) for place in (Path(directory), ROOT / HANDOFF)):
+        raise Refusal(f"{one_line(path, 100)} is not a file under {Path(directory).relative_to(ROOT).as_posix()} or "
+                      f"{HANDOFF}")
+    relative = full.relative_to(ROOT.resolve()).as_posix()
+    return relative, _sha256(ROOT / relative)
+
+
+def _public(repo):
+    """Whether GitHub says `repo` is public; one whose visibility does not read is taken as public."""
+    gh = path_which("gh")
+    code, out, _ = _child([gh, "repo", "view", repo.slug, "--json", "isPrivate"], repo.path) if gh else (1, "", "")
+    try:
+        return code != 0 or json.loads(out)["isPrivate"] is not True
+    except (ValueError, LookupError, TypeError):
+        return True
+
+
+def own_script(directory, script, texts=(), publishes=(), paths=()):
+    """What a question about a script of the conductor's own carries: its path and digest, each text it publishes with
+    its digest, the repositories it publishes in and which of them are public, and the paths it edits."""
+    if publishes and not texts:
+        raise Refusal("a script that publishes takes --texts, the files of what it publishes, for the owner to read")
+    script, digest = _own_file(directory, script)
+    receipt = f"{Path(script).name}.receipt"
+    try:
+        named = {m.group() for m in RECEIPT_NAME.finditer(_bounded_text(ROOT / script))}
+        done = _verdict(ROOT, {"receipt": f"{script}.receipt"}) == APPLIED
+    except ValueError:
+        raise Refusal(f"{script} or its receipt is not UTF-8 text") from None
+    if named != {receipt}:
+        raise Refusal(f"{script} does not spell out its receipt's name, {receipt}, and no other")
+    if done:
+        raise Refusal(f"{script}.receipt already reads {APPLIED}: the script has run")
+    shown = dict(_own_file(directory, each) for each in texts)
+    repos = repositories(publishes) if publishes else []
+    for repo in repos:
+        if repo.slug is None:
+            raise Refusal(f"{repo.name} names no GitHub repository: {repo.held}")
+    return {"script": script, "sha256": digest, "texts": shown, "publishes": [repo.name for repo in repos],
+            "public": [repo.name for repo in repos if _public(repo)], "paths": list(paths)}
+
+
+def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
+                 paths=()):
     """A question's new id, with each of the `blocks` steps held on it."""
     text = _part("question", text)
-    if kind != "answer" and issue is None:
-        raise Refusal(f"a {kind} question takes --issue")
+    if script is None and (texts or publishes or paths):
+        raise Refusal("--texts, --publishes and --paths go with --script")
+    if script is not None and (kind != "script" or issue):
+        raise Refusal("--script is a script question's, asked with no --issue")
+    if kind != "answer" and issue is None and script is None:
+        raise Refusal(f"a {kind} question takes --issue" + (", or --script for one of the conductor's own"
+                                                            if kind == "script" else ""))
     if (kind == "merge") != (pr is not None):
         raise Refusal("--pr is a merge question's, and it takes one")
     repo, number = _issue_of(directory, issue) if issue else (None, None)
     repo = repo and repo.name
-    extra = {"pr": pr} if pr is not None else handback(directory, repo, number) if kind == "script" else {}
+    extra = ({"pr": pr} if pr is not None else own_script(directory, script, texts, publishes, paths) if script
+             else handback(directory, repo, number) if kind == "script" else {})
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         pending = _ids(steps, "pending")
@@ -1215,9 +1270,10 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None)
             if sid not in pending:
                 raise Refusal(f"--blocks names {sid}, which is no pending step")
         twice = [q for q in _open(questions) if issue and (questions[q]["repo"], questions[q]["issue"],
-                                                           questions[q]["kind"]) == (repo, number, kind)]
+                                                           questions[q]["kind"]) == (repo, number, kind)
+                 or script and "texts" in questions[q] and questions[q]["script"] == extra["script"]]
         if twice:
-            raise Refusal(f"{twice[0]} already asks about {issue}")
+            raise Refusal(f"{twice[0]} already asks about {issue or extra['script']}")
         qid = f"Q{len(questions) + 1}"
         questions[qid] = {"kind": kind, "text": text, "repo": repo, "issue": number, **extra, "added": stamp(),
                           "asked": None, "answer": None, "answered": None}
@@ -1343,14 +1399,16 @@ def _approved(directory, qid, kind):
 
 
 def _verdict(tree, record):
-    """The last line of the script's receipt, or None with no receipt of the head the hand-back left."""
+    """The last line of the script's receipt, or None with no receipt, or, for a hand-back, none of the head it left.
+    The conductor's own script edits no tree of its own to hold a head to: its question is refused with an applied
+    receipt already beside it."""
     try:
         lines = _receipt_lines(tree, record["receipt"])
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as error:
         raise Refusal(f"{record['receipt']} could not be read: {error}") from None
-    return lines[-1] if f"head {record['head']}" in lines else None
+    return lines[-1] if lines and ("head" not in record or f"head {record['head']}" in lines) else None
 
 
 def _denied_command(text):
@@ -1369,21 +1427,24 @@ def _denied_command(text):
     return None
 
 
-def _terminal_only(tree, record, text):
-    """Why a chat cannot approve the script, or None."""
+def _terminal_only(trees, record, text):
+    """Why a chat cannot approve the script, or None. Each path it edits is to be a file of one of `trees`."""
     if not record["script"].endswith((".py", ".sh")):
         return "it is neither Python nor a shell script"
     for path in record["paths"]:
-        inside = _tree_paths(tree, [path])
+        inside = next((found for tree in trees if (found := _tree_paths(tree, [path]))), None)
         if not inside or any(each.split("/")[0].casefold() == ".git" for each in inside):
-            return f"it edits {one_line(path, 100)}, which is not a file of its worktree"
+            where = "its worktree" if len(trees) == 1 else "a checkout of the run"
+            return f"it edits {one_line(path, 100)}, which is not a file of {where}"
     denied = _denied_command(text)
-    return denied and f"it names what the deny core refuses, {denied}"
+    if denied:
+        return f"it names what the deny core refuses, {denied}"
+    elevated = ELEVATED.search(text)
+    return elevated and f"it asks for an administrator, {elevated[0]}"
 
 
-def apply(directory, qid):
-    """Run the hand-back script `qid` approved, in its worktree, once; what its receipt says of it."""
-    asked = _approved(directory, qid, "script")
+def _hand_back(directory, qid, asked):
+    """The worktree a night's hand-back script runs in, and its record there, checked against the question."""
     repo = reached(directory, asked["repo"])
     root = repo.path.resolve()
     # The repository's own record places the script. Any launch there spends it, and then the tree is an executor's.
@@ -1398,24 +1459,55 @@ def apply(directory, qid):
     at = git(tree, "rev-parse", "HEAD").strip()
     if at != record["head"]:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {record['head']}")
+    return tree, record
+
+
+def _own(qid, asked):
+    """The main checkout, where the conductor's own script runs, and its record, its texts checked as asked."""
+    for path, digest in {asked["script"]: asked["sha256"], **asked["texts"]}.items():
+        if _sha256(ROOT / path) != digest:
+            raise Refusal(f"{path} is not the one {qid} was asked about")
+    return ROOT, {"script": asked["script"], "receipt": f"{asked['script']}.receipt", "paths": asked["paths"]}
+
+
+def _ran(directory, qid, by):
+    """Keep, for the report, who first ran the script: `apply`, or the owner in the terminal before it."""
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid].setdefault("ran", {"by": by, "at": stamp()})
+        save(directory, "questions.json", questions)
+
+
+def apply(directory, qid):
+    """Run the script `qid` approved once, a night's in its worktree or the conductor's own in the main checkout; what
+    its receipt says of it."""
+    asked = _approved(directory, qid, "script")
+    # Only the conductor's own script carries its texts; a night's never did.
+    own = "texts" in asked
+    tree, record = _own(qid, asked) if own else _hand_back(directory, qid, asked)
+    script = (tree / record["script"]).as_posix()
     if _verdict(tree, record) == APPLIED:
+        _ran(directory, qid, "terminal")
         return f"already {APPLIED}"
+    trees = [ROOT, *(repo.path for repo in scope(directory).values())] if own else [tree]
     try:
-        why = _terminal_only(tree, record, _bounded_text(tree / record["script"]))
+        why = _terminal_only(trees, record, _bounded_text(tree / record["script"]))
     except ValueError:
         why = "it is not UTF-8 text"
     if why:
         raise Refusal(f"{asked['script']} needs the terminal: {why}")
     runner = sys.executable if record["script"].endswith(".py") else git_bash()
     try:
-        code, out, err = run_bounded([runner, asked["script"]], tree, 4 * CHILD_TIMEOUT)
+        code, out, err = run_bounded([runner, script], tree, 4 * CHILD_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refusal(f"{asked['script']} did not run to its end: {one_line(error, 200)}") from None
     verdict = _verdict(tree, record)
     if verdict != APPLIED:
-        left = "no receipt of this head" if verdict is None else f"a receipt ending {one_line(verdict, 60)!r}"
+        left = ("no receipt" + ("" if own else " of this head") if verdict is None
+                else f"a receipt ending {one_line(verdict, 60)!r}")
         said = one_line((err or out).decode("utf-8", errors="replace"), 200)
         raise Refusal(f"{asked['script']} exited {code} and left {left}: {said}")
+    _ran(directory, qid, "apply")
     return verdict
 
 
@@ -1513,7 +1605,10 @@ def report(directory):
                                                              else "Not answered."))
     if not questions:
         lines.append("- none")
-    appeared = appeared_lines(read, load(directory, "news.json", list))
+    scripts = [script_line(qid, asked) for qid, asked in questions.items() if asked["kind"] == "script"]
+    if scripts:
+        lines += ["", "## Scripts", "", *scripts]
+    appeared =appeared_lines(read, load(directory, "news.json", list))
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
     own = conductor_tokens(state.get("sessions", []))
@@ -1548,6 +1643,31 @@ def appeared_lines(read, records):
         during = f", while {record['during']} ran there" if record["during"] else ""
         lines.append(f"- {record['issue']}, first read {record['at']}{during}: {state}")
     return lines
+
+
+def script_line(qid, asked):
+    """A script question's line: whose script, how the owner approved it and who ran it, and its receipt as it reads
+    now. A question an older conduct_board.py kept has no `ran`, and reads as not run by `apply`."""
+    whose = "the conductor's own" if "texts" in asked else f"{asked['repo']}#{asked.get('issue')}'s hand-back"
+    ran = asked.get("ran")
+    if not asked["answered"]:
+        how = "not answered"
+    elif asked["answer"] != "yes":
+        how = f"answered {asked['answer']}"
+    elif not ran:
+        how = "answered yes, not run by apply"
+    else:
+        who = "run by apply" if ran["by"] == "apply" else "run in the terminal, read by apply"
+        how = f"answered yes, {who} {ran['at']}"
+    try:
+        receipt = _receipt_lines(ROOT, f"{asked['script']}.receipt")
+        receipt = one_line(receipt[-1], 60) if receipt else "empty"
+    except FileNotFoundError:
+        receipt = "none"
+    except (Refusal, OSError, ValueError):
+        receipt = "unreadable"
+    public = f", publishes in public {', '.join(asked['public'])}" if asked.get("public") else ""
+    return f"- {qid}, {whose} {asked['script']}{public}: {how}; receipt: {receipt}"
 
 
 def night_text(night):
@@ -1602,6 +1722,9 @@ def _parser():
     s.add_argument("--blocks", default="")
     s.add_argument("--issue")
     s.add_argument("--pr", type=int)
+    s.add_argument("--script")
+    for name in ("--texts", "--publishes", "--paths"):
+        s.add_argument(name, default="")
     t = actions.add_parser("answer")
     t.add_argument("question")
     t.add_argument("--unblock", choices=issue_decisions.LABELS)
@@ -1646,7 +1769,8 @@ def main(argv=None):
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
-            print(add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue, args.pr))
+            print(add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
+                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths)))
         elif args.command == "question":
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")

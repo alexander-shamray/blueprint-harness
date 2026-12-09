@@ -1191,6 +1191,14 @@ class TheApprovals(Workspace):
                 self.put(self.tree / record["receipt"], f"head {HEAD}\napplied\n")
                 self.assertEqual((0, "already applied"), self.apply())
 
+    def test_a_script_that_asks_for_an_administrator_needs_the_terminal(self):
+        for word in ("sudo", "Start-Process pwsh -Verb RunAs", "gsudo"):
+            with self.subTest(word=word):
+                self.handed_back(SCRIPT % (HEAD, "applied") + f"# {word}\n", answered=None)
+                self.answer("Q1", "yes")
+                self.refuses_to_apply("needs the terminal: it asks for an administrator")
+                cb.save(self.run_dir, "questions.json", {})
+
     def test_a_machine_with_no_deny_core_refuses_nothing_by_it_and_one_unread_refuses_all(self):
         self.handed_back(SCRIPT % (HEAD, "applied") + "# gh secret\n")
         cb.MANAGED.write_text("{", encoding="utf-8")
@@ -1281,6 +1289,168 @@ class TheApprovals(Workspace):
         self.planned(*self.steps().values())
         self.ended("s1")
         self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+
+
+OWN = """from pathlib import Path
+with open("edited.txt", "a", encoding="utf-8") as out:
+    out.write("once\\n")
+Path(__file__).with_name("own.py.receipt").write_text("%s\\n", encoding="utf-8")
+"""
+
+
+class TheConductorsOwnScripts(Workspace):
+    """A script the conductor wrote, put to the owner with what it publishes, and run in the main checkout on a yes."""
+
+    apply, refuses_to_apply = TheApprovals.apply, TheApprovals.refuses_to_apply
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        managed = self.put(self.parent / "managed-settings.json", json.dumps({"permissions": {"deny": [
+            "Bash(gh secret:*)"]}}))
+        self.gh = []
+
+        def child(argv, cwd):
+            self.gh.append(argv[1:])
+            return 0, json.dumps({"isPrivate": argv[3] == f"o/{BACKEND}"}), ""
+        for patch in (mock.patch.object(cb, "_child", child), mock.patch.object(cb, "path_which", lambda _name: "gh"),
+                      mock.patch.object(cb, "MANAGED", managed)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def written(self, text=OWN % "applied", name="own.py", where=None):
+        script = self.put((where or self.run_dir) / name, text)
+        self.text = self.put(self.run_dir / "issue-body.md", "What a night found.\n")
+        return script.relative_to(self.root).as_posix()
+
+    def own(self, script, *options, answered="yes"):
+        said = self.ask("File the finding?", "--script", script, *options, kind="script")
+        if answered and said[0] == 0:
+            self.assertEqual(0, self.answer(said[1], answered)[0])
+        return said
+
+    def edits(self):
+        path = self.root / "edited.txt"
+        return path.read_text(encoding="utf-8").split() if path.exists() else []
+
+    def scripts_in_report(self):
+        code, path = self.main("report", "--run", self.run_name)
+        self.assertEqual(0, code, path)
+        text = Path(path).read_text(encoding="utf-8")
+        return text.split("## Scripts\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
+
+    def test_the_question_carries_the_digests_and_says_where_it_publishes_in_public(self):
+        script = self.written()
+        texts = self.text.relative_to(self.root).as_posix()
+        self.assertEqual((0, "Q1"), self.own(script, "--texts", texts, "--publishes", f"{HARNESS},{BACKEND}",
+                                             answered=None))
+        asked = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual((script, dr._sha256(self.root / script), {texts: dr._sha256(self.text)}),
+                         (asked["script"], asked["sha256"], asked["texts"]))
+        self.assertEqual(([HARNESS, BACKEND], [HARNESS], [], None),
+                         (asked["publishes"], asked["public"], asked["paths"], asked["issue"]))
+        # A visibility that does not read is taken as public.
+        with mock.patch.object(cb, "_child", lambda *_: (1, "", "denied")):
+            self.assertEqual([BACKEND], cb.own_script(self.run_dir, script, [texts], [BACKEND])["public"])
+
+    def test_yes_runs_it_once_in_the_main_checkout_and_the_report_says_so(self):
+        self.own(self.written())
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+        self.assertEqual((0, "already applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
+        line, = self.scripts_in_report()
+        self.assertRegex(line, rf"^- Q1, the conductor's own artifacts/conduct/{self.run_name}/own.py: answered yes, "
+                               r"run by apply \S+; receipt: applied$")
+
+    def test_no_or_no_answer_runs_nothing(self):
+        self.own(self.written(), answered=None)
+        self.refuses_to_apply("Q1 was not answered yes")
+        self.answer("Q1", "no")
+        self.refuses_to_apply("Q1 was not answered yes")
+        self.assertEqual(["- Q1, the conductor's own artifacts/conduct/" f"{self.run_name}/own.py: answered no; "
+                          "receipt: none"], self.scripts_in_report())
+
+    def test_a_script_or_a_text_changed_after_the_question_is_refused(self):
+        script = self.written()
+        self.own(script, "--texts", self.text.relative_to(self.root).as_posix())
+        self.put(self.text, "Something else.\n")
+        self.refuses_to_apply("issue-body.md is not the one Q1 was asked about")
+        self.put(self.text, "What a night found.\n")
+        self.put(self.root / script, OWN % "applied" + "# more\n")
+        self.refuses_to_apply("own.py is not the one Q1 was asked about")
+
+    def test_a_script_the_owner_ran_in_the_terminal_is_read_and_not_run(self):
+        script = self.written()
+        self.own(script)
+        self.put(self.root / f"{script}.receipt", "applied\n")
+        self.assertEqual((0, "already applied"), self.apply())
+        self.assertEqual([], self.edits())
+        self.assertIn("answered yes, run in the terminal, read by apply", self.scripts_in_report()[0])
+
+    def test_a_script_that_did_not_apply_is_refused_and_may_be_run_again(self):
+        self.own(self.written(OWN % "failed"))
+        for _ in range(2):
+            code, said = self.apply()
+            self.assertEqual(2, code)
+            self.assertIn("left a receipt ending 'failed'", said)
+        self.assertEqual(["once", "once"], self.edits())
+
+    def test_a_script_under_the_handoff_directory_is_asked_about_too(self):
+        script = self.written(where=self.root / "artifacts" / "handoff")
+        self.assertEqual((0, "Q1"), self.own(script))
+        self.assertEqual((0, "applied"), self.apply())
+
+    def test_what_no_owner_could_be_shown_or_trust_is_never_asked(self):
+        script = self.written()
+        texts = self.text.relative_to(self.root).as_posix()
+        outside = self.put(self.root / "own.py", OWN % "applied").relative_to(self.root).as_posix()
+        silent = self.written("print('no receipt')\n", name="silent.py")
+        other = self.written(OWN % "applied" + "# writes other.py.receipt\n", name="other.py")
+        for options, said in (((outside,), "is not a file under"),
+                              ((f"artifacts/conduct/{self.run_name}/../../../own.py",), "is not a file under"),
+                              ((script, "--texts", "own.py"), "own.py is not a file under"),
+                              ((silent,), "does not spell out its receipt's name, silent.py.receipt"),
+                              ((other,), "does not spell out its receipt's name, other.py.receipt"),
+                              ((script, "--publishes", HARNESS), "takes --texts"),
+                              ((script, "--texts", texts, "--publishes", "nowhere"), "nowhere is not in"),
+                              ((script, "--issue", f"{BACKEND}#8"), "asked with no --issue")):
+            with self.subTest(options=options):
+                code, line = self.own(*options, answered=None)
+                self.assertEqual(2, code, line)
+                self.assertIn(said, line)
+        self.assertIn("go with --script", self.ask("Which?", "--texts", texts)[1])
+        self.assertIn("takes --issue, or --script", self.ask("Which?", kind="script")[1])
+        self.assertEqual({}, cb.load(self.run_dir, "questions.json"))
+        self.assertEqual((0, "Q1"), self.own(script, answered=None))
+        self.assertIn("Q1 already asks about", self.own(script, answered=None)[1])
+        # A script that has run already is not asked about.
+        self.put(self.root / f"{script}.receipt", "applied\n")
+        self.answer("Q1", "no")
+        self.assertIn("already reads applied", self.own(script, answered=None)[1])
+
+    def test_what_a_chat_cannot_approve_needs_the_terminal(self):
+        for name, extra, paths in (("out.py", "", f"edited.txt,{self.parent / 'elsewhere.txt'}"),
+                                   ("git.py", "", ".git/config"),
+                                   ("sib.py", "", (self.parent / BACKEND / ".git" / "config").as_posix()),
+                                   ("deny.py", "# gh secret set\n", ""),
+                                   ("admin.py", "# sudo\n", "")):
+            with self.subTest(name=name):
+                cb.save(self.run_dir, "questions.json", {})
+                text = (OWN % "applied").replace("own.py.receipt", f"{name}.receipt") + extra
+                self.own(self.written(text, name=name), *(("--paths", paths) if paths else ()))
+                self.refuses_to_apply("needs the terminal")
+        # A file of another checkout of the run is the conductor's to edit.
+        cb.save(self.run_dir, "questions.json", {})
+        self.own(self.written(), "--paths", (self.parent / BACKEND / "notes.md").as_posix())
+        self.assertEqual((0, "applied"), self.apply())
+
+    def test_a_hand_back_question_an_older_helper_kept_is_still_reported(self):
+        cb.save(self.run_dir, "questions.json", {"Q1": {
+            "kind": "script", "text": "Apply?", "repo": BACKEND, "issue": 8, "script": "gone/edit.py", "sha256": "0",
+            "added": "t", "asked": None, "answer": "yes", "answered": "t"}})
+        self.assertEqual([f"- Q1, {BACKEND}#8's hand-back gone/edit.py: answered yes, not run by apply; receipt: none"],
+                         self.scripts_in_report())
 
 
 NIGHT = {"run": "20261208-120000", "ended": "night-end", "limit_reset": None,

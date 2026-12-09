@@ -420,9 +420,10 @@ assumes two-step verification on it.
 ## Approvals
 
 Two kinds of question carry what they approve, so that a later act can be held
-to it: `merge`, with its pull request, and `script`, with the hand-back's path
-and digest copied from the night's result and never from the session. Both are
-answered yes or no.
+to it: `merge`, with its pull request, and `script`, with a script's path and
+digest: a night's hand-back's copied from the night's result and never from the
+session, or one of the conductor's own read from the file when it is asked.
+Both are answered yes or no.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
 so it lets nothing through. The frontmatter grants neither `apply` nor
@@ -433,8 +434,9 @@ permission prompt, by Claude Code's documentation, read on 2026-12-08. The
 channel relays that prompt to the owner's phone. The hook holds from the
 command's call until the session ends. It is the helper's own `prompt`, so
 where the hook cannot start, the approval cannot either. No run has shown it
-yet: the first approval is where the owner sees the prompt arrive, and one that
-runs without it is a defect.
+yet: the first approval, and the first of a script of the conductor's own, is
+where the owner sees the prompt arrive and a no run nothing, and one that runs
+without it is a defect.
 
 **`apply`** runs a hand-back script in its worktree. The digest has to be the
 one the question carries, so a script edited after the owner was asked is
@@ -446,11 +448,36 @@ one after the owner ran it in a terminal, prints `already applied` and runs
 nothing. A later night then resumes the group (`docs/commands/dispatch.md`,
 *Resume*).
 
+**The conductor's own scripts take the same path.** Its frontmatter denies the
+issue helpers, and a runbook names some steps a hand-back, so it writes
+scripts: the run `20261208-202554` wrote ten in a day, issues the owner asked
+for, findings a night could not file in neutral words in a public repository,
+and a comment on an issue. Each went to the terminal as a line, where an owner
+away from it could answer the question and not run what the answer needed
+(#982). Now `question add --kind script --script <path>` asks about one. The
+script and each text it publishes are files under the run's directory or
+`artifacts/handoff/`, read and digested when it is asked, so the files the
+owner is sent are the ones that run, and a text that comes from anywhere else
+cannot be asked about. The question records the repositories the script files
+in and which GitHub says are public, one whose visibility does not read
+counted as public, and the Telegram message says so beside the files. A script
+that does not spell out its own receipt's name, one name alone, is refused at
+the question, since `apply` could not tell that it ran, and so is one whose
+receipt already reads `applied`. On yes, `apply` takes it as it takes a
+hand-back: every digest again, the receipt read first, the checks below, and
+the script run in the main checkout. It edits no checkout of its own, so its
+receipt is read without a head: the refusal at the question is what keeps an
+old one from answering. `report.md` lists every script question, whose
+script, the answer, whether `apply` ran it or found the owner had in the
+terminal, and its receipt's last line as it reads then.
+
 **What the managed deny core refuses cannot be approved from a chat.** The core
 binds the commands a session issues and not what a script runs, so `apply` would
 be a way round it. It refuses as `needs the terminal` a script whose recorded
 paths are not files of its worktree, one that names a command the core denies,
-and one that is neither Python nor shell. It reads words, as the guards do, and
+one that is neither Python nor shell, and one that asks for an administrator by
+`sudo`, `gsudo` or `runas`. A script of the conductor's own may edit files of
+any checkout of the run and no other. It reads words, as the guards do, and
 a script built to hide what it runs passes it
 (`docs/harness-boundaries.md`, *The guards' threat model*); the owner's prompt
 is behind it.
@@ -544,7 +571,8 @@ The frontmatter grants the two helpers but for the two approvals and the hook's
 own `prompt` (*Approvals*), the run's own files and the channel's two tools. It
 denies `claude` as a shell command, since `conduct_run.py run` is the only
 launcher, every agent profile, since it starts sessions and not agents, and the
-issue-filing helpers, since an issue is filed by the repository's own night.
+issue-filing helpers, since an issue is filed by the repository's own night,
+or by a script of the conductor's own that the owner approved (*Approvals*).
 `Edit(artifacts/conduct/**)` is for the plan, question and answer files; it
 also reaches the helpers' JSON, which the session never edits, the gap
 `docs/commands/dispatch.md` states for its own in *Grants*.

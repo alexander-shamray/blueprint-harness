@@ -110,7 +110,7 @@ minutes: give each `timeout` 600000.
    | Line | Do |
    |---|---|
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
-   | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
+   | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json`. A question with `texts` carries its `script` and each of its `texts` in `files`, by absolute path, and names each repository in `public` as public |
    | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
@@ -153,12 +153,21 @@ minutes: give each `timeout` 600000.
      |---|---|---|
      | An issue handed back `with a script` | `--kind script --issue <repo>#<n>`: what the script changes, read from the file `<dir>/<step>.result.json` names | `apply Q<k>` |
      | An open, green pull request whose issue lacks `agent-merge-ok` | `--kind merge --issue <repo>#<n> --pr <n>`: which pull request, and what it changes | `approve-merge Q<k>` |
+     | A script of this session's own: an issue or comment its denies keep it from filing, or a step a runbook names a hand-back | `--kind script --script <path> [--texts <a,b>] [--publishes <repo,…>] [--paths <a,b>]`: what the script does | `apply Q<k>` |
+
+     A script of its own, and each text it publishes, is a file under `<dir>`
+     or `artifacts/handoff/`; the script reads its texts from those files and
+     writes `<script>.receipt` beside itself, in the shape
+     `docs/harness/working-rules.md` *Hand-back scripts* gives. `--publishes`
+     names the repositories it files in, `--paths` the files it edits. It is
+     put to the owner this way, never as a line for the terminal first.
 
      Call the helper only once the owner has answered and `question answer` has
      kept it. Claude Code then asks the owner itself, in the terminal and in
      Telegram; that prompt is theirs alone. `applied` and `already applied` put
-     the hand-back within a night's reach: plan a `run` whose `trigger` names
-     `Q<k>`. `approve-merge` plans its own. Tell the owner of a refusal, the
+     a night's hand-back within a night's reach: plan a `run` whose `trigger`
+     names `Q<k>`; for a script of this session's own, read what it did, from
+     its receipt. `approve-merge` plans its own. Tell the owner of a refusal, the
      helper's or the prompt's, and never route round it. A script the managed
      deny core would refuse, or `apply` says `needs the terminal`, is not
      approved here: say "needs the terminal" with the script's line, and once
@@ -179,7 +188,8 @@ minutes: give each `timeout` 600000.
    them. Then step 4.
 
 6. **End.** `report` writes `<dir>/report.md` and prints its path. Send its
-   summary to Telegram in `--lang`: merged, handed back, left and why, tokens.
+   summary to Telegram in `--lang`: merged, handed back, each script and how
+   it was approved, left and why, tokens.
    The helper closes the run when nothing runs and no question is open, or
    after a `stop`; with questions open the session stays parked on the channel,
    and their answers go on at step 5. (why: docs/commands/conduct.md, *The end*)
