@@ -1615,7 +1615,9 @@ class TheAutomerge(Workspace):
         self.start()
         self.calls, self.read = [], {"state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
                                      "headRefOid": HEAD}
-        self.checks, self.checked, self.files, self.label = 0, HEAD, ["src/app.ts", "docs/a.md"], 0
+        self.checks, self.checked, self.label = 0, HEAD, 0
+        self.files = [("src/app.ts", ""), ("docs/b.md", "docs/a.md")]
+        self.closes = f"https://github.com/o/{BACKEND}/issues/7"
         for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
                       mock.patch.object(cb, "helper", lambda *_: json.dumps(self.read))):
             patch.start()
@@ -1626,9 +1628,12 @@ class TheAutomerge(Workspace):
         self.assertEqual(self.parent / BACKEND, Path(cwd))
         if argv[1].endswith("pr-checks.sh"):
             return self.checks, "tests\tsuccess\n", f"the checks of {self.checked}\n"
+        if argv[1:3] == ["api", "--paginate"]:
+            self.assertEqual(f"repos/o/{BACKEND}/pulls/5/files", argv[3])
+            return 0, "".join(f"{path}\t{before}\n" for path, before in self.files), ""
         if argv[1:3] == ["pr", "view"]:
-            return 0, json.dumps({"files": [{"path": path} for path in self.files],
-                                  "changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD}), ""
+            return 0, json.dumps({"changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD,
+                                  "closingIssuesReferences": [{"number": 7, "url": self.closes}]}), ""
         return self.label, "", "HTTP 403" if self.label else ""
 
     def automerge(self, switch="on", by="telegram"):
@@ -1731,6 +1736,11 @@ class TheAutomerge(Workspace):
         self.count = 101
         self.refused("lists 2 of its 101 files")
 
+    def test_a_pull_request_that_closes_another_issue_is_the_owners(self):
+        self.automerge()
+        self.closes = f"https://github.com/o/{FRONTEND}/issues/7"
+        self.refused("does not close #7")
+
     def test_a_label_that_did_not_land_leaves_the_question_open(self):
         self.automerge()
         self.label = 1
@@ -1740,12 +1750,14 @@ class TheAutomerge(Workspace):
         for path in (".claude/settings.json", ".claude/settings.local.json", "payload/.claude/settings.json",
                      ".harness/settings.base.json", ".claude/commands/ship.md", "payload/.claude/agents/a.md",
                      ".claude/hooks/guard-git-argv.py", "src/AuthGuard.ts", ".github/workflows/ci.yml",
-                     "rulesets/main.json", "harness_sync/ruleset.py", ".claude/scripts/conduct_board.py"):
-            with self.subTest(path=path):
-                self.setUp()
-                self.automerge()
-                self.files = ["src/app.ts", path]
-                self.refused(f"changes {path}, which only the owner approves")
+                     "rulesets/main.json", "harness_sync/render.py", ".claude/scripts/conduct_board.py",
+                     ".claude/scripts/pr-checks.sh", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json", ".claude.json"):
+            for files in ([(path, "")], [("src/moved.json", path)]):
+                with self.subTest(path=path, renamed=bool(files[0][1])):
+                    self.setUp()
+                    self.automerge()
+                    self.files = [("src/app.ts", ""), *files]
+                    self.refused(f"changes {path}, which only the owner approves")
 
 
 OWN = """from pathlib import Path
