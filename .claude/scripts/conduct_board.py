@@ -655,25 +655,41 @@ def unreached(directory):
     return [repo for repo in repositories() if not repo.held and (repo.name not in state["repos"] or repo.name in spent)]
 
 
-def _filed(directory, step, night, found):
-    """The issues outside the scope that a night filed. Its result has bare numbers, so one its own repository holds is
-    that repository's, and any other is that of the one place it changed since the night began."""
-    entry = load(directory, "children.json").get(step["id"], {})
-    own = load(directory, "survey.json").get(step["repo"], {})
-    if not later(own.get("read"), entry.get("ended")):
+def _changed_in(read, number, entry):
+    """The repositories whose issue `number` changed since the night `entry` began."""
+    return [name for name, found in read.items() if later(found["updated"].get(str(number)), entry.get("launched"))]
+
+
+def _filed(step, night, entry, read):
+    """The issues elsewhere that a night filed. Its result has bare numbers, so one its own repository holds is that
+    repository's, and any other is that of the one place it changed since the night began, once every repository has
+    been read since the night ended."""
+    if not all(later(read.get(repo.name, {}).get("read"), entry.get("ended")) for repo in repositories()
+               if not repo.held):
         return []
-    filed = []
-    for number in {str(each) for each in night.get("filed", [])} - set(own["updated"]):
-        places = [name for name, read in found.items() if later(read["updated"].get(number), entry.get("launched"))]
-        filed += [f"{places[0]}#{number}"] if len(places) == 1 else []
-    return filed
+    own = read.get(step["repo"], {"updated": {}})
+    numbers = [number for number in night.get("filed", []) if str(number) not in own["updated"]]
+    places = {number: _changed_in(read, number, entry) for number in numbers}
+    return [f"{names[0]}#{number}" for number, names in places.items() if len(names) == 1]
+
+
+def _survey_since(directory, found):
+    """Read again what of the scope was last read before the end of a night that may have filed one of `found`'s
+    issues: a survey after a night is of that night's repository alone."""
+    entries, kept = load(directory, "children.json"), load(directory, "survey.json")
+    ends = [entry["ended"] for sid, entry in entries.items() if entry.get("ended") and any(
+        _changed_in(found, number, entry) for number in load(directory, f"{sid}.result.json").get("filed", []))]
+    old = [name for name in load(directory, "state.json")["repos"] if name not in found
+           and not all(later(kept.get(name, {}).get("read"), end) for end in ends)]
+    if old:
+        survey(directory, old)
 
 
 def ties(directory, found):
     """{issue: the run's reason for it}, of the issues in `found` a night could take: a night of the run filed it, gave
     work back for it, or something in the scope waits on it, itself or through another issue."""
     slugs = {repo.slug: repo.name for repo in repositories() if repo.slug}
-    why = {}
+    read, entries, why = {**load(directory, "survey.json"), **found}, load(directory, "children.json"), {}
     for step in (s for s in plan(directory) if s["kind"] == "run"):
         night = load(directory, f"{step['id']}.result.json")
         for item in night.get("handbacks", []):
@@ -681,10 +697,9 @@ def ties(directory, found):
             named = [f"{slugs.get(slug, slug)}#{number}" for slug, number in FOREIGN_REF.findall(text)]
             for key in named + [bare.group(0) for bare in ISSUE.finditer(FOREIGN_REF.sub(" ", text))]:
                 why.setdefault(key, f"{step['repo']}'s {item.get('group')} was handed back for it")
-        for key in _filed(directory, step, night, found):
+        for key in _filed(step, night, entries.get(step["id"], {}), read):
             why.setdefault(key, f"{step['id']} in {step['repo']} filed it")
-    inside = {name: read for name, read in load(directory, "survey.json").items() if name not in found}
-    listed, outside = by_key(inside), by_key(found)
+    listed, outside = by_key({name: each for name, each in read.items() if name not in found}), by_key(found)
     waiting = [*listed, *why]
     for key in waiting:
         issue = listed.get(key) or outside.get(key)
@@ -705,6 +720,7 @@ def look(directory):
             return error
     read = read_each(unreached(directory), attempt)
     found = {name: got for name, got in read.items() if isinstance(got, dict)}
+    _survey_since(directory, found)
     return found, ties(directory, found), [f"unread {name}: {one_line(got, 200)}" for name, got in read.items()
                                            if name not in found]
 
