@@ -3657,6 +3657,9 @@ class ResumeTests(InRoot):
             ("run(['gh', 'api', 'repos/o/r/pulls/7',\n     '-X', 'PATCH', '-f', f'body={text}'])\n", "past gh-pr-body.sh"),
             ("gh pr edit 7 \\\n  --body-file body.md\n", "past gh-pr-body.sh"),
             ('gh pr edit "$(gh pr view --json number -q .number)" --body-file body.md\n', "past gh-pr-body.sh"),
+            # A subscript's bracket closes no argument list.
+            ("run(['gh', 'pr', 'edit', sys.argv[1], '--body-file', 'b.md'])\n", "past gh-pr-body.sh"),
+            ('gh pr edit "${args[0]}" --body-file b.md\n', "past gh-pr-body.sh"),
         ]
         for text, why in cases:
             with self.subTest(why=why):
