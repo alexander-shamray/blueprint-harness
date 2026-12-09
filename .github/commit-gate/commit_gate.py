@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every commit a pull request carries names that pull request and keeps /commit's form.
 The rules are .github/commit-gate/README.md's; run it as
-py -3.12 .github/commit-gate/commit_gate.py --pr <n> <base> <head>.
+py -3.12 .github/commit-gate/commit_gate.py --pr <n> <base> <head>, or --unpublished for --pr <n>.
 """
 
 from __future__ import annotations
@@ -38,12 +38,13 @@ def subject_problem(subject: str) -> str | None:
         return ("is outside /commit's form (<type>(<scope>): <what changed>): the type is one of docs, "
                 "feat(<scope>), fix, chore, refactor or test, so a workflow or CI edit is one of them with a scope, "
                 "chore(ci) or fix(ci), never ci(...). "
-                "No helper rewords a pushed commit, so a branch carrying one is replaced by a new branch")
+                "`git commit --amend` rewords the newest commit before it is pushed, and "
+                ".claude/scripts/git-reword-pr.sh one an open pull request carries")
     return None
 
 
-def check(pr: int, commits: list[dict]) -> list[str]:
-    """Every problem in the range; an empty list is a pass."""
+def check(pr: int | None, commits: list[dict]) -> list[str]:
+    """Every problem in the range; an empty list is a pass. With no pull request yet, no trailer is asked for."""
     if not commits:
         return ["the range holds no commits, so there is nothing to have judged"]
     problems: list[str] = []
@@ -55,6 +56,8 @@ def check(pr: int, commits: list[dict]) -> list[str]:
         reason = subject_problem(subject)
         if reason:
             problems.append(f'{sha} "{subject}" {reason}')
+        if pr is None:
+            continue
         named = [value for key, value in commit["trailers"] if key == TRAILER_KEY]
         wanted = f"#{pr}"
         if not named:
@@ -105,7 +108,10 @@ def collect(base: str, head: str) -> list[dict]:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--pr", type=int, required=True)
+    # One of the two is named, so a caller that lost its number is an error and not a range judged without the trailer.
+    subject = parser.add_mutually_exclusive_group(required=True)
+    subject.add_argument("--pr", type=int, help="the pull request each commit's trailer names")
+    subject.add_argument("--unpublished", action="store_true", help="no pull request exists yet: ask for no trailer")
     parser.add_argument("base")
     parser.add_argument("head")
     args = parser.parse_args(argv)

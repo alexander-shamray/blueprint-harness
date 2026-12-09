@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Force-push the current branch to origin under a lease, for a branch amended or
-# reworded for a reason neither git-rebase-onto-main.sh nor git-trailer-pr.sh
-# covers. It takes no argument. Its guards and its exit codes are
+# reworded for a reason git-rebase-onto-main.sh, git-trailer-pr.sh and
+# git-reword-pr.sh do not cover. It takes no argument. Its guards and its exit codes are
 # `docs/harness-boundaries.md`'s, *Grant inventory and push helpers*.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/git-push-url.sh"

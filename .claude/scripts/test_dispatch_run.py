@@ -93,7 +93,9 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
         "temp": {name: os.environ.get(name) for name in ("TMP", "TEMP", "TMPDIR")},
         "dispatched": os.environ.get("HARNESS_DISPATCHED"), "api_key": os.environ.get("ANTHROPIC_API_KEY"),
         "no_cwd_search": [value for name, value in os.environ.items()
-                          if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"]}
+                          if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
+        "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
+        "notice": os.environ.get("HARNESS_HANG_NOTICE")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
 with open(os.path.join(here, "reply.bin"), "rb") as handle:
@@ -584,6 +586,19 @@ class LaunchTests(InRoot):
         self.assertEqual(f"S1: crashed-before-launch - run refused before launch: {stale}",
                          run_cli(["result", RUN, "S1"]).splitlines()[0])
 
+    def test_a_conducted_launch_past_the_pairs_its_conductor_lowered_goes_ahead(self):
+        # Refused, `tasks back` would mark the rows OWNER and turn ready work into the owner's question.
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        state = dr.load_state(state_dir())
+        state["groups"]["S9"] = {"status": "running"}
+        dr.save_state(state_dir(), {**state, "conducted": True, "pairs": 1})
+        listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            out = run_cli(["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE])
+        self.assertEqual("", out.strip())
+        self.assertEqual("running", group_state(RUN, "S1")["status"])
+
     def test_a_second_launch_of_a_running_group_is_refused_and_keeps_its_executors_files(self):
         # Removed, the live pid and the unread record would leave resume to relaunch over the executor.
         self.write_tasks(FIXTURE)
@@ -784,6 +799,22 @@ class LaunchTests(InRoot):
         # Every spelling the executor received, so a parent's copy sent beside the new one fails where names are
         # case-sensitive; Windows keeps one name per variable whatever was sent.
         self.assertEqual(["1"], seen["no_cwd_search"])
+
+    def test_run_gives_the_executor_command_limits_of_its_own(self):
+        # A conducted dispatcher holds twelve hours, which a hung foreground command in an executor inherited.
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        inherited = {"BASH_DEFAULT_TIMEOUT_MS": "43200000", "BASH_MAX_TIMEOUT_MS": "43200000"}
+        with mock.patch.dict(os.environ, inherited):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual({"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "7200000"}, seen["limits"])
+        self.assertTrue(Path(seen["notice"]).is_absolute())
+        self.assertTrue(Path(seen["notice"]).parent.samefile(state_dir()), seen["notice"])
+
+    def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        session = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        self.assertFalse({"hangs", "ended_hung"} & set(session))
 
     def test_run_removes_the_executors_temp_directory_once_it_exits(self):
         # Each launch's mkdtemp directory outlived its executor and piled up under the system temp root.
@@ -1233,7 +1264,7 @@ class ClassifyTests(InRoot):
 
 
 class ResultCommandTests(InRoot):
-    def absorb(self, data, envelope=SUCCESS, code=0, crashes=0, in_run_directory=None, **fields):
+    def absorb(self, data, envelope=SUCCESS, code=0, crashes=0, in_run_directory=None, session=None, **fields):
         record(RUN, "S1", **{"status": "running", "branch": BRANCH, "worktree": WORKTREE, "crashes": crashes,
                              **fields})
         # Each call stands for a launch and its session, and a launch removes what the session before it left here.
@@ -1250,10 +1281,26 @@ class ResultCommandTests(InRoot):
             target.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         stdout = envelope if isinstance(envelope, str) else json.dumps(envelope)
         (state_dir() / "S1.session.json").write_text(json.dumps(
-            {"exit": code, "started": NOW.isoformat(), "ended": NOW.isoformat(), "stdout": stdout, "stderr": ""}),
-            encoding="utf-8")
+            {"exit": code, "started": NOW.isoformat(), "ended": NOW.isoformat(), "stdout": stdout, "stderr": "",
+             **(session or {})}), encoding="utf-8")
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
+
+    def test_an_executor_run_ended_for_its_hangs_is_a_crash_that_says_so(self):
+        hang = {"tool": "Bash", "command": "pytest", "seconds": 2400, "processes": 2, "ended": NOW.isoformat(),
+                "told": False, "followed": "the executor was ended: its commands hung 3 times"}
+        ended = {"ended_hung": "its commands hung 3 times", "hangs": [hang]}
+        self.assertEqual("S1: relaunch - run ended it: its commands hung 3 times",
+                         self.absorb(None, envelope="", code=1, session=ended)[0])
+        self.assertEqual([hang], group_state(RUN, "S1")["hangs"])
+        self.assertEqual("S1: crash-hand-back - a second crash: run ended it: its commands hung 3 times",
+                         self.absorb(None, envelope="", code=1, crashes=1, session=ended,
+                                     hangs=[hang])[0])
+        self.assertEqual([hang, hang], group_state(RUN, "S1")["hangs"], "each session's hangs are kept")
+
+    def test_a_session_record_written_before_the_watch_reads_as_it_did(self):
+        self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
+        self.assertNotIn("hangs", group_state(RUN, "S1"))
 
     def test_result_records_the_prs_title(self):
         self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
@@ -2034,6 +2081,18 @@ class WakeTests(InRoot):
                            body_source=lambda n: self.BODIES.get(n, ""), open_source=lambda: {1440},
                            branch_source=NO_BRANCH, **sources).splitlines()
 
+    def test_the_night_takes_the_rest_of_a_landed_part_and_the_merged_group_holds_no_file(self):
+        # A1 merged 1 and 2 and left 2 open; B1 takes 2's rest, so A1's `a.cs` is free while B1 runs.
+        first = [line(number=1, gid="A1", task="Do `a.cs`"), line(number=2, gid="A1", task="Do `b.cs`")]
+        rest = line(number=2, gid="B1", task="Do the rest of `b.cs`")
+        other = line(number=3, gid="C1", task="Do `a.cs`")
+        record(RUN, "A1", status="done", closed_from="verified", issues=[1, 2], keys=["#1", "#2"], rows=first)
+        self.assertEqual("launch: B1 C1", self.wake(tasks_of(rest, other))[-1])
+        record(RUN, "B1", status="running", issues=[2], keys=["#2"], rows=[rest])
+        moved = db.move_to_in_progress(tasks_of(rest, other), db.groups(db.parse_tasks(tasks_of(rest)))[0],
+                                       "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
+        self.assertEqual("launch: C1", self.wake(moved)[-1])
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -2156,6 +2215,46 @@ class WakeTests(InRoot):
         self.assertEqual("launch: S1", lines[-1])
         record(RUN, "S8", status="relaunch")
         self.assertEqual(["free slots: 0", "weekly: not read, no source is set", "launch: none"], self.wake()[-3:])
+
+    def test_wake_counts_the_unplaced_rows_when_it_launches_nothing(self):
+        # Night 20261208-205938: `launch: none` beside a free place, with two rows unplaced and unnamed.
+        record(RUN, "S9", status="running")
+        held = [line(number=1701, gid="U1", depends=db.UNPLACED), line(number=1702, gid="U2", depends=db.UNPLACED)]
+        lines = self.wake(tasks_of(line(depends="OWNER"), *held))
+        self.assertEqual(["free slots: 1", "weekly: not read, no source is set", "unplaced: 2, #1701 #1702",
+                          "launch: none"], lines[-4:])
+        self.assertEqual("launch: none", self.wake(tasks_of(line(depends="OWNER")))[-1])
+        self.assertFalse(any(text.startswith("unplaced:") for text in self.wake(tasks_of(line(depends="OWNER")))))
+        # A watch another process runs is named, so the dispatcher starts no second one.
+        self.assertNotIn("watch: running", self.wake())
+        (state_dir() / dr.WATCH_PID).write_text(f"{os.getppid()}\n", encoding="utf-8")
+        self.assertIn("watch: running", self.wake())
+
+    def test_the_runbook_starts_a_watch_and_places_what_to_place_prints(self):
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        loop = runbook[runbook.index("2. **The night loop.**"):runbook.index("3. **The morning report.**")]
+        for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
+                      "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
+                      "`to place: ", "`running: none`",
+                      "`stop file: yes`", "`watched "):
+            with self.subTest(named=named):
+                self.assertIn(named, loop)
+        # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
+        watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
+        self.assertIn("`launch: none` included", watched)
+        self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
+
+    def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
+        # The placement after an exit takes no closed issue's row, so the count names only what it will take.
+        record(RUN, "S9", status="running")
+        held = [line(number=1701, gid="U1", depends=db.UNPLACED), line(number=1702, gid="U2", depends=db.UNPLACED)]
+        listed = db.OpenIssues({1440}, known={1440, 1701})
+        self.wake(tasks_of(line(depends="OWNER"), *held))
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            lines = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                            open_source=lambda: listed, branch_source=NO_BRANCH).splitlines()
+        self.assertEqual(["unplaced: 1, #1702", "launch: none"], lines[-2:])
 
     def test_a_week_limit_ends_the_night_until_it_resets(self):
         record(RUN, "S9", status="week")
@@ -2516,6 +2615,70 @@ class WakeTests(InRoot):
                           "launch S7: moved, never launched"], lines)
 
 
+class WatchTests(InRoot):
+    def setUp(self):
+        super().setUp()
+        record(RUN, "S9", status="running")
+        self.list(line(depends="OWNER"))
+        self.slept = []
+
+    def list(self, *rows):
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(*rows))
+
+    def watch(self, during=lambda step: None):
+        def sleep(seconds):
+            self.slept.append(seconds)
+            during(len(self.slept))
+
+        def no_read():
+            raise AssertionError("a watch reads no issue list")
+        with mock.patch.object(dr, "SLEEP", sleep):
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=no_read).strip()
+
+    def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
+        def filed(step):
+            if step == 2:
+                self.list(line(depends="OWNER"), line(number=1701, gid="U1", depends=db.UNPLACED))
+        self.assertEqual("to place: #1701", self.watch(filed))
+        self.assertEqual([dr.WATCH_STEP] * 2, self.slept)
+        self.assertFalse((state_dir() / dr.WATCH_PID).exists(), "a watch that ended names no live one")
+
+    def test_what_it_began_beside_is_no_news_and_it_ends_at_its_limit(self):
+        # A row the night's own place refused is still unplaced, and must not wake the night every minute.
+        self.list(line(depends="OWNER"), line(number=1702, gid="U1", depends=db.UNPLACED))
+        with mock.patch.object(dr, "WATCH_LIMIT", 3 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {3 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+        self.assertEqual(3, len(self.slept))
+
+    def test_an_issue_with_no_row_waits_for_the_next_exit(self):
+        # An executor's filing writes no row, and placing it while its group runs could launch it ahead of the merge.
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+
+    def test_it_ends_on_the_stop_file_and_once_nothing_runs(self):
+        def stop(step):
+            (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("stop file: yes", self.watch(stop))
+        (state_dir() / "STOP").unlink()
+        self.slept.clear()
+
+        def exited(step):
+            record(RUN, "S9", status="handed-back")
+        self.assertEqual("running: none", self.watch(exited))
+        self.assertEqual(1, len(self.slept))
+
+    def test_a_second_watch_is_refused_while_one_runs(self):
+        pid = state_dir() / dr.WATCH_PID
+        pid.write_text(f"{os.getppid()}\n", encoding="utf-8")
+        self.assertIn(f"refused: a watch of {RUN} is already running", self.watch())
+        self.assertEqual([], self.slept)
+        self.assertEqual(f"{os.getppid()}\n", pid.read_text(encoding="utf-8"), "the live watch's file is its own")
+        pid.write_text("999999999\n", encoding="utf-8")
+        with mock.patch.object(dr, "WATCH_LIMIT", 0.0):
+            self.assertEqual("watched 0 s: nothing new to place", self.watch(), "a dead watch's file is no hold")
+
+
 class WeeklyTests(InRoot):
     # No cheap source exists today (2026-11-01-dispatch-spike.md, Weekly figure), so the with-source cases run on an
     # injected one; they document the contract for the day a source is found.
@@ -2664,6 +2827,16 @@ class ReportTests(InRoot):
         self.assertIn("S1 claude-sonnet-5-5: 4950 tokens (input 44, cache write 0, cache read 0, output 4906)", usage)
         self.assertIn("S1 claude-opus-5-5: 3882 tokens (input 14, cache write 0, cache read 0, output 3868)", usage)
 
+    def test_a_night_something_hung_on_lists_each_hang(self):
+        hang = {"command": "until docker exec db await_startup; do sleep 2; done", "seconds": 1380,
+                "followed": "the executor was told and went on"}
+        record(RUN, "S1", status="running", hangs=[hang, "garbled"])
+        lines = self.report()
+        self.assertEqual(self.SECTIONS[:3] + ["## Hung commands"] + self.SECTIONS[3:],
+                         [text for text in lines if text.startswith("## ")])
+        self.assertEqual(['S1: "until docker exec db await_startup; do sleep 2; done" stood 23 min and was ended; '
+                          "the executor was told and went on"], self.section(lines, "## Hung commands"))
+
     def test_each_usage_row_says_which_field_it_came_from(self):
         full = "from modelUsage"
         last = "from usage, the last turn alone"
@@ -2740,6 +2913,31 @@ class ReportTests(InRoot):
                 self.assertEqual([shown], self.section(lines, "## Filed overnight"))
                 self.assertIn("#1440 left open: needs a provider key", self.section(lines, "## Merged")[0])
 
+
+    def test_the_report_says_what_landed_of_an_issue_and_what_is_left(self):
+        rows = [row for row in REMAINING_ROWS.splitlines() if "| 1440 |" not in row]
+        landed, left = "a" * 300, "b" * 300
+        for merges, depends, needs in (
+                (1, "none", ["none"]), (1, "OWNER", ["#1440: left open by M1's merge, waits on a human"]),
+                (3, "OWNER", ["#1440: left open by M3's merge, 3 merges of this run left it open, and a night takes at "
+                              "most 3, waits on a human"])):
+            with self.subTest(merges=merges, depends=depends):
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+                for n in range(1, merges + 1):
+                    record(RUN, f"M{n}", status="done", closed_from="verified", pr=1690 + n, merge_oid=OID,
+                           rounds=MERGED_S1["rounds"], review_end="clean", filed=[], issues=[1440], keys=["#1440"],
+                           decisions=[f"#1440 part landed: {landed};\n left: {left}", "c" * 300])
+                text = tasks_of(*rows, line(depends=depends, number=1440, gid="Z9", wave=3, task="The migration"))
+                lines = self.report(text)
+                self.assertEqual(needs, self.section(lines, "## Needs a human"))
+                self.assertEqual(merges, len(self.section(lines, "## Merged")))
+                for shown in self.section(lines, "## Merged"):
+                    self.assertIn(f"decisions: #1440 part landed: {landed}; left: {left} / {'c' * 199}…", shown)
+                data = dr.night_result(".", RUN, "todo.md", db.date(2026, 11, 1), lambda: {1440}, OWNED)
+                asked = {q["issue"]: q["text"] for q in data["questions"]}
+                self.assertEqual({(1, "none"): None, (1, "OWNER"): "The migration",
+                                  (3, "OWNER"): "3 merges of this run left it open, and a night takes at most 3: "
+                                                "The migration"}[merges, depends], asked.get(1440))
 
     def test_each_executors_decisions_are_shown_on_its_line(self):
         # The morning report shows the decisions in place of the report nobody read (docs/commands/ship.md).
@@ -3055,8 +3253,9 @@ class ResumeTests(InRoot):
         state["groups"]["Z1"].update(reason="a deny refused the workflow edit", cost_usd=0.5, usage={
             "input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4})
         dr.save_state(state_dir(), state)
+        hang = {"command": "dotnet test", "seconds": 9180, "followed": "the executor was told and went on"}
         record(RUN, "S1", status="done", closed_from="verified", pr=1690, merge_oid=OID, filed=[1701], cost_usd=1.25,
-               usage=SESSION_USAGE)
+               usage=SESSION_USAGE, hangs=[hang])
         later = line(number=1711, gid="Z2", depends="2026-11-09")
         text = self.listed().replace("\n\n## Tracking", f"\n{later}\n\n## Tracking", 1)
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
@@ -3072,6 +3271,8 @@ class ResumeTests(InRoot):
             "handbacks": [{"group": "Z1", "issues": [1700], "script": script,
                            "sha256": self.store()[RESUMED_TREE]["sha256"], "why": "a deny refused the workflow edit"}],
             "filed": [1701],
+            "hangs": [{"group": "S1", "command": "dotnet test", "seconds": 9180,
+                       "followed": "the executor was told and went on"}],
             "questions": [{"issue": 1700, "text": "a deny refused the workflow edit"}],
             "left": [{"issue": 1711, "why": "waits until 2026-11-09"}],
             "tokens": {"input": 6 + 58 + 108512 + 1544936, "output": 4 + 8774, "cost_usd": 1.75}}, data)
@@ -3648,6 +3849,26 @@ class ApprovedTests(InRoot):
         self.assertIn(f"refused: {dr.MERGE_OK} was not taken off #1700, gh exited 1: HTTP 500",
                       self.launch(NEXT, "--approved"))
         self.assertIsNone(group_state(NEXT, "Z1").get("status"), "a label left on would launch the group again")
+
+    def test_a_label_left_on_a_groups_second_issue_is_enough_for_a_later_night(self):
+        self.labels[1701] = {dr.MERGE_OK}
+        self.returned(rows=[line(), line(number=1701)])
+        self.night()
+        self.assertEqual("", self.move())
+        taken = []
+
+        def gh(argv, cwd):
+            if argv[0] == "gh" and argv[3] == "1701":
+                return 1, "", "HTTP 500"
+            if argv[0] == "gh":
+                taken.append(argv[3])
+            return 0, "", ""
+        with mock.patch.object(dr, "_child", gh):
+            self.assertIn(f"refused: {dr.MERGE_OK} was not taken off #1701", self.launch(NEXT, "--approved"))
+        self.assertEqual(["1700"], taken)
+        self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", NEXT, "Z1"]))
+        del self.labels[1700]
+        self.assertEqual(self.LINE, self.board()[-1])
 
     def test_a_refused_launch_is_not_named_again_that_night(self):
         self.returned()

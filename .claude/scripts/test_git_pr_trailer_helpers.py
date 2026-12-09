@@ -14,6 +14,9 @@ from review_helpers import (SCRIPTS, code_lines, copy_template, fixture_template
 
 TRAILER = SCRIPTS / "git-trailer-pr.sh"
 REVERT = SCRIPTS / "git-revert-pr.sh"
+# What the trailer and reword helpers share: the refusals, the replay and the leased push.
+REWRITE = SCRIPTS / "git-pr-rewrite.sh"
+REWRITERS = (TRAILER, SCRIPTS / "git-reword-pr.sh")
 
 # Built once a module and copied a test, since every test rewrites what it is handed.
 QUIET = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
@@ -344,14 +347,21 @@ class TrailerHelper(Fixture):
         self.assertEqual(1, sh(f'test -e {marker}', ROOT=self.root).returncode, "the host's hook ran inside the helper")
 
     def test_the_hooks_path_is_set_before_the_first_command_that_can_run_a_hook(self):
-        code = chr(10).join(code_lines(TRAILER.read_text(encoding="utf-8")))
-        export = code.find("GIT_CONFIG_KEY_")
-        self.assertGreaterEqual(export, 0, "the hooks path is not set")
-        self.assertIn("core.hooksPath", code)
-        self.assertRegex(code, r"mktemp\s+-d", "the path is an empty directory made for the run")
-        for command in ("git status", "git fetch", "git rebase", "git push"):
-            with self.subTest(command=command):
-                self.assertLess(export, code.find(command))
+        shared = code_lines(REWRITE.read_text(encoding="utf-8"))
+        body = chr(10).join(shared[shared.index("run_no_hooks() {"):shared.index("own_open_pr() {")])
+        self.assertIn("GIT_CONFIG_KEY_", body)
+        self.assertIn("core.hooksPath", body)
+        self.assertRegex(body, r"mktemp\s+-d", "the path is an empty directory made for the run")
+        for helper in REWRITERS:
+            code = code_lines(helper.read_text(encoding="utf-8"))
+            for step in ("refuse_dirty", "read_published"):
+                with self.subTest(helper=helper.name, step=step):
+                    self.assertLess(code.index("run_no_hooks"), code.index(step))
+            for step in ("replay ", "publish_rewrite "):
+                with self.subTest(helper=helper.name, step=step):
+                    at = [n for n, line in enumerate(code) if line.strip().startswith(step)]
+                    self.assertEqual(1, len(at), code)
+                    self.assertLess(code.index("run_no_hooks"), at[0])
 
     @staticmethod
     def unleased(source):
@@ -369,7 +379,10 @@ class TrailerHelper(Fixture):
         return found
 
     def test_the_helper_spells_its_rewrite_and_its_lease_itself(self):
-        source = TRAILER.read_text(encoding="utf-8")
+        source = REWRITE.read_text(encoding="utf-8")
+        for helper in REWRITERS:
+            self.assertEqual([], [c for c in git_commands("\n".join(code_lines(helper.read_text(encoding="utf-8"))))
+                                  if c.startswith(("git push", "git rebase"))], "only the shared replay and push run")
         self.assertEqual([], self.unleased(source))
         pushes = [c for c in git_commands("\n".join(code_lines(source))) if c.startswith("git push")]
         self.assertEqual(1, len(pushes), "one push, and it names its lease on the branch and the remote")
@@ -378,7 +391,7 @@ class TrailerHelper(Fixture):
     def test_every_replay_spells_the_flags_that_decide_what_is_replayed(self):
         # Each `rebase.*` key behind these flags changes which commits are replayed, and the result is
         # force-pushed, so an inherited one is a rewrite nobody asked for.
-        code = chr(10).join(code_lines(TRAILER.read_text(encoding="utf-8")))
+        code = chr(10).join(code_lines(REWRITE.read_text(encoding="utf-8")))
         replays = [c for c in git_commands(code) if c.startswith("git rebase") and "--abort" not in c]
         self.assertEqual(1, len(replays), replays)
         for flag in ("--no-rebase-merges", "--no-update-refs", "--no-autosquash", "--no-fork-point",
@@ -399,7 +412,7 @@ class TrailerHelper(Fixture):
                      f"git push --quiet {lease} origin '+HEAD:refs/heads/$branch'",
                      f'git push --quiet {lease} origin ' + chr(92) + chr(10) + ' --force "HEAD:refs/heads/$branch"'):
             with self.subTest(line=line):
-                source = TRAILER.read_text(encoding="utf-8") + chr(10) + line
+                source = REWRITE.read_text(encoding="utf-8") + chr(10) + line
                 self.assertNotEqual([], self.unleased(source))
                 if lease in line:
                     self.assertTrue(any("forces without a lease" in why for why in self.unleased(source)))

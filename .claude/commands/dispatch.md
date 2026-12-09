@@ -9,9 +9,10 @@ Run the backlog overnight: $ARGUMENTS
 
 This session is the **dispatcher**. It stays in the main checkout on a clean
 `main`, is the task list's only writer from step 0 to the report, bar the
-`tasks done` or `back` of a `/deps` repair already running when it opened,
-and starts **executors** — each a headless `claude -p` running `/ship
---dispatched` in its own worktree — only through `dispatch_board.py run`. It
+`tasks done` or `back` of a `/deps` repair already running when it opened
+and a filing helper's unplaced row, and starts **executors** — each a
+headless `claude -p` running `/ship --dispatched` in its own worktree —
+only through `dispatch_board.py run`. It
 spawns no agent. (why: docs/commands/dispatch.md, *Sessions, not subagents*
 and *One writer of the task list*)
 
@@ -191,8 +192,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    ```
 
    Skip the helper where that worktree already exists on that branch: a
-   hand-back leaves both. A refusal ends it and goes in *Syncs*; one naming a
-   running group or a red `main` only
+   hand-back leaves both, and `sync-ready` says whether this run takes its own
+   again. A refusal ends it and goes in *Syncs*; one naming a
+   running group, an open issue or a red `main` only
    waits for a later exit: a sync opening mid-night, or found by a resumed run
    with a group active, waits for the running groups, new launches can
    overtake it, and the morning's list shows it.
@@ -203,8 +205,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running
-   group, `free slots`, a `weekly` line once the stop file is read as
-   absent, and last one of:
+   group, `free slots`, `watch: running` while a watch is alive, a `weekly`
+   line once the stop file is read as absent, `unplaced: <k>, #<n> …` while
+   rows wait for the placement below, and last one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, and a `resumed <g>:` or
@@ -225,6 +228,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      ready group only an *In progress* row holds: the report says so, never
      that the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
+
+   **A free slot is watched**: once a `launch:` line, `launch: none`
+   included, is acted on, where it named fewer groups than `free slots` and
+   no `watch: running` was printed, start one background task,
+   `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
 
    **Launch a group** `<g>`: write its task in one line to
    `<dir>/<g>.task.txt`, a low batch's opening `low batch:`, name its
@@ -257,6 +265,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `py -3.12 .claude/scripts/dispatch_board.py resume <run> <g>` and act on
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
+   **A watch's exit**: `to place: #<n> …`, the placement below; `watched
+   <s> s: …`, the loop again; `running: none` or `stop file: yes`, nothing.
+
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which
    prints `<g>: <decision>` with its PR and reason, and its `transcript`.
@@ -285,7 +296,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      (`run` started no executor): `tasks back --tasks <list> --run <run>
      <g>`; the worktree stays for the owner, and the `resume recorded` or
      `resume not recorded` line it may print goes in the report. Never
-     relaunched, but by the owner's script or label (why:
+     relaunched, but by the owner's script or label, or a sync above (why:
      docs/commands/dispatch.md, *Resume*).
    - `relaunch`: start `run` again as one background task.
    - `window`: one background task, `dispatch_board.py wait <run> <g>`; on
@@ -294,16 +305,23 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    - `week`: nothing; the next `wake` ends the night.
    - `account`: as `week`.
 
-   Then run `bash .claude/scripts/gh-issue-list.sh`, `sync_pr.py list` and
-   `verify` on its `take`, as step 0.3 does, and place every open issue with
-   no row — the result's `filed` and any other the list shows —
-   by `docs/harness/task-list.md`'s rules, each but the result's `filed` in
-   a group of its own:
-   write its `task`, `labels`, `depends`, `model` and `conflicts` cells as a
-   JSON object to
+   Then run `sync_pr.py list` and `verify` on its `take`, as step 0.3 does,
+   and place each issue `py -3.12 .claude/scripts/dispatch_board.py to-place
+   --tasks <list> --run <run>` prints, the result's `filed` among them, but a
+   `held` one, which a later exit places, by `docs/harness/task-list.md`'s
+   rules, each but the result's `filed` in a group of its own: write its
+   `task`, `labels`, `depends`, `model` and `conflicts` cells as JSON to
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
-   <wave> <group> <n>`, which reads it. One that needs a human, or that
-   a low batch left open, keeps `depends` at `OWNER`, and goes in the report.
+   <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
+   a `/deps` night's for this run, `depends` `none`. One that needs a human,
+   or that a low batch left open, keeps `depends` at `OWNER`, and goes in the
+   report.
+   For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
+   own, or `none`, and `task` names what is left, which you write to
+   `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
+   A `place` refused for a row already there: leave it.
+   `waits on the owner` from `place` goes in the report. (why:
+   docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)
 
@@ -316,14 +334,15 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `timeout`, then
    `py -3.12 .claude/scripts/dispatch_board.py usage <run>`, then
    `py -3.12 .claude/scripts/dispatch_board.py report <run> --tasks <list>`,
-   which prints the seven sections' facts in English. For each issue a
+   which prints the sections' facts in English. For each issue a
    *Needs a human* line's `point of failure on` names, write its reason to
    `<dir>/interview/<n>-failure.txt` and run `issue_decisions.py comment <n>
    --comment-file <file> --run <run>`. Then write
    `<dir>/report.md` in `--lang` with those sections in that order —
    **Merged**, **Needs a human**, **Interrupted**, **Filed overnight**,
    **Left in the backlog**, **Usage**, **Syncs**, with **Decided without the
-   owner** after *Merged* on a `--berserk` run — adding what only this
+   owner** after *Merged* on a `--berserk` run and **Hung commands** after
+   *Interrupted* on a night something hung — adding what only this
    session saw: `list`'s `rest` rows and each failed `verify` of a `take`,
    under *Syncs*, with `sync-drop`'s lines; each refused removal, each refused
    drop, each failed `record` and each

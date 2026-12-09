@@ -21,12 +21,32 @@ REPO = str(SCRIPTS.parent.parent)
 GIT_ID = "-c user.name=t -c user.email=t@example.invalid"
 
 
-def own_clone(case):
-    """A shared clone of this checkout at its HEAD and a temp root of its own: a detach drops the repository's day-old
-    sweeps from the temp root, so one run against the checkout itself could drop a real sweep, or race one."""
+# The clone's HEAD becomes the tree `$R` holds: what differs from its HEAD and what is untracked and not ignored, the
+# paths `suite_select.changed` reads. The index, the objects and the commit are the clone's, and `diff-index` refreshes
+# no index as `git diff` does, so `$R` is only read.
+SNAPSHOT = r"""
+set -euo pipefail
+git clone -q --shared --no-checkout "$R" "$C"
+cd "$R"
+git diff-index --name-only --no-renames -z HEAD > "$C.paths"
+git ls-files --others --exclude-standard -z >> "$C.paths"
+in_clone() { git --git-dir="$C/.git" --work-tree=. "$@"; }
+in_clone read-tree HEAD
+in_clone update-index --add --remove --replace -z --stdin < "$C.paths"
+tree=$(in_clone write-tree)
+commit=$(in_clone $GIT_ID commit-tree -p HEAD -m "the tree as it stands" "$tree")
+in_clone update-ref HEAD "$commit"
+"""
+
+
+def own_clone(case, source=REPO):
+    """A shared clone of `source`, this checkout by default, whose HEAD holds its uncommitted and untracked files too,
+    and a temp root of its own. A run before the commit, as `/ship` makes where *Ship checks* names the suite, would
+    pass over the files a change adds in a clone of HEAD alone. A detach drops the repository's day-old sweeps from the
+    temp root, so one run against the checkout itself could drop a real sweep, or race one."""
     root = temp_root(case)
     clone = f"{root}/checkout"
-    made = run_bash('git clone -q --shared --no-checkout "$R" "$C"', R=REPO, C=clone)
+    made = run_bash(SNAPSHOT, R=source, C=clone, GIT_ID=GIT_ID)
     case.assertEqual(0, made.returncode, made.stderr)
     return clone, root
 
@@ -381,6 +401,28 @@ class ASmallRepository(unittest.TestCase):
         self.assertEqual(0, self.mark("security", sha).returncode)
         self.assertEqual(sha, git(self.repo, "rev-parse refs/sweeps/security"))
 
+    def test_a_clone_of_a_dirty_tree_holds_what_the_next_commit_would(self):
+        Path(self.repo, ".git", "info").mkdir(exist_ok=True)
+        with open(Path(self.repo, ".git", "info", "exclude"), "a", encoding="utf-8") as exclude:
+            exclude.write("*.log\n")
+        Path(self.repo, "unstaged").mkdir()
+        for relative in ("unstaged/new.py", "staged.py", "tools/run.log"):
+            Path(self.repo, relative).write_text("x\n")
+        git(self.repo, "add -- staged.py")
+        Path(self.repo, "README.md").write_text("edited\n")
+        Path(self.repo, "tests/c.cs").unlink()
+        before = git(self.repo, "rev-parse HEAD"), git(self.repo, "status --porcelain")
+
+        clone, root = own_clone(self, self.repo)
+        self.assertEqual(sorted({*SMALL_TREE, "unstaged/new.py", "staged.py"} - {"tests/c.cs"}),
+                         sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
+        self.assertEqual("edited", git(clone, "show HEAD:README.md"))
+        self.assertEqual(before, (git(self.repo, "rev-parse HEAD"), git(self.repo, "status --porcelain")))
+
+        result = Sweep(self, clone, root, self.script).slices("bug", "full")
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertIn("no row owns: unstaged/new.py", result.stderr)
+
     def test_the_slices_go_with_the_worktree(self):
         sweep = self.sweep()
         self.assertEqual(0, sweep.slices("security").returncode)
@@ -392,7 +434,7 @@ class ASmallRepository(unittest.TestCase):
 
 
 class TheCheckout(unittest.TestCase):
-    """This checkout's own row file partitions its own tree, for each kind."""
+    """This checkout's own row file partitions its own tree as it stands, for each kind."""
 
     def test_the_checkout_partitions_with_no_unowned_path(self):
         for kind in ("bug", "security"):
@@ -412,16 +454,17 @@ class TheCheckoutReadsEachFileOnce(unittest.TestCase):
     to mirror; the one that renders from it is where the rows had to."""
 
     def test_no_file_is_listed_twice_and_no_copy_beside_its_payload_file(self):
-        tree = run_bash('git -C "$R" ls-tree -r -z --full-tree HEAD', R=REPO)
-        self.assertEqual(0, tree.returncode, tree.stderr)
-        blobs = {}
-        for entry in tree.stdout.split(chr(0)):
-            if entry:
-                meta, _, name = entry.partition("\t")
-                blobs[name] = meta.split(" ")[2]
         for kind in ("bug", "security"):
             with self.subTest(kind=kind):
-                result = Sweep(self, *own_clone(self)).slices(kind, "full")
+                sweep = Sweep(self, *own_clone(self))
+                tree = run_bash('git -C "$R" ls-tree -r -z --full-tree HEAD', R=sweep.repo)
+                self.assertEqual(0, tree.returncode, tree.stderr)
+                blobs = {}
+                for entry in tree.stdout.split(chr(0)):
+                    if entry:
+                        meta, _, name = entry.partition("\t")
+                        blobs[name] = meta.split(" ")[2]
+                result = sweep.slices(kind, "full")
                 self.assertEqual(0, result.returncode, result.stderr)
                 head, slices = parse(result.stdout)
                 paths = listed(slices)
