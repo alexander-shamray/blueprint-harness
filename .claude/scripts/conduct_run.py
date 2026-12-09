@@ -40,7 +40,8 @@ SPAWN = subprocess.Popen
 APART = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 # What `result` writes into a hand-back's reason where `run` ended the executor as hung: dispatch_run.py, which a
-# night runs from its own checkout, so the text is the one contract between the two.
+# night runs from its own checkout, so the text is the one contract between the two; the payload's
+# test_dispatch_run.py pins it there.
 ENDED_HUNG = "run ended it: "
 
 
