@@ -1652,7 +1652,7 @@ def appeared_lines(read, records):
 
 def script_line(qid, asked):
     """A script question's line: whose script, how the owner approved it and who ran it, and its receipt as it reads
-    now. A question an older conduct_board.py kept has no `ran`, and reads as not run by `apply`."""
+    now. A yes with no `ran`, which an older conduct_board.py never kept, reads as who ran it not recorded."""
     whose = "the conductor's own" if "texts" in asked else f"{asked['repo']}#{asked.get('issue')}'s hand-back"
     ran = asked.get("ran")
     if not asked["answered"]:
