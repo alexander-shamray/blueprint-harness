@@ -109,8 +109,48 @@ class PrBodyHelper(unittest.TestCase):
             with self.subTest(new=new):
                 self.body(new)
                 out = self.run_helper()
-                self.assert_refused(out, 4, "are final once the pull request is open")
+                self.assert_refused(out, 4, "the Class row is final and the Touch set row only widens")
                 self.assertIn("| Touch set | `src/**` |", out.stderr)
+
+    def test_a_touch_set_row_that_only_adds_tokens_with_their_reasons_is_accepted(self):
+        for added in (", `docs/x.md` (added: the count fix the checks need)",
+                      ", `docs/x.md` (added: a fix), `tests/y.py`  (added: its case, as the bar asks)"):
+            with self.subTest(added=added):
+                self.body(FIXED.replace("`src/**` |", f"`src/**`{added} |"))
+                out = self.run_helper()
+                self.assertEqual(0, out.returncode, out.stderr)
+                self.assertIn(added, (self.dir / "sent").read_text(encoding="utf-8"))
+
+    def test_a_widening_stays_one_from_the_live_row_as_it_stands(self):
+        # A row widened before is the live row now: its added tokens are kept, and a later widening adds after them.
+        widened = "| Touch set | `src/**`, `docs/x.md` (added: a fix) |"
+        self.live(LIVE.replace("| Touch set | `src/**` |", widened))
+        for new in (widened, widened[:-2] + ", `docs/y.md` (added: another) |"):
+            with self.subTest(new=new):
+                self.body(FIXED.replace("| Touch set | `src/**` |", new))
+                out = self.run_helper()
+                self.assertEqual(0, out.returncode, out.stderr)
+
+    def test_a_narrowed_respelled_or_reasonless_touch_set_row_or_a_new_class_is_refused(self):
+        self.live(LIVE.replace("`src/**`", "`src/**`, `docs/x.md` (added: a fix)"))
+        reason = " (added: a fix)"
+        for row in ("`src/**`", "`docs/x.md`" + reason + ", `src/**`", "`src/**`, `docs/x.md`",
+                    "`src/**`, `docs/x.md`" + reason + ", `tests/y.py`", "`src/**`, `docs/x.md` (added: )",
+                    "`src/**`, `docs/x.md`" + reason + ", `a|b`" + reason, "`src/**`, `docs/z.md`" + reason,
+                    "`src/**`, `docs/x.md`" + reason + ", `tests/y.py` (why: x)"):
+            with self.subTest(row=row):
+                self.body(FIXED.replace("| Touch set | `src/**` |", f"| Touch set | {row} |"))
+                self.assert_refused(self.run_helper(), 4, "only widens")
+        self.body(FIXED.replace("| Class | A |", "| Class | A+D+E |").replace(
+            "`src/**` |", "`src/**`, `docs/x.md`" + reason + ", `docs/y.md`" + reason + " |"))
+        self.assert_refused(self.run_helper(), 4, "the Class row is final")
+
+    def test_a_closes_row_and_closing_lines_that_only_add_issues_are_accepted(self):
+        self.body(FIXED.replace("| Closes | #5 (high) |", "| Closes | #5 (high), #6 (medium) |")
+                  .replace("\nCloses #5\n", "\nCloses #5\nCloses #6\n"))
+        out = self.run_helper()
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertIn("Closes #6", (self.dir / "sent").read_text(encoding="utf-8"))
 
     def test_a_row_cannot_be_added_to_a_description_that_had_neither(self):
         self.live("Opening.\n")

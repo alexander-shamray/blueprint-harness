@@ -2045,8 +2045,10 @@ and its title, base and labels. `gh-pr-body.sh` takes a number and a body file.
 The number must be the checked-out branch's own open pull request into `main`
 from this repository; the file passes `gh-pr-create.sh`'s checks and the
 closure gate; and the `Class` and `Touch set` rows must be the live
-description's, line for line outside a fenced block, since both are final once
-the pull request is open (#806): a description with neither takes neither. What
+description's, line for line outside a fenced block, since the class is final
+once the pull request is open (#806), but for a Touch set row that keeps the
+live one's text and appends tokens, each with its `(added: why)` reason
+(#1010): a description with neither takes neither. What
 it sends is a REST update carrying the body alone. Its residual is an edit
 made in the browser between its read and its write, which it replaces.
 
