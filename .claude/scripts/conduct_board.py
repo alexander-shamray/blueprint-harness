@@ -1453,6 +1453,8 @@ def status_lines(directory):
              f"{', '.join(state['repos'])}", pairs_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
+    if sleep_changes(directory):
+        lines.append(f"sleep changed: {'; '.join(sleep_changes(directory))}")
     if additions(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]

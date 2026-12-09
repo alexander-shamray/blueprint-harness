@@ -1766,6 +1766,8 @@ class TheSleep(Workspace):
         changed = cb.load(self.run_dir, "state.json")["sleep_changed"]
         self.assertEqual([("off", "the owner in Telegram"), ("on", "the owner in the terminal")],
                          [(each["to"], each["by"]) for each in changed])
+        lines = [f"{each['to']} at {each['at']} by {each['by']}" for each in changed]
+        self.assertIn(f"sleep changed: {'; '.join(lines)}", self.main("status", "--run", self.run_name)[1].splitlines())
         self.table[20] = 2000.0
         with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
             self.assertIn("does not hold the run", self.sleep("off", "--by", "terminal")[1])
