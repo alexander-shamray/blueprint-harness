@@ -520,7 +520,8 @@ issues or by one outside the scope, and no repository is to be added (*Adding a
 repository*). It reads them from GitHub then, not from an earlier survey. An
 issue that is none of those, or that the owner answered since its repository's
 last night, prints as `plan:`, which the session answers with a step or a
-question.
+question. An issue that read found newly waiting on the owner, which no line
+has told the session, prints as `news:` (*News*).
 
 `report` closes the run only when nothing runs and no question is open, so a
 run that waits on an answer is still open when the answer comes. After `stop`
