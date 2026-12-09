@@ -1074,9 +1074,9 @@ The issue's timeline keeps who added it and when.
 not name the group again; a later night does. Every check comes before that, and
 three failures after it refuse the launch with a label already gone:
 
-- `gh` takes the label off one issue at a time, so a failure past a group's
-  first labelled issue leaves the label on that issue and on those after it,
-  any one of which is enough for a later night;
+- `gh` takes the label off one issue at a time, so a failure on a labelled
+  issue after a group's first leaves the label on the one that failed and on
+  those after it, any one of which is enough for a later night;
 - a hand-back store that cannot be written refuses a resumed launch with no
   label left and the script's record still there;
 - a `state.json` that cannot be written refuses any launch with both spent, and
