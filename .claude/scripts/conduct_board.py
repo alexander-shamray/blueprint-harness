@@ -1650,8 +1650,10 @@ def report(directory):
         wakes = len(_read(Path(directory) / "journal.md").splitlines())
     except FileNotFoundError:
         wakes = 0
-    lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} of {state['pairs']} "
-              "executors at once",
+    # The peak may have been reached under a number the owner changed since, so it is not set against the last one.
+    limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) else \
+        f"of {state['pairs']} executors at once"
+    lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
               f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
               if own else "- tokens: no transcript of a session that held the run was found"]
