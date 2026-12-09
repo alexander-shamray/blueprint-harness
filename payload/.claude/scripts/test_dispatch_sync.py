@@ -488,9 +488,42 @@ class SyncDrop(Bound):
             git_in(".", "push", "-q", "origin", f"HEAD:refs/heads/{name}")
 
     def test_each_local_sync_head_is_offered_and_each_answer_is_a_line(self):
+        # A removal the stub does not make leaves the branch in use at the second ask.
+        stub(".", "git-worktree-remove.sh", "exit 0\n")
         self.assertEqual([f"kept {BRANCH}: git-branch-drop.sh {BRANCH} exited 4: {BRANCH} is in use, and kept",
                           "dropped chore/harness-sync-1234567, superseded"],
                          sorted(run_cli(["sync-drop"]).splitlines(), reverse=True))
+
+    def ended(self):
+        """The drop helper as it answers of an ended sync: 4 while a worktree holds the branch, then dropped."""
+        stub(".", "git-branch-drop.sh", 'if git worktree list --porcelain | tr -d "\\r" | grep -qx '
+             '"branch refs/heads/$1"; then\necho "$1 is checked out" >&2; exit 4; fi\necho "dropped $1"\n')
+        stub(".", "git-worktree-remove.sh", 'git worktree remove "$1"\n')
+
+    def test_an_ended_syncs_worktree_goes_with_its_branch(self):
+        self.ended()
+        self.assertIn(f"removed {WORKTREE}; dropped {BRANCH}", run_cli(["sync-drop"]).splitlines())
+        self.assertFalse(self.tree.exists())
+
+    def test_a_worktree_that_is_not_clean_stays(self):
+        self.ended()
+        (self.tree / "left").write_text("work\n", encoding="utf-8")
+        self.assertIn(f"kept {BRANCH}: git-worktree-remove.sh {WORKTREE} {BRANCH} exited ", run_cli(["sync-drop"]))
+        self.assertTrue((self.tree / "left").is_file())
+
+    def test_a_worktree_an_executor_works_in_stays(self):
+        self.ended()
+        record_sync()
+        (state_dir() / f"{GID}.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        self.assertIn(f"kept {BRANCH}: {GID}'s executor from run {RUN} is still running", run_cli(["sync-drop"]))
+        self.assertTrue(self.tree.is_dir())
+
+    def test_a_branch_that_has_not_ended_keeps_its_worktree(self):
+        # 7 is a sync still open, which a hand-back's re-take needs the worktree of.
+        stub(".", "git-branch-drop.sh", 'echo "$1 has not landed" >&2; exit 7\n')
+        stub(".", "git-worktree-remove.sh", 'git worktree remove "$1"\n')
+        self.assertIn(f"kept {BRANCH}: git-branch-drop.sh {BRANCH} exited 7", run_cli(["sync-drop"]))
+        self.assertTrue(self.tree.is_dir())
 
     def test_each_of_origins_sync_heads_is_offered_before_the_local_ones(self):
         self.publish("chore/harness-sync-7654321", "chore/harness-sync-1111111", "chore/harness-sync-workflow",

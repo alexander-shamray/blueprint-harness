@@ -2360,7 +2360,33 @@ def _offer_sync_heads(root, drop, refs):
         try:
             yield one_line(helper(root, drop, branch))
         except Refusal as kept:
-            yield f"kept {branch}: {kept}"
+            # Exit 4 is the helper's last check: the branch merged or was superseded, and only a worktree keeps it.
+            if not str(kept).startswith(f"git-branch-drop.sh {branch} exited 4:"):
+                yield f"kept {branch}: {kept}"
+                continue
+            try:
+                tree = _remove_sync_tree(root, branch)
+                yield f"removed {tree}; {one_line(helper(root, drop, branch))}"
+            except Refusal as still:
+                yield f"kept {branch}: {still}"
+
+
+def _remove_sync_tree(root, branch):
+    """Remove the worktree that holds an ended sync's branch, and say which: a clean one no executor is at work in,
+    since the helper refuses any other tree but cannot tell a live session's."""
+    for path in Path(root).glob("artifacts/dispatch/*/sync-*.pid"):
+        pid = _pid(path.parent, path.stem)
+        if pid is not None and alive(pid) and _entry(load_state(path.parent), path.stem).get("branch") == branch:
+            raise Refusal(f"{path.stem}'s executor from run {path.parent.name} is still running")
+    listed = _worktree_branches(git(root, "worktree", "list", "--porcelain"))
+    held = next((path for path, ref in listed.items() if ref == f"refs/heads/{branch}"), None)
+    if held is None:
+        raise Refusal("a rebase or bisect in a worktree still holds it")
+    tree = f".claude/worktrees/{os.path.basename(held)}"
+    if _same_path(os.path.join(root, tree)) != held:
+        raise Refusal(f"its worktree {_slash(held)} is not under .claude/worktrees")
+    helper(root, "git-worktree-remove.sh", tree, branch)
+    return tree
 
 
 def sync_drop(root):
