@@ -330,7 +330,10 @@ def sleep_changes(directory):
 
 def claude_sessions(me):
     """The pids of the Claude Code processes on this machine other than `me`, the session asking."""
-    code, out, err = _child(["tasklist", "/FI", f"IMAGENAME eq {CLAUDE_IMAGE}", "/FO", "CSV", "/NH"], ROOT)
+    tasklist = path_which("tasklist")
+    if not tasklist:
+        raise Refusal("no tasklist on PATH, so no other session can be ruled out")
+    code, out, err = _child([tasklist, "/FI", f"IMAGENAME eq {CLAUDE_IMAGE}", "/FO", "CSV", "/NH"], ROOT)
     if code:
         raise Refusal(f"tasklist exited {code}: {one_line(err or out, 200)}")
     # With none running it prints an INFO line, which is no CSV row of the image.
