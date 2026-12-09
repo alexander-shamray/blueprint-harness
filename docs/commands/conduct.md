@@ -337,8 +337,9 @@ not the conductor, so the listener, between its reads of GitHub, reads each
 running night's `state.json` and the survey and moves the nights' numbers as
 `wake` would (*Budget*), each move a line in `journal.md`. Where a night could
 start, which only the session can do, it ends with `start: <steps>`, and the
-session runs `wake`. A move costs no wake of the session, and the reads are
-five minutes apart, so a freed executor waits that long at most.
+session runs `wake`. A move costs no wake of the session. The read follows
+each five-minute pause, and the settle and survey a change on GitHub brings,
+so a freed executor is seen some minutes after it is freed.
 
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
