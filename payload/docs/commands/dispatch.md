@@ -724,8 +724,9 @@ them; a child counts only if it started after its parent, since a parent's
 pid may have been handed out again. A shell nearer another command call's
 start, a parallel or a background one, is that call's. The executor, its MCP
 servers, what they start and every earlier command are left alone, and so is
-an orphan the idle sign counted, since nothing ties it to the command. Each process is known by its
-pid and its start time, and ended only while both still match: on Windows
+an orphan the idle sign counted, since nothing ties it to the command. Each
+process is known by its pid and its start time, and ended only while both
+still match: on Windows
 the handle that terminates it is the one whose start time was read, and on
 Linux and macOS the start time is read again just before the signal. The act
 is the script's, so no session issues a `taskkill` the auto-mode classifier
