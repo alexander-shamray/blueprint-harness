@@ -113,7 +113,7 @@ each `timeout` 600000.
    | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
-   | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again |
+   | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `end` | Step 6 |
 
