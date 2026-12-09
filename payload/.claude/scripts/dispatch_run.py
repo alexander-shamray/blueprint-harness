@@ -832,12 +832,32 @@ def write_resume_record(tree, group, script, issues, paths):
             "head": git(tree, "rev-parse", "HEAD").strip(), "script": script, "receipt": f"{script}.receipt",
             "paths": paths}
     _resume_fields(data, name="the record")
+    _script_checks(tree, script)
+    changed = _changed_paths(tree)
+    if changed:
+        raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
+                      f"outside {HANDOFF}/ first")
+    _applied_early(tree, data)
+    _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    return data
+
+
+# A line that is not a comment reading an anchor, and one testing whether the edit is already made.
+ANCHOR_WORD = re.compile(r"anchor", re.IGNORECASE)
+ALREADY_WORD = re.compile(r"already", re.IGNORECASE)
+# A pull request body written past `gh-pr-body.sh`, whose check of the Touch set grammar a `gh api` write skips.
+BODY_WRITE = re.compile(r"\bbody=|--body\b")
+PULL_TARGET = re.compile(r"\bpulls/|\bgh\W+pr\b")
+
+
+def _script_checks(tree, script):
+    """Refuse a hand-back script the resume could never act on, while whoever records it can still mend it."""
     target = Path(tree) / script
     if target.is_symlink() or not target.is_file():
         raise Refusal(f"{script} is not a file in this worktree: write the script first")
     # The dispatcher waits on this receipt, so a script that writes another name holds the group for good. Only a
     # spelled-out name can be read, so a `.receipt` ending none is refused even beside one, in code or in prose.
-    receipt = Path(data["receipt"]).name
+    receipt = Path(f"{script}.receipt").name
     text = target.read_text(encoding="utf-8", errors="replace")
     spelled = list(RECEIPT_NAME.finditer(text))
     named = {m.group() for m in spelled}
@@ -852,13 +872,61 @@ def write_resume_record(tree, group, script, issues, paths):
         line = text.count("\n", 0, built.start()) + 1
         raise Refusal(f"{script}'s line {line} has a .receipt ending no spelled name: "
                       f"{one_line(text.split(chr(10))[line - 1].strip(), 80)!r}; spell out {receipt}, not one in code")
+    code = [(n, line) for n, line in enumerate(text.split("\n"), 1)
+            if line.strip() and not line.lstrip().startswith("#")]
+    # An anchor tested first misses once any route has made the edit, so the script can never write applied again.
+    anchor = next((n for n, line in code if ANCHOR_WORD.search(line)), None)
+    already = next((n for n, line in code if ALREADY_WORD.search(line)), None)
+    if anchor is not None and (already is None or already > anchor):
+        raise Refusal(f"{script}'s line {anchor} reads an anchor before any line tests whether the edit is already "
+                      f"made: test that first, so a rerun after any route to the same end writes {APPLIED}")
+    if any(BODY_WRITE.search(line) for _, line in code) and PULL_TARGET.search(text) and "gh-pr-body.sh" not in text:
+        raise Refusal(f"{script} writes a pull request's body past gh-pr-body.sh, which checks the Touch set's "
+                      "grammar: hand the body to gh-pr-body.sh")
+
+
+def replace_handback(root, worktree, script, paths):
+    """`replace`: a corrected script recorded against `worktree`'s hand-back whose script failed, with its own digest,
+    receipt and paths, so its `applied` receipt lifts the hold as the original's would. Run in the main checkout; its
+    run is the owner's answer. A failed script edits nothing, so the tree must be clean at the hand-back's head."""
+    worktree = _slash(worktree)
+    store = _handbacks(root)
+    if worktree not in store:
+        raise Refusal(f"{HANDBACKS} records no hand-back for {worktree}")
+    data = _resume_fields(store[worktree], HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
+    if not (isinstance(data["sha256"], str) and SHA256.fullmatch(data["sha256"]) and _rows_field(data["rows"])):
+        raise Refusal(f"{HANDBACKS}'s {worktree} has no script digest or rows")
+    _returned_by(root, worktree, data)
+    tree, old = Path(root) / worktree, data["script"]
+    try:
+        lines = _receipt_lines(tree, data["receipt"])
+    except (OSError, ValueError):
+        raise Refusal(f"no {data['receipt']}: the owner has not run {old}, so it has not failed") from None
+    verdict = lines[-1] if lines else ""
+    if verdict != "failed":
+        raise Refusal(f"{data['receipt']}'s last line is {one_line(verdict, 60)!r}: only a script that failed is "
+                      "replaced")
+    script = script.replace("\\", "/").removeprefix(f"{worktree}/")
+    if "/" not in script:
+        script = f"{HANDOFF}/{script}"
+    if script == old:
+        raise Refusal(f"{script} is the recorded script; a replacement is another file beside it")
+    new = {**data, "script": script, "receipt": f"{script}.receipt",
+           "paths": sorted(set(data["paths"] if paths is None else paths))}
+    _resume_fields({key: new[key] for key in RESUME_KEYS}, name="the replacement")
+    _script_checks(tree, script)
+    _worktree_on(root, worktree, data["branch"])
+    at = git(tree, "rev-parse", "HEAD").strip()
+    if at != data["head"]:
+        raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {data['head']}")
     changed = _changed_paths(tree)
     if changed:
-        raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
-                      f"outside {HANDOFF}/ first")
-    _applied_early(tree, data)
-    _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
-    return data
+        raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}; {old} failed, so "
+                      "it edited nothing, and an edit made since is no replacement's")
+    _applied_early(tree, new)
+    store[worktree] = {**new, "sha256": _sha256(tree / script)}
+    _save_handbacks(root, store)
+    return f"resume replaced {data['group']}: {script} for {old} in {worktree}"
 
 
 # A command longer than this is no line the owner pastes, and is handed back without a script.
@@ -1066,7 +1134,9 @@ def read_resume(root, worktree, record):
         raise Refusal(f"no {receipt}: the owner has not run {script}") from None
     verdict = lines[-1] if lines else ""
     if verdict != APPLIED:
-        raise Refusal(f"{receipt}'s last line is {one_line(verdict, 60)!r}, not {APPLIED}")
+        # A script that failed is answered by a corrected one beside it, which `replace` records.
+        mend = f"; dispatch_board.py replace {worktree} <script> records a corrected one" if verdict == "failed" else ""
+        raise Refusal(f"{receipt}'s last line is {one_line(verdict, 60)!r}, not {APPLIED}{mend}")
     recorded = {m.group(1) for m in (RECEIPT_HEAD.fullmatch(line.strip()) for line in lines) if m}
     if recorded != {head}:
         raise Refusal(f"{receipt} does not record the head {head} the hand-back left")
@@ -3437,6 +3507,10 @@ def add_commands(sub):
     h.add_argument("script")
     h.add_argument("--issues", type=int, nargs="+", required=True)
     h.add_argument("--paths", nargs="+", required=True)
+    p = sub.add_parser("replace")
+    p.add_argument("worktree")
+    p.add_argument("script")
+    p.add_argument("--paths", nargs="+")
     f = sub.add_parser("filed")
     f.add_argument("run")
     f.add_argument("issue")
@@ -3518,6 +3592,8 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "handoff":
         data = write_resume_record(root, args.group, args.script, args.issues, args.paths)
         print(f"{RESUME_RECORD} written: {data['script']}, its receipt {data['receipt']}, at {data['head']}")
+    elif args.command == "replace":
+        print(replace_handback(root, args.worktree, args.script, args.paths))
     elif args.command == "filed":
         # The interview's filings and closes reach no `tasks place`, so Filed overnight learns of them here.
         issue = int(args.issue) if args.issue.isdecimal() and args.issue.isascii() else 0

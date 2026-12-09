@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -3214,6 +3215,7 @@ RESUMED_TREE = ".claude/worktrees/game-day"
 RESUMED_BRANCH = "chore/game-day-workflow"
 SCRIPT = "artifacts/handoff/apply-game-day.py"
 EDITED = ".github/workflows/game-day.yml"
+REPLACEMENT = "artifacts/handoff/fix-game-day.py"
 MARKED = f"OWNER; {db.SENT_BACK}"
 # The later night that resumes the group RUN sent back.
 NEXT = "20261102-220000"
@@ -3639,6 +3641,96 @@ class ResumeTests(InRoot):
         self.receipt(f"head {HEAD}\ndry-run\n")
         self.assertIn("written", self.run_handoff(paths=(outside,)))
         self.assertIn("resume recorded Z1", self.back())
+
+    def test_handoff_refuses_a_script_that_reads_its_anchors_before_testing_already_done(self):
+        # A script that checked its anchor first wrote failed once another route had made its edit, and the
+        # group stayed held for good. A pull request body written through `gh api` skipped gh-pr-body.sh's grammar.
+        own = f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n"
+        cases = [
+            ("if ANCHOR not in body:\n    fail('anchor missed')\nif NEW in body:\n    done('already')\n",
+             "line 2 reads an anchor before any line tests whether the edit is already made"),
+            ("if ANCHOR not in body:\n    fail('missed')\n", "line 2 reads an anchor before any line"),
+            ("run(['gh', 'api', 'repos/o/r/pulls/7', '-X', 'PATCH', '-f', f'body={text}'])\n",
+             "writes a pull request's body past gh-pr-body.sh"),
+            ("run(['gh', 'pr', 'edit', '7', '--body-file', 'body.md'])\n", "past gh-pr-body.sh"),
+        ]
+        for text, why in cases:
+            with self.subTest(why=why):
+                (self.root / RESUMED_TREE / SCRIPT).write_text(own + text, encoding="utf-8")
+                out = self.run_handoff()
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertFalse((self.handoff / "resume.json").exists())
+        taken = [
+            "# replaces the anchored row once\nif NEW in body:\n    done('already')\nif ANCHOR not in body:\n"
+            "    fail('anchor missed')\n",
+            "run(['gh', 'api', 'repos/o/r/pulls/7', '--jq', '.body'])\nrun(['bash', '.claude/scripts/gh-pr-body.sh', "
+            "'7', 'body.md'])\n",
+        ]
+        for text in taken:
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / SCRIPT).write_text(own + text, encoding="utf-8")
+                self.assertIn("written", self.run_handoff())
+
+    def replace(self, script=REPLACEMENT, *paths):
+        with mock.patch.object(dr, "git", self.git):
+            return run_cli(["replace", RESUMED_TREE, script, *(("--paths", *paths) if paths else ())])
+
+    def failed(self):
+        """Z1 sent back, its recorded script run and failed, and a corrected one written beside it."""
+        self.back()
+        self.receipt(f"head {HEAD}\nanchor missed: Touch set row\nfailed\n")
+        (self.root / RESUMED_TREE / REPLACEMENT).write_text(
+            f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif NEW in body:\n    done('already')\n", encoding="utf-8")
+
+    def test_a_replacement_for_a_failed_script_resumes_the_group_on_its_own_applied_receipt(self):
+        self.failed()
+        self.assertIn(f"dispatch_board.py replace {RESUMED_TREE} <script> records a corrected one", self.held())
+        self.assertEqual(f"resume replaced Z1: {REPLACEMENT} for {SCRIPT} in {RESUMED_TREE}\n", self.replace())
+        record = self.store()[RESUMED_TREE]
+        self.assertEqual((REPLACEMENT, f"{REPLACEMENT}.receipt", [EDITED], HEAD, RUN),
+                         (record["script"], record["receipt"], record["paths"], record["head"], record["run"]))
+        self.assertEqual(hashlib.sha256((self.root / RESUMED_TREE / REPLACEMENT).read_bytes()).hexdigest(),
+                         record["sha256"])
+        self.assertIn(f"no {REPLACEMENT}.receipt: the owner has not run {REPLACEMENT}", self.held())
+        self.status = f" M {EDITED}\0"
+        (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
+        self.assertEqual([f"resumed Z1: owner applied {REPLACEMENT} in {RESUMED_TREE} on {RESUMED_BRANCH}",
+                          "launch: Z1"], self.wake()[-2:])
+        self.assertEqual("", self.relaunch("--resumed"))
+        self.assertEqual(REPLACEMENT, group_state(NEXT, "Z1")["resumed"])
+
+    def test_replace_refuses_what_would_not_resume_and_records_nothing(self):
+        cases = [
+            (lambda: (self.root / RESUMED_TREE / f"{SCRIPT}.receipt").unlink(), REPLACEMENT, (),
+             f"no {SCRIPT}.receipt: the owner has not run {SCRIPT}, so it has not failed"),
+            (lambda: self.receipt(f"head {HEAD}\napplied\n"), REPLACEMENT, (), "last line is 'applied': only a script that failed"),
+            (lambda: None, SCRIPT, (), f"{SCRIPT} is the recorded script"),
+            (lambda: (self.root / RESUMED_TREE / REPLACEMENT).unlink(), REPLACEMENT, (),
+             f"{REPLACEMENT} is not a file"),
+            (lambda: (self.root / RESUMED_TREE / REPLACEMENT).write_text(
+                f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nfail('anchor missed')\n", encoding="utf-8"),
+             REPLACEMENT, (), "reads an anchor before any line tests whether the edit is already made"),
+            (lambda: setattr(self, "status", f" M {EDITED}\0"), REPLACEMENT, (), f"{RESUMED_TREE} is not clean: {EDITED}"),
+            (lambda: setattr(self, "head", OID), REPLACEMENT, (), f"{RESUMED_TREE} is at {OID}, not the hand-back's {HEAD}"),
+            (lambda: (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(
+                f"head {HEAD}\napplied\n", encoding="utf-8"), REPLACEMENT, (str(self.root / "run-locally.md"),),
+             f"{REPLACEMENT}.receipt already reads applied"),
+            (lambda: (self.root / dr.HANDBACKS).write_text("{}", encoding="utf-8"), REPLACEMENT, (),
+             f"{dr.HANDBACKS} records no hand-back for {RESUMED_TREE}"),
+        ]
+        for spoil, script, paths, why in cases:
+            with self.subTest(why=why):
+                (self.root / dr.HANDBACKS).unlink(missing_ok=True)
+                (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").unlink(missing_ok=True)
+                self.head, self.status = HEAD, ""
+                self.failed()
+                spoil()
+                before = self.store()
+                out = self.replace(script, *paths)
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertEqual(before, self.store())
 
     def test_a_record_whose_worktree_is_gone_is_dropped_by_the_nights_board_alone(self):
         self.back()

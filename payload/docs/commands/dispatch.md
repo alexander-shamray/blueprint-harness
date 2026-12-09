@@ -1200,6 +1200,21 @@ prints the `resumed` line only for a group that is ready, and `resume held
 asks about one a restored question holds. The owner's script answers the
 question the hand-back asked and no other.
 
+**A recorded script that failed is replaced, not worked round**
+(blueprint-harness#1012). Its receipt can never read `applied` once another
+route has made its edit, and no approval of a corrected script moved the
+group. So a corrected script, written beside it in the worktree's
+`artifacts/handoff/`, is recorded against the same hand-back from the main
+checkout with `dispatch_board.py replace <worktree> <script> [--paths
+<path>...]`, which prints `resume replaced <g>: <script> for <old> in
+<worktree>`. It keeps the record's run, head and rows, and takes the new
+script's digest, receipt and paths, the old ones unless `--paths` names
+others; its `applied` receipt then lifts the hold as the original's would,
+by every check above. It refuses unless the recorded receipt's last line
+is `failed`, the tree is still clean at the recorded head, since a failed
+script edits nothing, and the new script passes `handoff`'s checks of its
+text; its run is the owner's answer, asked as the first one's was.
+
 The record outlives a move of its group in the same run, since `tasks
 move` keeps where a back sent the group from, so a script the owner runs
 mid-night resumes at the next wake. A resumed group handed back again is
