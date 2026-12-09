@@ -158,8 +158,8 @@ bash .claude/scripts/gh-pr-body.sh <n> artifacts/pr/body.md
 bash .claude/scripts/git-reword-pr.sh <n> <commit> artifacts/pr/message.txt
 ```
 
-The second refuses what the commit gate would, the first only a `Closes` row
-and closing lines that differ: the commits are judged once it is published.
+The second refuses what the commit gate would, the first what the closure gate
+would in the description alone: the commits are judged once it is published.
 Never a raw `gh pr edit`, nor a rebase by hand.
 
 **A pull request that takes only part of an issue names it without a closing
