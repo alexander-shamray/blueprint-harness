@@ -325,8 +325,9 @@ never moved.
 
 **Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
 or `idle: none`, for the executors no night runs: held by a night beyond what
-it runs, for its ready issues until its next wake launches them, or as the one
-a night with none keeps until that wake ends it; or free, with why no night
+it runs, for its ready issues until its next wake launches them, as what a
+night whose board has not run was launched with, or as the one a night with
+none keeps until that wake ends it; or free, with why no night
 takes them: the run stopped, a night that may start at the next wake, nothing
 in scope ready, what is ready held already, a night holding four, one raised
 at the next move, or a pending step waiting on the owner or on the steps before

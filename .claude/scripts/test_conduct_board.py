@@ -667,6 +667,8 @@ class ThePool(Workspace):
         # still it keeps what it was launched with.
         self.assertEqual(["none: s1 running"], self.wake())
         self.assertEqual(4, self.ceiling(night))
+        self.assertEqual(f"idle 4: 4 held by s1 {BACKEND} which has not reached its board and keeps what it was "
+                         "launched with", self.main("status", "--run", self.run_name)[1].splitlines()[2])
         # Its board has placed a group, merged since: it is counted as any night is.
         self.dispatched("s1", BACKEND, 4, ended=1)
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
