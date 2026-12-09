@@ -155,8 +155,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`,
      which prints the number and how many are free, then step 4. A lower one
      stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
-     on|off`, and `automerge on|off --by …`, which Claude Code puts to the
-     owner as it does an approval.
+     on|off` and `automerge on|off`.
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
      says, or an approval, below.
@@ -176,16 +175,11 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      names the repositories it files in, `--paths` the files it edits. It is
      put to the owner this way, never as a line for the terminal first.
 
-     With `automerge` on, a merge's `question add` answers it itself where the
-     pull request is the only one closing the issue, is open, merges clean,
-     every check passed and none is pending, it changes nothing the helper
-     guards, and no other question on the issue is open: `Q<k> answered yes by
-     automerge: …` asks nothing and has planned its night. `Q<k>, asked: …` says
-     why it is the owner's, and is put to them as any other. The label lifts a
-     decision the issue reserves and a resource only the owner has, so a
-     hand-back whose `why` names either is asked first as `--kind answer`, and
-     its merge question once that is answered. (why: docs/commands/conduct.md,
-     *Approvals*)
+     With `automerge` on, a merge's `question add` answers it where the helper
+     passes it: `Q<k> answered yes by automerge: …` asks nothing;
+     `Q<k>, asked: …` goes to the owner. Ask a hand-back naming a reserved
+     decision or an owner-only resource first as `--kind answer`.
+     (why: docs/commands/conduct.md, *Approvals*)
 
      Call the helper only once the owner has answered and `question answer` has
      kept it. Claude Code then asks the owner itself, in the terminal and in
