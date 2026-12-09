@@ -691,8 +691,9 @@ the settings timeout, and on a stall, or any non-zero exit, prints one
 either way, since exit 2 under these events blocks the prompt or the call,
 and it writes the hook's output to a file and not a pipe, so a launcher's
 orphaned child cannot hold it past the bound. Both wrappers find their own
-directory by cutting `BASH_SOURCE`, and read the file back with the shell's
-`read`, so neither starts `dirname` or `cat`; and under Git Bash, whose
+directory by cutting `BASH_SOURCE`, and make the file and read it back
+through `.claude/hooks/held-output.sh`, which they source, with the shell's
+own `read`, so neither starts `dirname` or `cat`; and under Git Bash, whose
 `/tmp` is the user's own temp directory, the file is made there under
 `noclobber`, which refuses a name that exists, never under `TMPDIR`, which
 may name a shared directory. `noclobber` lets a name through that is no
