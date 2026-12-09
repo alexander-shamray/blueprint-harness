@@ -358,24 +358,22 @@ class Runs:
                 "open": is_open, "counts": self._counts(path, [night], is_open), "groups": [shown for _, shown in groups]}
 
     def _total(self, run, until, names, is_open):
-        """A conductor run's counts over the repositories it holds, from the nights it started before `until`, the name
-        of the next run, and an older one it went on with, while the step that did still names it: a step launched again
-        forgets it. An issue two nights worked on is one."""
+        """A conductor run's counts from every night begun from its start to `until`, the name of the next run, the
+        owner's as well, and an older one it went on with, while the step that did still names it: a step launched again
+        forgets it. Each repository the run holds or such a night ran in adds its list. An issue of two nights is one."""
         children = read_json(self.root / "artifacts" / "conduct" / run / "children.json").values()
         resumed = [(child.get("repo"), child.get("run")) for child in children if isinstance(child, dict)]
         counts = []
         for name, path in self.repos().items():
-            if name in names:
-                base = path / "artifacts" / "dispatch"
-                began = [night for night in reversed(self._names(base))
-                         if (run <= night < until or (name, night) in resumed)
-                         and read_json(base / night / "state.json").get("conducted") is True]
+            began = [night for night in reversed(self._names(path / "artifacts" / "dispatch"))
+                     if run <= night < until or (name, night) in resumed]
+            if name in names or began:
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
         total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}
         if not is_open:
             return {"done": total["done"]}
         # With one list unread, the sum of the others would pass for the whole.
-        if len(counts) < len(names) or any(c["left"] is None for c in counts):
+        if names - self.repos().keys() or any(c["left"] is None for c in counts):
             return {**total, "left": None, "paused": None}
         return {**total, "paused": total["paused"] or None}
 

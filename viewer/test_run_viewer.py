@@ -386,12 +386,22 @@ class TotalTests(ListCase):
         self.began("20260101-020202", ("handed-back", 4), ("verified", 3), ended=True)
         self.assertEqual(1, self.total()["done"])
 
-    def test_only_the_nights_the_run_started_are_counted(self):
+    def test_only_the_nights_begun_during_the_run_are_counted(self):
         self.began("20251231-010101", ("done", 3), ended=True)
-        self.began("20260101-020202", ("done", 4), conducted=False)
-        self.began("20260101-030303", ("done", 5), repo=self.barn)
+        self.began("20251231-020202", ("running", 4), conducted=False)
+        self.began("20260101-020202", ("done", 5))
+        self.put(self.conductor / "20260101-030303" / "state.json", {"repos": ["shop"]})
         self.began("20260101-040404", ("done", 6))
-        self.assertEqual(1, self.total()["done"])
+        # The newer run is not open, so it says only what it finished.
+        self.assertEqual(({"done": 1}, 1), (self.total(), self.total(at=1)["done"]))
+
+    def test_a_night_the_owner_started_is_counted_with_its_list(self):
+        self.put(self.barn / ".harness" / "config.json", {"task_list": ".todo/barn.md"})
+        self.tasks("barn", remaining=[8, 9])
+        self.began("20260101-020202", ("running", 1), ("done", 3), conducted=False)
+        self.assertEqual({"done": 1, "running": 1, "left": 0}, self.total())
+        self.began("20260101-020202", ("running", 1), ("done", 3), repo=self.barn, conducted=False)
+        self.assertEqual({"done": 2, "running": 2, "left": 2}, self.total())
 
     def test_an_older_night_the_run_went_on_with_is_counted(self):
         for repo in (self.repo, self.shed):
