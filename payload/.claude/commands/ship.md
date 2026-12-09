@@ -69,9 +69,9 @@ checkout and removes the worktree, however the review ended.
   the result is written, the turn's one end: a step's status, the report
   `/commit` or `/pr` closes on included, is not a reply, so no status
   table and no apply line precedes the result, and the next step follows
-  in the same turn; and each shell read is one command its grants name, since one they
-  do not is the auto classifier's to refuse, and a refusal hands the change
-  back. (why:
+  in the same turn; and each shell read is one command its grants name,
+  since one they do not is the auto classifier's to refuse, and a refusal
+  hands the change back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
 - **A dispatched description that opens `low batch:`** leaves out, before
   the PR opens, each issue that would hand the change back: none of its edits

@@ -849,7 +849,7 @@ VERDICT_COMMAND_CAP = 2000
 
 def verdict_script(tree, gid, issues, commands):
     """The script `result` writes for the commands an executor ended asking the owner to run, with its resume record,
-    so `tasks back` records the hand-back and the conductor asks the owner it as a script question (#993).
+    so `tasks back` records the hand-back and the conductor asks the owner it as a script question.
 
     It edits no file of its own, so its receipt is the only sign it ran; a Refusal leaves the hand-back without one.
     """
@@ -2009,7 +2009,7 @@ def session_end(raw):
 
 
 # The owner's standing rules close every reply on one verdict line, each command it owes on a line of its own under
-# it, and a headless executor that writes one before its result ends its session there (#993).
+# it, and a headless executor that writes one before its result ends its session there.
 VERDICT_ASK = re.compile(r"(?:⚠️?\s*)?ACTION REQUIRED\s*[—–-]+\s*run:?(?P<command>.*)")
 VERDICT_NONE = re.compile(r"(?:✅\s*)?NOTHING TO APPLY")
 VERDICT_COMMAND = re.compile(r"(?:[-*]\s+|\d+\.\s+)?`?!\s*(?P<command>.+?)`?")
@@ -2065,7 +2065,7 @@ def classify(end, result, crashes, now):
     if end.account_refused is not None:
         return "account"
     # A verdict line ended the turn early. A command the session may run is its own to go on with, once, as after a
-    # crash; one it was refused, or one its relaunch ended on again, is the owner's, asked as a script (#993).
+    # crash; one it was refused, or one its relaunch ended on again, is the owner's, asked as a script.
     if end.verdict is not None:
         if end.verdict and (crashes >= 1 or any(_refused_to_run(command, end) for command in end.verdict)):
             return "handed-back"
