@@ -39,6 +39,9 @@ SPAWN = subprocess.Popen
 # A process group and a console of its own, so the child goes on when its waiter or the session ends.
 APART = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
+# What `result` writes into a hand-back's reason where `run` ended the executor as hung: dispatch_run.py, which a
+# night runs from its own checkout, so the text is the one contract between the two.
+ENDED_HUNG = "run ended it: "
 
 
 def _step(directory, sid):
@@ -447,8 +450,9 @@ def _absorb_night(directory, step, entry):
         lines.append("handed back: " + one_line("; ".join(
             f"{_numbers(item['issues'])}{' with a script' if item['script'] else ''} {one_line(item['why'], 80)}"
             for item in night["handbacks"]), 400))
-    # The owner hears of a hang in Telegram only where its group was handed back; the report lists every one.
-    handed = {item["group"]: item["issues"] for item in night["handbacks"] if isinstance(item.get("group"), str)}
+    # The owner hears of a hang in Telegram only where it handed its group back; the report lists every one.
+    handed = {item["group"]: item["issues"] for item in night["handbacks"]
+              if isinstance(item.get("group"), str) and ENDED_HUNG in item["why"]}
     hangs = night.get("hangs") if isinstance(night.get("hangs"), list) else []
     hung = [f"{_numbers(handed[hang['group']])} {hang_lines({'hangs': [hang]})[0].strip().removeprefix('- ')}"
             for hang in hangs if isinstance(hang, dict) and isinstance(hang.get("group"), str)

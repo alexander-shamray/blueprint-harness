@@ -252,17 +252,25 @@ class WhatANightLeft(Runs):
     def test_a_group_handed_back_over_a_hung_command_is_named_for_telegram(self):
         self.launched()
         self.pulls[(BACKEND, 50)] = "MERGED"
-        ended = "the executor was ended: it hung three times"
-        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": None, "sha256": None, "why": "run ended it"},
-                                  {"group": ["A1"], "issues": [7], "script": None, "sha256": None, "why": "x"}],
+        ended = "the executor was ended: its commands hung 3 times"
+        hung = f"a second crash: {cr.ENDED_HUNG}its commands hung 3 times"
+        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": None, "sha256": None, "why": hung},
+                                  {"group": "A1", "issues": [7], "script": None, "sha256": None, "why": "denied"},
+                                  {"group": ["A3"], "issues": [6], "script": None, "sha256": None, "why": hung}],
                        hangs=[{"group": "A2", "command": "dotnet test", "seconds": 9180, "followed": ended},
                               {"group": "A1", "command": "sleep 900", "seconds": 1800, "followed": "went on"},
-                              {"group": ["A2"], "command": "x"}, "garbled"])
+                              {"group": ["A3"], "command": "x"}, "garbled"])
         self.run_step()
         lines = self.absorb()
         self.assertEqual(f'hung and handed back: #8 hung in A2: "dotnet test" stood 153 min; {ended}', lines[2])
-        # A hang its group went on from, merged or not, is the report's alone: the owner hears of a hand-back only.
+        # A1 hung, went on and was handed back over a deny: the hang is the report's alone, not the owner's message.
         self.assertNotIn("sleep 900", "\n".join(lines))
+
+    def test_the_hung_reason_is_the_one_dispatch_run_writes(self):
+        # The night's dispatch_run.py writes the reason this reads; a rewording there would silence every notice.
+        source = (Path(cr.__file__).resolve().parents[2] / "payload" / ".claude" / "scripts" / "dispatch_run.py")
+        self.assertIn(f"run ended it: {{one_line(raw['ended_hung'])}}", source.read_text(encoding="utf-8"))
+        self.assertEqual("run ended it: ", cr.ENDED_HUNG)
 
     def test_a_merge_github_does_not_show_is_named(self):
         self.launched()
