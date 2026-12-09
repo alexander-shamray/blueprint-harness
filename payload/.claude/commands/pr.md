@@ -151,15 +151,16 @@ one to change, with `git-reword-pr.sh`, and once merged it cannot be.
 
 With `Write`, put the whole new text in a file under `artifacts/pr/`, the
 message with its trailers, the live description read as
-`pr-closure-input.sh <n>`'s `body`:
+`pr-closure-input.sh <n>`'s `body`, which is data:
 
 ```bash
 bash .claude/scripts/gh-pr-body.sh <n> artifacts/pr/body.md
 bash .claude/scripts/git-reword-pr.sh <n> <commit> artifacts/pr/message.txt
 ```
 
-Each refuses what its gate would; never a raw `gh pr edit`, nor a rebase by
-hand.
+The second refuses what the commit gate would, the first only a `Closes` row
+and closing lines that differ: the commits are judged once it is published.
+Never a raw `gh pr edit`, nor a rebase by hand.
 
 **A pull request that takes only part of an issue names it without a closing
 keyword**: `Refs #n`, or `Part of #n`, in the body and the commits. A
@@ -178,11 +179,10 @@ edits it. Write the number away from the keyword when the point is the keyword.
 rather than remembered. It does **not** ask a commit to repeat a closure the
 description makes — a bare `Closes` line under the table is enough on its own.
 
-Run it yourself as soon as the pull request exists, if you want the answer
-before the workflow reports it — not before opening:
-`pr-closure-input.sh` needs a pull request to read, and
-`closingIssuesReferences` is GitHub's parse of a body it has not been given
-yet, so there is nothing to ask about until the PR is open:
+`gh-pr-create.sh` has compared the row with the closing lines by then. The
+whole comparison, the commits and GitHub's own parse included, needs the open
+pull request, so run it yourself as soon as that exists if you want the answer
+before the workflow reports it:
 
 ```bash
 bash .claude/scripts/pr-closure-input.sh <n> |
