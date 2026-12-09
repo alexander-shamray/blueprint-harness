@@ -19,6 +19,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 import conduct_watch
+import deps_run
+import dispatch_run
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
                             _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
@@ -348,11 +350,23 @@ def claude_sessions(me):
                   if len(row) > 1 and row[0].lower() == CLAUDE_IMAGE and row[1].isdecimal() and int(row[1]) != me)
 
 
+def deps_nights():
+    """`<repo> <run>` of each /deps night alive in a checkout conduct.json lists. It holds the machine awake by a power
+    request, which an explicit suspend does not honour."""
+    found = []
+    for repo in repositories():
+        run = deps_run.open_deps_run(repo.path)
+        notes = load_state(repo.path / "artifacts" / "dispatch" / run).get("deps") if run else None
+        if isinstance(notes, dict) and dispatch_run.alive(notes.get("pid")):
+            found.append(f"{repo.name} {run}")
+    return found
+
+
 def sleep_check(directory):
     """`sleep: <why>` where the session may suspend the machine now, as its turn's last act; `stay: <why>` otherwise.
     A closed run may sleep; an open one only where nothing runs but waits on usage limits an hour or more away. Each
     sleeps once: the owner who woke the machine is not put back to sleep by the next wake, the listener's exit or
-    their own message."""
+    their own message. A suspend that failed spends its case too, and is not tried again."""
     state, steps = load(directory, "state.json"), plan(directory)
     entries, questions = load(directory, "children.json"), load(directory, "questions.json")
     if not state.get("sleep"):
@@ -377,10 +391,13 @@ def sleep_check(directory):
         slept = reset.isoformat(timespec="minutes")
         why = f"every night waits on a usage limit, the first reset at {slept}"
     if state.get("slept_for") == slept:
-        return f"stay: it slept once already as {why}, and the owner woke it"
+        return f"stay: sleep was tried once already as {why}"
     sessions = claude_sessions(holder()["pid"])
     if sessions:
         return f"stay: another Claude Code session runs, pid {', '.join(map(str, sessions))}"
+    nights = deps_nights()
+    if nights:
+        return f"stay: a /deps night runs, {', '.join(nights)}"
     with state_lock(directory):
         save(directory, "state.json", {**load(directory, "state.json"), "slept_for": slept})
     return f"sleep: {why}"

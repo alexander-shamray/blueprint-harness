@@ -1802,6 +1802,11 @@ class TheSleep(Workspace):
         self.others = [10, 42]
         self.assertEqual("stay: another Claude Code session runs, pid 42", self.check())
         self.others = [10]
+        # A /deps night holds the machine by a power request, which the suspend does not honour.
+        night = self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-030000" / "state.json",
+                         json.dumps({"kind": "deps", "deps": {"pid": os.getpid()}}))
+        self.assertEqual(f"stay: a /deps night runs, {BACKEND} 20261209-030000", self.check())
+        night.write_text(json.dumps({"kind": "deps", "deps": {"pid": 0x7FFFFFFF}}), encoding="utf-8")
         # A night whose process outlived its step's end still runs executors.
         self.table[30] = 3000.0
         entries = cb.load(self.run_dir, "children.json")
@@ -1811,7 +1816,7 @@ class TheSleep(Workspace):
         del self.table[30]
         self.assertEqual("sleep: the run is closed", self.check())
         # The owner woke the machine, and the listener's exit or their message is the next turn.
-        self.assertEqual("stay: it slept once already as the run is closed, and the owner woke it", self.check())
+        self.assertEqual("stay: sleep was tried once already as the run is closed", self.check())
 
     def test_an_open_run_sleeps_only_while_nothing_runs_but_a_limit_an_hour_or_more_away(self):
         self.start(6, "--sleep")
@@ -1826,8 +1831,8 @@ class TheSleep(Workspace):
         reset = cb.moment(later).isoformat(timespec="minutes")
         self.assertEqual(f"sleep: every night waits on a usage limit, the first reset at {reset}", self.check())
         self.assertEqual(f"{self.run_name} is running", conduct_watch.check(self.root, self.fail, 9e9))
-        self.assertEqual(f"stay: it slept once already as every night waits on a usage limit, the first reset at "
-                         f"{reset}, and the owner woke it", self.check())
+        self.assertEqual(f"stay: sleep was tried once already as every night waits on a usage limit, the first reset "
+                         f"at {reset}", self.check())
         steps = self.steps()
         soon = (cb.now() + timedelta(minutes=30)).isoformat(timespec="seconds")
         steps["s2"]["cond"]["until"] = soon

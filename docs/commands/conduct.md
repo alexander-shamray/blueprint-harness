@@ -675,19 +675,25 @@ but those waits is alive, a night outliving its step included, and while any
 other `claude.exe` runs on the machine, since another Claude Code session may
 be working and a night's dispatcher and executors are among them. An idle
 session in another terminal counts too: whether one is working cannot be read
-from outside it, so the owner closes it or turns sleep off. Before the
-suspend, each step that failed and each hand-back still waiting on the owner is
-told in Telegram.
+from outside it, so the owner closes it or turns sleep off. Only the native
+install runs as `claude.exe`; the npm one runs `node` behind `claude.cmd`, so
+where `claude` on `PATH` is not `claude.exe` the check refuses, and nothing
+sleeps. It says `stay:` too while a `/deps` night runs in a checkout
+`conduct.json` lists: the night holds the machine awake by a power request
+(`docs/commands/deps.md`, *Power and the schedule*), which an explicit suspend
+does not honour. Before the suspend, each step that failed and each hand-back
+still waiting on the owner is told in Telegram.
 
-Each case sleeps once, kept in `state.json` as what it slept for: once the
-owner has woken the machine, the next turn, which the listener's exit or their
-own message starts, says `stay:` rather than put it back to sleep, until a
-later limit's reset is a new case. `tasklist`, which reads the other sessions,
+Each case is tried once, kept in `state.json` as what `sleep:` was said for:
+once the owner has woken the machine, the next turn, which the listener's exit
+or their own message starts, says `stay:` rather than put it back to sleep,
+until a later limit's reset is a new case. `tasklist`, which reads the other sessions,
 is found on `PATH` alone, never in the checkout.
 
 The suspend is `system-sleep.sh`, reused as it is, under an exact grant with no
 `:*` for the reason `/ship`'s has none. A non-zero exit is told to the owner as
-not suspended and changes nothing else: the run is closed or waits as it was.
+not suspended and changes nothing else: the run is closed or waits as it was,
+and its case counts as tried, so the next turn does not try it again.
 
 The watchdog needs nothing of its own here. A run that slept at its end is
 closed, which it reads as no open run; one that slept on a limit has its
