@@ -856,16 +856,36 @@ BODY_WRITE = re.compile(rf"\bgh\W+pr\W+edit\b{_CALL}--body\b|\bpulls/{_CALL}\bbo
 CONTINUED = ("\\", ",", "(", "[", "{")
 
 
-def _tests_already(code, i):
-    """Whether code line `i` names `already` on a test line or in the block one opens: a docstring or a `print` above
-    the anchor test, or under the main guard, tests nothing."""
+# A shell block's keywords: its body is read by them, since a shell script's indentation says nothing.
+SHELL_BLOCK = re.compile(r"\b(?:then|do|fi|done)\b")
+
+
+def _shell_opener(code, i):
+    """The line opening the shell `then` or `do` block that holds code line `i`, or "" where none is open."""
+    closed = 0
+    for j in range(i - 1, -1, -1):
+        for word in reversed(SHELL_BLOCK.findall(code[j][1])):
+            if word in ("fi", "done"):
+                closed += 1
+            elif closed:
+                closed -= 1
+            else:
+                # A bare `then` or `do` on its own line takes its test from the line before.
+                return code[j - 1][1] if code[j][1].strip() == word and j else code[j][1]
+    return ""
+
+
+def _tests_already(code, i, shell):
+    """Whether code line `i` names `already` on a test line or in the block one opens, read by indentation or by a
+    shell's keywords: one naming no test word above the anchor test, or under the main guard, tests nothing."""
     line = code[i][1]
     if not ALREADY_WORD.search(line):
         return False
     if TEST_WORD.search(line):
         return True
     depth = len(line) - len(line.lstrip())
-    opener = next((up for _, up in reversed(code[:i]) if len(up) - len(up.lstrip()) < depth), "")
+    opener = _shell_opener(code, i) if shell else next(
+        (up for _, up in reversed(code[:i]) if len(up) - len(up.lstrip()) < depth), "")
     return bool(TEST_WORD.search(opener)) and "__name__" not in opener
 
 
@@ -897,7 +917,8 @@ def _script_checks(tree, script, edits=True):
             if line.strip() and not line.lstrip().startswith("#")]
     # An anchor tested first misses once any route has made the edit, so the script can never write applied again.
     anchor = next((n for n, line in code if ANCHOR_WORD.search(line) and TEST_WORD.search(line)), None)
-    already = next((n for i, (n, line) in enumerate(code) if _tests_already(code, i)), None)
+    shell = script.endswith(".sh")
+    already = next((n for i, (n, line) in enumerate(code) if _tests_already(code, i, shell)), None)
     if anchor is not None and (already is None or already > anchor):
         raise Refusal(f"{script}'s line {anchor} tests an anchor before any line tests whether the edit is already "
                       f"made: test that first, so a rerun after any route to the same end writes {APPLIED}")
