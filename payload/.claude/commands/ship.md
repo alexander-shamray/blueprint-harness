@@ -565,12 +565,13 @@ target*)
       fix in a tree a deny covers cannot be made here. Outside `--dispatched`,
       file it at once as the ceiling files it, say so in the report and go on.
       A fix the PR needs in a file outside the touch set that its class
-      admits is made, unasked, the file appended to the row by `gh-pr-body.sh`
-      before the push (`/pr`, *The class and the touch set*); under
-      `--dispatched`, `py -3.12 .claude/scripts/dispatch_board.py held
-      <group> <path>...` first, whose 1 or 2 files it so too, named in
-      `decisions`, as is one the class refuses. Decide a judgement here,
-      the recommended option taken. Then rerun the step 2 checks that
+      admits is made, unasked, the file appended to the row in a body
+      `gh-pr-body.sh` publishes before the push (`/pr`, *The class and the
+      touch set*); under `--dispatched`, `py -3.12
+      .claude/scripts/dispatch_board.py held <group> <path>...` first,
+      whose 1 or 2 files it so too, named in `decisions`, as is one the
+      class refuses. Decide a judgement here, the recommended option
+      taken. Then rerun the step 2 checks that
       apply to what changed, `/commit` **scoped to the paths the fixes
       touched**, one commit per finding naming it, and push the branch by
       name.
