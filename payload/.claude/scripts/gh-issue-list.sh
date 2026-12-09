@@ -10,9 +10,10 @@
 # because `gh-issue-suppresses.sh` and `gh-issue-owned.sh` decide authorship
 # in code, and `body` does not, because `gh-issue-text.sh` hands one over
 # at a time. `updatedAt` is how `/dispatch` knows a body it read earlier in
-# the night has been edited since, and reads it again. `stateReason` is kept
-# only on an issue closed with nothing landed, which a `/deps` night must not
-# read as repaired: on every other it would be a cost to each reader.
+# the night has been edited since, and reads it again.
+
+# `stateReason` is kept only on an issue closed with nothing landed, which a
+# `/deps` night must not read as repaired; on the rest it costs every reader.
 set -euo pipefail
 
 [ "$#" -eq 0 ] ||
