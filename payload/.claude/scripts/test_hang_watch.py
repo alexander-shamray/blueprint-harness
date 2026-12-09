@@ -188,6 +188,57 @@ class HungCommandTests(WatchCase):
         self.steps(watch, table, NOW, 15, spend)
         self.assertEqual([], table.ended)
 
+    def test_an_orphan_whose_parent_lived_between_two_judgements_keeps_the_command_from_idle(self):
+        # The parent `exec` left is read at one of the steps between judgements and never at a judgement.
+        called = NOW - 60 * 60
+        self.write(call("toolu_brief", "dotnet test", called), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash")])
+        watch = self.watch(table)
+        for tick in range(int(15 * 60 / hw.TRACK)):
+            at = NOW + tick * hw.TRACK
+            if tick == 3:
+                table.procs[599] = hw.Proc(599, SHELL, at - 1, 0.0, "bash")
+                table.procs[600] = hw.Proc(600, 599, at - 1, 0.0, "dotnet")
+            if tick == 4:
+                del table.procs[599]
+            if 600 in table.procs:
+                table.spend(600, hw.TRACK * 0.75)
+            watch.step(at)
+        self.assertEqual([], table.ended)
+
+    def test_the_run_reads_processes_between_judgements(self):
+        # A parent that lives between two judgements is read only if `run` asks more often than it judges.
+        import dispatch_run
+        self.assertLess(dispatch_run.HANG_STEP, hw.JUDGE)
+        self.assertLessEqual(dispatch_run.HANG_STEP, hw.TRACK)
+
+    def test_the_transcript_is_read_once_a_judgement(self):
+        called = NOW - 40 * 60
+        self.write(call("toolu_r", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        found = []
+        watch = hw.Watch(EXECUTOR, lambda: found.append(1) or str(self.transcript), self.notice, read=table)
+        for tick in range(int(2 * hw.JUDGE / hw.TRACK)):
+            watch.step(NOW + tick * hw.TRACK)
+        self.assertEqual(2, len(found))
+
+    def test_an_orphan_of_another_branch_of_the_executor_does_not_hold_a_hung_command(self):
+        # Its parent was the MCP server's child: read under the executor, but never under this command.
+        called = NOW - 40 * 60
+        self.write(call("toolu_m", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash"),
+                                            hw.Proc(800, MCP, called + 50, 0.0, "node"),
+                                            hw.Proc(801, 800, called + 50, 100.0, "node")])
+        watch = self.watch(table)
+
+        def spend(table, minute):
+            table.procs.pop(800, None)
+            table.spend(801, 45.0)
+
+        watch.step(NOW - 30)
+        self.steps(watch, table, NOW, 11, spend)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
     def test_another_executors_busy_orphan_does_not_hold_a_hung_command(self):
         # Its parent was never read in this command's tree, so nothing ties its CPU to this command.
         called = NOW - 40 * 60

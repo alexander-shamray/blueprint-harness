@@ -710,10 +710,12 @@ using under a tenth of one core over the last 10. That CPU is counted between
 each two readings, a process at a time, so a test host that worked and exited
 still counts, and a busy build whose children turn over is never read as
 idle. A process started since the call whose parent has exited counts too,
-where that parent was read in the command's tree at an earlier step: an msys
-`exec` on Windows leaves a command's own process so, out of its tree, and
-another executor's orphan is not this command's. One whose parent lived
-between two steps is not seen.
+where that parent was read in the command's tree, or descends from one that
+was: an msys `exec` on Windows leaves a command's own process so, out of its
+tree, and another executor's orphan is not this command's. `run` reads the
+processes every five seconds and judges once a minute, so a parent that lived
+between two judgements is still known; one that lived under five seconds is
+not seen.
 A command a runbook names
 as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
 `run-local-suites`, any `--watch`) is judged only past two hours and a
