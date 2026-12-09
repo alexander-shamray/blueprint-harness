@@ -2969,15 +2969,16 @@ def _entry_issues(entry):
     return entry.get("issues") or [int(key[1:]) for key in keys if key.startswith("#")]
 
 
-def _handed_back(root, run, gid, entry, store):
-    """A hand-back, with its script and digest only where `tasks back` recorded them for this run's group."""
+def _handed_back(root, run, gid, entry, store, waits=None):
+    """A hand-back, with its script and digest only where `tasks back` recorded them for this run's group. A held sync's
+    `why` opens with what it waits for: the conductor reads there which issue, in which repository, to bring in."""
     worktree = entry.get("worktree") if _path_text(entry.get("worktree")) else ""
     record, script, digest = store.get(_slash(worktree)), None, None
     if isinstance(record, dict) and (record.get("run"), record.get("group")) == (run, gid):
         _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
         script, digest = (Path(root).resolve() / worktree / record["script"]).as_posix(), record["sha256"]
     return {"group": gid, "issues": _entry_issues(entry), "script": script, "sha256": digest,
-            "why": one_line(entry.get("reason") or "no reason recorded")}
+            "why": (f"{waits}: " if waits else "") + one_line(entry.get("reason") or "no reason recorded")}
 
 
 def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):
@@ -2994,9 +2995,8 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
         ended = entry.get("closed_from") if status in CLOSED else status
         if ended == "verified":
             merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
-        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)
-                                                                or _waits(entry, unfixable)):
-            handbacks.append(_handed_back(root, run, gid, entry, store))
+        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
+            handbacks.append(_handed_back(root, run, gid, entry, store, _waits(entry, unfixable)))
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     flag, unlifted = berserk(state)
     questions, left = [], [(row, f"in progress: {row.cells[-1]}") for row in tasks.in_progress]

@@ -1057,7 +1057,9 @@ class Report(InRoot):
                 self.assertEqual(["none"], self.section(lines, "Needs a human"))
                 self.assertIn(f"{GID} #{PR} {words}: a sentence is untrue", self.section(lines, "Syncs")[0])
                 self.assertIn("taken again in this run, 1 of at most 2", self.section(lines, "Syncs")[0])
-                self.assertEqual([], self.night()["handbacks"])
+                # The conductor brings in the repository whose issue the sync waits for by what this names.
+                self.assertEqual([(GID, f"{words}: a sentence is untrue")],
+                                 [(item["group"], item["why"]) for item in self.night()["handbacks"]])
 
     def test_a_sync_held_by_an_issue_no_session_can_fix_is_the_owners(self):
         for key in ("#1700", "#1677", "#1406"):
@@ -1066,7 +1068,7 @@ class Report(InRoot):
                             held={"until": "closed", "issues": [key], "at": NOW.isoformat()})
                 needs = self.section(self.report(tasks_of(line(depends="OWNER"))), "Needs a human")
                 self.assertIn(f"{GID} #{PR} handed-back: r", needs[0])
-                self.assertEqual([GID], [item["group"] for item in self.night()["handbacks"]])
+                self.assertEqual([(GID, "r")], [(i["group"], i["why"]) for i in self.night()["handbacks"]])
 
     def night(self):
         run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], open_source=lambda: {1440})
