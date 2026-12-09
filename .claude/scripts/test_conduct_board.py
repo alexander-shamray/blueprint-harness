@@ -1396,13 +1396,15 @@ class TheNews(Workspace):
         nights = [step("s1"), *(step(f"s{n}", trigger=f"{BACKEND}#{n}") for n in (2, 3, 4))]
         cb.save(self.run_dir, "plan.json", nights)
         for each in nights:
-            self.ended(each["id"])
+            self.ended(each["id"], launched=cb.stamp())
         self.issue(BACKEND, 9, updated="2099-01-01T00:00:00Z")
         cb.survey(self.run_dir)
         said = self.plan(*self.steps().values(), step("s5", trigger=f"{BACKEND}#9"))
         self.assertEqual(2, said[0])
         self.assertIn(f"more than {cb.ISSUE_NIGHTS} nights in {BACKEND} on issues alone", said[1])
         self.assertEqual((0, "Q1"), self.ask())
+        # A question named and not waited on changed nothing, so it justifies no night.
+        self.assertIn("on issues alone", self.plan(*self.steps().values(), step("s5", trigger=f"Q1: {BACKEND}#9"))[1])
         self.planned(*self.steps().values(), step("s5", trigger=f"Q1: {BACKEND}#9", blocked_by=["Q1"]))
         # A skipped night started nothing, so it counts for none.
         entries = cb.load(self.run_dir, "children.json")
