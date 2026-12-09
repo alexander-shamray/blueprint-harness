@@ -396,6 +396,7 @@ class DestructiveClasses(unittest.TestCase):
         self.assertLessEqual(
             {"bash .claude/scripts/git-push-force.sh",
              "bash .claude/scripts/git-trailer-pr.sh 7",
+             "bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt",
              "bash .claude/scripts/git-branch-drop.sh main"}, examples)
 
     def test_a_helper_row_must_name_a_test_its_suite_defines(self):
