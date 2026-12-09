@@ -17,17 +17,18 @@ body=$(text_input "$2")
 [ -s "$checkout/$body" ] || { echo "the body is empty: $body" >&2; exit 2; }
 own_open_pr "$pr"
 this_repository
-cd "$checkout"
 
 live=$(mktemp)
 trap 'rm -f -- "$live"' EXIT
 gh_read pr view "$pr" --repo "$repo" --json body --jq '.body // ""' > "$live" ||
   { echo "cannot read the description of pull request #$pr" >&2; exit 3; }
-judge 4 run_python pr_body_rows.py "$live" "$body"
-judge 4 closure_gate --repository "$repo" --body "$body"
+judge 4 run_python pr_body_rows.py "$live" "$checkout/$body"
+judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
 
 # The REST update, which sends the body and nothing else: `gh pr edit` also reads projects, which a fine-grained token
-# may not. The path stays relative to the checkout, as gh-pr-create.sh's does.
+# may not. The path stays relative to the checkout, as gh-pr-create.sh's does, and the `cd` comes after the judging,
+# which finds the gates from a path the caller may have spelled relative to its own directory.
+cd "$checkout"
 gh api --method PATCH "repos/$repo/pulls/$pr" -F "body=@$body" --jq .html_url
 
 # Removed once published, and only then, as gh-pr-create.sh removes its own.
