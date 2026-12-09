@@ -322,10 +322,11 @@ waits two minutes, so issues filed together are one wake, then surveys those
 repositories. `survey` keeps in `news.json` what changed since the read before
 it: an issue `new`, reopened or of another class (`changed`), or `closed`. The
 listener ends once one of those is news to the session, and `news` prints them,
-each once. The `survey` command prints its issues, so what it finds is told at
-once. The reads `wake` and `scope look` make print none, so what they find waits
-for the listener, and the read that would end the run prints `news:` instead of
-`end` for an issue it found waiting on the owner.
+each once. The `survey` command prints its open issues, so what it finds is told
+at once, a closed one by its absence. The reads `wake` and `scope look` make
+print none, so what they find waits for the listener, and the read that would
+end the run prints `news:` instead of `end` for an issue it found waiting on the
+owner.
 
 What the listener finds in a repository whose night runs is that night's: its
 first step places what is new, and what it changes there is its own work, so
