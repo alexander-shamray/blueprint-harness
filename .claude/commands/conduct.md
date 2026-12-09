@@ -134,8 +134,8 @@ minutes: give each `timeout` 600000.
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends. A `closed` one may free what
      waited on it. `listening already` and `ended listen: …` say why no news
-     came; the second goes to Telegram. (why: docs/commands/conduct.md,
-     *News*)
+     came; the second goes to Telegram, but once `report` has closed the run.
+     (why: docs/commands/conduct.md, *News*)
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
      `pending`, `done` or `failed`: the helper has moved it. Say in Telegram
