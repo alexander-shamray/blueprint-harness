@@ -28,6 +28,8 @@ them, while work that does not depend on the answer carries on.
 - A stopped run (closed terminal, crash, reboot, usage limit) loses time and
   nothing else.
 - Idle waiting costs almost no tokens (*Waking*).
+- Under `--sleep`, the machine is suspended once nothing is left to do
+  (*Sleep*).
 
 **Not goals**
 
@@ -592,7 +594,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs and each change of them, language, scope and what was added to it, the sessions that held it |
+| `state.json` | Pairs and each change of them, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
@@ -640,6 +642,52 @@ it closes with its questions unanswered. `stop` starts nothing more and leaves
 a running night to its own end: the night's own stop file is in its
 repository.
 
+## Sleep
+
+A run works for hours with nobody at the machine, so `--sleep`, off by
+default, lets it suspend the machine once nothing is left for it to do, as
+`/ship --sleep` does (`docs/commands/ship.md`, *Step 7: sleep, only when
+asked*). `start` keeps it in `state.json`, so a resumed run has it whatever
+the resuming line says, and the owner turns it on or off for an open run as
+they change its pairs: `sleep on|off --by terminal|telegram`, each change kept,
+listed by `status` and the report. A resume whose line names `--sleep` turns it
+on, since the owner typed it, and one whose line does not leaves it as it is.
+
+`sleep check` is read as the last act of every turn of a run that has it, and
+says `sleep:` in two cases alone:
+
+- **The end**: `report` has closed the run, so its report is written and its
+  summary sent first.
+- **A usage limit** has ended every night: nothing of the run is running but
+  `limit-reset` waits, and the first reset is an hour or more away, since a
+  sooner one is waited out awake. The owner is told first, in Telegram, with
+  the reset's time. The run stays open. A suspend keeps every process, the
+  session, its listener and each waiter, so once the owner wakes the machine
+  after the reset, a wait sees its time has come at its next look, at most
+  five minutes on, and its exit wakes the session as it would have. There is no
+  wake timer: Windows runs one only where its power plan allows wake timers,
+  a setting the run does not change, and a machine woken with nobody at it is
+  what `--sleep` is there to avoid.
+
+Either way it says `stay:` while a question is open, since an answer from
+Telegram could not reach a sleeping session, while the process of any step
+but those waits is alive, a night outliving its step included, and while any
+other `claude.exe` runs on the machine, since another Claude Code session may
+be working and a night's dispatcher and executors are among them. An idle
+session in another terminal counts too: whether one is working cannot be read
+from outside it, so the owner closes it or turns sleep off. Before the
+suspend, each step that failed and each hand-back still waiting on the owner is
+told in Telegram.
+
+The suspend is `system-sleep.sh`, reused as it is, under an exact grant with no
+`:*` for the reason `/ship`'s has none. A non-zero exit is told to the owner as
+not suspended and changes nothing else: the run is closed or waits as it was.
+
+The watchdog needs nothing of its own here. A run that slept at its end is
+closed, which it reads as no open run; one that slept on a limit has its
+session alive through the suspend, each process with the start time it had, so
+it reads as running. Only a session that died is reported, as before.
+
 ## Token cost
 
 The design's estimate, not a measurement: 20 to 50 wakes a day, about the cost
@@ -651,11 +699,12 @@ session did. The first real run's figures replace the estimate here.
 ## Grants
 
 The frontmatter grants the two helpers but for the two approvals and the hook's
-own `prompt` (*Approvals*), the run's own files and the channel's two tools. It
-denies `claude` as a shell command, since `conduct_run.py run` is the only
-launcher, every agent profile, since it starts sessions and not agents, and the
-issue-filing helpers, since an issue is filed by the repository's own night,
-or by a script of the conductor's own that the owner approved (*Approvals*).
-`Edit(artifacts/conduct/**)` is for the plan, question and answer files; it
-also reaches the helpers' JSON, which the session never edits, the gap
-`docs/commands/dispatch.md` states for its own in *Grants*.
+own `prompt` (*Approvals*), the run's own files, the suspend and the channel's
+two tools. It denies `claude` as a shell command, since `conduct_run.py run` is
+the only launcher, every agent profile, since it starts sessions and not agents,
+and the issue-filing helpers, since an issue is filed by the repository's own
+night, or by a script of the conductor's own that the owner approved
+(*Approvals*). `bash .claude/scripts/system-sleep.sh` is granted exactly, with
+no `:*` (*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and
+answer files; it also reaches the helpers' JSON, which the session never edits,
+the gap `docs/commands/dispatch.md` states for its own in *Grants*.

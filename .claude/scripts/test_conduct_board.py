@@ -24,6 +24,8 @@ from review_helpers import COMMANDS, SCRIPTS
 from test_command_grants import bash_deny_matches, frontmatter_list, profiles
 
 ME = {"pid": 10, "started": 1000.0}
+# The real reader, which TheSleep's cases replace with the process table they set.
+CLAUDE_SESSIONS = cb.claude_sessions
 REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "blueprint-admin", "darkstore-backend",
          "darkstore-frontend"]
 HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
@@ -1144,7 +1146,7 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, --lang ru, {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
@@ -1732,6 +1734,115 @@ class TheReport(Workspace):
         self.assertFalse((self.root / "artifacts" / "conduct" / "open").exists())
 
 
+class TheSleep(Workspace):
+    """--sleep is the run's, and the session suspends the machine only on a `sleep:` line from `sleep check`."""
+
+    def setUp(self):
+        super().setUp()
+        self.others = []
+        patch = mock.patch.object(cb, "claude_sessions", lambda me: [pid for pid in self.others if pid != me])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def sleep(self, *argv):
+        return self.main("sleep", *argv, "--run", self.run_name)
+
+    def check(self):
+        code, line = self.sleep("check")
+        self.assertEqual(0, code, line)
+        return line
+
+    def test_the_token_is_kept_for_a_resume_and_the_owner_turns_it_on_or_off(self):
+        self.start(6, "--sleep")
+        self.assertTrue(cb.load(self.run_dir, "state.json")["sleep"])
+        self.assertEqual((3, self.run_name), self.main("start"))
+        self.assertTrue(cb.load(self.run_dir, "state.json")["sleep"])
+        self.assertIn("--sleep on", self.main("status", "--run", self.run_name)[1].splitlines()[0])
+        self.assertEqual((2, "refused: sleep off needs --by terminal or --by telegram"), self.sleep("off"))
+        self.assertEqual((0, "sleep off"), self.sleep("off", "--by", "telegram"))
+        self.assertEqual((0, "sleep off"), self.sleep("off", "--by", "terminal"))
+        self.assertEqual("stay: --sleep is off", self.check())
+        self.assertEqual((0, "sleep on"), self.sleep("on", "--by", "terminal"))
+        changed = cb.load(self.run_dir, "state.json")["sleep_changed"]
+        self.assertEqual([("off", "the owner in Telegram"), ("on", "the owner in the terminal")],
+                         [(each["to"], each["by"]) for each in changed])
+        self.table[20] = 2000.0
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
+            self.assertIn("does not hold the run", self.sleep("off", "--by", "terminal")[1])
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertIn("- --sleep on at the end", report)
+        self.assertEqual([f"- --sleep turned {each['to']} at {each['at']} by {each['by']}" for each in changed],
+                         [line for line in report if line.startswith("- --sleep turned")])
+
+    def test_without_the_token_nothing_suspends_the_machine_until_a_resume_names_it(self):
+        self.start()
+        self.assertFalse(cb.load(self.run_dir, "state.json")["sleep"])
+        self.assertEqual("stay: --sleep is off", self.check())
+        self.assertEqual((3, self.run_name), self.main("start", "--sleep"))
+        state = cb.load(self.run_dir, "state.json")
+        self.assertEqual((True, ["the owner in the terminal"]),
+                         (state["sleep"], [change["by"] for change in state["sleep_changed"]]))
+        self.main("report", "--run", self.run_name)
+        self.assertEqual("sleep: the run is closed", self.check())
+
+    def test_a_closed_run_sleeps_but_never_over_a_question_a_live_step_or_another_session(self):
+        self.start(6, "--sleep")
+        self.planned(step("s1"))
+        self.wake()
+        self.assertEqual("stay: the run is open, and s1 runs but a usage limit's wait", self.check())
+        self.ended("s1")
+        self.ask()
+        self.main("report", "--run", self.run_name)
+        self.assertEqual("stay: Q1 open, whose answer could not arrive", self.check())
+        self.answer("Q1")
+        self.main("report", "--run", self.run_name)
+        self.assertEqual("no open run", conduct_watch.check(self.root, self.fail, 9e9))
+        self.others = [10, 42]
+        self.assertEqual("stay: another Claude Code session runs, pid 42", self.check())
+        self.others = [10]
+        self.assertEqual("sleep: the run is closed", self.check())
+        # A night whose process outlived its step's end still runs executors.
+        self.table[30] = 3000.0
+        entries = cb.load(self.run_dir, "children.json")
+        entries["s1"].update(pid=30, started=3000.0)
+        cb.save(self.run_dir, "children.json", entries)
+        self.assertEqual("stay: s1 alive", self.check())
+
+    def test_an_open_run_sleeps_only_while_nothing_runs_but_a_limit_an_hour_or_more_away(self):
+        self.start(6, "--sleep")
+        later = (cb.now() + timedelta(hours=5)).isoformat(timespec="seconds")
+        self.planned(wait("s1", cond="limit-reset", until=later), wait("s2", ADMIN, cond="limit-reset", until=later))
+        self.assertEqual(["wait s1 limit-reset", "wait s2 limit-reset"], self.wake()[:2])
+        # Each waiter lives on through the suspend, so the watchdog reads the run as running.
+        self.table[30] = 3000.0
+        entries = cb.load(self.run_dir, "children.json")
+        entries["s1"].update(pid=30, started=3000.0)
+        cb.save(self.run_dir, "children.json", entries)
+        reset = cb.moment(later).isoformat(timespec="minutes")
+        self.assertEqual(f"sleep: every night waits on a usage limit, the first reset at {reset}", self.check())
+        self.assertEqual(f"{self.run_name} is running", conduct_watch.check(self.root, self.fail, 9e9))
+        steps = self.steps()
+        soon = (cb.now() + timedelta(minutes=30)).isoformat(timespec="seconds")
+        steps["s2"]["cond"]["until"] = soon
+        cb.save(self.run_dir, "plan.json", list(steps.values()))
+        self.assertEqual(f"stay: a usage limit resets at {cb.moment(soon).isoformat(timespec='minutes')}, within "
+                         "the hour", self.check())
+        steps["s2"]["cond"] = {"type": "pr-merged", "number": 5, "until": None}
+        cb.save(self.run_dir, "plan.json", list(steps.values()))
+        self.assertEqual("stay: the run is open, and s2 runs but a usage limit's wait", self.check())
+
+    def test_claude_sessions_are_read_from_the_process_table_without_the_asking_one(self):
+        table = '"claude.exe","10","Console","1","300,000 K"\r\n"Claude.exe","42","Console","1","9 K"\r\n'
+        with mock.patch.object(cb, "_child", return_value=(0, table, "")):
+            self.assertEqual([42], CLAUDE_SESSIONS(10))
+        info = "INFO: No tasks are running which match the specified criteria.\r\n"
+        with mock.patch.object(cb, "_child", return_value=(0, info, "")):
+            self.assertEqual([], CLAUDE_SESSIONS(10))
+        with mock.patch.object(cb, "_child", return_value=(1, "", "ERROR: bad filter")):
+            with self.assertRaisesRegex(dr.Refusal, "tasklist exited 1: ERROR: bad filter"):
+                CLAUDE_SESSIONS(10)
+
+
 class TheNews(Workspace):
     def setUp(self):
         super().setUp()
@@ -1852,7 +1963,7 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(
             {"Read", "Grep", "Glob", "Edit(artifacts/conduct/**)", "Edit(./artifacts/conduct/**)",
              *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
-             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
+             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
              "mcp__plugin_telegram_telegram__reply", "mcp__plugin_telegram_telegram__edit_message"},
             set(self.frontmatter("allowed-tools")))
 
