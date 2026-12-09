@@ -3537,11 +3537,15 @@ class ResumeTests(InRoot):
         self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
         self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
         self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        # What a command edits nobody named, so the resume takes whatever the tree holds then, for the session to
+        # commit; the tree was clean at the back.
         self.receipt(f"head {HEAD}\napplied\n")
         self.status = f" M {EDITED}\0"
-        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
-        self.status = ""
         self.assertEqual("launch: Z1", self.wake()[-1])
+        self.assertEqual("", self.relaunch("--resumed"))
+        (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
+        prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree and its edits are uncommitted here", prompt)
 
     def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
         # An absolute path inside the worktree is the worktree's, however the executor spelled it.
