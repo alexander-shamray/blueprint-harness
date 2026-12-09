@@ -41,8 +41,8 @@ in_clone update-ref HEAD "$commit"
 
 def own_clone(case, source=REPO):
     """A shared clone of `source`, this checkout by default, whose HEAD holds its uncommitted and untracked files too,
-    and a temp root of its own. `/ship` runs the suite before it commits, so a clone of HEAD alone would pass over the
-    files a change adds. A detach drops the repository's day-old sweeps from the temp root, so one run against the
+    and a temp root of its own. A run before the commit, as `/ship` makes where *Ship checks* names the suite, would
+    pass over the files a change adds in a clone of HEAD alone. A detach drops the repository's day-old sweeps from the temp root, so one run against the
     checkout itself could drop a real sweep, or race one."""
     root = temp_root(case)
     clone = f"{root}/checkout"
