@@ -395,6 +395,17 @@ class TotalTests(ListCase):
         # The newer run is not open, so it says only what it finished.
         self.assertEqual(({"done": 1}, 1), (self.total(), self.total(at=1)["done"]))
 
+    def test_a_finished_run_counts_no_night_begun_after_it_closed(self):
+        self.began("20260101-020202", ("done", 3), ended=True)
+        later = self.began("20260101-030303", ("done", 4), conducted=False, ended=True)
+        self.put(self.conductor / "open", "")
+        self.put(self.conductor / RUN / "report.md", "done")
+        os.utime(self.conductor / RUN / "report.md", (0, datetime(2026, 1, 1, 2, 30).timestamp()))
+        self.assertEqual({"done": 1}, self.total())
+        self.put(later / "state.json", {"conducted": False, "groups": {"A0": {"status": "done", "keys": ["#4"]}}})
+        self.put(self.conductor / RUN / "report.md", "done")
+        self.assertEqual({"done": 2}, self.total())
+
     def test_a_night_the_owner_started_is_counted_with_its_list(self):
         self.put(self.barn / ".harness" / "config.json", {"task_list": ".todo/barn.md"})
         self.tasks("barn", remaining=[8, 9])
