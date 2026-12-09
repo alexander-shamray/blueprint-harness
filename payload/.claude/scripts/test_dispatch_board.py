@@ -1425,11 +1425,15 @@ class WriteTests(unittest.TestCase):
     PART = "#1683 part landed: the address; left: the second service's migration"
 
     def merge(self, gid, decisions):
+        """Merge a group whose result holds `decisions`, and return what `tasks done` printed."""
         self.assertEqual((0, ""), self.cli("move", gid))
         state = dr.load_state(self.run_dir)
         state["groups"][gid].update(status="verified", decisions=decisions)
         dr.save_state(self.run_dir, state)
-        self.assertEqual((0, ""), self.cli("done", gid))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual((0, ""), self.cli("done", gid))
+        return out.getvalue()
 
     def placed(self, gid, depends="none"):
         """The *Depends on* that `tasks place` gives 1683's new row, and what it printed."""
@@ -1440,6 +1444,14 @@ class WriteTests(unittest.TestCase):
             self.assertEqual((0, ""), self.cli("place", "1", gid, "1683"))
         row = next(r for r in db.parse_tasks(self.read()).remaining if r.number == 1683)
         return row.cells[db.DEPENDS], out.getvalue()
+
+    def test_done_prints_what_is_left_of_each_issue_of_its_group_a_part_landed_of(self):
+        # The dispatcher comments on the issue the line names, so one the group does not hold is never printed.
+        self.start()
+        self.write(FIXTURE)
+        said = self.merge("S1", ["kept the name", "#1683 part landed: the address; left: the migration,\nafter #1700",
+                                 "#9 part landed: a; left: b"])
+        self.assertEqual("part landed #1683: the address; left: the migration, after #1700\n", said)
 
     def test_the_rest_after_a_landed_part_is_placed_by_what_it_depends_on(self):
         back = {False: "OWNER", True: f"OWNER; {db.SENT_BACK}"}

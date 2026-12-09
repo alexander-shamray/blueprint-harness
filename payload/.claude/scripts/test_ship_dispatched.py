@@ -400,7 +400,7 @@ class LandedInParts(unittest.TestCase):
 
     def test_the_dispatcher_places_the_rest_and_lists_it_on_the_issue(self):
         dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
-        rule = between(dispatch, "For a part landed #<n> line of result", "(why:")
+        rule = between(dispatch, "For a part landed #<n> line of tasks done", "(why:")
         for kept in ("depends is what is left's own, or none", "and comment as step 3 does"):
             with self.subTest(kept=kept):
                 self.assertIn(kept, rule)
