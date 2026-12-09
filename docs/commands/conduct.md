@@ -200,9 +200,11 @@ run's own business when one of these ties it to the run:
 | A night of the run handed work back, a sync above all, and its reason names the issue | The night's `result.json` |
 | A night of the run filed it | The same, whose `filed` holds bare numbers: one the night's own repository does not hold, and that changed in one place alone since the night began |
 
-A number the night's own repository holds is never taken for another's, so a
-tie can be missed and not invented, and a missed one is named to the owner like
-an issue with no tie. The helper judges the tie and not the session, reading
+A number the night's own repository holds is never taken for another's, and
+one is tied only once every listed repository has been read since that night
+ended, for which `look` surveys the scope again where it must. So a tie can be
+missed and not invented, and a missed one is named to the owner like an issue
+with no tie. The helper judges the tie and not the session, reading
 GitHub again when it adds. `--owner` is the owner's word instead, which is the
 session's to report truthfully: all it lets in is a night in a repository the
 owner listed. Each issue is named once, and again after a restart.
@@ -223,15 +225,20 @@ two nights, the one it was made for and one for what came of it, and the run
 adds a repository by itself once. `plan rewrite` refuses a third, an issue left
 there no longer holds the run open, and it is named to the owner, whose `add`
 is good for two more, the first of which still needs something that changed. A
-night `approve-merge` planned is the owner's own and is not counted. A
+night the owner's answer starts, an approved merge's among them, is the owner's
+own: each answer pays for one, and holds the run open until it has had it. A
 repository the run started with has no such number.
+
+Naming an issue holds no run open. One named with `end` is for the next run's
+`--repos`, since the report closes this one.
 
 **The owner's two limits.** `--fixed-scope` at `start` refuses every addition,
 the owner's included, and reads nothing outside. `scope drop` takes an added
 repository out until a night there has started, and the run does not add it by
 itself again. The plan is rewritten first, since what else hung on that night is
-the session's to judge. A wait still running there, and an open question, go on
-to their end.
+the session's to judge. A wait still running there goes on to its end, and an
+open question's answer is still recorded on its issue. A merge asked about there
+is refused, since no night of the run would follow it.
 
 **The scripts change under an open run.** A harness night merges, and the main
 checkout the run is conducted from moves to the new `conduct_board.py` and
@@ -456,11 +463,13 @@ alive, it sends one message per stop (`README.md`, *The conduct watchdog*).
 ## The end
 
 `wake` prints `end` when nothing runs, nothing is asked and every open issue
-in scope is paused, tracking, dated, waiting on the owner or in a repository
-not conducted, or is blocked only by such issues or by one no night of the run
-can reach, and no repository is to be added (*Adding a repository*). It reads
-them from GitHub then, not from an earlier survey. An issue that is none of
-those prints as `plan:`, which the session answers with a step or a question.
+in scope is paused, tracking, dated, waiting on the owner, in a repository not
+conducted or in an added one whose nights are used, or is blocked only by such
+issues or by one outside the scope, and no repository is to be added (*Adding a
+repository*). It reads them from GitHub then, not from an earlier survey. An
+issue that is none of those, or that the owner answered since its repository's
+last night, prints as `plan:`, which the session answers with a step or a
+question.
 
 `report` closes the run only when nothing runs and no question is open, so a
 run that waits on an answer is still open when the answer comes. After `stop`
