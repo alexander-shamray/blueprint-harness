@@ -3650,6 +3650,13 @@ class ResumeTests(InRoot):
             ("if ANCHOR not in body:\n    fail('anchor missed')\nif NEW in body:\n    done('already')\n",
              "line 2 tests an anchor before any line tests whether the edit is already made"),
             ("if ANCHOR not in body:\n    fail('missed')\n", "line 2 tests an anchor before any line"),
+            # A docstring or a print naming `already` tests nothing, and nor does a block the main guard opens.
+            ('"""Skips an edit already made."""\nif ANCHOR not in body:\n    fail("missed")\n',
+             "line 3 tests an anchor before any line"),
+            ("print('edits already made are skipped')\nif ANCHOR not in body:\n    fail('missed')\n",
+             "line 3 tests an anchor before any line"),
+            ("if __name__ == '__main__':\n    print('skips edits already made')\n    if ANCHOR not in body:\n"
+             "        fail('missed')\n", "line 4 tests an anchor before any line"),
             ("run(['gh', 'api', 'repos/o/r/pulls/7', '-X', 'PATCH', '-f', f'body={text}'])\n",
              "writes a pull request's body past gh-pr-body.sh"),
             ("run(['gh', 'pr', 'edit', '7', '--body-file', 'body.md'])\n", "past gh-pr-body.sh"),
@@ -3680,6 +3687,8 @@ class ResumeTests(InRoot):
             "    ['gh', 'pr', 'comment', '7', '--body', 'Applied.'],\n):\n    run(cmd)\n",
             "EDITS = [{'anchor': OLD, 'new': NEW}]\nfor edit in EDITS:\n    if edit['new'] in body:\n"
             "        print('already')\n        continue\n    if edit['anchor'] not in body:\n        fail()\n",
+            'if grep -qF "$NEW" "$F"; then\n  echo already\n  exit 0\nfi\nif ! grep -qF "$ANCHOR" "$F"; then\n'
+            "  exit 1\nfi\n",
         ]
         for text in taken:
             with self.subTest(text=text):
