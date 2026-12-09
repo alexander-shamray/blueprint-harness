@@ -291,6 +291,12 @@ def _parts(decisions):
     return {key: part for key, part in found.items() if not any(t.startswith(f"{key} left open:") for t in texts)}
 
 
+def part_lines(entry):
+    """A line per issue of a merged group that a part of landed, for the dispatcher to place its rest by."""
+    return [f"part landed {key}: {part}; left: {rest}" for key, (part, rest) in _parts(entry.get("decisions")).items()
+            if key in entry["keys"]]
+
+
 def parts_spent(merges):
     if len(merges) < PARTS_A_NIGHT:
         return None
@@ -2317,10 +2323,7 @@ def absorb(root, run, gid, run_refused=None):
         parts.append(f"- {reason}")
     if end.denials:
         parts.append(f"[denials: {len(end.denials)}]")
-    landed = _parts(result.decisions) if decision == "merged-claimed" else {}
-    return [" ".join(parts), f"transcript: {shown}",
-            *(f"part landed {key}: {part}; left: {rest}" for key, (part, rest) in landed.items()
-              if key in {f"#{n}" for n in issues})]
+    return [" ".join(parts), f"transcript: {shown}"]
 
 
 def _merge_problem(root, pr, oid, branch):

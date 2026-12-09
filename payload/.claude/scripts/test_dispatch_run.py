@@ -1255,14 +1255,6 @@ class ResultCommandTests(InRoot):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
 
-    def test_result_prints_the_part_a_merge_landed_of_an_issue(self):
-        # The dispatcher comments on the issue this line names, so one the group does not hold is never printed; a
-        # hand-back landed nothing, whatever its decisions say.
-        part = ["#1683 part landed: the address; left: the migration,\nafter #1700", "#9 part landed: a; left: b"]
-        self.assertEqual(["part landed #1683: the address; left: the migration, after #1700"],
-                         self.absorb({**MERGED_S1, "decisions": part})[2:])
-        self.assertEqual([], self.absorb({**HANDED_S1, "decisions": part})[2:])
-
     def test_result_records_the_prs_title(self):
         self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
         self.assertEqual(MERGED_S1["title"], group_state(RUN, "S1")["title"])

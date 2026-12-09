@@ -187,9 +187,11 @@ there and not a key of the result for the reason a sync's hold is one
 (`docs/commands/ship.md`, *A sync pull request is reviewed once, for this
 target*): a dispatcher that does not know a key relaunches the result.
 
-`result` prints the first as a `part landed #<n>` line once the merge is
-claimed, and the dispatcher places the row by what is left and what that depends
-on. `tasks place` then keeps the cells it is given, so a later `wake` of the
+`tasks done` prints the first as a `part landed #<n>` line, and the dispatcher
+places the row by what is left and what that depends on. `result` does not print
+it, since a night resumed after that read never runs it again for the group. A
+session that ends between `tasks done` and `tasks place` still loses the line,
+and the resumed one places the row from the issue alone. `tasks place` then keeps the cells it is given, so a later `wake` of the
 same night takes the row once it is ready and its files are free. The merged
 group claims no file while the rest runs, though both hold the issue. The
 dispatcher also comments what is left on the issue, since the next executor

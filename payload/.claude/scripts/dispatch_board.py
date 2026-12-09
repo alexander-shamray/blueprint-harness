@@ -1437,7 +1437,7 @@ def _placement(directory, issue):
 def _tasks_command(args, today):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, left_open, load_state,
-                              record_handback, rest_held, reused, run_dir)
+                              part_lines, record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1496,6 +1496,8 @@ def _tasks_command(args, today):
             if status != "verified":
                 raise Refusal(f"{args.group} is {status or 'not launched'}, not a verified merge")
             after.append(lambda: _close(directory, args.group, "done"))
+            # Printed here and not by `result`, which a night resumed after it never runs again for this group.
+            after.extend(functools.partial(print, said) for said in part_lines(entry))
             return delete_in_progress(text, keys)
         if status in ("verified", "merged-claimed"):
             raise Refusal(f"{args.group} is {status}: a claimed merge is verified and done, never sent back")
