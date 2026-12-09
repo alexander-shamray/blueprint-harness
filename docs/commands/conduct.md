@@ -317,6 +317,21 @@ at the night's next wake, which an executor's exit starts, so a night whose
 executors all run uses it only when one ends. A night the owner started,
 without `--conducted`, is counted by the share it was given and never moved.
 
+**Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
+or `idle: none`, for the executors no night runs: held by a night beyond what
+it runs, for its ready issues until its next wake launches them, or as the one
+a night with none keeps until that wake ends it; or free, with why no night
+takes them: the run stopped, a night that may start at the next wake, nothing
+in scope ready, what is ready held already, a night at four, one raised at the
+next move, or a pending step waiting on the owner or on the steps before it.
+`wake` and the listener's pass each count the idle executors, and how many of
+them ready work could take, an issue to an executor and four to a repository as
+the pool counts it, and add the time since the count before, at what that one
+found, to `state.json`'s `idle`; the report gives both in executor-hours. A
+span with no count, the session down, is counted at what was idle when it
+began, and a stopped run's idle executors, which the owner chose, are not
+counted past its last count.
+
 The owner may change the number while the run is open, in the terminal or in
 Telegram, and `start`, which names the open run, never does. `pairs <n> --by
 terminal|telegram` takes 1 to 12 under the run's lock, and `state.json` keeps

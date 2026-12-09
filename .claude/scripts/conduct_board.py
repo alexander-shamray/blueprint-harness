@@ -1340,11 +1340,102 @@ def rebalance(directory):
         settle_asks(steps, entries, set(_open(questions)))
         share, moves = pool(directory, steps, entries, candidates(directory, steps, entries, questions))
         if share:
+            count_idle(directory, steps, entries)
             return _by_number(share)
         lines = move_ceilings(directory, steps, entries, moves)
+        count_idle(directory, steps, entries)
     if lines:
         _journal(directory, lines)
     return []
+
+
+def idle_counts(directory, held):
+    """(executors no running night runs, how many of them its ready work could take, {repository: its ready issues}
+    for each with any). An issue is one executor's work, as `pool` counts what a night wants, and a repository takes four
+    at most, beside what its night runs; a night whose run has not opened takes what it was given and no more."""
+    running = {night.repo: night for night in held}
+    ready = {name: found for name in scope(directory) if (found := ready_now(directory, name))}
+    room = 0
+    for name, found in ready.items():
+        night = running.get(name)
+        room += min(len(found), SHARE if night is None else max(0, SHARE - night.live) if night.path else 0)
+    idle = max(0, load(directory, "state.json")["pairs"] - sum(night.live for night in held))
+    return idle, min(idle, room), ready
+
+
+def idle_line(directory, steps, entries, questions):
+    """Why each executor no night runs is idle: held by a night beyond what it runs, or free in the pool, and why no
+    night takes it."""
+    held = holding(directory, steps, entries)
+    idle, _, ready = idle_counts(directory, held)
+    if not idle:
+        return "idle: none"
+    parts, left = [], idle
+    for night in sorted(held, key=lambda each: _rank(each.repo)):
+        kept = min(left, night.held - night.live)
+        if kept > 0:
+            left -= kept
+            why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit"
+                   if night.repo in ready else "which runs none and keeps one until its next wake ends it"
+                   if not night.live else "until the next pool move gives it back")
+            parts.append(f"{kept} held by {night.sid} {night.repo} {why}")
+    if left:
+        parts.append(f"{left} free: {_free_why(directory, steps, entries, questions, held, ready)}")
+    return one_line(f"idle {idle}: {'; '.join(parts)}")
+
+
+def _free_why(directory, steps, entries, questions, held, ready):
+    if stopped(directory):
+        return "the run is stopped"
+    starting = candidates(directory, steps, entries, questions)
+    if starting:
+        return f"{', '.join(step['id'] for step in starting)} may start at the next wake"
+    if not ready:
+        return "nothing in scope is ready"
+    running, waiting, by_id, why = {night.repo: night for night in held}, set(_open(questions)), \
+        {step["id"]: step for step in steps}, []
+    for name in sorted(ready, key=_rank):
+        night = running.get(name)
+        pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
+        asked = _by_number(waiting & set(pending[0]["blocked_by"])) if pending else []
+        if night and night.live >= SHARE:
+            why.append(f"{night.sid} {name} runs {SHARE}, /dispatch's ceiling")
+        elif night and not night.path:
+            why.append(f"{night.sid} {name} is counted at the share it was launched with")
+        elif night and night.held < night.live + len(ready[name]):
+            why.append(f"{night.sid} {name} is raised at the next pool move")
+        elif night:
+            continue
+        elif not pending:
+            why.append(f"{name} has {len(ready[name])} ready and no step planned")
+        elif asked:
+            why.append(f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}")
+        else:
+            after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
+            why.append(f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
+    return "; ".join(why) or "what is ready is held by the nights running"
+
+
+def count_idle(directory, steps, entries):
+    """Add the time since the last count to the run's idle executor-hours, by what that count found, and count again.
+    `wake` and the listener's pass call it under the run's lock, so a span with neither, the session down, is counted
+    at what was idle when it began."""
+    state = load(directory, "state.json")
+    idle, usable, _ = idle_counts(directory, holding(directory, steps, entries))
+    at = stamp()
+    hours, ready_hours = idle_hours(state.get("idle"), at)
+    save(directory, "state.json", {**state, "idle": {"at": at, "idle": idle, "usable": usable, "hours": hours,
+                                                     "ready_hours": ready_hours}})
+
+
+def idle_hours(record, until):
+    """(executor-hours idle, of them while ready work could take an executor) up to `until`, from the last count."""
+    if not isinstance(record, dict):
+        return 0.0, 0.0
+    since, to = moment(record.get("at")), moment(until)
+    span = max(0.0, (to - since).total_seconds() / 3600) if since and to else 0.0
+    return (record.get("hours", 0.0) + span * record.get("idle", 0),
+            record.get("ready_hours", 0.0) + span * record.get("usable", 0))
 
 
 def _journal(directory, lines):
@@ -1412,6 +1503,7 @@ def wake(directory):
             used = budget(directory, steps, entries)[1]
             if used > state.get("peak", 0):
                 save(directory, "state.json", {**state, "peak": used})
+            count_idle(directory, steps, entries)
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
     # A ceiling moved is no start: what runs is said beside it.
@@ -1475,7 +1567,8 @@ def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
     lines = [f"run {state['run']}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
-             f"{', '.join(state['repos'])}", pairs_line(directory)]
+             f"{', '.join(state['repos'])}", pairs_line(directory),
+             idle_line(directory, steps, entries, load(directory, "questions.json"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     if sleep_changes(directory):
@@ -1949,7 +2042,12 @@ def report(directory):
     # The peak may have been reached under a number the owner changed since, so it is not set against the last one.
     limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) else \
         f"of {state['pairs']} executors at once"
+    # Counted to now from the last count, but for a stopped run, whose idle executors the owner chose.
+    hours, ready_hours = idle_hours(state.get("idle"), state["idle"]["at"] if stopped(directory) and state.get("idle")
+                                    else stamp())
     lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
+              f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
+              "idle in all",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
               f"- --sleep {_on(state.get('sleep'))} at the end",
               *(f"- --sleep turned {change}" for change in sleep_changes(directory)),
