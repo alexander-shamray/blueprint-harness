@@ -1,7 +1,7 @@
 """A dispatched executor's hung command, noticed by more than silence and ended alone.
 
-`dispatch_run.py run` stands beside each executor and asks `Watch.step` once a minute while it waits, at no token
-cost. Why each sign and limit is what it is: docs/commands/dispatch.md, *A hung command*.
+`dispatch_run.py run` stands beside each executor and asks `Watch.step` every TRACK seconds while it waits, which
+judges once a JUDGE, at no token cost. Why each sign and limit is what it is: docs/commands/dispatch.md, *A hung command*.
 """
 
 import json
@@ -414,7 +414,7 @@ class Watch:
     def __init__(self, executor, find, notice, read=processes):
         self.executor, self.find, self.notice, self.read = executor, find, notice, read
         self.samples, self.hangs, self.ended = {}, [], None
-        # Each pending call's tree pids, as read at every step, which ties an orphan to its command.
+        # Each pending call's tree pids, as read at every judgement, which ties an orphan to its command.
         self.seen = {}
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
         self.lineage = {}
@@ -494,7 +494,7 @@ class Watch:
 
     def _hung(self, procs, pending, stood, tree, current):
         """End the command, or the executor on its last allowed hang. Where nothing could be ended, nothing is
-        recorded, so the next step judges the call again."""
+        recorded, so the call is judged again at the next judgement."""
         if len(self.hangs) + 1 >= EXECUTOR_HANGS:
             why = f"its commands hung {EXECUTOR_HANGS} times"
             if self._end_executor(procs, why):
