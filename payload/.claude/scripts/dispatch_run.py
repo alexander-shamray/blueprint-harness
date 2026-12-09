@@ -1034,9 +1034,9 @@ def _returned_by(root, worktree, data):
 
 def read_resume(root, worktree, record):
     """The recorded hand-back of `worktree`, once its receipt reads applied and the tree holds exactly its edits there,
-    or whatever it holds for a record naming no path. Every miss is a Refusal naming it, which keeps the group held: the receipt's word is the owner's, the record's
-    head and paths are what the script was written against, and the tree must still be what both describe.
-    """
+    or whatever it holds for a record naming no path. Every miss is a Refusal naming it, which keeps the group held:
+    the receipt's word is the owner's, the record's head and paths are what the script was written against, and the
+    tree must still be what both describe."""
     data = _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
     if not (isinstance(data["sha256"], str) and SHA256.fullmatch(data["sha256"]) and _rows_field(data["rows"])):
         raise Refusal(f"{HANDBACKS}'s {worktree} has no script digest or rows")
