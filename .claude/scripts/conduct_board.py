@@ -611,8 +611,7 @@ def rewrite(directory, text):
                 if fault:
                     raise Refusal(fault)
         # Only a night yet to start can be left out of a plan, so those that have started refuse none.
-        begun = counted_nights(directory, [step for step in steps if step["status"] != "pending"])
-        ahead = counted_nights(directory, steps) - begun
+        ahead = counted_nights(directory, steps, ("pending",))
         over = [name for name, left in nights_left(directory, steps).items() if left < 0 and ahead[name]]
         if over:
             raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
@@ -630,10 +629,10 @@ def new_step(steps, **fields):
 
 # The scope
 
-def counted_nights(directory, steps):
-    """{repository: its nights the plan has, started or not}, but for one that was skipped, and the first there to name
-    a question it is held for, or an answer, a merge's approval among them, that no night before it could have had: those
-    are the owner's own."""
+def counted_nights(directory, steps, statuses=STATUSES):
+    """{repository: the nights in `statuses` the plan has there}, but for one that was skipped, and the first there to
+    name a question it is held for, or an answer, a merge's approval among them, that no night before it could have had:
+    those are the owner's own."""
     entries, questions = load(directory, "children.json"), load(directory, "questions.json")
     known, counted = facts(directory, steps, entries, questions), Counter()
     nights = [s for s in steps if s["kind"] == "run" and not entries.get(s["id"], {}).get("skipped")]
@@ -643,7 +642,7 @@ def counted_nights(directory, steps):
         before = [other for at, other in enumerate(nights) if other is not step and other["repo"] == step["repo"]
                   and (not later(began[other["id"]], began.get(step["id"])) if other["id"] in began
                        else at < place and step["id"] not in began)]
-        counted[step["repo"]] += not any(
+        counted[step["repo"]] += step["status"] in statuses and not any(
             ref in questions and (questions[ref]["answered"] or ref in step["blocked_by"])
             and all(_newer(ref, step, other, known) for other in before)
             for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or ""))
