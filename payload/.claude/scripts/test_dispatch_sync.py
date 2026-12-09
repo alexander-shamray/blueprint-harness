@@ -521,6 +521,8 @@ class SyncDrop(Bound):
     def test_a_worktree_the_newest_run_has_not_closed_stays(self):
         # The report says of a merge it could not confirm in main that its worktree is left in place.
         self.ended()
+        # A /deps night opened since is no later night of this one's.
+        dr.save_state(state_dir("20271230-220000"), {"run": "20271230-220000", "kind": "deps", "groups": {}})
         for status in ("verified", "week"):
             with self.subTest(status=status):
                 record_sync(status=status)
