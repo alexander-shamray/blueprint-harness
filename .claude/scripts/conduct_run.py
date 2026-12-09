@@ -253,19 +253,20 @@ def listen(directory):
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
         if untold(directory):
             return "news"
+        startable = []
         try:
             stale = _stale(directory)
             if stale:
                 SLEEP(SETTLE)
                 survey(directory, stale, told=False)
+            # An executor a night freed is seen here, and so is an issue the survey found ready: what moves only a
+            # night's ceiling is done here, and what starts a night wakes the session.
+            startable = rebalance(directory)
             misses = 0
-        except Refusal as error:
+        except (Refusal, OSError) as error:
             misses += 1
             if misses >= MISSES:
                 return f"ended listen: could not read: {one_line(error, 200)}"
-        # An executor a night freed is seen here, and so is an issue the survey found ready: what moves only a
-        # night's ceiling is done here, and what starts a night wakes the session.
-        startable = rebalance(directory)
         if startable:
             return f"start: {', '.join(startable)}"
         if not untold(directory):
