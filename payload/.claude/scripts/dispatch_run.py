@@ -1480,8 +1480,8 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
 def run_session(root, run, gid):
     """The dispatcher's background task for one executor, returning when the session ends.
 
-    It writes only its own <group>.pid and <group>.session.json, or <group>.refused.json when it launches nothing,
-    never state.json, which only the dispatcher writes, so parallel executors never race one record.
+    It writes only its own <group>.pid and <group>.session.json, its <group>.hang-notice when it ends a hung command,
+    or <group>.refused.json when it launches nothing, never state.json, which only the dispatcher writes, so parallel executors never race one record.
     """
     directory = run_dir(root, run)
     state = load_state(directory)
