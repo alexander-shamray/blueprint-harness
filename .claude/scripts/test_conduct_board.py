@@ -1463,7 +1463,8 @@ class TheConductorsOwnScripts(Workspace):
         cb.save(self.run_dir, "questions.json", {"Q1": {
             "kind": "script", "text": "Apply?", "repo": BACKEND, "issue": 8, "script": "gone/edit.py", "sha256": "0",
             "added": "t", "asked": None, "answer": "yes", "answered": "t"}})
-        self.assertEqual([f"- Q1, {BACKEND}#8's hand-back gone/edit.py: answered yes, not run by apply; receipt: none"],
+        self.assertEqual([f"- Q1, {BACKEND}#8's hand-back gone/edit.py: answered yes, who ran it not recorded; receipt: "
+                          "none"],
                          self.scripts_in_report())
 
 
