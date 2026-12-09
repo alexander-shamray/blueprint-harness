@@ -191,8 +191,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    ```
 
    Skip the helper where that worktree already exists on that branch: a
-   hand-back leaves both. A refusal ends it and goes in *Syncs*; one naming a
-   running group or a red `main` only
+   hand-back leaves both, and `sync-ready` says whether this run takes its own
+   again. A refusal ends it and goes in *Syncs*; one naming a
+   running group, an open issue or a red `main` only
    waits for a later exit: a sync opening mid-night, or found by a resumed run
    with a group active, waits for the running groups, new launches can
    overtake it, and the morning's list shows it.
@@ -285,7 +286,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      (`run` started no executor): `tasks back --tasks <list> --run <run>
      <g>`; the worktree stays for the owner, and the `resume recorded` or
      `resume not recorded` line it may print goes in the report. Never
-     relaunched, but by the owner's script or label (why:
+     relaunched, but by the owner's script or label, or a sync above (why:
      docs/commands/dispatch.md, *Resume*).
    - `relaunch`: start `run` again as one background task.
    - `window`: one background task, `dispatch_board.py wait <run> <g>`; on

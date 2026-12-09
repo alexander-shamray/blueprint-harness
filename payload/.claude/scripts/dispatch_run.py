@@ -82,6 +82,16 @@ CLAUDE_COMMAND = None
 NO_CWD_SEARCH = "NoDefaultCurrentDirectoryInExePath"
 # The root of the executors' temp directories, the system's when None; a suite points it at its own directory.
 TEMP_ROOT = None
+# How /ship opens the line of a sync's hand-back, in its result's `decisions`, that names what holds it. A line there and
+# no key of its own: the sync bringing a new key runs under its head's `ship.md` and is judged by the dispatcher before
+# it, which relaunches a result with an unknown key, and the fresh round could merge what the first refused.
+RETAKEN = "taken again once closed:"
+REPLACED = "held until superseded:"
+HOLDING_ISSUE = re.compile(r"(?:[A-Za-z0-9-]+/[A-Za-z0-9._-]+)?#[1-9][0-9]*")
+# The most a night takes handed-back syncs again, all of them together.
+SYNC_RETAKES = 2
+# What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
+SPENT_KEYS = ("usage", "usage_sources", "usage_models", "cost_usd", "usage_uncounted")
 PROJECTS = Path.home() / ".claude" / "projects"
 SLEEP = time.sleep
 
@@ -1310,12 +1320,44 @@ def sync_ready(root, run, pr, red_source):
     state = load_state(directory)
     if not _number(pr):
         raise Refusal(f"{pr!r} is not a pull request number")
-    _sync_may_launch(directory, state.get("groups", {}), f"sync-{pr}", red_source)
+    _sync_may_launch(root, directory, state.get("groups", {}), f"sync-{pr}", red_source)
 
 
-def _sync_may_launch(directory, entries, gid, red_source):
-    if gid in entries:
+def sync_hold(decisions):
+    """What a handed-back sync's `decisions` say holds it: until when, and the issues as they name them. None is the
+    owner's to look at: no such line, or one whose issues cannot be told.
+
+    An issue named with its repository is the harness's, so the fix reaches this target in a newer sync alone, and one
+    such issue, or one such line, holds the head whatever else is named."""
+    lines = {opening: [d[len(opening):] for d in decisions if d.startswith(opening)] for opening in (RETAKEN, REPLACED)}
+    issues = list(dict.fromkeys(HOLDING_ISSUE.findall(" ".join(lines[RETAKEN] + lines[REPLACED]))))
+    if lines[REPLACED] or any("/" in issue for issue in issues):
+        return {"until": "superseded", "issues": issues}
+    if lines[RETAKEN] and all(re.fullmatch(r" ?#[1-9][0-9]*(?:, ?#[1-9][0-9]*)*", text) for text in lines[RETAKEN]):
+        return {"until": "closed", "issues": issues}
+    return None
+
+
+def _hold_of(entry):
+    """The hold `absorb` recorded on a sync that ended handed back, or None."""
+    ended = entry.get("closed_from") if entry.get("status") == "closed" else entry.get("status")
+    return entry["held"] if ended == "handed-back" and isinstance(entry.get("held"), dict) else None
+
+
+def _earlier_hold(directory, gid):
+    # A night whose state.json is gone says nothing; one that does not read is refused, as its pid file is.
+    if not (directory / "state.json").is_file():
+        return None
+    entry = load_state(directory).get("groups", {}).get(gid)
+    return _hold_of(entry) if isinstance(entry, dict) else None
+
+
+def _sync_may_launch(root, directory, entries, gid, red_source):
+    old = entries.get(gid)
+    here = _hold_of(old) if isinstance(old, dict) and old.get("status") == "closed" else None
+    if old is not None and here is None:
         raise Refusal(f"{gid} is already in this run; a new take is a new group")
+    holds = [(directory, here)] if here else []
     if (directory / "STOP").exists():
         raise Refusal("stop file: the owner ended the night, so nothing more launches")
     # A sync holds no rows, so a report can close its run with the executor alive, in the worktree a re-take reuses.
@@ -1327,6 +1369,16 @@ def _sync_may_launch(directory, entries, gid, red_source):
             raise Refusal(f"{gid} in run {earlier.name}: {unknown}: {earlier / f'{gid}.pid'}") from None
         if alive(pid):
             raise Refusal(f"{gid}'s executor from run {earlier.name} is still running")
+        found = _earlier_hold(earlier, gid) if earlier != directory else None
+        if found:
+            holds.append((earlier, found))
+    for held_in, hold in holds:
+        if hold.get("until") != "closed":
+            raise Refusal(f"{gid} waits for a newer sync: run {held_in.name} handed it back over "
+                          f"{', '.join(hold.get('issues') or []) or 'a finding'}, which no later round clears; the owner "
+                          f"may still take it with /ship {gid.replace('-', ' #')}")
+    if here and sum(_retakes(entry) for entry in entries.values()) >= SYNC_RETAKES:
+        raise Refusal(f"{gid} is not taken again in this run, which took a sync again {SYNC_RETAKES} times")
     # It changes .claude/ for every group after it, so it starts only with nothing beside it.
     for other, entry in entries.items():
         if isinstance(entry, dict) and entry.get("status") in ACTIVE:
@@ -1338,29 +1390,51 @@ def _sync_may_launch(directory, entries, gid, red_source):
     red = red_source()
     if red:
         raise Refusal(f"{'; '.join(red)}; a sync waits for a green main")
+    for held_in, hold in holds:
+        for issue in hold["issues"]:
+            state, _, when = helper(root, "gh-issue-closed.sh", issue[1:]).strip().partition(" ")
+            if state == "OPEN":
+                raise Refusal(f"{gid} waits on {issue}, open since run {held_in.name} handed the sync back")
+            # Within one night only a fix that landed since is news: a close by hand, or one the hand-back had already
+            # seen, would send the same head to the same finding. A later night takes any close as the owner's word.
+            closed, ended = _parse_stamp(when), _parse_stamp(hold.get("at"))
+            if held_in == directory and not (state == "LANDED" and closed and ended and closed > ended):
+                raise Refusal(f"{gid} is not taken again in this run: no merge since its hand-back closed {issue}")
+
+
+def _retakes(entry):
+    return entry["retakes"] if isinstance(entry, dict) and _count(entry.get("retakes")) else 0
 
 
 @_holding_state
 def sync_launch(root, run, pr, branch, worktree, oid, red_source):
-    """Record a proved sync as its group, first and alone: it holds no task-list row, so no list is read or written."""
+    """Record a proved sync as its group, first and alone: it holds no task-list row, so no list is read or written.
+
+    One this run handed back starts afresh in the same record, keeping what the launch before it spent and filed."""
     directory = run_dir(root, run)
     state = load_state(directory)
     if not _number(pr):
         raise Refusal(f"{pr!r} is not a pull request number")
     gid = f"sync-{pr}"
     entries = state.setdefault("groups", {})
-    _sync_may_launch(directory, entries, gid, red_source)
+    _sync_may_launch(root, directory, entries, gid, red_source)
     if not SYNC_HEAD.fullmatch(branch):
         raise Refusal(f"{branch!r} is not a sync head")
     if not _oid(oid):
         raise Refusal(f"{oid!r} is not a whole oid")
     _worktree_on(root, worktree, branch)
     _bound_to(root, worktree, oid)
+    old = entries.get(gid)
     # `keys` is empty rather than absent: `_holds_rows` reads it, and a sync holds nothing open. `rows` stays absent,
     # which is what keeps `wake`'s running groups and `tasks done` and `back` away from it.
     entries[gid] = {"kind": "sync", "keys": [], "issues": [], "pr": pr, "oid": oid, "status": "running",
                     "model": "Sonnet", "branch": branch, "worktree": worktree, "launched": now().isoformat(),
                     "crashes": 0}
+    if old is not None:
+        # As `launch` clears them: each is the earlier launch's, and read beside this one's would hold the slot.
+        _remove_stale(*(directory / f"{gid}{suffix}" for suffix in (".refused.json", ".json", ".session.json", ".pid")))
+        entries[gid].update({key: old[key] for key in SPENT_KEYS if key in old}, retakes=_retakes(old) + 1)
+        state["placed"] = list(dict.fromkeys((state.get("placed") or []) + (old.get("filed") or [])))
     save_state(directory, state)
 
 
@@ -2201,6 +2275,9 @@ def absorb(root, run, gid, run_refused=None):
         entry.update(pr=entry.get("pr") if entry.get("kind") == "sync" else result.pr, title=result.title,
                      merge_oid=result.merge_oid, filed=list(result.filed),
                      review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions))
+        hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
+        if hold:
+            entry["held"] = {**hold, "at": raw.get("ended")}
     entry["transcript"] = transcript
     save_state(directory, state)
     shown = entry["transcript"] if entry["transcript"] and os.path.isfile(entry["transcript"]) else "not found"

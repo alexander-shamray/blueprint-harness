@@ -325,6 +325,23 @@ frontmatter as well as in the settings, and the harness filer in its frontmatter
 alone: a dispatched run's reads must be named by its own grants, and one they do
 not name is the auto classifier's to refuse.
 
+**A hand-back names the issues that hold it on a line the dispatcher reads**,
+since `reason` is prose for a human. `taken again once closed:` is for
+target-local findings the re-take's review diff reads from main's tree, so their
+merged fix clears them. `held until superseded:` is for what no re-take of this
+head clears: a payload finding, whose fix this head does not carry, and a
+failing suite, whose old copy it does. Before the line, nothing kept the second
+kind from a later night, whose fresh round had no record of the finding and
+merged the head where it did not raise it again (#961). One such issue holds the
+head whatever else was found, so it is the one line written. A payload issue is
+named with its repository because the number alone is another issue in the
+target, and in the harness, whose own sync it can be, the repository is what
+says the finding is the payload's. The line is in `decisions` and not a key of
+its own: the sync that brings a change to the result's keys is run by its head's
+`ship.md` and judged by the dispatcher before it, which reads an unknown key as
+a crash and relaunches. An attended `/ship sync #<n>` is the owner's word and
+reads no earlier hand-back (`docs/commands/dispatch.md`, *Sync pull requests*).
+
 **A sync pull request has no task-list row**, attended or dispatched. It has
 no issue to key a row by, `/dispatch` reads it from `sync_pr.py list` rather
 than the list, and it lives for minutes. A session that took one with `/ship

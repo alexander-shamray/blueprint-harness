@@ -9,6 +9,8 @@ import re
 import unittest
 from pathlib import Path
 
+import dispatch_run
+
 ROOT = Path(__file__).resolve().parents[2]
 SHIP = ROOT / ".claude" / "commands" / "ship.md"
 ARGUMENT = ROOT / "docs" / "commands" / "ship.md"
@@ -254,6 +256,15 @@ class TheSyncRow(unittest.TestCase):
         step = bullet("Under --dispatched")
         self.assertIn("the group is sync-<n>", step)
         self.assertIn("issues is []", step)
+        # Held to the constants `sync_hold` reads, so neither side is reworded alone.
+        for opening in (dispatch_run.RETAKEN, dispatch_run.REPLACED):
+            self.assertIn(opening, step)
+            self.assertIn(opening, flat(ARGUMENT.read_text(encoding="utf-8")))
+        written = step[step.index(dispatch_run.RETAKEN):].split(".")[0].replace("<n>", "7")
+        self.assertEqual({"until": "closed", "issues": ["#7"]}, dispatch_run.sync_hold([written]))
+        payload = f"{dispatch_run.REPLACED} " + re.search(r"spelled (\S+#<n>)", step)[1].replace("<n>", "8")
+        self.assertEqual({"until": "superseded", "issues": ["alexander-shamray/blueprint-harness#8"]},
+                         dispatch_run.sync_hold([payload]))
         report = flat(ship()[ship().index("\n## Report"):])
         self.assertIn("or sync-<n> for sync #<n>", report)
 
