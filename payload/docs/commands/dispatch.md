@@ -1155,7 +1155,9 @@ of these hold, and otherwise `board` prints `resume held <worktree>:
   tree was clean when the executor exited, so these edits came after it.
   A path outside the worktree is not one `git status` can name, so it is
   left out, and a script with no other path asks for a clean tree
-  (blueprint-harness#854);
+  (blueprint-harness#854). A record that names no path at all is the
+  script `result` writes for a command (*Waking*), whose edits nobody
+  could name, and it takes whatever the tree then holds;
 - one group in *Remaining* holds exactly the recorded issues.
 
 The lift puts *Depends on* back as it read before the marks, on either
