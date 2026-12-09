@@ -610,9 +610,10 @@ def rewrite(directory, text):
                 fault = _trigger_fault(step, known)
                 if fault:
                     raise Refusal(fault)
-        # Only what is yet to start can be left out of a plan, so what has started refuses none.
-        ahead = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "pending")}
-        over = [name for name, left in nights_left(directory, steps).items() if left < 0 and name in ahead]
+        # Only a night yet to start can be left out of a plan, so those that have started refuse none.
+        begun = counted_nights(directory, [step for step in steps if step["status"] != "pending"])
+        ahead = counted_nights(directory, steps) - begun
+        over = [name for name, left in nights_left(directory, steps).items() if left < 0 and ahead[name]]
         if over:
             raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
         save(directory, "plan.json", steps)

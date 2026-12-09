@@ -829,6 +829,14 @@ class TheScope(Workspace):
         state["added"][0]["nights"] = 0
         cb.save(self.run_dir, "state.json", state)
         self.planned(*self.steps().values(), step("s2"))
+        self.ask()
+        self.answer("Q1")
+        self.planned(*self.steps().values(), step("s3", HARNESS, trigger="Q1 was answered"))
+        self.issue(HARNESS, 7, updated="2099-01-01T00:00:00Z")
+        self.ended("s1")
+        self.main("survey", "--run", self.run_name)
+        started = [each for each in self.steps().values() if each["id"] != "s3"]
+        self.assertIn("more nights in", self.plan(*started, step("s4", HARNESS, trigger=f"{HARNESS}#7"))[1])
 
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
