@@ -62,7 +62,15 @@ ORDER = ("-harness", "-backend")
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 MERGE_OK = "agent-merge-ok"
 # The subcommands an owner's yes lets the session call, each put to the owner again by Claude Code's own prompt.
-APPROVALS = ("apply", "approve-merge")
+ANSWERED = ("apply", "approve-merge")
+# Those, and the setting under which the helper answers a merge question itself, which the same prompt turns on or off.
+APPROVALS = (*ANSWERED, "automerge")
+# What a merge the automerge setting answers may not change, at any depth, so a payload's copy counts: Claude Code's
+# settings, which hold the denies; a hook, a command or an agent, whose frontmatter grants, denies and hooks; the
+# harness's config; CI and its gates; a guard or a ruleset by name; and this helper, which holds the setting's checks.
+GUARDED = re.compile(r"(?:^|/)(?:\.claude/[^/]*settings[^/]*\.json$|managed-settings[^/]*\.json$|"
+                     r"\.claude/(?:hooks|commands|agents)/|\.harness/|\.github/|conduct_board\.py$)|guard|ruleset",
+                     re.IGNORECASE)
 APPROVAL_CALL = re.compile(rf"conduct_board.*\b(?:{'|'.join(APPROVALS)})\b", re.IGNORECASE | re.DOTALL)
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
@@ -253,7 +261,7 @@ def start(pairs, lang, names=None, fixed=False, sleep=False):
                 raise Refusal(f"run {existing} is held by another session, pid {held['pid']}")
             _take(run_dir(existing), me)
             if sleep:
-                set_sleep(run_dir(existing), True, "terminal")
+                switch(run_dir(existing), "sleep", True, "terminal")
             return existing, True
         name = now().strftime("%Y%m%d-%H%M%S")
         directory = base / name
@@ -309,27 +317,27 @@ def pairs_changes(directory):
             for record in load(directory, "state.json").get("pairs_changed", [])]
 
 
-# Sleep
+# Sleep and automerge
 
-def set_sleep(directory, on, by):
-    """Turn the open run's --sleep on or off, on the owner's word `by` names. state.json keeps it, so a resumed run has
-    it, and keeps each change."""
+def switch(directory, key, on, by):
+    """Turn the open run's `key`, `sleep` or `automerge`, on or off, on the owner's word `by` names. state.json keeps
+    it, so a resumed run has it, and keeps each change."""
     with state_lock(directory):
         state = load(directory, "state.json")
-        if bool(state.get("sleep")) != on:
-            state.setdefault("sleep_changed", []).append({"at": stamp(), "to": _on(on), "by": ASKED_IN[by]})
-            save(directory, "state.json", {**state, "sleep": on})
-    return f"sleep {_on(on)}"
+        if bool(state.get(key)) != on:
+            state.setdefault(f"{key}_changed", []).append({"at": stamp(), "to": _on(on), "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, key: on})
+    return f"{key} {_on(on)}"
 
 
 def _on(value):
     return "on" if value else "off"
 
 
-def sleep_changes(directory):
-    """Each change of the run's --sleep since `start`. A run opened before there could be one has no key."""
+def switched(directory, key):
+    """Each change of the run's `key` since `start`. A run opened before there could be one has no key."""
     return [f"{record['to']} at {record['at']} by {record['by']}"
-            for record in load(directory, "state.json").get("sleep_changed", [])]
+            for record in load(directory, "state.json").get(f"{key}_changed", [])]
 
 
 def claude_sessions(me):
@@ -1589,12 +1597,13 @@ def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
     lines = [f"run {state['run']}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
-             f"{', '.join(state['repos'])}", pairs_line(directory),
+             f"automerge {_on(state.get('automerge'))}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
-    if sleep_changes(directory):
-        lines.append(f"sleep changed: {'; '.join(sleep_changes(directory))}")
+    for key in ("sleep", "automerge"):
+        if switched(directory, key):
+            lines.append(f"{key} changed: {'; '.join(switched(directory, key))}")
     if additions(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
@@ -1791,8 +1800,9 @@ def _record(directory, qid, asked, text, unblock, close):
         decide(repo, "close", number, "--comment-file", str(place / f"{qid}.close.txt"), "--run", run)
 
 
-def answer(directory, qid, text, unblock=None, close=False):
-    """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go."""
+def answer(directory, qid, text, unblock=None, close=False, by=None):
+    """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go. `by` names what
+    answered in the owner's place: only the automerge setting does."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
@@ -1811,7 +1821,7 @@ def answer(directory, qid, text, unblock=None, close=False):
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries = load(directory, "children.json")
-        questions[qid].update(answer=text, answered=stamp())
+        questions[qid].update(answer=text, answered=stamp(), **({"by": by} if by else {}))
         waiting, free = set(_open(questions)), []
         for step in steps:
             if step["status"] == "pending" and qid in step["blocked_by"] and not waiting & set(step["blocked_by"]):
@@ -1972,8 +1982,7 @@ def apply(directory, qid):
 def approve_merge(directory, qid):
     """Label the issue of the open, green pull request `qid` approved; the night that is to see the label."""
     asked = _approved(directory, qid, "merge")
-    repo, number, pr = reached(directory, asked["repo"]), str(asked["issue"]), str(asked["pr"])
-    change = f"label {MERGE_OK} on {repo.name}#{number}"
+    repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
     if asked.get("night") is None:
         try:
             state = json.loads(helper(repo.path, "pr-state.sh", pr))["state"]
@@ -1984,29 +1993,95 @@ def approve_merge(directory, qid):
         code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
         if code:
             raise Refusal(f"PR #{pr}'s checks are not green, pr-checks.sh exited {code}: {one_line(out or err, 200)}")
-        # No helper of the repository adds a label: one that did would let a night approve its own merge.
-        gh = path_which("gh")
-        if gh is None:
-            raise Refusal("no gh on PATH")
-        code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
-        if code:
-            raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
-        with state_lock(directory):
-            steps, questions = plan(directory), load(directory, "questions.json")
-            # The question beside the issue, since a night running now counts no issue's change as new to it.
-            trigger = f"{change}, {qid}"
-            planned = [s for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", repo.name, "pending")]
-            if planned:
-                # Its own trigger may come to nothing, and the label is a reason to start it all the same.
-                planned[0]["trigger"] += f"; {trigger}"
-                asked["night"] = planned[0]["id"]
-            else:
-                asked["night"] = new_step(steps, kind="run", repo=repo.name, trigger=trigger,
-                                          why=f"the owner approved the merge of PR #{pr} in {qid}")
-            questions[qid].update(night=asked["night"], approved=stamp())
-            save(directory, "plan.json", steps)
-            save(directory, "questions.json", questions)
-    return f"{change}, {asked['night']} runs it"
+        asked["night"] = _label_merge(directory, qid, repo, asked, f"the owner approved the merge of PR #{pr} in {qid}")
+    return f"label {MERGE_OK} on {repo.name}#{asked['issue']}, {asked['night']} runs it"
+
+
+def _label_merge(directory, qid, repo, asked, why):
+    """Put the label on the issue and plan the night that is to see it; that night's id."""
+    number = str(asked["issue"])
+    change = f"label {MERGE_OK} on {repo.name}#{number}"
+    # No helper of the repository adds a label: one that did would let a night approve its own merge.
+    gh = path_which("gh")
+    if gh is None:
+        raise Refusal("no gh on PATH")
+    code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
+    if code:
+        raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
+    with state_lock(directory):
+        steps, questions = plan(directory), load(directory, "questions.json")
+        # The question beside the issue, since a night running now counts no issue's change as new to it.
+        trigger = f"{change}, {qid}"
+        planned = [s for s in steps if (s["kind"], s["repo"], s["status"]) == ("run", repo.name, "pending")]
+        if planned:
+            # Its own trigger may come to nothing, and the label is a reason to start it all the same.
+            planned[0]["trigger"] += f"; {trigger}"
+            night = planned[0]["id"]
+        else:
+            night = new_step(steps, kind="run", repo=repo.name, trigger=trigger, why=why)
+        questions[qid].update(night=night, approved=stamp())
+        save(directory, "plan.json", steps)
+        save(directory, "questions.json", questions)
+    return night
+
+
+def _not_automerged(repo, pr):
+    """Why the automerge setting leaves the merge of `pr` to the owner, or None: it answers only an open pull request
+    that merges clean, every check on its head passed and none pending, that changes no GUARDED path."""
+    try:
+        read = json.loads(helper(repo.path, "pr-state.sh", pr))
+        state, head, merges = read["state"], read["headRefOid"], (read["mergeable"], read["mergeStateStatus"])
+    except (ValueError, LookupError, TypeError):
+        return f"pr-state.sh {pr} did not print a pull request"
+    if state != "OPEN":
+        return f"PR #{pr} is {state}, not open"
+    if merges != ("MERGEABLE", "CLEAN"):
+        return f"PR #{pr} reads {merges[0]}, {merges[1]}, not MERGEABLE, CLEAN"
+    code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
+    if code:
+        return f"PR #{pr}'s checks are not all green, pr-checks.sh exited {code}: {one_line(out or err, 200)}"
+    # Each read names the head it read, so a push between them is no green head beside another's files.
+    if f"the checks of {head}" not in err:
+        return f"PR #{pr}'s checks were read on another head than {head}"
+    gh = path_which("gh")
+    if gh is None:
+        return "no gh on PATH"
+    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json", "files,changedFiles,headRefOid"],
+                            repo.path)
+    if code:
+        return f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}"
+    try:
+        read = json.loads(out)
+        paths, count, files_head = [each["path"] for each in read["files"]], read["changedFiles"], read["headRefOid"]
+    except (ValueError, LookupError, TypeError):
+        return f"PR #{pr}'s files did not read as a list"
+    if files_head != head:
+        return f"PR #{pr} moved from {head} while it was read"
+    # gh lists at most a hundred files, and a path past them is one nobody judged.
+    if len(paths) != count or not all(isinstance(path, str) for path in paths):
+        return f"PR #{pr} lists {len(paths)} of its {count} files"
+    guarded = [path for path in paths if GUARDED.search(path)]
+    if guarded:
+        more = f" and {len(guarded) - 1} more" if len(guarded) > 1 else ""
+        return f"PR #{pr} changes {one_line(guarded[0], 100)}{more}, which only the owner approves"
+    return None
+
+
+def automerge(directory, qid):
+    """What the run's automerge setting made of the merge question `qid`, just added: answered yes and labelled, or
+    left open, and why, for the owner to answer."""
+    asked = load(directory, "questions.json")[qid]
+    repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
+    try:
+        why = _not_automerged(repo, pr)
+        if why is None:
+            night = _label_merge(directory, qid, repo, asked, f"the automerge setting answered {qid}, PR #{pr}")
+    except Refusal as error:
+        why = str(error)
+    if why:
+        return f"{qid}, asked: automerge leaves it to the owner, {one_line(why, 300)}"
+    answer(directory, qid, "yes", by="automerge")
+    return f"{qid} answered yes by automerge: label {MERGE_OK} on {repo.name}#{asked['issue']}, {night} runs it"
 
 
 # The report
@@ -2060,7 +2135,8 @@ def report(directory):
     lines += ["", "## Questions", ""]
     for qid, asked in questions.items():
         about = f" on {asked['repo']}#{asked['issue']}" if asked["issue"] else ""
-        lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}" if asked["answered"]
+        by = ", by the run's automerge setting" if asked.get("by") == "automerge" else ""
+        lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
                                                              else "Not answered."))
     if not questions:
         lines.append("- none")
@@ -2086,7 +2162,9 @@ def report(directory):
               "idle in all",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
               f"- --sleep {_on(state.get('sleep'))} at the end",
-              *(f"- --sleep turned {change}" for change in sleep_changes(directory)),
+              *(f"- --sleep turned {change}" for change in switched(directory, "sleep")),
+              f"- automerge {_on(state.get('automerge'))} at the end",
+              *(f"- automerge turned {change}" for change in switched(directory, "automerge")),
               f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
               if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
@@ -2184,8 +2262,12 @@ def _parser():
     s.add_argument("switch", choices=("on", "off", "check"))
     s.add_argument("--by", choices=tuple(ASKED_IN))
     s.add_argument("--run", required=True)
+    s = sub.add_parser("automerge")
+    s.add_argument("switch", choices=("on", "off"))
+    s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
+    s.add_argument("--run", required=True)
     sub.add_parser("prompt")
-    for name in APPROVALS:
+    for name in ANSWERED:
         s = sub.add_parser(name)
         s.add_argument("question")
         s.add_argument("--run", required=True)
@@ -2260,13 +2342,15 @@ def main(argv=None):
             print(set_pairs(directory, args.pairs, args.by))
         elif args.command == "sleep" and args.switch == "check":
             print(sleep_check(directory))
-        elif args.command == "sleep":
-            print(set_sleep(directory, args.switch == "on", args.by))
+        elif args.command in ("sleep", "automerge"):
+            print(switch(directory, args.command, args.switch == "on", args.by))
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
-            print(add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
-                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths)))
+            qid = add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
+                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths))
+            on = args.kind == "merge" and load(directory, "state.json").get("automerge")
+            print(automerge(directory, qid) if on else qid)
         elif args.command == "question":
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")

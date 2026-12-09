@@ -1243,7 +1243,7 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, automerge off, {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
@@ -1604,6 +1604,148 @@ class TheApprovals(Workspace):
         self.planned(*self.steps().values())
         self.ended("s1")
         self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+
+
+class TheAutomerge(Workspace):
+    """The owner's run setting under which the helper answers a merge question itself, for a clean, green pull request
+    that changes nothing only the owner approves."""
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.calls, self.read = [], {"state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+                                     "headRefOid": HEAD}
+        self.checks, self.checked, self.files, self.label = 0, HEAD, ["src/app.ts", "docs/a.md"], 0
+        for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
+                      mock.patch.object(cb, "helper", lambda *_: json.dumps(self.read))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def child(self, argv, cwd):
+        self.calls.append(argv[1:])
+        self.assertEqual(self.parent / BACKEND, Path(cwd))
+        if argv[1].endswith("pr-checks.sh"):
+            return self.checks, "tests\tsuccess\n", f"the checks of {self.checked}\n"
+        if argv[1:3] == ["pr", "view"]:
+            return 0, json.dumps({"files": [{"path": path} for path in self.files],
+                                  "changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD}), ""
+        return self.label, "", "HTTP 403" if self.label else ""
+
+    def automerge(self, switch="on", by="telegram"):
+        return self.main("automerge", switch, "--by", by, "--run", self.run_name)
+
+    def merge_asked(self):
+        self.planned(step("s1"))
+        self.wake()
+        self.ended("s1")
+        return self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+
+    def labelled(self):
+        return [call for call in self.calls if call[0] == "issue"]
+
+    def test_the_owner_turns_it_on_or_off_and_the_run_keeps_each_change(self):
+        self.assertIn("automerge off", self.main("status", "--run", self.run_name)[1].splitlines()[0])
+        self.assertEqual((0, "automerge on"), self.automerge())
+        self.assertEqual((0, "automerge on"), self.automerge(by="terminal"))
+        self.assertEqual((0, "automerge off"), self.automerge("off", "terminal"))
+        changed = cb.load(self.run_dir, "state.json")["automerge_changed"]
+        self.assertEqual([("on", "the owner in Telegram"), ("off", "the owner in the terminal")],
+                         [(each["to"], each["by"]) for each in changed])
+        lines = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertIn("automerge off", lines[0])
+        self.assertIn(f"automerge changed: {'; '.join(cb.switched(self.run_dir, 'automerge'))}", lines)
+        self.table[20] = 2000.0
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
+            self.assertIn("does not hold the run", self.automerge()[1])
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertIn("- automerge off at the end", report)
+        self.assertEqual(2, sum(line.startswith("- automerge turned") for line in report))
+
+    def test_off_a_merge_question_is_the_owners(self):
+        self.assertEqual((0, "Q1"), self.merge_asked())
+        self.assertEqual([], self.calls)
+        self.assertEqual(["ask Q1"], self.wake())
+
+    def test_on_it_answers_a_clean_green_pull_request_and_labels_its_issue(self):
+        self.automerge()
+        self.assertEqual((0, f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it"),
+                         self.merge_asked())
+        self.assertEqual([["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
+                         self.labelled())
+        asked = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual(("yes", "automerge", "s2"), (asked["answer"], asked["by"], asked["night"]))
+        self.assertEqual(f"label agent-merge-ok on {BACKEND}#7, Q1", self.steps()["s2"]["trigger"])
+        # Nothing is put to the owner, and the night the label is for starts.
+        self.planned(*self.steps().values())
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
+        self.ended("s2")
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
+        self.assertIn(f"- Q1 on {BACKEND}#7: Merge? Answer: yes, by the run's automerge setting", report.splitlines())
+
+    def refused(self, why, tried=0, **read):
+        self.read.update(read)
+        code, said = self.merge_asked()
+        self.assertEqual(0, code, said)
+        self.assertTrue(said.startswith("Q1, asked: automerge leaves it to the owner, "), said)
+        self.assertIn(why, said)
+        self.assertEqual(tried, len(self.labelled()))
+        self.assertEqual([], [each for each in self.steps() if each != "s1"])
+        self.assertIsNone(cb.load(self.run_dir, "questions.json")["Q1"]["answered"])
+        self.assertEqual(["ask Q1"], self.wake())
+
+    def test_a_red_check_is_the_owners(self):
+        self.automerge()
+        self.checks = 1
+        self.refused("checks are not all green, pr-checks.sh exited 1")
+
+    def test_a_pending_check_is_the_owners(self):
+        self.automerge()
+        self.checks = 8
+        self.refused("pr-checks.sh exited 8")
+
+    def test_checks_read_on_another_head_are_the_owners(self):
+        self.automerge()
+        self.checked = "b" * 40
+        self.refused("read on another head")
+
+    def test_a_pull_request_that_does_not_merge_clean_is_the_owners(self):
+        self.automerge()
+        self.refused("reads MERGEABLE, BLOCKED, not MERGEABLE, CLEAN", mergeStateStatus="BLOCKED")
+
+    def test_an_unknown_mergeability_is_the_owners(self):
+        self.automerge()
+        self.refused("reads UNKNOWN, UNKNOWN", mergeable="UNKNOWN", mergeStateStatus="UNKNOWN")
+
+    def test_a_closed_pull_request_is_the_owners(self):
+        self.automerge()
+        self.refused("is CLOSED, not open", state="CLOSED")
+
+    def test_a_pull_request_that_moved_while_it_was_read_is_the_owners(self):
+        self.automerge()
+        # The checks and the state read one head, and the files another.
+        self.checked = "c" * 40
+        self.refused("moved from", headRefOid="c" * 40)
+
+    def test_files_past_the_list_are_the_owners(self):
+        self.automerge()
+        self.count = 101
+        self.refused("lists 2 of its 101 files")
+
+    def test_a_label_that_did_not_land_leaves_the_question_open(self):
+        self.automerge()
+        self.label = 1
+        self.refused("was not added, gh exited 1: HTTP 403", tried=1)
+
+    def test_a_deny_a_guard_settings_or_a_ruleset_is_the_owners(self):
+        for path in (".claude/settings.json", ".claude/settings.local.json", "payload/.claude/settings.json",
+                     ".harness/settings.base.json", ".claude/commands/ship.md", "payload/.claude/agents/a.md",
+                     ".claude/hooks/guard-git-argv.py", "src/AuthGuard.ts", ".github/workflows/ci.yml",
+                     "rulesets/main.json", "harness_sync/ruleset.py", ".claude/scripts/conduct_board.py"):
+            with self.subTest(path=path):
+                self.setUp()
+                self.automerge()
+                self.files = ["src/app.ts", path]
+                self.refused(f"changes {path}, which only the owner approves")
 
 
 OWN = """from pathlib import Path
