@@ -244,6 +244,14 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 - **A test that puts an executable on `PATH` writes both forms**: a
   `<name>.cmd` and a `#!/bin/sh` `<name>` made executable, or CI's Linux
   runner finds the real one.
+- **A polling loop in a command has a limit and looks at what it waits
+  for.** It counts its passes or runs under a `timeout`, and each pass
+  checks that the thing waited on is still alive, leaving with an error
+  when it is not: `until docker exec … await_startup; do sleep 2; done` on
+  a container that had died after three seconds stood 23 minutes
+  (blueprint-harness#954). A dispatched executor's hung command is ended
+  by `run` (`docs/commands/dispatch.md`, *A hung command*), but that is
+  the net, not the limit.
 - **A fix to a script under `.claude/` lands with the case in its suite
   that failed before it**, and a script with no suite gets one before its
   second fix: a fix no case pins is one the next pull request makes again.
