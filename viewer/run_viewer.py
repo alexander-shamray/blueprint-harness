@@ -19,7 +19,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
 from dispatch_board import Refusal, parse_tasks  # noqa: E402
-from dispatch_run import ACTIVE, HANDED, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive, project_slug  # noqa: E402
+from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive,  # noqa: E402
+                          project_slug)
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -279,7 +280,7 @@ class Runs:
         except (Refusal, ValueError):
             return None
 
-    def _counts(self, path, is_open, groups):
+    def _counts(self, path, directory, is_open, groups):
         """How many issues the night finished and, while it is open, how many run, remain and are paused. `groups` is
         its (record, what the page is given) pairs. A sync has no keys, so it is in no number."""
         done, running, closing = set(), set(), set()
@@ -294,7 +295,10 @@ class Runs:
             if entry.get("status") == "verified":
                 closing |= keys
         if not is_open:
-            return {"done": len(done)}
+            # What was still open as the night ended; only a conducted night leaves this file.
+            result = read_json(directory / NIGHT_RESULT)
+            lists = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
+            return {"done": len(done - {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)})}
         tasks = self._tasks(path)
         if tasks is None:
             return {"done": len(done - running), "running": len(running), "left": None, "paused": None}
@@ -312,7 +316,8 @@ class Runs:
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
         groups = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
-                "open": is_open, "counts": self._counts(path, is_open, groups), "groups": [shown for _, shown in groups]}
+                "open": is_open, "counts": self._counts(path, directory, is_open, groups),
+                "groups": [shown for _, shown in groups]}
 
     def conduct(self, run):
         directory = self.root / "artifacts" / "conduct" / run

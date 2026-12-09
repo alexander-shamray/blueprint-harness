@@ -137,10 +137,12 @@ or tasks first and folds its finished ones; finished runs are in an archive
 section, closed until it is opened. An open night's heading counts issues: those
 it finished, those that run, and the *Remaining* and *Paused* rows of the
 repository's task list, *Remaining* including what waits on another issue or on
-the owner. A list that cannot be read leaves its two numbers out, and a finished
-night says only what it finished. The conductor's heading counts its steps. The
-log closes when its task leaves the list or is folded away. The list's edge is
-dragged to set its width, which the browser keeps. From the main checkout:
+the owner. A list that cannot be read leaves its two numbers out. A finished
+night says only how many it finished: the issues of its merged groups, less
+those its `result.json` names as still open, a file only a conducted night
+leaves. The conductor's heading counts its steps. The log closes when its task
+leaves the list or is folded away. The list's edge is dragged to set its width,
+which the browser keeps. From the main checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py
