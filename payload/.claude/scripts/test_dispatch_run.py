@@ -3532,7 +3532,7 @@ class ResumeTests(InRoot):
         self.assertNotIn("uncommitted", prompt)
 
     def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
-        # The verdict script `result` writes for a command the owner runs (#993) names no path at all.
+        # The verdict script `result` writes for a command the owner runs names no path at all.
         self.write_record(paths=[])
         self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
         self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
@@ -4069,7 +4069,7 @@ class StateLockTests(InRoot):
 
 
 class VerdictLineTests(InRoot):
-    """#993: blueprint-admin's D4, night 20261209-091855, ended on a verdict line after /ship step 3, wrote no result,
+    """blueprint-admin's D4, night 20261209-091855, ended on a verdict line after /ship step 3, wrote no result,
     and went back to the owner on a refusal it had already worked around."""
 
     absorb = ResultCommandTests.absorb

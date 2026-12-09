@@ -158,7 +158,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
         rule = between(flat(between(ship(), "## It runs to the end", "## Resume, don't restart")),
                        "Under the standalone token --dispatched <run-dir>", "(why:")
         self.assertIn("It keeps its turn until the result is written, the turn's one end", rule)
-        # A table or verdict line before the result ended blueprint-admin's D4 after step 3 (#993).
+        # A table or verdict line before the result ended blueprint-admin's D4 after step 3.
         self.assertIn("a step's status, the report /commit or /pr closes on included, is not a reply, so no status "
                       "table and no apply line precedes the result", rule)
         self.assertIn("the next step follows in the same turn", rule)
