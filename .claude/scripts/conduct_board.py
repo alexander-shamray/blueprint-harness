@@ -1644,7 +1644,7 @@ def handback(directory, repo, number):
             continue
         if number in record["issues"] and SHA256.fullmatch(str(record["sha256"])) and ".." not in worktree:
             return {"script": f"{(root / worktree).as_posix()}/{record['script']}", "sha256": record["sha256"]}
-    nights =[step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
+    nights = [step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
     entries = load(directory, "children.json")
     for sid in sorted(nights, key=lambda s: entries.get(s, {}).get("ended") or "", reverse=True):
         for item in load(directory, f"{sid}.result.json").get("handbacks", []):
