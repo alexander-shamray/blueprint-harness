@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv
+from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE  # run_viewer puts its directory on the path
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 OTHER = "99999999-2222-3333-4444-555555555555"
@@ -183,6 +184,81 @@ class OverviewTests(Case):
         self.assertEqual((True, True, "S1", cond, "Which?"), (run["open"], run["log"], run["steps"][0]["id"],
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
+
+
+class CountTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.put(self.repo / ".harness" / "config.json", {"task_list": ".todo/shop.md"})
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+
+    def tasks(self, **numbers):
+        """A list whose sections, named as `Tasks` names them, hold these issues."""
+        text = ""
+        for section in SECTIONS:
+            rows = [HEADERS[section], ["---"] * len(HEADERS[section])]
+            for number in numbers.get(section.lower().replace(" ", "_"), ()):
+                row = ["—"] * len(HEADERS[section])
+                row[NUMBER_AT[section]] = str(number)
+                if section in ("Remaining", "Tracking"):
+                    row[WAVE] = "1"
+                rows.append(row)
+            text += f"## {section}\n\n" + "".join(f"| {' | '.join(row)} |\n" for row in rows) + "\n"
+        self.put(self.root.parent / ".todo" / "shop.md", text)
+
+    def counts(self, **groups):
+        """What the night says of `<group>=(status, *issues)`; A1's process is the one alive."""
+        self.put(self.night / "state.json", {"groups": {
+            gid: {"status": status, "keys": [f"#{n}" for n in issues]} for gid, (status, *issues) in groups.items()}})
+        return {key: value for key, value in self.runs.overview(5)["nights"][0]["counts"].items() if value is not None}
+
+    def test_issues_are_counted_and_not_groups(self):
+        self.tasks(in_progress=[1, 2, 6], remaining=[8, 9, 10], tracking=[11], paused=[12])
+        self.assertEqual({"done": 3, "running": 2, "left": 3, "paused": 1},
+                         self.counts(A1=("running", 1, 2), B1=("done", 3, 4), B2=("verified", 5), B3=("handed-back", 6)))
+
+    def test_a_sync_is_in_no_number(self):
+        self.tasks()
+        self.put(self.night / "sync-3.pid", f"{os.getpid()}\n")
+        self.assertEqual({"done": 0, "running": 0, "left": 0}, self.counts(**{"sync-2": ("done",), "sync-3": ("running",)}))
+
+    def test_an_issue_listed_again_is_not_done(self):
+        for section in ("in_progress", "remaining", "tracking", "paused"):
+            self.tasks(**{section: [3]})
+            with self.subTest(section):
+                self.assertEqual(1, self.counts(B1=("done", 3, 4))["done"])
+
+    def test_a_merged_group_is_done_while_its_rows_wait_to_be_closed(self):
+        self.tasks(in_progress=[3])
+        self.assertEqual(1, self.counts(B1=("verified", 3))["done"])
+
+    def test_an_issue_whose_next_part_runs_is_counted_once(self):
+        self.tasks(in_progress=[3])
+        for config in ({"task_list": ".todo/shop.md"}, {}):
+            self.put(self.repo / ".harness" / "config.json", config)
+            got = self.counts(A1=("running", 3), B1=("done", 3))
+            self.assertEqual((0, 1), (got["done"], got["running"]), config)
+
+    def test_a_list_that_cannot_be_read_leaves_its_numbers_out(self):
+        self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+        self.put(self.root.parent / ".todo" / "shop.md", "## Remaining\n\n| half")
+        self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+        self.tasks(remaining=[8])
+        self.assertEqual(1, self.counts(B1=("done", 3))["left"])
+        for config in ("{", {}, {"task_list": 5}, {"task_list": ""}):
+            self.put(self.repo / ".harness" / "config.json", config)
+            with self.subTest(config):
+                self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+
+    def test_a_finished_night_says_only_what_it_finished(self):
+        self.tasks(remaining=[3, 8])
+        self.put(self.night / "report.md", "done")
+        self.assertEqual({"done": 2}, self.counts(B1=("done", 3, 4), B2=("handed-back", 5)))
+
+    def test_keys_out_of_shape_are_passed_over(self):
+        for keys in (5, None, [[], 7]):
+            self.state(keys=keys)
+            self.assertEqual(0, self.runs.overview(5)["nights"][0]["counts"]["done"])
 
 
 class LogTests(Case):
@@ -429,6 +505,9 @@ class ScriptCase(unittest.TestCase):
         return json.loads(done.stdout)
 
 
+TALLY = r"(?:шаги: )?выполнено \d+(?: · (?:в работе|осталось|на паузе) \d+)*"
+
+
 class LayoutTests(ScriptCase):
     def night(self, repo, is_open):
         return {"repo": repo, "run": RUN, "open": is_open, "groups": [{"id": "A1", "title": f"{repo} task", "status": "done"}]}
@@ -483,6 +562,25 @@ class LayoutTests(ScriptCase):
         self.assertEqual([False, True, False], shown["open"])
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
+
+    def test_a_heading_says_how_much_is_done_and_left(self):
+        steps = [{"id": f"s{i}", "status": status} for i, status in
+                 enumerate(("done", "done", "running", "pending", "pending", "pending", "failed"))]
+        runs = [{**self.conduct("x", is_open), "steps": steps} for is_open in (True, False)]
+        nights = [{**self.night("shop", True), "counts": {"done": 17, "running": 0, "left": 30, "paused": 10}},
+                  {**self.night("shut", True), "counts": {"done": 4, "running": 2, "left": None, "paused": None}},
+                  {**self.night("shed", False), "counts": {"done": 5}}]
+        shown = self.drive(LIST_DRIVER, {"conducts": runs, "nights": nights})
+        self.assertEqual(["шаги: выполнено 2 · в работе 1 · осталось 3",
+                          "выполнено 17 · в работе 0 · осталось 30 · на паузе 10", "выполнено 4 · в работе 2"],
+                         re.findall(TALLY, shown["open"]))
+        self.assertEqual(["шаги: выполнено 2", "выполнено 5"], re.findall(TALLY, shown["past"]))
+
+    def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
+        # The page is read from disk at each load, and the server that answers it may be an older one.
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})
+        self.assertEqual(("", []), (shown["net"], re.findall(TALLY, shown["open"])))
+        self.assertIn("shop task", shown["open"])
 
     def test_a_log_goes_with_its_task(self):
         held, gone = ["x", "line", 1], [None, "Выберите задачу слева.", 0]

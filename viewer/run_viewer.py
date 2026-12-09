@@ -1,7 +1,7 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads: the run directories of the checkouts .harness/conduct.json lists, and the sessions' transcripts.
+It only reads: the runs and task lists of the checkouts .harness/conduct.json lists, and the sessions' transcripts.
 """
 
 import argparse
@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
+from dispatch_board import Refusal, parse_tasks  # noqa: E402
 from dispatch_run import ACTIVE, HANDED, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive, project_slug  # noqa: E402
 
 PORT = 5310
@@ -29,6 +30,8 @@ CHUNK = 4 * 1024 * 1024
 CUT = 20_000
 # An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
 START_SLACK = 5
+# The statuses of a group whose work landed, which the page folds under the same name.
+FINISHED = ("done", "verified")
 
 
 class NotFound(Exception):
@@ -267,14 +270,49 @@ class Runs:
                          activity=modified(file))
         return shown
 
+    @staticmethod
+    def _tasks(path):
+        """The repository's task list, None where it is absent or `parse_tasks` refuses it."""
+        name = read_json(path / ".harness" / "config.json").get("task_list")
+        try:
+            return parse_tasks(read_text(path.parent / name)) if isinstance(name, str) else None
+        except (Refusal, ValueError):
+            return None
+
+    def _counts(self, path, is_open, groups):
+        """How many issues the night finished and, while it is open, how many run, remain and are paused. `groups` is
+        its (record, what the page is given) pairs. A sync has no keys, so it is in no number."""
+        done, running, closing = set(), set(), set()
+        for entry, shown in groups:
+            keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
+            keys = {key for key in keys if isinstance(key, str)}
+            if shown["status"] in FINISHED:
+                done |= keys
+            if shown["alive"]:
+                running |= keys
+            # A merged group's rows stay in In progress until the dispatcher closes it.
+            if entry.get("status") == "verified":
+                closing |= keys
+        if not is_open:
+            return {"done": len(done)}
+        tasks = self._tasks(path)
+        if tasks is None:
+            return {"done": len(done - running), "running": len(running), "left": None, "paused": None}
+        # An issue that is listed again landed only in part.
+        again = {row.key for row in (*tasks.remaining, *tasks.tracking, *tasks.paused)}
+        again |= {row.key for row in tasks.in_progress} - closing
+        return {"done": len(done - running - again), "running": len(running), "left": len(tasks.remaining),
+                "paused": len(tasks.paused) or None}
+
     def night(self, name, run):
         path = self._repo(name)
         directory = path / "artifacts" / "dispatch" / run
         state = read_json(directory / "state.json")
         groups = state.get("groups") if isinstance(state.get("groups"), dict) else {}
+        is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
+        groups = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
-                "open": (directory / "state.json").is_file() and not (directory / "report.md").is_file(),
-                "groups": [self._group(path, directory, gid, e) for gid, e in groups.items() if isinstance(e, dict)]}
+                "open": is_open, "counts": self._counts(path, is_open, groups), "groups": [shown for _, shown in groups]}
 
     def conduct(self, run):
         directory = self.root / "artifacts" / "conduct" / run
