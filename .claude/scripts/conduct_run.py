@@ -268,10 +268,11 @@ def listen(directory):
         except (Refusal, OSError) as error:
             failed = error
         misses = misses + 1 if failed else 0
-        if misses >= MISSES:
-            return f"ended listen: could not read: {one_line(failed, 200)}"
+        # Before the limit, so a night that can start is never dropped with the pass that ends the listener.
         if startable:
             return f"start: {', '.join(startable)}"
+        if misses >= MISSES:
+            return f"ended listen: could not read: {one_line(failed, 200)}"
         if not untold(directory):
             SLEEP(POLL)
 
