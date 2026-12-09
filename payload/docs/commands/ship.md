@@ -1771,7 +1771,13 @@ of seventeen executors still ended their turn on one of those two reports
 (blueprint-harness#378), each shaped as a command's final reply, which a
 session running them as `/ship`'s steps took for its own end. So the
 result is named as the turn's one end, and
-`test_ship_dispatched.py` pins both halves of the sentence. The same
+`test_ship_dispatched.py` pins both halves of the sentence. It says the
+table and the apply line come only after the result since
+blueprint-admin's D4, on night 20261209-091855, ended after step 3 on an
+apply line naming a read its own grants held (blueprint-harness#993). The
+dispatcher now relaunches such an ending once
+(`docs/commands/dispatch.md`, *Waking*), but a relaunch costs a session,
+so the runbook still says it. The same
 absence shapes the shell: a command the grants do not
 name is the auto classifier's to approve or refuse
 (`docs/harness-boundaries.md`, *Headless dispatched sessions*), and a

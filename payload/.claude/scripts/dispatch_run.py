@@ -651,10 +651,14 @@ def _left_behind(root, entry, earlier=False):
             parts.append("no PR open")
     except (Refusal, ValueError, TypeError):
         pass
-    if not parts:
+    # Never the command itself: the message is the executor's text, and the clause is built from none.
+    early = ("it ended its turn on a verdict line naming a command of its own, so run that yourself, and write no "
+             "status table and no verdict line before the result" if entry.get("verdict_relaunch") is True else "")
+    if not parts and not early:
         return ""
-    return (" (relaunched: the previous session ended with no result the dispatcher accepted, and left "
-            f"{', '.join(parts)}; resume from there, and end the turn only on the result)")
+    left = f", and left {', '.join(parts)}" if parts else ""
+    return (f" (relaunched: the previous session ended with no result the dispatcher accepted{left}; "
+            f"{early + '; ' if early else ''}resume from there, and end the turn only on the result)")
 
 
 def _same_path(path):
@@ -786,7 +790,8 @@ def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
         (isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script) and ".." not in script,
          f"script is not a file under {HANDOFF}"),
         (data["receipt"] == f"{script}.receipt", "receipt is not the script's name with .receipt"),
-        (isinstance(data["paths"], list) and data["paths"]
+        # None for a script that edits no file, as a command run for the owner may: its receipt is the only sign.
+        (isinstance(data["paths"], list)
          and all(isinstance(p, str) and p.strip() and not p.startswith(f"{HANDOFF}/") for p in data["paths"]),
          f"paths is not a list of the paths the script edits outside {HANDOFF}"),
     )
@@ -836,6 +841,42 @@ def write_resume_record(tree, group, script, issues, paths):
     _applied_early(tree, data)
     _write(Path(tree) / RESUME_RECORD, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     return data
+
+
+# A command longer than this is no line the owner pastes, and is handed back without a script.
+VERDICT_COMMAND_CAP = 2000
+
+
+def verdict_script(tree, gid, issues, commands):
+    """The script `result` writes for the commands an executor ended asking the owner to run, with its resume record,
+    so `tasks back` records the hand-back and the conductor asks the owner it as a script question (#993).
+
+    It edits no file of its own, so its receipt is the only sign it ran; a Refusal leaves the hand-back without one.
+    """
+    if os.path.lexists(Path(tree) / RESUME_RECORD):
+        raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
+    if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
+        raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
+    script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
+    steps = "".join(f"  {{\n{command}\n  }} || {{ verdict=failed; break; }}\n" for command in commands)
+    text = ("#!/usr/bin/env bash\n"
+            f"# Group {gid}'s executor wrote no result and ended its turn asking the owner to run what follows, in\n"
+            "# order, each only after the one before it passed; the dispatcher wrote it from that last message.\n"
+            'cd "$(dirname "$0")/../.." || exit 1\n'
+            "head=$(git rev-parse HEAD) || exit 1\n"
+            "verdict=applied\n"
+            f"for once in 1; do\n{steps}done\n"
+            f"printf 'head %s\\n%s\\n' \"$head\" \"$verdict\" > {script}.receipt\n"
+            '[ "$verdict" = applied ]\n')
+    path = Path(tree) / script
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write(path, text)
+    try:
+        write_resume_record(tree, gid, script, issues, [])
+    except Refusal:
+        path.unlink(missing_ok=True)
+        raise
+    return script
 
 
 def _regular(path, cap):
@@ -1799,6 +1840,12 @@ class SessionEnd:
     account_refused: str | None = None
     # Each denial's tool_use_id, in the order of `denials`; None where the envelope named none.
     denial_ids: tuple = ()
+    # What the last message's closing verdict line asks the owner to run, as `verdict` reads it; and each refused
+    # Bash command, its whitespace squeezed, which tells a command the session may run from one it was refused.
+    verdict: tuple | None = None
+    refused_commands: tuple = ()
+    # The last message's last line: the reason a hand-back names, rather than a refusal the session outlived.
+    last_line: str | None = None
 
 
 def _envelope(stdout):
@@ -1951,8 +1998,48 @@ def session_end(raw):
     session = envelope.get("session_id") if envelope else None
     session = session if isinstance(session, str) and SESSION_ID.fullmatch(session) else None
     cost = _cost((envelope or {}).get("total_cost_usd"))
+    last = envelope.get("result") if envelope and isinstance(envelope.get("result"), str) else ""
+    commands = tuple(" ".join(d["tool_input"]["command"].split()) for d in listed
+                     if isinstance(d, dict) and isinstance(d.get("tool_input"), dict)
+                     and isinstance(d["tool_input"].get("command"), str) and d["tool_input"]["command"].strip())
+    said = [text.strip() for text in last.splitlines() if text.strip()]
     return SessionEnd(code, bool(is_error), limited, resets, usage, denials, session, source, models, cost,
-                      _account_refused(envelope) if is_error else None, ids)
+                      _account_refused(envelope) if is_error else None, ids, verdict(last), commands,
+                      one_line(said[-1], 200) if said else None)
+
+
+# The owner's standing rules close every reply on one verdict line, each command it owes on a line of its own under
+# it, and a headless executor that writes one before its result ends its session there (#993).
+VERDICT_ASK = re.compile(r"(?:⚠️?\s*)?ACTION REQUIRED\s*[—–-]+\s*run:?(?P<command>.*)")
+VERDICT_NONE = re.compile(r"(?:✅\s*)?NOTHING TO APPLY")
+VERDICT_COMMAND = re.compile(r"(?:[-*]\s+|\d+\.\s+)?`?!\s*(?P<command>.+?)`?")
+
+
+def _verdict_command(text):
+    text = text.strip().strip("`").strip()
+    return text[1:].strip() if text.startswith("!") else text
+
+
+def verdict(last):
+    """What an executor's last message ends asking the owner to run, a command each: () for a verdict that asks
+    nothing, and None where the message does not end on a verdict line."""
+    lines = [text.strip() for text in last.splitlines() if text.strip()] if isinstance(last, str) else []
+    if lines and VERDICT_NONE.fullmatch(lines[-1]):
+        return ()
+    at = len(lines) - 1
+    while at >= 0 and VERDICT_COMMAND.fullmatch(lines[at]):
+        at -= 1
+    ask = VERDICT_ASK.fullmatch(lines[at]) if at >= 0 else None
+    if ask is None:
+        return None
+    commands = (ask["command"], *(VERDICT_COMMAND.fullmatch(text)["command"] for text in lines[at + 1:]))
+    return tuple(command for command in map(_verdict_command, commands) if command)
+
+
+def _refused_to_run(command, end):
+    """Whether the session was refused `command`: a refused Bash call that holds it, or that it holds."""
+    said = " ".join(command.split())
+    return any(said in refused or refused in said for refused in end.refused_commands)
 
 
 def _account_refused(envelope):
@@ -1977,6 +2064,12 @@ def classify(end, result, crashes, now):
     # Nothing in the group was at fault, and every launch tonight would meet the same refusal, so no crash is counted.
     if end.account_refused is not None:
         return "account"
+    # A verdict line ended the turn early. A command the session may run is its own to go on with, once, as after a
+    # crash; one it was refused, or one its relaunch ended on again, is the owner's, asked as a script (#993).
+    if end.verdict is not None:
+        if end.verdict and (crashes >= 1 or any(_refused_to_run(command, end) for command in end.verdict)):
+            return "handed-back"
+        return "relaunch" if crashes < 1 else "crash-hand-back"
     # 2026-11-01-dispatch-spike.md, Prompts: a call the auto classifier refused is a hand-back; a relaunch would
     # meet it again.
     if end.denials:
@@ -2169,7 +2262,18 @@ def _reason(decision, end, result):
         return f"resets {end.resets_at.isoformat()}"
     if decision == "account":
         return f"the API refused the account: {end.account_refused}"
+    if end.verdict is not None and decision in ("relaunch", "crash-hand-back", "handed-back"):
+        named = "; ".join(one_line(command, 200) for command in end.verdict) or "no command"
+        if decision == "handed-back":
+            why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
+                   else "its relaunch did not run either")
+            return f"it wrote no result and ended asking the owner to run {named}, which {why}"
+        said = f"it wrote no result and ended its turn on a verdict line naming {named}"
+        return said if decision == "relaunch" else f"a second session: {said}"
     if decision == "handed-back":
+        # Where the session stopped is what its last message says; a refusal it worked around and outlived is not.
+        if end.last_line:
+            return f"it wrote no result, and its last message ends: {end.last_line}"
         return f"the session was refused {', '.join(sorted(set(end.denials)))} and wrote no result"
     crash = f"{'no result' if result is None else 'invalid result: ' + one_line(result.why, 200)}; exit {end.exit_code}"
     return crash if decision == "relaunch" else f"a second crash: {crash}"
@@ -2323,6 +2427,12 @@ def absorb(root, run, gid, run_refused=None):
     reason = _reason(decision, end, result)
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
         reason = f"{'' if decision == 'relaunch' else 'a second crash: '}run ended it: {one_line(raw['ended_hung'])}"
+    if decision == "handed-back" and not isinstance(result, Result) and end.verdict:
+        try:
+            script = verdict_script(Path(root) / worktree, gid, issues, end.verdict)
+            reason = f"{reason}: {script} runs it once the owner approves"
+        except (Refusal, OSError) as why:
+            reason = f"{reason}; no script was written: {one_line(why, 200)}"
     flagged = _unreviewed(entry, result, crashes)
     seen = flagged and reviewer_spawned(named)
     unreviewed = flagged and not seen
@@ -2344,7 +2454,8 @@ def absorb(root, run, gid, run_refused=None):
     entry.update(status=decision, absorbed=raw.get("started"), exit=end.exit_code, session_id=end.session_id,
                  usage=_add_counts(spent, end.usage), usage_sources=sources, usage_models=models,
                  cost_usd=sum(costs) if costs else None, usage_uncounted=uncounted, denials=end.denials,
-                 reason=reason, unreviewed=unreviewed, review_seen="transcript" if seen else None)
+                 reason=reason, unreviewed=unreviewed, review_seen="transcript" if seen else None,
+                 verdict_relaunch=decision == "relaunch" and end.verdict is not None)
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
     if end.resets_at is not None:

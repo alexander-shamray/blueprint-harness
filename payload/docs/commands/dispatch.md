@@ -643,7 +643,31 @@ A session that wrote no result, met a denial, and was refused neither by a
 limit nor by the API's account check is a hand-back, since a relaunch would
 meet the deny again. The index hint's refusal was once the exception, read
 as a crash since a rerun passed it (blueprint-harness#549); since
-2026-12-06 the hint refuses nothing, so every denial is a deny.
+2026-12-06 the hint refuses nothing, so every denial is a deny. Its reason
+is its last message's last line, not the refusal: an executor works round
+a deny and goes on, and blueprint-admin's D4 on night 20261209-091855 went
+back named by a `guard-sed-crlf` refusal it had already outlived
+(blueprint-harness#993).
+
+A session that wrote no result and ended on the owner's verdict line is
+read by that line, before any denial. D4 ended there after `/ship` step 3,
+asking the owner to run `pr-for-branch.sh`, a read on its own grants, and
+went to a person for a step it could take itself. So `result` reads the
+last message: `NOTHING TO APPLY`, or a command the session was never
+refused, relaunches once, as a crash does, and `run`'s relaunch clause
+says to run it and to write no table or verdict line before the result,
+never naming the command, which is executor text. A command it was refused,
+by a `Bash` denial whose command holds it or that it holds, or one its
+relaunch ended on again, hands back: `result` writes it to
+`artifacts/handoff/verdict-<group>.sh` in the worktree, a script that runs
+each command in turn and writes its receipt, with `resume.json` naming no
+path, since it edits no file and its receipt is the only sign it ran. `tasks
+back` records it as any hand-back script, so the conductor asks it as a
+`script` question the owner approves in Telegram, and a later `/dispatch`
+resumes the group once the receipt reads `applied`. A token's refusal is no
+denial, so it takes the relaunch and is asked on the second ending. An
+executor's own `resume.json`, a tree not clean, or text the record refuses
+leaves the hand-back without a script, its reason saying why.
 
 A `Model` cell `launch` would refuse holds its group at `board` and `wake`,
 since `launch` comes after the fork and `tasks move`, and a refusal there

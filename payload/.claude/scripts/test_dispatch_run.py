@@ -343,7 +343,8 @@ class RunDirectoryTests(InRoot):
                 self.assertEqual((reopened, None), dr.open_run(".", listed))
                 code, out, _ = self.start(listed)
                 self.assertEqual((3, f"{RUN}\n") if reopened else (0, f"{fresh}\n"), (code, out))
-                shutil.rmtree(state_dir(fresh), ignore_errors=True)
+                if state_dir(fresh).exists():
+                    shutil.rmtree(state_dir(fresh))
                 report = run_cli(["report", RUN, "--tasks", listed, "--today", "2026-11-02"],
                                  body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH)
                 self.assertEqual(bool(reopened), f"it resumes run {RUN}" in report)
@@ -770,8 +771,8 @@ class LaunchTests(InRoot):
         self.assertTrue(own.name.startswith(f"dispatch-{self.root.resolve().name}-{RUN}-S1-"), own.name)
         # Each launch makes a new one, so no path is fixed in advance for someone else to plant.
         first, second = dr.executor_temp(".", RUN, "S1"), dr.executor_temp(".", RUN, "S1")
-        self.addCleanup(shutil.rmtree, first, True)
-        self.addCleanup(shutil.rmtree, second, True)
+        self.addCleanup(shutil.rmtree, first)
+        self.addCleanup(shutil.rmtree, second)
         self.assertNotEqual(first, second)
 
     def test_run_marks_the_executor_so_the_task_list_helper_refuses_its_writes(self):
@@ -3530,6 +3531,18 @@ class ResumeTests(InRoot):
         self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits only files outside it", prompt)
         self.assertNotIn("uncommitted", prompt)
 
+    def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
+        # The verdict script `result` writes for a command the owner runs (#993) names no path at all.
+        self.write_record(paths=[])
+        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
+        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.status = f" M {EDITED}\0"
+        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
+        self.status = ""
+        self.assertEqual("launch: Z1", self.wake()[-1])
+
     def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
         # An absolute path inside the worktree is the worktree's, however the executor spelled it.
         self.outside(str(self.root / RESUMED_TREE / EDITED))
@@ -4053,6 +4066,109 @@ class StateLockTests(InRoot):
         self.assertEqual(["bare:3"], unlocked_saves(source.replace("def loose(directory):\n    helper(directory, {})\n",
                                                                    "")))
 
+
+
+class VerdictLineTests(InRoot):
+    """#993: blueprint-admin's D4, night 20261209-091855, ended on a verdict line after /ship step 3, wrote no result,
+    and went back to the owner on a refusal it had already worked around."""
+
+    absorb = ResultCommandTests.absorb
+    ASKED = "bash .claude/scripts/pr-for-branch.sh fix/runbook-recordings"
+    SED = "sed -i 's/\\r$//' docs/runbook.md"
+    TABLE = "| Шаг | Состояние | Время |\n|---|---|---|\n| /commit | ✅ | 2 мин |\n\n"
+
+    def envelope(self, command, refused=SED):
+        denials = [{"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": refused}}]
+        return {**SUCCESS, "permission_denials": denials,
+                "result": f"{self.TABLE}⚠️ ACTION REQUIRED — run: ! {command}"}
+
+    def git(self, root, *args):
+        if args == ("branch", "--show-current"):
+            return f"{BRANCH}\n"
+        if args[0] == "rev-parse":
+            return f"{HEAD}\n"
+        if args[0] == "status":
+            return ""
+        raise AssertionError(f"an unexpected git read: {args}")
+
+    def test_the_verdict_is_read_from_the_last_lines_only(self):
+        self.assertEqual((self.ASKED,), dr.verdict(self.envelope(self.ASKED)["result"]))
+        self.assertEqual((), dr.verdict(f"{self.TABLE}✅ NOTHING TO APPLY"))
+        listed = "⚠️ ACTION REQUIRED — run:\n- `! bash a.sh`\n! py -3.12 b.py\n"
+        self.assertEqual(("bash a.sh", "py -3.12 b.py"), dr.verdict(listed))
+        # A verdict with prose after it is not the message's ending, and a message with none has no verdict.
+        self.assertIsNone(dr.verdict(f"⚠️ ACTION REQUIRED — run: ! bash a.sh\nThen I stop."))
+        self.assertIsNone(dr.verdict("PR #1690 is merged."))
+        self.assertIsNone(dr.verdict(None))
+
+    def test_d4s_ending_relaunches_once_on_the_verdict_not_the_refusal(self):
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(self.envelope(self.ASKED)), "stderr": ""})
+        self.assertEqual(("relaunch", ["Bash"]), (dr.classify(end, None, 0, NOW), end.denials))
+        with mock.patch.object(dr, "git", self.git):
+            first = self.absorb(None, self.envelope(self.ASKED))[0]
+        self.assertTrue(first.startswith("S1: relaunch - it wrote no result and ended its turn on a verdict line "
+                                         f"naming {self.ASKED}"), first)
+        self.assertNotIn("refused", first.split(" [")[0])
+        entry = group_state(RUN, "S1")
+        self.assertEqual((1, True), (entry["crashes"], entry["verdict_relaunch"]))
+        self.assertFalse((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        with mock.patch.object(dr, "git", lambda root, *a: "0\n" if a[0] == "rev-list" else ""), \
+                mock.patch.object(dr, "helper", lambda root, *a: "[]"):
+            told = dr._left_behind(".", entry)
+        self.assertIn("ended its turn on a verdict line naming a command of its own, so run that yourself, and write "
+                      "no status table and no verdict line before the result", told)
+        self.assertNotIn(self.ASKED, told)
+
+    def test_a_relaunch_that_ends_on_it_again_asks_the_owner(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(self.ASKED), crashes=1)[0]
+        self.assertIn("S1: handed-back - it wrote no result and ended asking the owner to run "
+                      f"{self.ASKED}, which its relaunch did not run either: artifacts/handoff/verdict-s1.sh", line_)
+
+    def test_a_refused_command_is_written_as_a_script_for_the_owner_to_approve(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(self.SED))[0]
+        script = "artifacts/handoff/verdict-s1.sh"
+        self.assertIn(f"S1: handed-back - it wrote no result and ended asking the owner to run {self.SED}, which it "
+                      f"was refused: {script} runs it once the owner approves", line_)
+        tree = Path(WORKTREE)
+        record_ = json.loads((tree / dr.RESUME_RECORD).read_text(encoding="utf-8"))
+        self.assertEqual({"group": "S1", "issues": [1682, 1683], "branch": BRANCH, "head": HEAD, "script": script,
+                          "receipt": f"{script}.receipt", "paths": []}, record_)
+        text = (tree / script).read_text(encoding="utf-8")
+        self.assertIn(f"\n{self.SED}\n", text)
+        self.assertIn(f"> {script}.receipt\n", text)
+        # An executor's own record is its hand-back, and is never written over.
+        with mock.patch.object(dr, "git", self.git):
+            again = self.absorb(None, self.envelope(self.SED))[0]
+        self.assertIn(f"no script was written: {dr.RESUME_RECORD} is there already, the executor's own", again)
+
+    def test_the_script_writes_the_receipt_the_resume_reads(self):
+        tree = self.root / "tree"
+        tree.mkdir()
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run(["git", "init", "-q", str(tree)], **quiet)
+        subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", "x"], **quiet)
+        head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
+                              **quiet).stdout.strip()
+        for commands, verdict, code in ((("true", "echo ok"), "applied", 0), (("false", "true"), "failed", 1)):
+            with self.subTest(commands=commands):
+                # An applied receipt left from before is refused, since this script's receipt is its only sign.
+                for left in (dr.RESUME_RECORD, "artifacts/handoff/verdict-s1.sh.receipt"):
+                    (tree / left).unlink(missing_ok=True)
+                script = dr.verdict_script(tree, "S1", [1700], commands)
+                ran = subprocess.run([db.git_bash(), (tree / script).as_posix()], capture_output=True)
+                self.assertEqual(code, ran.returncode, ran.stderr)
+                receipt = (tree / f"{script}.receipt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual([f"head {head}", verdict], receipt)
+
+    def test_a_refusal_with_no_verdict_is_named_by_the_last_message(self):
+        envelope = {**self.envelope(self.ASKED), "result": "I could not finish the review."}
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(envelope), "stderr": ""})
+        self.assertEqual("handed-back", dr.classify(end, None, 0, NOW))
+        self.assertEqual("it wrote no result, and its last message ends: I could not finish the review.",
+                         dr._reason("handed-back", end, None))
 
 
 if __name__ == "__main__":
