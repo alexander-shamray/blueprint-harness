@@ -307,13 +307,13 @@ stays reserved for work that is not there:
 
 `wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
 it moved; the listener does it between wakes (*Waking*). A number lowered
-between a night's `wake` and its `launch` refuses that launch, and the group
-goes back (`docs/commands/dispatch.md`, *The conducted token*); a repository
-whose sync has not brought that refusal yet can pass the pool by the groups one
-`wake` named, until they end. A raised number is taken at the night's next
-wake, which an executor's exit starts, so a night whose executors all run uses
-it only when one ends. A night the owner started, without `--conducted`, is
-counted by the share it was given and never moved.
+between a night's `wake` and its `launch` does not stop the groups that `wake`
+named, so the pool can be passed by them until they end: refused, `tasks back`
+would mark their rows `OWNER`, and ready work would become a question
+(`docs/commands/dispatch.md`, *The conducted token*). A raised number is taken
+at the night's next wake, which an executor's exit starts, so a night whose
+executors all run uses it only when one ends. A night the owner started,
+without `--conducted`, is counted by the share it was given and never moved.
 
 The owner may change the number while the run is open, in the terminal or in
 Telegram, and `start`, which names the open run, never does. `pairs <n> --by
