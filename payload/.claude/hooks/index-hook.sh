@@ -16,9 +16,9 @@ esac
 # Git Bash's `/tmp` is the user's own temp directory, so there the file is made under noclobber, which refuses a name
 # that exists, and no `mktemp` starts; never under TMPDIR, which may name a shared one. Noclobber lets a name through
 # that is no regular file, so what was made is used only as this user's own regular file and no link. Every other
-# host shares its temp directory and keeps `mktemp`.
+# host, Cygwin among them, shares its temp directory and keeps `mktemp`.
 case "$OSTYPE" in
-  msys | cygwin)
+  msys)
     out="/tmp/index-hook.$$.$RANDOM"
     set -C
     { [ ! -e "$out" ] && [ ! -L "$out" ] && : > "$out" && [ -f "$out" ] && [ -O "$out" ] && [ ! -L "$out" ]; } \

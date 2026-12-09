@@ -129,7 +129,9 @@ class HintBound(unittest.TestCase):
             with self.subTest(program=program):
                 self.assertEqual([], [line for line in code if re.search(rf"(?<![\w-]){program}(?![\w-])", line)])
         self.assertEqual(2, sum("$(mktemp)" in line for line in code), code)
-        self.assertEqual(1, sum(line.strip().startswith("msys | cygwin)") for line in code))
+        # Git Bash alone: Cygwin's `/tmp` is one directory for every user.
+        self.assertEqual(1, sum(line.strip() == "msys)" for line in code))
+        self.assertEqual([], [line for line in code if "cygwin" in line])
 
     def test_a_hook_outside_the_set_starts_nothing(self):
         # A `py` that leaves a mark if it runs at all: a name outside the two hints must not reach an interpreter.
