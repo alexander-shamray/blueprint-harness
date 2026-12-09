@@ -88,8 +88,8 @@ class PrBodyHelper(unittest.TestCase):
         for name in ("gh-pr-body.sh", "published-text.sh", "pick-python.sh", "git-pr-rewrite.sh", "gh-read-bound.sh",
                      "git-push-url.sh", "pr_body_rows.py"):
             (self.repo / ".claude" / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
-        gate = "closure-gate/closure_gate.py"
-        (self.repo / ".github" / gate).write_bytes((SCRIPTS.parents[1] / ".github" / gate).read_bytes())
+        gate = SCRIPTS.parents[1] / ".github" / "closure-gate" / "closure_gate.py"
+        (self.repo / ".github" / "closure-gate" / gate.name).write_bytes(gate.read_bytes())
         (self.repo / "sub").mkdir()
         out = self.run_helper("7", "../" + BODY, cwd=self.repo / "sub", helper="../.claude/scripts/gh-pr-body.sh")
         self.assertEqual(0, out.returncode, out.stderr)
