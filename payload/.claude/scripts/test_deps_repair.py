@@ -174,6 +174,16 @@ class OneIssueACause(Repairing):
         self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual([], tools.calls)
 
+    def test_an_issue_closed_with_nothing_landed_is_no_repair(self):
+        for reason in ("NOT_PLANNED", "DUPLICATE"):
+            with self.subTest(reason=reason):
+                self.setUp()
+                tools = RepairTools([red()], issues=[{**issue(31, state="CLOSED"), "stateReason": reason}])
+                self.assertEqual((7, "report", "not repaired: #31 was closed with nothing landed"),
+                                 facts(self.go(tools))[-1])
+                self.assertEqual([], tools.writes + tools.calls)
+                self.assertEqual({}, self.records())
+
     def test_a_rebase_an_earlier_night_asked_for_is_not_asked_again(self):
         earlier = deps.start_night(self.root, 2, NOW - timedelta(days=1))
         directory = dr.run_dir(self.root, earlier)
@@ -916,6 +926,12 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
                 self.assertEqual([("rebase", 7, OID)], tools.writes)
                 self.assertEqual("Repaired", deps.section_of(events))
                 self.assertEqual([], tools.children)
+
+    def test_a_given_issue_the_owner_declined_is_no_longer_still_waiting(self):
+        tools, _ = self.given()
+        tools.issue_list = [{**issue(40, state="CLOSED"), "stateReason": "NOT_PLANNED"}]
+        self.assertEqual("Needs a human", deps.section_of(self.go(tools)))
+        self.assertEqual("Needs a human", deps._repair_line(self.records()[CAUSE])[0])
 
     def test_an_untaken_issue_is_the_next_night_s_to_launch_and_is_not_filed_again(self):
         self.given()
