@@ -58,6 +58,8 @@ SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,80}")
 # A group holds an executor slot while it runs or waits to run again; a week's limit ends the night until it resets,
 # and an account the API refused ends it until `resume`, the owner's word that the account is fixed, lifts it.
 ACTIVE = ("running", "relaunch", "window", "week", "account")
+# The statuses whose executor may still file tonight: `week` and `account` end the night at the next wake.
+FILING = ("running", "relaunch", "window")
 # A `run` that started no executor: no slot is held, and the group goes back rather than being launched again.
 PRE_LAUNCH = "crashed-before-launch"
 # Each ends in `tasks back`, its worktree left for the owner, and the report's Needs a human.
@@ -2957,11 +2959,12 @@ def _filed_overnight(state, entries):
 
 def filing_holds(state, open_issues):
     """Each open issue a still-running executor may have filed, by number, with the groups it waits on: those whose
-    result is unread and whose launch came before the issue last changed. A filing a read result names is placed."""
+    executor may run again tonight and whose launch came before the issue last changed. A filing a read result names
+    is placed, and so is all after a `week` or `account`, which ends the night: held, it would end it with no row."""
     entries = {gid: entry for gid, entry in (state.get("groups") or {}).items() if isinstance(entry, dict)}
     read = set(_filed_overnight(state, entries))
     launches = {gid: _parse_stamp(entry.get("launched")) for gid, entry in entries.items()
-                if entry.get("status") in ACTIVE}
+                if entry.get("status") in FILING}
     updated = getattr(open_issues, "updated", {})
     holds = {}
     for number in set(open_issues) - read:

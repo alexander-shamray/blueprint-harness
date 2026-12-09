@@ -580,10 +580,12 @@ reaches the list, and placing it while its group runs could launch it ahead of
 the merge it builds on.
 
 The exit of another group is no better a moment for it, so `to-place --run`
-holds it: an issue with no row that last changed after a still-running group
-launched, and that no result read so far names as filed, prints as `held` with
-the groups it waits on, and is placed by the first exit after they have all
-been read. Without the hold, an exit while an executor's filing waited for its
+holds it: an issue with no row that last changed after the launch of a group
+still running, or waiting to run again as `relaunch` or `window`, and that no
+result read so far names as filed, prints as `held` with the groups it waits
+on, and is placed by the first exit after they have all ended. A `week` or an
+`account` holds nothing, since the next wake ends the night and a held issue
+would end it with no row and in no report. Without the hold, an exit while an executor's filing waited for its
 parent's merge placed it in a group of its own, from a `main` that lacked the
 change it builds on (blueprint-harness#984). An issue someone else filed in the
 night waits the same way, at most until those groups end.
