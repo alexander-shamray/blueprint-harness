@@ -344,7 +344,9 @@ def claude_sessions(me):
 
 def sleep_check(directory):
     """`sleep: <why>` where the session may suspend the machine now, as its turn's last act; `stay: <why>` otherwise.
-    A closed run may sleep; an open one only where nothing runs but waits on usage limits an hour or more away."""
+    A closed run may sleep; an open one only where nothing runs but waits on usage limits an hour or more away. Each
+    sleeps once: the owner who woke the machine is not put back to sleep by the next wake, the listener's exit or
+    their own message."""
     state, steps = load(directory, "state.json"), plan(directory)
     entries, questions = load(directory, "children.json"), load(directory, "questions.json")
     if not state.get("sleep"):
@@ -358,7 +360,7 @@ def sleep_check(directory):
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
     if live:
         return f"stay: {', '.join(live)} alive"
-    why = "the run is closed"
+    why, slept = "the run is closed", "closed"
     if opened() == state["run"]:
         others = [step["id"] for step in steps if step["status"] == "running" and step not in limits]
         if others or not limits:
@@ -366,10 +368,15 @@ def sleep_check(directory):
         reset = min(moment(step["cond"]["until"]) for step in limits)
         if (reset - now()).total_seconds() < LIMIT_SLEEP:
             return f"stay: a usage limit resets at {reset.isoformat(timespec='minutes')}, within the hour"
-        why = f"every night waits on a usage limit, the first reset at {reset.isoformat(timespec='minutes')}"
+        slept = reset.isoformat(timespec="minutes")
+        why = f"every night waits on a usage limit, the first reset at {slept}"
+    if state.get("slept_for") == slept:
+        return f"stay: it slept once already as {why}, and the owner woke it"
     sessions = claude_sessions(holder()["pid"])
     if sessions:
         return f"stay: another Claude Code session runs, pid {', '.join(map(str, sessions))}"
+    with state_lock(directory):
+        save(directory, "state.json", {**load(directory, "state.json"), "slept_for": slept})
     return f"sleep: {why}"
 
 
