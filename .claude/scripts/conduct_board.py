@@ -748,9 +748,10 @@ def look_lines(directory):
             new = [issue for issue in read["issues"] if issue["class"] == "ready" and issue["number"] not in told]
             if new:
                 told += [issue["number"] for issue in new]
-                lines.append(one_line(f"name {name}, {len(new)} a night could take: " + "; ".join(
+                # Uncut, since each is named this once; a title is cut where it is read.
+                lines.append(f"name {name}, {len(new)} a night could take: " + "; ".join(
                     ", ".join(filter(None, (f"#{issue['number']} {issue['title']}",
-                                            tied.get(f"{name}#{issue['number']}")))) for issue in new)))
+                                            tied.get(f"{name}#{issue['number']}")))) for issue in new))
         save(directory, "outside.json", named)
     return lines
 
