@@ -2378,7 +2378,8 @@ def _remove_sync_tree(root, branch):
         pid = _pid(path.parent, path.stem)
         if pid is not None and alive(pid) and _entry(load_state(path.parent), path.stem).get("branch") == branch:
             raise Refusal(f"{path.stem}'s executor from run {path.parent.name} is still running")
-    runs = sorted(p for p in Path(root).glob("artifacts/dispatch/*") if RUN_NAME.fullmatch(p.name))
+    # A Dependabot night is a run there too, which may open beside this one and holds no sync.
+    runs = sorted(p for p in Path(root).glob("artifacts/dispatch/*") if RUN_NAME.fullmatch(p.name) and not _deps_run(p))
     for gid, entry in load_state(runs[-1]).get("groups", {}).items() if runs else ():
         if (isinstance(entry, dict) and entry.get("kind") == "sync" and entry.get("branch") == branch
                 and entry.get("status") != "closed"):
