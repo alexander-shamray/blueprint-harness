@@ -341,8 +341,8 @@ a person:
   naming `already`, and one that edits a pull request's description, by
   `gh pr edit --body` or a `pulls/` write of `body=` in one call, its lines
   continued by `\` or a trailing comma or bracket and its argument list
-  ended by the `]` closing it, a subscript's aside, without naming
-  `gh-pr-body.sh`. The
+  ended by the `]` closing it, a subscript's aside where no bracket is
+  nested in it, as `argv[1]`, without naming `gh-pr-body.sh`. The
   script `result` writes for the owner's own commands is not read so.
 
 **With a channel connected, the session runs its own script**
