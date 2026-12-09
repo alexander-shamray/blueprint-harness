@@ -955,9 +955,9 @@ class Resume(InRoot):
 
 class Report(InRoot):
 
-    def report(self):
+    def report(self, tasks=FIXTURE):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
-            handle.write(FIXTURE)
+            handle.write(tasks)
         return run_cli(["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
                        open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
 
@@ -1000,6 +1000,33 @@ class Report(InRoot):
                 self.assertEqual(1, len(needs), needs)
                 self.assertIn(f"{GID} #{PR} {status}: a local suite fails", needs[0])
                 self.assertIn(f"worktree {WORKTREE} left in place", needs[0])
+
+    def test_a_sync_an_issue_holds_waits_on_it_and_not_on_the_owner(self):
+        for until, issues, words in (
+                ("closed", ["#847"], "waits on #847, and a night takes it again once closed"),
+                ("superseded", [HARNESS_ISSUE], f"waits for a newer sync, which the fix of {HARNESS_ISSUE} brings"),
+                ("superseded", [], "waits for a newer sync")):
+            with self.subTest(until=until, issues=issues):
+                record_sync(status="closed", closed_from="handed-back", reason="a sentence is untrue", retakes=1,
+                            held={"until": until, "issues": issues, "at": NOW.isoformat()})
+                lines = self.report()
+                self.assertEqual(["none"], self.section(lines, "Needs a human"))
+                self.assertIn(f"{GID} #{PR} {words}: a sentence is untrue", self.section(lines, "Syncs")[0])
+                self.assertIn("taken again in this run, 1 of at most 2", self.section(lines, "Syncs")[0])
+                self.assertEqual([], self.night()["handbacks"])
+
+    def test_a_sync_held_by_an_issue_no_session_can_fix_is_the_owners(self):
+        for key in ("#1700", "#1677", "#1406"):
+            with self.subTest(key=key):
+                record_sync(status="closed", closed_from="handed-back", reason="r",
+                            held={"until": "closed", "issues": [key], "at": NOW.isoformat()})
+                needs = self.section(self.report(tasks_of(line(depends="OWNER"))), "Needs a human")
+                self.assertIn(f"{GID} #{PR} handed-back: r", needs[0])
+                self.assertEqual([GID], [item["group"] for item in self.night()["handbacks"]])
+
+    def night(self):
+        run_cli(["result", "--run", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], open_source=lambda: {1440})
+        return json.loads((state_dir() / dr.NIGHT_RESULT).read_text(encoding="utf-8"))
 
     def test_only_a_closed_pull_request_is_left_out(self):
         # A failed merge check ends `stopped` too, and a hand-back could name the same words: neither is a supersede.
