@@ -447,10 +447,13 @@ last wake, which `wake` records as `woke_pairs`, and what runs. A group a
 counts, under the run's lock, the groups running, waiting on a limit, or
 moved and not launched: that refusal comes before any row leaves
 *Remaining*, so the group waits unmarked. Its fork is kept, since no helper
-deletes a branch that never landed and a second fork of the name is
-refused, and any later launch of the group, that night or a later one,
-skips the fork and takes it. A refusal at
-`launch` was tried and withdrawn (blueprint-harness#996): `tasks back` would
+deletes a branch that never landed, and nothing records it. So a later
+launch of the group, that night or another, whose fork is refused on
+`.claude/worktrees/<slug>` takes that worktree as made where it is unused:
+on `<branch>`, clean, and holding nothing `origin/main` lacks, as a status
+read in it and `git log origin/main..<branch>` show. `launch` checks the
+worktree holds the branch, and the executor's `/ship` rebases the older
+base. A refusal at `launch` was tried and withdrawn (blueprint-harness#996): `tasks back` would
 have marked its rows `OWNER` and turned ready work into a question, and once
 a group is moved the conductor counts it and lowers the night no further. A
 night the owner started holds its number, and `tasks move` counts nothing
