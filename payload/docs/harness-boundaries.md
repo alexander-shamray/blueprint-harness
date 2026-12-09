@@ -687,8 +687,8 @@ into and could not close it: the harness discards the output of a hook it
 times out, so a hint that stalled looked exactly like a hint that did not
 apply. The wrapper runs the hook under `HINT_BOUND_SECONDS`, 10 s and below
 the settings timeout, and on a stall, or any non-zero exit, prints one
-`additionalContext` line naming the hook that did not run. It leaves with 0
-either way, since exit 2 under these events blocks the prompt or the call,
+`additionalContext` line naming the hook that did not run. It never leaves
+with 2, since exit 2 under these events blocks the prompt or the call,
 and it writes the hook's output to a file and not a pipe, so a launcher's
 orphaned child cannot hold it past the bound. Both wrappers find their own
 directory by cutting `BASH_SOURCE`, and make the file and read it back
@@ -702,8 +702,12 @@ and no link, and `mktemp` starts where any of that fails. Every other host
 shares its temp directory and keeps `mktemp`, whose mode and name the shell
 cannot give a file. Git Bash starts two processes for each program
 it runs, so on 2026-12-09 this took a hint from 19 processes to 13 and a
-root check or refresh from 16 to 10; the `rm` that clears the file is two of
-them, and the probe below three. It takes the hook's name from
+root check or refresh from 16 to 10. The file is then cleared by `exec rm`,
+which takes the place of the wrapper's shell where an exit trap forked one
+for it: one process, not two, at the price of leaving with `rm`'s status,
+0 or 1 and never 2, rather than a certain 0, and a 1 then drops the hook's
+output. The trap stays for a wrapper that leaves early. It takes the hook's
+name from
 its argument and hands it to `runpy.run_path` under `.claude/hooks/`, so it
 runs those two names alone, a closed set as `index-hook.sh`'s is: any other,
 a path included, exits 0 with a line on stderr and starts nothing. **It wraps
@@ -711,7 +715,8 @@ the two hints and no other hook**: the guards fail closed on their own and
 carry no timeout, and `index-mcp-root` and `refresh-index` print nothing a
 session reads as advice. Those two run under `.claude/hooks/index-hook.sh`
 instead, which takes the interpreter as this wrapper does and leaves the same
-way, with 0 and a line naming the hook on any non-zero exit, but holds no
+way, never with 2 and with a line naming the hook on any non-zero exit, but
+holds no
 bound: the
 root check reads two paths and asks `index_openable` of each, and the
 refresh hands its work to a detached worker inside a 3 s git budget, so
@@ -720,12 +725,14 @@ residual is the one this wrapper closes: an interpreter start that stalls
 past the settings timeout is killed by the harness and leaves no line, so
 a root check or refresh that did not run then looks like one with nothing
 to say, as it did under a raw `py -3.12`.
-Both wrappers take the interpreter from `pick-python.sh`, *The guard
-launcher*'s order and 3.12 floor with each candidate probed before it is
-chosen (#723), because a raw `py -3.12` exits 127 on every call on a host
-without the Windows launcher (#543) and fails on one whose launcher holds
-no 3.12; none passing is exit 127, into the line. `hint-bound.sh` chooses
-inside its bound. Two residuals are
+Both wrappers take the interpreter from `pick-python.sh`'s `run_hook`,
+*The guard launcher*'s order and 3.12 floor (#723), because a raw
+`py -3.12` exits 127 on every call on a host without the Windows launcher
+(#543) and fails on one whose launcher holds no 3.12; none proving its start
+is exit 127, into the line. `hint-bound.sh` runs it inside its bound, and
+each run is waited on in the background, so the bound's TERM reaches the
+interpreter at once and ends the shell rather than waiting on it. Two
+residuals are
 accepted, because neither can be reported from inside the hook and neither
 has been seen: a wrapper's own start, where `bash` stalling past the
 settings timeout is a case no hook can report, and a machine without Git
@@ -1237,15 +1244,30 @@ that names an interpreter itself. A path the target's `.harness/config.json`
 lists as `local` is left out (#778): the suite arrives in the same sync as
 `pick-python.sh`, which the target's own launchers cannot source before that
 sync merges, so holding them to the rule afterwards falls to the target's
-own suite. The probe costs each hint and index hook one interpreter start per
-candidate it tries, so at least one more per call and two where `py` holds
-no 3.12, which is accepted rather than remembered as this launcher's marks
-are, for one rule over a second cache; `hint-bound.sh` runs it inside its
-bound, so a stalled probe still leaves the hint's line.
+own suite. The two index wrappers start no probe (#1007): `run_hook` runs
+the hook under each candidate in turn, and the program it starts checks the
+floor itself and proves its start as `run-guard.py` does, by a status only
+it leaves, 91 for the hook's 0 and 92 for a failure, whose status it writes
+as the last line of the held output. Any other status, a refused `-P` below
+3.11, the floor's 1 below 3.12, a launcher with no such runtime, proves
+nothing, and the next candidate runs. That saved the probe's forked shell,
+`py` and interpreter in each wrapper, three processes in `index-hook.sh`
+and two in `hint-bound.sh`, whose child shell now forks the run it once
+replaced itself with. The suites' stand-ins run the program as written, the
+hook a stub, so a candidate is judged by what the run says.
+
+Two launches are left as measured (#1007). The `py` launcher is one more
+process in each of a `Bash` call's three hook commands, and no fix keeps
+this launcher's rule that its mark names no program: a path kept in
+`.claude/cache/` would name one. And the refresh starts after every `Bash`
+call, those that wrote nothing included, since whether a shell command
+wrote a file cannot be told from its text, and a refresh skipped wrongly is
+an index that silently misses an edit; a cheap first answer inside
+`refresh-index.py` would save its worker, not the wrapper's processes.
 
 The hints keep `hint-bound.sh`, which bounds them, and the root check and
-the refresh take `index-hook.sh`, and both leave with 0 (*Index hint hooks
-and hook wiring*): this launcher's exit 2 would erase a prompt or block
+the refresh take `index-hook.sh`, and neither leaves with 2 (*Index hint
+hooks and hook wiring*): this launcher's exit 2 would erase a prompt or block
 every index call. `index-mcp-root.py` does refuse calls, but its root
 comparison fails open by design, letting through every call it cannot judge,
 so a check that did not start gives the answer that comparison gives on any
