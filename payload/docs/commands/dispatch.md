@@ -762,12 +762,35 @@ reviewer runs on its own profile's model (`docs/harness/token-rules.md`,
 
 **Each exit lists again.** A sync's outcome can change what is open, so the
 reads after an exit are `list` and `verify` as well as the issues.
-`sync-launch` refuses a group this run holds, as a hand-back is never
-relaunched, so a sync that stopped on a closed pull request, or was handed back
-with its pull request still open, cannot loop; a new `take` is a new group. A
-later night's re-take finds the worktree and branch the hand-back left, which
-`git-worktree-sync.sh` refuses, so the dispatcher skips the helper and
-`sync-launch`'s checks decide.
+`sync-launch` refuses a group this run holds, so a sync that stopped on a closed
+pull request, or was handed back for a reason only a human can settle, cannot
+loop; a new `take` is a new group. A re-take finds the worktree and branch the
+hand-back left, which `git-worktree-sync.sh` refuses, so the dispatcher skips
+the helper and `sync-launch`'s checks decide.
+
+**A handed-back sync is taken again once the issues that held it are fixed.** A
+review often finds that the sync makes a sentence of the target's own documents
+untrue. The branch is never committed to, so the sentence is filed and the sync
+handed back, and the same night then fixes the issue. On 2026-12-09 a night
+started for one sync did so six minutes later and still ended without it (#956).
+So `absorb` records the issues the result names (`docs/commands/ship.md`, *A
+sync pull request is reviewed once, for this target*), and `sync-ready` and
+`sync-launch` read them:
+
+| The hand-back says | This run | A later run |
+|---|---|---|
+| `taken again once closed:` | Again once a merge into `main` since the hand-back closed each issue | Once each issue is closed, however |
+| `held until superseded:` | Never | Never: a newer sync is a new `take`, and the owner can take this one with `/ship sync #<n>` |
+| Neither | Never | As a new group |
+
+It cannot loop: each re-take needs an issue that was open at the hand-back and
+has landed since, which `gh-issue-closed.sh` reads from the issue's last close,
+and a night takes syncs again at most `SYNC_RETAKES` times in all. A later night
+takes any close, as one made by hand is the owner's word that nothing is owed.
+It launches as any sync does, proved afresh and beside no running group. The
+runbook asks before each `wake`, so a night whose only work is that sync takes
+it before `wake` can call the backlog drained. The record is the runs' own
+`state.json`, so a run whose directory is deleted holds nothing.
 
 ## When the night ends
 
