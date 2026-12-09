@@ -916,14 +916,18 @@ def unplaced(tasks):
     return [r for r in tasks.remaining if r.number is not None and UNPLACED in r.cells[DEPENDS]]
 
 
-def to_place(text, open_issues):
+def to_place(text, open_issues, holds=None):
     """One line per issue a night places after an exit, by number: each open one with no row, and each row a filing
     helper left unplaced but for a closed issue's. An issue filed after `open_issues` was read is in no list yet, so
-    its unplaced row is kept."""
+    its unplaced row is kept. One with no row that `holds` names is printed held, with the groups it waits on: a
+    still-running executor's filing has no row until its result is read, and placed now it could launch ahead of
+    the merge it builds on."""
     tasks = parse_tasks(text)
     known = getattr(open_issues, "known", None)
     closed = frozenset() if known is None else known - open_issues
-    found = {n: f"#{n}: no row" for n in set(open_issues) - {r.number for r in _rows(tasks)}}
+    holds = holds or {}
+    found = {n: f"#{n}: held until {', '.join(holds[n])} exit" if n in holds else f"#{n}: no row"
+             for n in set(open_issues) - {r.number for r in _rows(tasks)}}
     found.update({r.number: f"#{r.number}: unplaced as {r.group}" for r in unplaced(tasks) if r.number not in closed})
     return [found[n] for n in sorted(found)]
 
@@ -1896,7 +1900,9 @@ def _parser():
     b.add_argument("--today")
     b.add_argument("--run")
     b.add_argument("--berserk", action="store_true")
-    sub.add_parser("to-place").add_argument("--tasks", required=True)
+    p = sub.add_parser("to-place")
+    p.add_argument("--tasks", required=True)
+    p.add_argument("--run")
     t = sub.add_parser("tasks")
     actions = t.add_subparsers(dest="action", required=True)
     # A day session's `done`, `back`, `place` and `rewrite` name no run; its list is the one the config names.
@@ -2000,7 +2006,10 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                 out += dispatch_run.gone_records(root, directory is not None)
             print("\n".join(out))
         elif args.command == "to-place":
-            print("\n".join(to_place(_read(args.tasks), OpenIssues.of(open_from())) or ["none"]))
+            listed = OpenIssues.of(open_from())
+            holds = dispatch_run.filing_holds(dispatch_run.load_state(dispatch_run.run_dir(root, args.run)),
+                                              listed) if args.run else None
+            print("\n".join(to_place(_read(args.tasks), listed, holds) or ["none"]))
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)
         elif args.command == "tasks":

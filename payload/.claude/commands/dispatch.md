@@ -307,11 +307,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    Then run `sync_pr.py list` and `verify` on its `take`, as step 0.3 does,
    and place each issue `py -3.12 .claude/scripts/dispatch_board.py to-place
-   --tasks <list>` prints, the result's `filed` among them, by
-   `docs/harness/task-list.md`'s rules, each but the result's `filed` in a
-   group of its own:
-   write its `task`, `labels`, `depends`, `model` and `conflicts` cells as a
-   JSON object to
+   --tasks <list> --run <run>` prints, the result's `filed` among them, but a
+   `held` one, which a later exit places, by `docs/harness/task-list.md`'s
+   rules, each but the result's `filed` in a group of its own: write its
+   `task`, `labels`, `depends`, `model` and `conflicts` cells as JSON to
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
    a `/deps` night's for this run, `depends` `none`. One that needs a human,
@@ -320,8 +319,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
    own, or `none`, and `task` names what is left, which you write to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
-   A `place` refused as already having a row lost to another session: leave
-   it.
+   A `place` refused for a row already there: leave it.
    `waits on the owner` from `place` goes in the report. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:

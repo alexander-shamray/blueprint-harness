@@ -579,6 +579,15 @@ is left to the placement after the next exit: that is how an executor's filing
 reaches the list, and placing it while its group runs could launch it ahead of
 the merge it builds on.
 
+The exit of another group is no better a moment for it, so `to-place --run`
+holds it: an issue with no row that last changed after a still-running group
+launched, and that no result read so far names as filed, prints as `held` with
+the groups it waits on, and is placed by the first exit after they have all
+been read. Without the hold, an exit while an executor's filing waited for its
+parent's merge placed it in a group of its own, from a `main` that lacked the
+change it builds on (blueprint-harness#984). An issue someone else filed in the
+night waits the same way, at most until those groups end.
+
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
 its tip the head of a row `MERGED` into `main` — has nothing a relaunch could
