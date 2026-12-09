@@ -300,11 +300,13 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
             with self.subTest(helper=helper):
                 self.assertIn(f"bash .claude/scripts/{helper}", rule)
         self.assertIn("where git diff <reviewed head> HEAD is empty, record HEAD as reviewed and run no round", rule)
-        self.assertIn("The same gate red again stops", rule)
+        self.assertIn("is run again after each reword, which moves every later SHA", rule)
+        self.assertIn("a red whose link is the old run's is waited for again", rule)
+        self.assertIn("The same gate red in a run newer than the repair stops", rule)
         # A refused text is the one helper exit another text answers, so the row that stops on the rest names each.
         row = flat(between(ship(), "| A helper or a guarded git command exits non-zero", "\n"))
         self.assertIn("commit-form.sh's 1, gh-pr-create.sh's and gh-pr-body.sh's 4 and git-reword-pr.sh's 9, is "
-                      "written again", row)
+                      "written again, and the reword's 7 is finished as step 6 says", row)
         self.assertIn("a check failing stops, bar the two below", flat(step))
 
     def test_the_form_is_asked_for_before_the_first_push(self):
