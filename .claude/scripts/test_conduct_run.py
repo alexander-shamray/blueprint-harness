@@ -138,7 +138,7 @@ class AChangedScope(Runs):
         self.assertEqual(["ask Q1"], self.wake())
         with mock.patch.object(cb, "decide"):
             self.assertEqual((0, "released s3"), self.answer("Q1"))
-        self.assertEqual([f"launch s3 {FRONTEND} --pairs 4"], self.wake())
+        self.assertEqual([f"launch s3 {FRONTEND} --pairs 1"], self.wake())
         self.ends_with(repo=FRONTEND, merged=[], filed=[])
         self.run_step("s3")
         self.assertIn("s3 done", self.absorb("s3")[0])
@@ -475,10 +475,11 @@ class AListener(Runs):
 
     def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
-        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 1"], self.wake())
         self.assertEqual((0, "start: s2"), self.listen())
         self.assertEqual([], self.slept)
-        self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
+        # Each night is given its repository's one ready issue.
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
 
     def test_a_night_that_could_start_is_seen_while_github_cannot_be_read(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
