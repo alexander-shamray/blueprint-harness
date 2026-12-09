@@ -1255,6 +1255,14 @@ class ResultCommandTests(InRoot):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
 
+    def test_result_prints_the_part_a_merge_landed_of_an_issue(self):
+        # The dispatcher comments on the issue this line names, so one the group does not hold is never printed; a
+        # hand-back landed nothing, whatever its decisions say.
+        part = ["#1683 part landed: the address; left: the migration,\nafter #1700", "#9 part landed: a; left: b"]
+        self.assertEqual(["part landed #1683: the address; left: the migration, after #1700"],
+                         self.absorb({**MERGED_S1, "decisions": part})[2:])
+        self.assertEqual([], self.absorb({**HANDED_S1, "decisions": part})[2:])
+
     def test_result_records_the_prs_title(self):
         self.assertEqual("S1: merged-claimed pr #1690", self.absorb(MERGED_S1)[0])
         self.assertEqual(MERGED_S1["title"], group_state(RUN, "S1")["title"])
@@ -2034,6 +2042,18 @@ class WakeTests(InRoot):
                            body_source=lambda n: self.BODIES.get(n, ""), open_source=lambda: {1440},
                            branch_source=NO_BRANCH, **sources).splitlines()
 
+    def test_the_night_takes_the_rest_of_a_landed_part_and_the_merged_group_holds_no_file(self):
+        # A1 merged 1 and 2 and left 2 open; B1 takes 2's rest, so A1's `a.cs` is free while B1 runs.
+        first = [line(number=1, gid="A1", task="Do `a.cs`"), line(number=2, gid="A1", task="Do `b.cs`")]
+        rest = line(number=2, gid="B1", task="Do the rest of `b.cs`")
+        other = line(number=3, gid="C1", task="Do `a.cs`")
+        record(RUN, "A1", status="done", closed_from="verified", issues=[1, 2], keys=["#1", "#2"], rows=first)
+        self.assertEqual("launch: B1 C1", self.wake(tasks_of(rest, other))[-1])
+        record(RUN, "B1", status="running", issues=[2], keys=["#2"], rows=[rest])
+        moved = db.move_to_in_progress(tasks_of(rest, other), db.groups(db.parse_tasks(tasks_of(rest)))[0],
+                                       "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
+        self.assertEqual("launch: C1", self.wake(moved)[-1])
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -2740,6 +2760,31 @@ class ReportTests(InRoot):
                 self.assertEqual([shown], self.section(lines, "## Filed overnight"))
                 self.assertIn("#1440 left open: needs a provider key", self.section(lines, "## Merged")[0])
 
+
+    def test_the_report_says_what_landed_of_an_issue_and_what_is_left(self):
+        rows = [row for row in REMAINING_ROWS.splitlines() if "| 1440 |" not in row]
+        landed, left = "a" * 300, "b" * 300
+        for merges, depends, needs in (
+                (1, "none", ["none"]), (1, "OWNER", ["#1440: left open by M1's merge, waits on a human"]),
+                (3, "OWNER", ["#1440: left open by M3's merge, 3 merges of this run left it open, and a night takes at "
+                              "most 3, waits on a human"])):
+            with self.subTest(merges=merges, depends=depends):
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+                for n in range(1, merges + 1):
+                    record(RUN, f"M{n}", status="done", closed_from="verified", pr=1690 + n, merge_oid=OID,
+                           rounds=MERGED_S1["rounds"], review_end="clean", filed=[], issues=[1440], keys=["#1440"],
+                           decisions=[f"#1440 part landed: {landed};\n left: {left}", "c" * 300])
+                text = tasks_of(*rows, line(depends=depends, number=1440, gid="Z9", wave=3, task="The migration"))
+                lines = self.report(text)
+                self.assertEqual(needs, self.section(lines, "## Needs a human"))
+                self.assertEqual(merges, len(self.section(lines, "## Merged")))
+                for shown in self.section(lines, "## Merged"):
+                    self.assertIn(f"decisions: #1440 part landed: {landed}; left: {left} / {'c' * 199}…", shown)
+                data = dr.night_result(".", RUN, "todo.md", db.date(2026, 11, 1), lambda: {1440}, OWNED)
+                asked = {q["issue"]: q["text"] for q in data["questions"]}
+                self.assertEqual({(1, "none"): None, (1, "OWNER"): "The migration",
+                                  (3, "OWNER"): "3 merges of this run left it open, and a night takes at most 3: "
+                                                "The migration"}[merges, depends], asked.get(1440))
 
     def test_each_executors_decisions_are_shown_on_its_line(self):
         # The morning report shows the decisions in place of the report nobody read (docs/commands/ship.md).

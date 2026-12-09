@@ -1422,6 +1422,61 @@ class WriteTests(unittest.TestCase):
                 self.assertFalse(db.ready(group, set(), date(2026, 11, 3), berserk=flag)[0])
                 self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
 
+    PART = "#1683 part landed: the address; left: the second service's migration"
+
+    def merge(self, gid, decisions):
+        self.assertEqual((0, ""), self.cli("move", gid))
+        state = dr.load_state(self.run_dir)
+        state["groups"][gid].update(status="verified", decisions=decisions)
+        dr.save_state(self.run_dir, state)
+        self.assertEqual((0, ""), self.cli("done", gid))
+
+    def placed(self, gid, depends="none"):
+        """The *Depends on* that `tasks place` gives 1683's new row, and what it printed."""
+        cells = {} if depends is None else {"depends": depends}
+        (self.run_dir / "place-1683.json").write_text(json.dumps(cells), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual((0, ""), self.cli("place", "1", gid, "1683"))
+        row = next(r for r in db.parse_tasks(self.read()).remaining if r.number == 1683)
+        return row.cells[db.DEPENDS], out.getvalue()
+
+    def test_the_rest_after_a_landed_part_is_placed_by_what_it_depends_on(self):
+        back = {False: "OWNER", True: f"OWNER; {db.SENT_BACK}"}
+        for flag in back:
+            for given, depends in (("none", "none"), ("after #1700", "after #1700"), (None, back[flag]),
+                                   ("OWNER", back[flag])):
+                with self.subTest(berserk=flag, given=given):
+                    self.start()
+                    self.write(FIXTURE)
+                    self.merge("S1", ["kept the name", self.PART])
+                    dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "berserk": flag, "placed": []})
+                    self.assertEqual((depends, ""), self.placed("S9", given))
+                    self.assertEqual([], dr.load_state(self.run_dir)["placed"], "the rest of an issue is no filing")
+
+    def test_a_merge_that_names_no_part_of_the_issue_leaves_it_to_the_owner(self):
+        for decisions in (None, [], ["#1683 left open: needs a provider key"], [self.PART.replace("1683", "1682")],
+                          ["#1683 part landed: the address"], ["#1683 part landed: ; left: the migration"],
+                          ["#1683 part landed: the address; left: "], [f"as asked, {self.PART}"],
+                          [self.PART, "#1683 left open: the migration needs a provider key"]):
+            with self.subTest(decisions=decisions):
+                self.start()
+                self.write(FIXTURE)
+                self.merge("S1", decisions)
+                self.assertEqual(("OWNER", "#1683 waits on the owner: S1 merged without saying that a part of it "
+                                           "landed\n"), self.placed("S9"))
+
+    def test_an_issue_landed_in_parts_goes_to_the_owner_at_the_nights_limit(self):
+        self.start()
+        self.write(FIXTURE)
+        self.merge("S1", [self.PART])
+        for n in range(1, dr.PARTS_A_NIGHT):
+            self.assertEqual(("none", ""), self.placed(f"P{n}"))
+            self.merge(f"P{n}", [self.PART])
+        depends, said = self.placed("P9")
+        self.assertEqual("OWNER", depends)
+        self.assertIn(f"#1683 waits on the owner: {dr.PARTS_A_NIGHT} merges of this run left it open", said)
+
     def test_back_keeps_how_the_group_ended(self):
         self.start()
         self.write(FIXTURE)

@@ -52,7 +52,8 @@ helper's to drop, and it ends only through `tasks done`, or `tasks back` for
 work that ends with its issue open, which `/ship` step 6 runs. An issue a
 dispatched merge left open is the exception: `tasks done --run` ends its row
 with its group's, and `tasks place --run` gives it a new one
-(`docs/commands/dispatch.md`, *Low batches*). `tasks reconcile` names a
+(`docs/commands/dispatch.md`, *Low batches* and *An issue landed in parts*).
+`tasks reconcile` names a
 stale *In progress* row with the call that ends it, a run's with that run's
 own call, such as `tasks done --run`, read from its `state.json`.
 
