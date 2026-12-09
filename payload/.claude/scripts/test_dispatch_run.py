@@ -2262,14 +2262,14 @@ class WakeTests(InRoot):
         for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
                       "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
                       "`to place: ", "`running: none`",
-                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "A `pool:` refusal of `tasks move`"):
+                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "A `pool:` refusal of `tasks move` marks nothing; a fork refused on the unused worktree it left is made"):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
         # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
         watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
         self.assertIn("`launch: none` included", watched)
         # A conducted night watches with every slot taken, or a raised `pairs` waits for an executor's exit.
-        self.assertIn("or on a `--conducted` night,", watched)
+        self.assertIn("or on a conducted night,", watched)
         self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
 
     def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
