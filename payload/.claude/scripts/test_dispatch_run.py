@@ -3673,6 +3673,8 @@ class ResumeTests(InRoot):
             # A comment on a pull request writes no description, and an edit table names its anchors as data.
             "run(['gh', 'pr', 'comment', '7', '--body', 'Applied.'])\n",
             "gh pr edit 7 --add-label done; gh issue comment 9 --body 'Applied.'\n",
+            "for cmd in (\n    ['gh', 'pr', 'edit', '7', '--add-label', 'done'],\n"
+            "    ['gh', 'pr', 'comment', '7', '--body', 'Applied.'],\n):\n    run(cmd)\n",
             "EDITS = [{'anchor': OLD, 'new': NEW}]\nfor edit in EDITS:\n    if edit['new'] in body:\n"
             "        print('already')\n        continue\n    if edit['anchor'] not in body:\n        fail()\n",
         ]
