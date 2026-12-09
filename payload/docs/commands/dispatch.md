@@ -452,12 +452,13 @@ launch of the group, that night or another, whose fork is refused on
 `.claude/worktrees/<slug>` takes that worktree as made where it is unused:
 on `<branch>`, clean, and holding nothing `origin/main` lacks, as a status
 read in it and `git log origin/main..<branch>` show. `launch` checks the
-worktree holds the branch, and the executor's `/ship` rebases the older
-base. A refusal at `launch` was tried and withdrawn
-(blueprint-harness#996): `tasks back` would have marked its rows `OWNER`
-and turned ready work into a question, and once a group is moved the
-conductor counts it and lowers the night no further. A night the owner
-started holds its number, and `tasks move` counts nothing there.
+worktree holds the branch; the executor works on that older base, as a
+resumed group does, and `/ship` lands it by rebase. A refusal at `launch`
+was tried and withdrawn (blueprint-harness#996): `tasks back` would have
+marked its rows `OWNER` and turned ready work into a question, and once a
+group is moved the conductor counts it and lowers the night no further. A
+night the owner started holds its number, and `tasks move` counts nothing
+there.
 
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
