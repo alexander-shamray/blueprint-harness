@@ -694,11 +694,12 @@ session in another terminal counts too: whether one is working cannot be read
 from outside it, so the owner closes it or turns sleep off. Only the native
 install runs as `claude.exe`; the npm one runs `node` behind `claude.cmd`, so
 where `claude` on `PATH` is not `claude.exe` the check refuses, and nothing
-sleeps. It says `stay:` too while a `/deps` night runs in a checkout
-`conduct.json` lists: the night holds the machine awake by a power request
-(`docs/commands/deps.md`, *Power and the schedule*), which an explicit suspend
-does not honour. Before the suspend, each step that failed and each hand-back
-still waiting on the owner is told in Telegram.
+sleeps. It says `stay:` too while a `/deps` night, or the chain between two
+of its nights, runs in a checkout `conduct.json` lists: either holds the
+machine awake by a power request (`docs/commands/deps.md`, *Power and the
+schedule*), which an explicit suspend does not honour. Before the suspend,
+each step that failed and each hand-back still waiting on the owner is told in
+Telegram.
 
 Each case is tried once, kept in `state.json` as what `sleep:` was said for:
 once the owner has woken the machine, the next turn, which the listener's exit

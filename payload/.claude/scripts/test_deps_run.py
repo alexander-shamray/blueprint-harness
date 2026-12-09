@@ -330,6 +330,38 @@ class TheChain(unittest.TestCase):
             self.assertEqual(2, deps.chain(["gone", "here"], run_child, FakeKernel32()))
         self.assertEqual(["gone: exit 2 (no such directory)", "here: exit 0"], out.getvalue().splitlines())
 
+    def test_each_checkout_names_the_chain_from_before_its_first_night_to_after_its_last(self):
+        # A night records its pid only after its preflight, so between two nights only this says the chain runs.
+        root = Path(temp_root(self))
+        checkouts = [str(root / name) for name in ("admin", "backend")]
+        for checkout in checkouts:
+            Path(checkout).mkdir()
+        seen = []
+
+        def run_child(checkout):
+            seen.append([json.loads((Path(each) / deps.CHAIN).read_text(encoding="utf-8"))["pid"]
+                         for each in checkouts])
+            if checkout.endswith("backend"):
+                raise OSError("the night failed to start")
+            return 0
+        with contextlib.redirect_stdout(io.StringIO()):
+            deps.chain([*checkouts, str(root / "gone")], run_child, FakeKernel32())
+        self.assertEqual([[os.getpid()] * 2] * 3, seen)
+        self.assertEqual([False, False, False], [(Path(each) / deps.CHAIN).exists()
+                                                 for each in [*checkouts, root / "gone"]])
+        self.assertFalse((root / "gone").exists(), "the chain made a checkout that is not there")
+
+    def test_a_chain_leaves_the_mark_a_later_chain_wrote_over_its_own(self):
+        root = Path(temp_root(self))
+        later = json.dumps({"pid": 1, "at": 0})
+
+        def run_child(checkout):
+            (root / deps.CHAIN).write_text(later, encoding="utf-8")
+            return 0
+        with contextlib.redirect_stdout(io.StringIO()):
+            deps.chain([str(root)], run_child, FakeKernel32())
+        self.assertEqual(later, (root / deps.CHAIN).read_text(encoding="utf-8"))
+
     def test_the_command_line_hands_chain_its_checkouts(self):
         ran = []
         code, _ = cli(["chain", "a", "b"], run_child=lambda checkout, until: ran.append((checkout, until)) or 0,

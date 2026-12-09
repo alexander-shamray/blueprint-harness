@@ -75,6 +75,8 @@ GIVEN = 200_000
 LIMIT_SLEEP = 3600
 # The image every Claude Code session runs as on Windows, the conductor's own and each night's and executor's.
 CLAUDE_IMAGE = "claude.exe"
+# Where a /deps chain keeps its pid between two of its nights, deps_run.py's CHAIN, in each checkout it runs.
+DEPS_CHAIN = Path("artifacts") / "dispatch" / "chain.json"
 
 
 # Files
@@ -350,12 +352,24 @@ def claude_sessions(me):
                   if len(row) > 1 and row[0].lower() == CLAUDE_IMAGE and row[1].isdecimal() and int(row[1]) != me)
 
 
+def deps_chain(path):
+    """Whether the /deps chain the checkout `path` names in DEPS_CHAIN still runs: its pid's process was created no
+    later than the chain wrote the file, which a pid reused since a chain that died unremoved never was."""
+    mark = load(path, DEPS_CHAIN)
+    at, pid = mark.get("at"), mark.get("pid")
+    created = conduct_watch.created(pid) if isinstance(pid, int) else None
+    return isinstance(at, (int, float)) and created is not None and created <= at + conduct_watch.START_TOLERANCE
+
+
 def deps_nights():
-    """`<repo> <run>` of each /deps night alive in a checkout conduct.json lists. It holds the machine awake by a power
-    request, which an explicit suspend does not honour. Its pid counts only beside a state saved lately, as deps_run.py
-    holds its own runs: one that died unreported may have its pid reused since."""
+    """`<repo> <run>` of each /deps night alive in a checkout conduct.json lists, and `<repo> chain` of a chain alive
+    between two of its nights. Both hold the machine awake by a power request, which an explicit suspend does not
+    honour. A night's pid counts only beside a state saved lately, as deps_run.py holds its own runs: one that died
+    unreported may have its pid reused since."""
     found = []
     for repo in repositories():
+        if deps_chain(repo.path):
+            found.append(f"{repo.name} chain")
         run = deps_run.open_deps_run(repo.path)
         path = repo.path / "artifacts" / "dispatch" / str(run)
         notes = load_state(path).get("deps") if run else None

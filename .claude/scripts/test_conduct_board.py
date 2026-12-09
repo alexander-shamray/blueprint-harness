@@ -1884,6 +1884,14 @@ class TheSleep(Workspace):
         os.utime(night, (0, 0))
         self.assertEqual([], cb.deps_nights())
         night.write_text(json.dumps({"kind": "deps", "deps": {"pid": 0x7FFFFFFF}}), encoding="utf-8")
+        # Between two nights of a chain no night has a pid yet, and the chain's own mark holds the machine.
+        self.table[40] = 4000.0
+        mark = self.put(self.parent / ADMIN / cb.DEPS_CHAIN, json.dumps({"pid": 40, "at": 4001.0}))
+        self.assertEqual(f"stay: a /deps night runs, {ADMIN} chain", self.check())
+        # A chain that died with its mark left, its pid another process's since, holds nothing.
+        self.table[40] = 4005.0
+        self.assertEqual([], cb.deps_nights())
+        mark.unlink()
         # A night whose process outlived its step's end still runs executors.
         self.table[30] = 3000.0
         entries = cb.load(self.run_dir, "children.json")
