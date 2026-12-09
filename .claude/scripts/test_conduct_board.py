@@ -52,6 +52,19 @@ def wait(sid, repo=BACKEND, cond="sync-pr-open", number=None, until=None, **fiel
     return step(sid, repo, "wait", cond={"type": cond, "number": number, "until": until}, **fields)
 
 
+def ticking(clock):
+    """`clock`, waited on until its millisecond is a new one. A run's stamps are kept to the millisecond and compared,
+    and what a case does in a row fits in one, where a real run's nights and answers never do."""
+    last = [None]
+
+    def tick():
+        while (at := clock()).isoformat(timespec="milliseconds") == last[0]:
+            pass
+        last[0] = at.isoformat(timespec="milliseconds")
+        return at
+    return tick
+
+
 class Workspace(unittest.TestCase):
     """The harness's main checkout and its siblings, all conducted but `darkstore-frontend`, which has no config."""
 
@@ -68,6 +81,7 @@ class Workspace(unittest.TestCase):
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
         held_issues = lambda repo: (self.issues.get(repo.name, {}), self.owners(repo.path))  # noqa: E731
         for patch in (mock.patch.object(cb, "ROOT", self.root),
+                      mock.patch.object(cb, "now", ticking(cb.now)),
                       mock.patch.object(conduct_watch, "created", self.table.get),
                       mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
                       mock.patch.object(cb, "owned_issues", self.owners),
