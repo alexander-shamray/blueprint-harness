@@ -1433,7 +1433,8 @@ def _terminal_only(trees, record, text):
         return "it is neither Python nor a shell script"
     for path in record["paths"]:
         inside = next((found for tree in trees if (found := _tree_paths(tree, [path]))), None)
-        if not inside or any(each.split("/")[0].casefold() == ".git" for each in inside):
+        # The core's `.git/**` reaches any depth, a nested worktree's included.
+        if not inside or any(".git" in each.casefold().split("/") for each in inside):
             where = "its worktree" if len(trees) == 1 else "a checkout of the run"
             return f"it edits {one_line(path, 100)}, which is not a file of {where}"
     denied = _denied_command(text)

@@ -1445,6 +1445,7 @@ class TheConductorsOwnScripts(Workspace):
     def test_what_a_chat_cannot_approve_needs_the_terminal(self):
         for name, extra, paths in (("out.py", "", f"edited.txt,{self.parent / 'elsewhere.txt'}"),
                                    ("git.py", "", ".git/config"),
+                                   ("nested.py", "", ".claude/worktrees/x/.git/config"),
                                    ("sib.py", "", (self.parent / BACKEND / ".git" / "config").as_posix()),
                                    ("deny.py", "# gh secret set\n", ""),
                                    ("admin.py", "# sudo\n", "")):
