@@ -67,9 +67,9 @@ checkout and removes the worktree, however the review ended.
   writes the task list nowhere, even when it files or closes an issue:
   what it files goes only in the result's `filed`. It keeps its turn until
   the result is written, the turn's one end: a step's status, the report
-  `/commit` or `/pr` closes on included, is not a reply, so it carries no
-  status table and no apply line, and the next step follows in the same
-  turn; and each shell read is one command its grants name, since one they
+  `/commit` or `/pr` closes on included, is not a reply, so no status
+  table and no apply line precedes the result, and the next step follows
+  in the same turn; and each shell read is one command its grants name, since one they
   do not is the auto classifier's to refuse, and a refusal hands the change
   back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
