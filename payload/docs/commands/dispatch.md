@@ -714,8 +714,8 @@ where that parent was read in the command's tree, or descends from one that
 was: an msys `exec` on Windows leaves a command's own process so, out of its
 tree, and another executor's orphan is not this command's. `run` reads the
 processes every five seconds and judges once a minute, so a parent that lived
-between two judgements is still known; one that lived under five seconds is
-not seen.
+between two judgements is still known; one that lived wholly between two of
+those reads is not seen.
 A command a runbook names
 as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
 `run-local-suites`, any `--watch`) is judged only past two hours and a
