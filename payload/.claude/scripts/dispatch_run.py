@@ -2372,12 +2372,17 @@ def _offer_sync_heads(root, drop, refs):
 
 
 def _remove_sync_tree(root, branch):
-    """Remove the worktree that holds an ended sync's branch, and say which: a clean one no executor is at work in,
-    since the helper refuses any other tree but cannot tell a live session's."""
+    """Remove the worktree that holds an ended sync's branch, and say which: a clean one, as the helper asks, that no
+    live executor and no sync the newest run has yet to close needs. An older run closes nothing more."""
     for path in Path(root).glob("artifacts/dispatch/*/sync-*.pid"):
         pid = _pid(path.parent, path.stem)
         if pid is not None and alive(pid) and _entry(load_state(path.parent), path.stem).get("branch") == branch:
             raise Refusal(f"{path.stem}'s executor from run {path.parent.name} is still running")
+    runs = sorted(p for p in Path(root).glob("artifacts/dispatch/*") if RUN_NAME.fullmatch(p.name))
+    for gid, entry in load_state(runs[-1]).get("groups", {}).items() if runs else ():
+        if (isinstance(entry, dict) and entry.get("kind") == "sync" and entry.get("branch") == branch
+                and entry.get("status") != "closed"):
+            raise Refusal(f"{gid} is {entry.get('status')} in run {runs[-1].name}, not closed")
     listed = _worktree_branches(git(root, "worktree", "list", "--porcelain"))
     held = next((path for path, ref in listed.items() if ref == f"refs/heads/{branch}"), None)
     if held is None:
