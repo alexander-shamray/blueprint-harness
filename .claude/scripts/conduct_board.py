@@ -329,7 +329,13 @@ def sleep_changes(directory):
 
 
 def claude_sessions(me):
-    """The pids of the Claude Code processes on this machine other than `me`, the session asking."""
+    """The pids of the Claude Code processes on this machine other than `me`, the session asking. Only a native install
+    runs as claude.exe: the npm one runs node behind claude.cmd, whose sessions no image name tells apart, so there
+    none is ruled out."""
+    claude = path_which("claude")
+    if not claude or Path(claude).name.lower() != CLAUDE_IMAGE:
+        raise Refusal(f"claude on PATH is {claude or 'missing'}, not {CLAUDE_IMAGE}, so no other session can be "
+                      "ruled out")
     tasklist = path_which("tasklist")
     if not tasklist:
         raise Refusal("no tasklist on PATH, so no other session can be ruled out")
