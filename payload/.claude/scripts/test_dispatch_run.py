@@ -4141,8 +4141,16 @@ class VerdictLineTests(InRoot):
                           "receipt": f"{script}.receipt", "paths": []}, record_)
         text = (tree / script).read_text(encoding="utf-8")
         self.assertIn(f"\n{self.SED}\n", text)
-        self.assertIn(f"> {script}.receipt\n", text)
+        self.assertIn(f"> {script}.receipt || exit 1\n", text)
+        # The dispatcher's own earlier record of it is replaced, with the receipt its run left.
+        (tree / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
+        with mock.patch.object(dr, "git", self.git):
+            again = self.absorb(None, self.envelope(self.SED))[0]
+        self.assertIn(f"{script} runs it once the owner approves", again)
+        self.assertFalse((tree / f"{script}.receipt").exists())
         # An executor's own record is its hand-back, and is never written over.
+        (tree / dr.RESUME_RECORD).write_text(json.dumps({**record_, "script": "artifacts/handoff/own.sh"}),
+                                             encoding="utf-8")
         with mock.patch.object(dr, "git", self.git):
             again = self.absorb(None, self.envelope(self.SED))[0]
         self.assertIn(f"no script was written: {dr.RESUME_RECORD} is there already, the executor's own", again)
@@ -4156,7 +4164,9 @@ class VerdictLineTests(InRoot):
                         "--allow-empty", "-m", "x"], **quiet)
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
                               **quiet).stdout.strip()
-        for commands, verdict, code in ((("true", "echo ok"), "applied", 0), (("false", "true"), "failed", 1)):
+        # A command's `cd` moves neither the next command nor the receipt.
+        for commands, verdict, code in (((f"cd {self.root.as_posix()}", "test -d artifacts/handoff"), "applied", 0),
+                                        (("false", "true"), "failed", 1)):
             with self.subTest(commands=commands):
                 # An applied receipt left from before is refused, since this script's receipt is its only sign.
                 for left in (dr.RESUME_RECORD, "artifacts/handoff/verdict-s1.sh.receipt"):
