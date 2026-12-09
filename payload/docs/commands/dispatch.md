@@ -762,9 +762,9 @@ something hung, and `result.json` a `hangs` list, each with the command, how
 long it stood and what followed. A record or state written before the watch
 holds neither key and reads as it did.
 
-A conductor's report gives a night's hangs under that night's line. Not yet
-here, and left to the rest of #954: the Telegram message when an executor is
-handed back over one.
+A conductor's report gives a night's hangs under that night's line, and the
+conductor sends the owner a Telegram message for each group handed back over
+one, never a question.
 
 ## A red main
 

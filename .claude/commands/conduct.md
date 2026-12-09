@@ -140,7 +140,10 @@ minutes: give each `timeout` 600000.
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
      `pending`, `done` or `failed`: the helper has moved it. Say in Telegram
-     what needs the owner, a night of theirs that holds a step among it. After
+     what needs the owner, a night of theirs that holds a step among it. A
+     `hung and handed back` line goes to Telegram too, in `--lang`, through
+     `reply`: a notice, never a question (why: docs/commands/conduct.md,
+     *What a night returns*). After
      a night, `survey --repos <repo>` reads what it changed, the harness's
      `filed` issues included; then `scope look`, as step 1.
    - **The owner asks for another number of executors**, 1 to 12, in the

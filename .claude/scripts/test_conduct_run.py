@@ -249,6 +249,21 @@ class WhatANightLeft(Runs):
         self.assertFalse(scratch.exists())
         self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
 
+    def test_a_group_handed_back_over_a_hung_command_is_named_for_telegram(self):
+        self.launched()
+        self.pulls[(BACKEND, 50)] = "MERGED"
+        ended = "the executor was ended: it hung three times"
+        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": None, "sha256": None, "why": "run ended it"},
+                                  {"group": ["A1"], "issues": [7], "script": None, "sha256": None, "why": "x"}],
+                       hangs=[{"group": "A2", "command": "dotnet test", "seconds": 9180, "followed": ended},
+                              {"group": "A1", "command": "sleep 900", "seconds": 1800, "followed": "went on"},
+                              {"group": ["A2"], "command": "x"}, "garbled"])
+        self.run_step()
+        lines = self.absorb()
+        self.assertEqual(f'hung and handed back: #8 hung in A2: "dotnet test" stood 153 min; {ended}', lines[2])
+        # A hang its group went on from, merged or not, is the report's alone: the owner hears of a hand-back only.
+        self.assertNotIn("sleep 900", "\n".join(lines))
+
     def test_a_merge_github_does_not_show_is_named(self):
         self.launched()
         self.ends_with(ended="night-end")

@@ -375,6 +375,14 @@ answered, so a failed one leaves the step to be absorbed again. Then:
 | Left no result | Started once more; the second time `failed`, with a question, and the rest goes on |
 | Was never started, because the owner has a night open there | `pending` behind a new `dispatch-run-closed` wait |
 
+**A hand-back over a hung command reaches the owner.** Where the night's
+`hangs` names a group it handed back, `absorb` adds a `hung and handed back`
+line: each issue, the command, how long it stood and what followed. The
+conductor sends it to Telegram as it is, a notice and never a question,
+since the hand-back itself is asked as any other is (#954). A hang its
+executor went on from is the report's alone: the owner is told only where it
+cost a group.
+
 A result older than the child's launch is an earlier night's and does not
 count. The temp directory goes only once a result is read: a dispatcher that
 died may have left executors at work in directories below it.
