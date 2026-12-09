@@ -296,8 +296,8 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
                                 env=os.environ | {"PATH": f"{stub_dir}{os.pathsep}{os.environ['PATH']}"})
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual({4: "NOT_PLANNED", 5: "DUPLICATE"},
-                         {row["number"]: row["stateReason"] for row in json.loads(result.stdout) if "stateReason" in row})
+        kept = {row["number"]: row["stateReason"] for row in json.loads(result.stdout) if "stateReason" in row}
+        self.assertEqual({4: "NOT_PLANNED", 5: "DUPLICATE"}, kept)
 
     def test_a_list_as_long_as_its_limit_is_refused_as_cut(self):
         # gh stops at --limit without a word, so a stub answering with as many
