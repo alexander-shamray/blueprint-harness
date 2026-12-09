@@ -17,7 +17,7 @@ its first line.
 | Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper grants' gap. |
 | The guards' threat model | What the guard hooks are written against, why a false refusal is now the costlier error, which guard findings are filed, and which are recorded as out of scope. |
 | Paths on another machine | Why no hook opens a share or device path a proposed call names before the prompt, what each one does with it instead, and the places that stay the session's own. |
-| The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
+| The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, one interpreter for an event's guards, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
@@ -1115,8 +1115,8 @@ the fence exists to doubt.
 
 ## The guard launcher
 
-**Each guard's hook command is
-`sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh" <guard>.py`, and the
+**The guards of one event share one hook command,
+`sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh" <guard>.py...`, and the
 launcher leaves with 2 on every way it can fail.** A `PreToolUse` hook blocks
 on exit 2 alone; any other status is a non-blocking error, and the tool runs
 unguarded. A raw `py -3.12 <guard>` that cannot start exits 127, and `py` is
@@ -1132,7 +1132,33 @@ and nothing else.
   (*The rescue hook*). Any
   other argument, a path included, exits 2, so
   the hook wiring cannot run an arbitrary script, and a guard name missing
-  from the set refuses every call rather than passing it unguarded.
+  from the set refuses every call rather than passing it unguarded, every
+  guard named beside it included.
+- **Several guards run in one interpreter, and each still decides alone.**
+  `Bash` has three, and a command each cost the call three shells and three
+  interpreters; on Windows, where Git Bash starts two processes for every
+  program it runs and one more for a substitution, that was 24 processes of
+  the 59 the hooks started for one `Bash` call, read 2026-12-09 from a Job
+  Object's count, and one command starts 5. `run-guard.py` reads the event
+  once and hands it whole to each guard in turn, as `__main__` on a standard
+  input and output of its own, and puts back the working directory, the
+  environment and `sys.path` after each, since each began in a process of its
+  own. Every guard runs whatever another said, so the rescue hook saves what
+  a command the argv guard refuses would have discarded, as it did beside it.
+  The call is admitted only where each left 0, and the one verdict written,
+  if any, is then written as its guard wrote it. Two verdicts on standard
+  output would parse as none and let the call through, so two, or any guard
+  leaving another status, is a refusal by exit 2 with each verdict on
+  standard error. A guard that cannot be opened runs none of them. The
+  probed path takes the same route for several guards, on `run-guard.py`'s
+  91, since a shell cannot hand one standard input to three children; one
+  guard alone is still run bare there.
+- **The launcher starts no program to find itself.** `${CLAUDE_PROJECT_DIR}`
+  on Windows starts at a drive, so `$0` is a Windows path already and the
+  hooks' directory is cut from it by the shell. Any other `$0` is resolved
+  through `pwd -W`, which hands a Windows interpreter a Windows path where
+  MSYS would not convert one holding an apostrophe, and which a POSIX shell
+  refuses, so `pwd` answers there.
 - **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
   `python3` and `python` in that order, with a probe that exits non-zero
   below 3.12: a name on PATH is not a working interpreter, and on Windows

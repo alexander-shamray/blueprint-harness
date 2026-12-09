@@ -15,9 +15,9 @@ LAUNCHERS = ("py ", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh"',
              'sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"',
              'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"')
 
-# The base's hooks by launcher: the two hints, five guard commands, guard-git-argv's Bash and PowerShell among them,
-# and the root check and the two refreshes.
-COUNTS = {LAUNCHERS[1]: 2, LAUNCHERS[2]: 5, LAUNCHERS[3]: 3}
+# The base's hooks by launcher: the two hints, three guard commands, one each for Bash, PowerShell and the edit
+# tools, and the root check and the two refreshes.
+COUNTS = {LAUNCHERS[1]: 2, LAUNCHERS[2]: 3, LAUNCHERS[3]: 3}
 
 # The slowest `py` start measured was 2.9 s; a hook needs that and its own work, with room to spare.
 FLOOR_SECONDS = 15
