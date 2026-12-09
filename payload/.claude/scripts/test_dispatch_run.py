@@ -3701,6 +3701,10 @@ class ResumeTests(InRoot):
         for text, admitted in [
             ('if grep -qF "$NEW" "$F"; then\necho already\nexit 0\nfi\n' + anchor, True),
             ('if grep -qF "$NEW" "$F"\nthen\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            # A keyword quoted or in a comment opens and closes nothing, and a test continued by `\` is one line.
+            ('if grep -qF "$NEW" "$F"; then\n  echo "nothing to do"\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" "$F"; then\n  true  # done before\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" \\\n  "$F"; then\n  echo already\n  exit 0\nfi\n' + anchor, True),
             ('if grep -qF "$OLD" "$F"; then\n  :\nfi\necho already\n' + anchor, False),
             ('echo "skips edits already made"\n' + anchor, False),
         ]:
