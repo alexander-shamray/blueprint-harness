@@ -442,11 +442,14 @@ has, and so does `watch`. A raised number would otherwise wait for an
 executor's exit, hours on a night whose executors all run, so a conducted
 night keeps a `watch` running whatever its last wake launched, and the watch
 exits on `pairs: <k> to <m>` once the number passes its lowest since the
-watch began and what runs. A group a `wake` named before the number fell is
-refused at `tasks move`, which counts, under the run's lock, the groups
-running, waiting on a limit, or moved and not launched: that refusal comes
-before any row leaves *Remaining*, so the group waits unmarked for a later
-wake, which takes the branch and worktree forked for it. A refusal at
+last wake, which `wake` records as `woke_pairs`, and what runs. A group a
+`wake` named before the number fell is refused at `tasks move`, which
+counts, under the run's lock, the groups running, waiting on a limit, or
+moved and not launched: that refusal comes before any row leaves
+*Remaining*, so the group waits unmarked. Its fork is kept, since no helper
+deletes a branch that never landed and a second fork of the name is
+refused, and any later launch of the group, that night or a later one,
+skips the fork and takes it. A refusal at
 `launch` was tried and withdrawn (blueprint-harness#996): `tasks back` would
 have marked its rows `OWNER` and turned ready work into a question, and once
 a group is moved the conductor counts it and lowers the night no further. A
