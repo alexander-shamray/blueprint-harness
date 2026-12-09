@@ -2174,12 +2174,14 @@ git's own status.
 
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.12 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
-<n> <out>`, `local-suites` and `run-local-suites <n> --head <oid>`, the one that
-runs a suite, as the paragraph on `unittest discover` below says, and nothing
-in it writes to GitHub: its `gh`
-calls are `pr list` with a fixed field set and `gh api` reads of the harness
-repository's `git/trees` and `compare`, which it spells itself, so no caller
-chooses a field, a repository or a method. A pull request's body is text anyone
+<n> <out>`, `local-suites`, `run-local-suites <n> --head <oid>`, the one that
+runs a suite, as the paragraph on `unittest discover` below says, and
+`required-checks <n> --head <oid>`, and nothing in it writes to GitHub: its
+`gh` calls are `pr list` with a fixed field set, `gh api` reads of the harness
+repository's `git/trees` and `compare` and of this repository's rules for
+`main`, and `pr-checks.sh` on the pull request's head, which reads its Actions
+jobs and commit statuses; it spells each itself, so no caller chooses a field,
+a repository or a method. A pull request's body is text anyone
 can post, so `list` reads only whether its last line is the sync footer and
 never passes the body on. `verify` is what a branch name is not: it fetches the
 listed head and fails closed on anything it could not read, a truncated tree, a
