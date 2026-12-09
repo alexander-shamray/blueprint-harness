@@ -191,11 +191,12 @@ target*): a dispatcher that does not know a key relaunches the result.
 places the row by what is left and what that depends on. `result` does not print
 it, since a night resumed after that read never runs it again for the group. A
 session that ends between `tasks done` and `tasks place` still loses the line,
-and the resumed one places the row from the issue alone. `tasks place` then keeps the cells it is given, so a later `wake` of the
-same night takes the row once it is ready and its files are free. The merged
-group claims no file while the rest runs, though both hold the issue. The
-dispatcher also comments what is left on the issue, since the next executor
-starts from the issue and `/ship` holds no grant to comment there.
+and the resumed one places the row from the issue alone. `tasks place` then
+keeps the cells it is given, so a later `wake` of the same night takes the row
+once it is ready and its files are free. The merged group claims no file while
+the rest runs, though both hold the issue. The dispatcher also comments what is
+left on the issue, since the next executor starts from the issue and `/ship`
+holds no grant to comment there.
 
 **The row waits on the owner all the same** in four cases, the cautious side of
 each:
