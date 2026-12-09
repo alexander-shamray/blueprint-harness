@@ -3695,6 +3695,20 @@ class ResumeTests(InRoot):
             with self.subTest(text=text):
                 (self.root / RESUMED_TREE / SCRIPT).write_text(own + text, encoding="utf-8")
                 self.assertIn("written", self.run_handoff())
+        # A shell script's block is read by its keywords, however it is indented.
+        shell = SCRIPT.removesuffix(".py") + ".sh"
+        anchor = 'if ! grep -qF "$ANCHOR" "$F"; then\n  exit 1\nfi\n'
+        for text, admitted in [
+            ('if grep -qF "$NEW" "$F"; then\necho already\nexit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" "$F"\nthen\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$OLD" "$F"; then\n  :\nfi\necho already\n' + anchor, False),
+            ('echo "skips edits already made"\n' + anchor, False),
+        ]:
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / shell).write_text(
+                    f"RECEIPT={Path(shell).name}.receipt\n" + text, encoding="utf-8")
+                out = self.run_handoff(shell)
+                self.assertIn("written" if admitted else "tests an anchor before any line", out)
 
     def replace(self, script=REPLACEMENT, *paths):
         with mock.patch.object(dr, "git", self.git):
