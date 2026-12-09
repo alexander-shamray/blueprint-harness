@@ -1167,7 +1167,7 @@ def candidates(directory, steps, entries, questions):
         return read[name]
     due = [step for step in _due(steps) if step["kind"] == "run"] + released(steps, known, ready)
     busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
-    for step in sorted(due, key=lambda each: _rank(each["repo"])):
+    for step in sorted(due, key=lambda each: (_rank(each["repo"]), steps.index(each))):
         # One night at a time in one checkout.
         if step["repo"] not in busy and not waiting & set(step["blocked_by"]):
             busy.add(step["repo"])
