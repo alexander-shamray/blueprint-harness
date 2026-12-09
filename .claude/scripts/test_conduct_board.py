@@ -1840,11 +1840,13 @@ class TheSleep(Workspace):
 
     def test_claude_sessions_are_read_from_the_process_table_without_the_asking_one(self):
         table = '"claude.exe","10","Console","1","300,000 K"\r\n"Claude.exe","42","Console","1","9 K"\r\n'
-        tasklist = "C:/Windows/System32/tasklist.exe"
-        with mock.patch.object(cb, "path_which", lambda name: None):
-            with self.assertRaisesRegex(dr.Refusal, "no tasklist on PATH"):
-                CLAUDE_SESSIONS(10)
-        with mock.patch.object(cb, "path_which", {"tasklist": tasklist}.get):
+        tasklist, claude = "C:/Windows/System32/tasklist.exe", "C:/Users/o/.local/bin/claude.exe"
+        # The npm install runs node behind claude.cmd, so its sessions have no image of their own to count.
+        for found in ({}, {"claude": "C:/Users/o/AppData/Roaming/npm/claude.cmd"}, {"claude": claude}):
+            with self.subTest(found=found), mock.patch.object(cb, "path_which", found.get):
+                with self.assertRaisesRegex(dr.Refusal, "no other session can be ruled out"):
+                    CLAUDE_SESSIONS(10)
+        with mock.patch.object(cb, "path_which", {"claude": claude, "tasklist": tasklist}.get):
             with mock.patch.object(cb, "_child", return_value=(0, table, "")) as child:
                 self.assertEqual([42], CLAUDE_SESSIONS(10))
             # Resolved on PATH alone, so a tasklist.exe planted in the checkout never answers for the process table.
