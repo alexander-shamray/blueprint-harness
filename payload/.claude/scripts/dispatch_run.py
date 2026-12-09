@@ -1049,6 +1049,10 @@ def read_resume(root, worktree, record):
     if at != head:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {head}")
     changed, paths = _changed_paths(tree), _tree_paths(tree, data["paths"])
+    # No path at all is a command's script, whose edits nobody could name: `tasks back` saw the tree clean, so
+    # whatever it holds now came after the executor exited, and the resumed session commits it.
+    if not data["paths"]:
+        return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not changed)
     if changed and not paths:
         raise Refusal(f"{worktree} changes {', '.join(sorted(changed))}, though {script} edits nothing in it")
     if changed != paths:
