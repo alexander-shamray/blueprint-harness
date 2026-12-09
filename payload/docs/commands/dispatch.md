@@ -706,7 +706,12 @@ too, so once a minute `run` reads three signs, and only all three together
 are a hang: a foreground command the session's transcript, or a subagent's,
 started and holds no result for, standing 30 minutes; nothing under the
 session's transcript folder written for 15; and the command's processes
-using under a tenth of one core over the last 10. A command a runbook names
+using under a tenth of one core over the last 10. That CPU is counted between
+each two readings, a process at a time, so a test host that worked and exited
+still counts, and a busy build whose children turn over is never read as
+idle. A process started since the call whose parent has exited counts too:
+an msys `exec` on Windows leaves a command's own process so, out of its tree.
+A command a runbook names
 as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
 `run-local-suites`, any `--watch`) is judged only past two hours and a
 quarter, so Claude Code's own limit always ends it first. A background
@@ -716,13 +721,16 @@ command is never judged: its session is free.
 Claude Code started within seconds of the call, under Claude Code itself or
 the one process a Windows `claude.cmd` shim started, and everything under
 them; a child counts only if it started after its parent, since a parent's
-pid may have been handed out again. The executor, its MCP servers, what they
-start and every earlier command are left alone. Each process is known by its
+pid may have been handed out again. A shell nearer another command call's
+start, a parallel or a background one, is that call's. The executor, its MCP
+servers, what they start and every earlier command are left alone, and so is
+an orphan the idle sign counted, since nothing ties it to the command. Each process is known by its
 pid and its start time, and ended only while both still match: on Windows
 the handle that terminates it is the one whose start time was read, and on
 Linux and macOS the start time is read again just before the signal. The act
 is the script's, so no session issues a `taskkill` the auto-mode classifier
-would have to judge.
+would have to judge. Where nothing could be ended, nothing is recorded and
+the call is judged again a minute later.
 
 **The executor is told it was ended as hung.** Before ending the tree `run`
 writes `<group>.hang-notice` in the run directory, named to the executor in

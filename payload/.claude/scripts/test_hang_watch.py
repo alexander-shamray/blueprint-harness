@@ -153,6 +153,57 @@ class HungCommandTests(WatchCase):
         self.steps(watch, table, NOW, 15, lambda table, minute: table.spend(SHELL, 45.0))
         self.assertEqual([], table.ended)
 
+    def test_a_busy_run_whose_children_turn_over_is_not_idle(self):
+        # Each project's test host works for a few minutes and exits: summed over the tree, the CPU then falls.
+        called = NOW - 60 * 60
+        self.write(call("toolu_turn", "dotnet build && dotnet test", called), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash"),
+                                                hw.Proc(500, SHELL, called + 2, 900.0, "dotnet")])
+        watch = self.watch(table)
+
+        def spend(table, minute):
+            if minute % 3 == 0:
+                table.procs.pop(500 + minute - 3, None)
+                table.procs[500 + minute] = hw.Proc(500 + minute, SHELL, NOW + minute * 60, 0.0, "testhost")
+            table.spend(max(pid for pid in table.procs if pid >= 500), 40.0)
+
+        self.steps(watch, table, NOW, 15, spend)
+        self.assertEqual([], table.ended)
+
+    def test_a_busy_process_whose_parent_exited_keeps_the_command_from_idle(self):
+        # An msys `exec` leaves the command's own process under a parent that has exited: out of the tree, but busy.
+        called = NOW - 60 * 60
+        self.write(call("toolu_exec", "dotnet test", called), wrote=called)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash"),
+                                                hw.Proc(600, 999, called + 2, 100.0, "dotnet")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 15, lambda table, minute: table.spend(600, 45.0))
+        self.assertEqual([], table.ended)
+
+    def test_a_command_nothing_could_be_ended_in_is_judged_again(self):
+        called = NOW - 40 * 60
+        self.write(call("toolu_n", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        with mock.patch.object(hw, "end_tree", lambda tree, read=None: []):
+            self.steps(watch, table, NOW, 12 + hw.SILENT_AFTER // 60)
+        self.assertEqual([], watch.hangs)
+        self.assertIsNone(watch.ended)
+        self.assertFalse(self.notice.exists())
+        watch.step(NOW + 30 * 60)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
+    def test_a_parallel_calls_shell_is_that_calls(self):
+        # Two calls in one message start two shells seconds apart; the other one's is not this command's.
+        called = NOW - 40 * 60
+        self.write(call("toolu_p1", "pytest", called), call("toolu_p2", "sleep 5", called + 4, background=True),
+                   wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash"),
+                                            hw.Proc(SHELL + 1, EXECUTOR, called + 5, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
     def test_a_session_still_writing_is_not_hung(self):
         called = NOW - 60 * 60
         self.write(call("toolu_q", "pytest", called), wrote=NOW - 60)
