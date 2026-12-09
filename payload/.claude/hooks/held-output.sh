@@ -26,3 +26,14 @@ show_held() {
   IFS= read -r -d '' held < "$out" || :
   printf '%s' "$held"
 }
+
+# `held_status` sets `rc` to the status a failed hook's run wrote as the held file's last line, or to `unknown` where
+# that line is no status, the run having failed to write it.
+held_status() {
+  local held
+  IFS= read -r -d '' held < "$out" || :
+  rc="${held##*$'\n'}"
+  case "$rc" in
+    '' | *[!0-9]*) rc=unknown ;;
+  esac
+}

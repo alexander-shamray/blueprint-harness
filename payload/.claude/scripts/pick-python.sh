@@ -18,3 +18,55 @@ pick_python() {
   python=
   return 1
 }
+
+# `run_hook <hook>` runs `.claude/hooks/<hook>` under the first candidate in the same order whose run proves it started
+# on the floor, with no probe started first: 91 is the hook's 0, and 92 its failure, whose status ends the output. Any
+# other status proves nothing and the next is tried; none is 127, with `python` empty. The index wrappers take it.
+run_hook() {
+  local status=127
+  # Each run is waited on in the background, the same one fork, so a TERM to this shell, a bound's, reaches the run
+  # at once rather than once it exits, and ends the shell too; stdin is named, as a background run gets /dev/null.
+  trap 'kill -TERM "$!" 2>/dev/null; exit 143' TERM
+  for python in 'py -3.12' 'py -3' python3 python; do
+    command -v "${python%% *}" >/dev/null 2>&1 || continue
+    $python -P -c "$hook_run" "$1" <&0 &
+    wait "$!"
+    status=$?
+    case "$status" in
+      91 | 92) break ;;
+    esac
+    status=127
+  done
+  trap - TERM
+  case "$status" in
+    91) return 0 ;;
+    92) return 92 ;;
+  esac
+  python=
+  return 127
+}
+
+# What `run_hook` starts. Below 3.11 `-P` is refused with 2 and below 3.12 this leaves 1, so neither proves a start;
+# the hook's status is read by Python's own exit rules.
+hook_run='import os, runpy, sys
+if sys.version_info < (3, 12):
+    sys.exit(1)
+hook = sys.argv.pop(1)
+try:
+    runpy.run_path(os.environ["CLAUDE_PROJECT_DIR"] + "/.claude/hooks/" + hook, run_name="__main__")
+    status = 0
+except SystemExit as stop:
+    status = stop.code
+    if status is not None and not isinstance(status, int):
+        print(status, file=sys.stderr)
+        status = 1
+except BaseException:
+    sys.excepthook(*sys.exc_info())
+    status = 1
+status = (status or 0) % 256
+try:
+    sys.stdout.write("\n%d" % status if status else "")
+    sys.stdout.flush()
+except BaseException:
+    os._exit(92)
+sys.exit(92 if status else 91)'
