@@ -359,8 +359,9 @@ def check(payload: dict) -> list[str]:
             f"#{number} is closed by commit {oids} and the description does not "
             f"name it (`closingIssuesReferences` reports "
             f"{sorted(linked) or 'nothing'}). The merge will close it either "
-            f"way — a merged commit message cannot be edited — so reconcile the "
-            f"description to the commits, not the commits to the description"
+            f"way, and a merged commit message cannot be edited, so name it in "
+            f"the description or, where it should stay open, reword the commit "
+            f"before the merge with .claude/scripts/git-reword-pr.sh"
         )
 
     return problems + row_problems(declared, linked)
