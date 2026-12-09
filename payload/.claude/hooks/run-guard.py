@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run one guard in this interpreter and prove by the exit status that it ran: `run-guard.py <guard>.py`.
+"""Run an event's guards in this interpreter and prove by the exit status that they ran: `run-guard.py <guard>.py...`.
 
-For an interpreter `run-guard.sh` remembered rather than probed; it checks the floor and answers in three statuses
-only it leaves. Why: docs/harness-boundaries.md (*The guard launcher*)."""
+For an interpreter `run-guard.sh` remembered rather than probed, and for several guards on either path; it checks the
+floor and answers in three statuses only it leaves. Why: docs/harness-boundaries.md (*The guard launcher*)."""
 
+import io
 import os
 import sys
 
@@ -16,14 +17,16 @@ REFUSED = 92
 ERRORED = 93
 
 
-def judged(name):
-    """Run the guard called `name` as `__main__`, as `python <guard>` would, and return its proven status."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(here, name)
-    # Outside the `try`: a guard that cannot be opened ran nothing, so this leaves with a status that proves nothing.
+def sourced(name):
+    """The path and the source of the guard called `name`, beside this file."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    # Outside every `try`: a guard that cannot be opened ran nothing, so this leaves with a status that proves nothing.
     with open(path, "rb") as handle:
-        source = handle.read()
+        return path, handle.read()
 
+
+def ran(path, source):
+    """Run one guard's source as `__main__`, as `python <guard>` would, and return the status it leaves."""
     # Its own `__main__`, `__file__` and `argv[0]`, which `guard-edit-target.py` finds its checkout from.
     module = type(sys)("__main__")
     module.__file__ = path
@@ -46,12 +49,65 @@ def judged(name):
         sys.stderr.write("%s\n" % (status,))
         status = 1
 
-    # No flush here: the interpreter's own, on the way out, leaves with 120 when it fails, which proves nothing.
+    return status
+
+
+def proven(status):
     if status == 0:
         return ALLOWED
     if status == 2:
         return REFUSED
     return ERRORED
+
+
+def judged(name):
+    """Run the guard called `name` on this process's own streams, and return its proven status."""
+    # No flush here: the interpreter's own, on the way out, leaves with 120 when it fails, which proves nothing.
+    return proven(ran(*sourced(name)))
+
+
+def judged_together(names):
+    """Run each guard in turn on the one event, every one of them whatever the others said, and return one proven
+    status: an admission only where each left 0, and at most one of them wrote a verdict, which is then written."""
+    guards = [sourced(name) for name in names]
+    event = sys.stdin.buffer.read()
+    stdin, stdout = sys.stdin, sys.stdout
+    kept = (sys.path[:], os.getcwd(), sys.pycache_prefix, sys.dont_write_bytecode, dict(os.environ))
+    statuses, verdicts = [], []
+    for path, source in guards:
+        held = io.BytesIO()
+        sys.stdin = io.TextIOWrapper(io.BytesIO(event), encoding="utf-8", errors="replace")
+        sys.stdout = writer = io.TextIOWrapper(held, encoding=getattr(stdout, "encoding", None) or "utf-8",
+                                               errors=getattr(stdout, "errors", None) or "strict")
+        try:
+            statuses.append(ran(path, source))
+            writer.flush()
+            verdict = held.getvalue()
+        finally:
+            # What one guard changed is not the next one's start: each began in a process of its own.
+            sys.stdin, sys.stdout = stdin, stdout
+            sys.path[:] = kept[0]
+            os.chdir(kept[1])
+            sys.pycache_prefix, sys.dont_write_bytecode = kept[2], kept[3]
+            os.environ.clear()
+            os.environ.update(kept[4])
+        if verdict.strip():
+            verdicts.append((os.path.basename(path), verdict))
+
+    failed = [status for status in statuses if status != 0]
+    if failed or len(verdicts) > 1:
+        # Exit 2 is read from stderr alone, so each verdict goes there; two on stdout would parse as none.
+        for name, verdict in verdicts:
+            sys.stderr.write("%s: %s\n" % (name, verdict.decode("utf-8", "replace").strip()))
+        return REFUSED if all(status == 2 for status in failed) else ERRORED
+    try:
+        for _, verdict in verdicts:
+            stdout.buffer.write(verdict)
+        stdout.flush()
+    except Exception:  # noqa: BLE001 - a verdict that could not be written admits nothing
+        sys.excepthook(*sys.exc_info())
+        return ERRORED
+    return ALLOWED
 
 
 def main(argv):
@@ -60,10 +116,12 @@ def main(argv):
             "run-guard.py: Python %d.%d or newer is required and this is "
             "%d.%d; judging nothing\n" % (FLOOR + tuple(sys.version_info[:2])))
         return 1
-    if len(argv) != 2 or os.path.basename(argv[1]) != argv[1] or not argv[1]:
-        sys.stderr.write("usage: run-guard.py <guard file name>\n")
+    if len(argv) < 2 or any(os.path.basename(name) != name or not name for name in argv[1:]):
+        sys.stderr.write("usage: run-guard.py <guard file name>...\n")
         return 1
-    return judged(argv[1])
+    if len(argv) == 2:
+        return judged(argv[1])
+    return judged_together(argv[1:])
 
 
 if __name__ == "__main__":
