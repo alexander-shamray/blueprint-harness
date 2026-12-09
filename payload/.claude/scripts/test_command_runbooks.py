@@ -358,6 +358,17 @@ class DepsRunsAStoppedNightAgain(unittest.TestCase):
         self.assertIn('print(f"night {run} --until {until.isoformat()}"', script)
 
 
+class DispatchPlacesACauseANightGaveIt(unittest.TestCase):
+    """A night beside a run files its red cause and launches nothing, so a row left at `OWNER` would be nobody's."""
+
+    def test_the_placing_step_names_the_title_the_night_files(self):
+        text = collapsed(COMMANDS / "dispatch.md")
+        loop = text[text.index("2. **The night loop.**"):text.index("3. **The morning report.**")]
+        self.assertIn("A `Dependabot red: <cause>` issue is a `/deps` night's for this run, `depends` `none`.", loop)
+        script = (COMMANDS.parent / "scripts" / "deps_run.py").read_text(encoding="utf-8")
+        self.assertIn('ISSUE_TITLE = "Dependabot red: {cause}"', script)
+
+
 class DispatchSendsAStoppedWindowGroupBack(unittest.TestCase):
     """A `wait` that saw the stop file leaves its group `window`, which the report would list as interrupted."""
 
