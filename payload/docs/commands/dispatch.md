@@ -547,6 +547,28 @@ not retried (spec §2), but once the owner has run its script (*Resume*) or
 approved its pull request (*An approved pull request*); a crash is relaunched
 once (spec §6.4).
 
+What it places is what `to-place` prints, not what the session works out. The
+rule once said every open issue with no row, but `gh-issue-create.sh` and the
+helpers like it add a new issue's row at once, unplaced, which `board` never
+launches, so the two missed each other: on night 20261208-205938 in
+blueprint-backend two issues filed in the morning sat as `U1` and `U2` while
+`wake` printed `launch: none` beside a free place, and the script the session
+had written for the set had the same gap (blueprint-harness#974). `to-place`
+names both kinds, and `tasks place` replaces an unplaced row; a row another
+session placed in between is refused, since its grouping is that session's.
+`wake` says how many rows are unplaced above the line it ends on, so a gap left
+open is never a silent one.
+
+An issue filed while the night waits would still wait for the next exit, which
+can be hours away. So a `launch: none` beside a free place starts one `watch`,
+a script that reads the task list every minute and the issue list every five,
+and exits only on a number to place that it did not start beside, the stop
+file, no executor left running, or its limit of 110 minutes, under the two
+hours a background task gets unless something raises the maximum. It reads
+nothing into the session until then, so it costs no tokens while nothing
+changes; `wake` names a live one, and a second is refused, so exits never stack
+watches up.
+
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
 its tip the head of a row `MERGED` into `main` — has nothing a relaunch could

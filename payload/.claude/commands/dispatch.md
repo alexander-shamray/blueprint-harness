@@ -204,8 +204,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running
-   group, `free slots`, a `weekly` line once the stop file is read as
-   absent, and last one of:
+   group, `free slots`, `watch: running` while a watch is alive, a `weekly`
+   line once the stop file is read as absent, `unplaced: <k>, #<n> …` while
+   rows wait for the placement below, and last one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, and a `resumed <g>:` or
@@ -218,8 +219,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      owner's. Then `launch: <g>` in its place is the group that holds the one
      open issue, the fix: launch it as below. (why: docs/commands/dispatch.md,
      *A red main*)
-   - `launch: none` — wait for the next exit. When no background task of
-     this session is left to wake it, the night is over: step 3.
+   - `launch: none` — wait for the next exit; with `free slots` above 0
+     and no `watch: running`, start one background task,
+     `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
+     When no background task of this session is left to wake it, the night
+     is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
      `end: stop-file` — launch nothing more, handle each running executor's
      exit as below, and go to step 3 once none is left. `end: held` is a
@@ -258,6 +262,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `py -3.12 .claude/scripts/dispatch_board.py resume <run> <g>` and act on
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
+   **A watch's exit**: `to place: #<n> …`, the placement below; `watched
+   <s> s: …`, the loop again; `running: none` or `stop file: yes`, nothing.
+
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which
    prints `<g>: <decision>` with its PR and reason, and its `transcript`.
@@ -295,11 +302,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    - `week`: nothing; the next `wake` ends the night.
    - `account`: as `week`.
 
-   Then run `bash .claude/scripts/gh-issue-list.sh`, `sync_pr.py list` and
-   `verify` on its `take`, as step 0.3 does, and place every open issue with
-   no row — the result's `filed` and any other the list shows —
-   by `docs/harness/task-list.md`'s rules, each but the result's `filed` in
-   a group of its own:
+   Then run `sync_pr.py list` and `verify` on its `take`, as step 0.3 does,
+   and place each issue `py -3.12 .claude/scripts/dispatch_board.py to-place
+   --tasks <list>` prints, the result's `filed` among them, by
+   `docs/harness/task-list.md`'s rules, each but the result's `filed` in a
+   group of its own:
    write its `task`, `labels`, `depends`, `model` and `conflicts` cells as a
    JSON object to
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
@@ -310,6 +317,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
    own, or `none`, and `task` names what is left, which you write to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
+   A `place` refused as already having a row lost to another session: leave
+   it.
    `waits on the owner` from `place` goes in the report. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:

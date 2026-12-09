@@ -1173,6 +1173,62 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual(2, self.cli("place", "1", "S3", "1700")[0])
                 self.assertEqual(FIXTURE, self.read())
 
+    def filed(self, number=1700, title="Split `src/Late.cs`"):
+        """The list as a filing helper leaves it mid-night: the new issue's row unplaced, in a group made up for it."""
+        text, _ = db.settle(self.read(), db.Issue(number, title, True, ("code",)), new=True, owned=OWNED())
+        self.write(text)
+        return next(r for r in db.parse_tasks(text).remaining if r.number == number)
+
+    def test_an_issue_filed_by_the_helper_during_a_night_is_placed_over_its_unplaced_row(self):
+        # blueprint-backend's night 20261208-205938: #2571, filed at 07:48 as U1, was in no set the dispatcher placed.
+        self.start()
+        self.write(FIXTURE)
+        row = self.filed()
+        self.assertEqual(("U1", db.UNPLACED), (row.group, row.cells[db.DEPENDS]))
+        self.assertEqual(["#1700: unplaced as U1"], db.to_place(self.read(), {1700, 1681, 1682}))
+        (self.run_dir / "place-1700.json").write_text('{"depends": "none"}', encoding="utf-8")
+        self.assertEqual((0, ""), self.cli("place", "1", "Z1", "1700"))
+        tasks = db.parse_tasks(self.read())
+        placed = [r for r in db._rows(tasks) if r.number == 1700]
+        self.assertEqual(1, len(placed), "a row lives in one table only")
+        self.assertEqual(("Z1", "none", "Split `src/Late.cs`", "code"),
+                         (placed[0].group, placed[0].cells[db.DEPENDS], placed[0].cells[db.TASK],
+                          placed[0].cells[db.LABELS]))
+        self.assertTrue(db.ready(next(g for g in db.groups(tasks) if g.id == "Z1"), set(), TODAY)[0])
+        self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
+        self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
+    def test_a_row_another_session_placed_first_is_refused_and_kept(self):
+        # The set was printed while #1700 was unplaced; a day session's regrouping landed before the night's place.
+        self.start()
+        self.write(FIXTURE)
+        self.filed()
+        regrouped = self.read().replace(f"| {db.UNPLACED} |", "| none |").replace("| U1 |", "| Q1 |")
+        self.write(regrouped)
+        code, err = self.cli("place", "1", "Z1", "1700")
+        self.assertEqual((2, regrouped), (code, self.read()))
+        self.assertIn("#1700 already has a row", err)
+        self.assertEqual([], db.to_place(regrouped, {1700, 1681, 1682}))
+
+    def test_to_place_names_each_open_issue_with_no_row_and_each_unplaced_row_but_a_closed_ones(self):
+        self.write(FIXTURE)
+        self.filed(1700)
+        self.filed(1701)
+        listed = db.OpenIssues({1681, 1682, 1700, 1702}, known={1681, 1682, 1700, 1701, 1702})
+        # 1701 closed since its filing; 1702 has no row; 1703, filed after the read, is in no list and still named.
+        self.filed(1703)
+        self.assertEqual(["#1700: unplaced as U1", "#1702: no row", "#1703: unplaced as U3"],
+                         db.to_place(self.read(), listed))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: listed)
+        self.assertEqual((0, "#1700: unplaced as U1\n#1702: no row\n#1703: unplaced as U3\n"), (code, out.getvalue()))
+        self.write(FIXTURE)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: {1681})
+        self.assertEqual("none\n", out.getvalue())
+
     def board(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(self.dir),
