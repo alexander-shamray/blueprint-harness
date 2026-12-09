@@ -7,9 +7,24 @@ import re
 import sys
 from pathlib import Path
 
-# Any spelling GitHub could show as one of the rows, so a row respelled is a row changed and not a row gone unread.
-ROW = re.compile(r"^[\s>|*_`-]*(?:class|touch\s+set)[\s*_`:]*\|", re.IGNORECASE)
+# What may sit before a row's first cell, then that cell, to the first pipe no backslash escapes.
+LABEL = re.compile(r"^\s*(?:(?:>|[-+*]|\d{1,9}[.)])\s*)*\|?((?:[^|\\]|\\.)*)\|")
+MARKUP = re.compile(r"<!--.*?-->|<[^>]*>|\]\([^)]*\)|\]\[[^\]]*\]")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def is_row(line):
+    """Whether the line could show as either row, marked up or in look-alike letters, as pr-locality.sh reads one.
+
+    A row respelled is then a row changed, and one added in another spelling is seen."""
+    found = LABEL.match(line)
+    if not found:
+        return False
+    for label in (found[1], MARKUP.sub("", found[1])):
+        letters = re.sub(r"[^a-z0-9]", "", label.lower()).translate(str.maketrans("i10", "llo"))
+        if letters in ("class", "touchset"):
+            return True
+    return False
 
 
 def rows(body):
@@ -22,7 +37,7 @@ def rows(body):
                 fence = ""
         elif run and not (run[1][0] == "`" and "`" in run[2]):
             fence = run[1]
-        elif ROW.match(line):
+        elif is_row(line):
             found.append(line.rstrip())
     return found
 
