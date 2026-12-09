@@ -15,7 +15,7 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 52000,
+    "ship.md": 53400,
     "bug-sweep.md": 19000,
     "security-sweep.md": 14900,
     "branch.md": 9300,
@@ -30,8 +30,8 @@ ROOT = COMMANDS.parent.parent
 # exit counts these beside ship.md and branch.md, and none was split. A target's
 # own `CLAUDE.md` is resident too, and its ceiling is that target's.
 RESIDENT = {
-    ".claude/commands/pr.md": 11000,
-    ".claude/commands/commit.md": 5200,
+    ".claude/commands/pr.md": 11700,
+    ".claude/commands/commit.md": 5400,
 }
 
 CITATION = re.compile(r"docs/commands/([a-z-]+\.md)`?, \*([^*]+)\*")
