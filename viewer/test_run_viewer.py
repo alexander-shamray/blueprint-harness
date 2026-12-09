@@ -372,6 +372,15 @@ class TotalTests(ListCase):
         self.put(night / "result.json", {"left": [{"issue": 3}]})
         self.assertEqual(1, self.total()["done"])
 
+    def test_a_finished_run_goes_by_what_its_last_night_left_open(self):
+        self.put(self.conductor / "open", "")
+        held, ended = {"left": [{"issue": 3}]}, {}
+        for first, status, second, done in ((ended, "handed-back", held, 0), (held, "done", ended, 1)):
+            self.put(self.began("20260101-020202", ("done", 3), ended=True) / "result.json", first)
+            self.put(self.began("20260101-030303", (status, 3), ended=True) / "result.json", second)
+            with self.subTest(status):
+                self.assertEqual({"done": done}, self.total())
+
     def test_a_merged_group_its_night_ended_without_closing_is_done(self):
         self.tasks(in_progress=[3])
         self.began("20260101-020202", ("handed-back", 4), ("verified", 3), ended=True)
