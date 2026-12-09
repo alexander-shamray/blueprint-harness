@@ -38,6 +38,8 @@ STEP_KEYS = ("id", "repo", "kind", "after", "blocked_by", "status", "why", "trig
 STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
 QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
 QUESTION_KINDS = ("answer", "merge", "script")
+# Where the owner asked for a run's number of executors to change: `pairs` records which.
+ASKED_IN = {"terminal": "the owner in the terminal", "telegram": "the owner in Telegram"}
 REPO_NAME = re.compile(r"[A-Za-z0-9][\w.-]*", re.ASCII)
 ISSUE = re.compile(r"(?P<repo>[A-Za-z0-9][\w.-]*)#(?P<number>[1-9][0-9]{0,6})", re.ASCII)
 NAMED = re.compile(rf"\b(?:{STEP_ID.pattern}|{QUESTION_ID.pattern})\b|{ISSUE.pattern}", re.ASCII)
@@ -266,6 +268,32 @@ def held_here(directory):
 
 def stopped(directory):
     return (Path(directory) / "stop").exists()
+
+
+def set_pairs(directory, pairs, by):
+    """Change the open run's number of executors, on the owner's word `by` names; `wake` shares by it from its next call.
+    Lowering it stops no night: none is started until those running hold fewer than it."""
+    if pairs not in PAIRS:
+        raise Refusal(f"pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
+    with state_lock(directory):
+        state = load(directory, "state.json")
+        if state["pairs"] != pairs:
+            state.setdefault("pairs_changed", []).append({"at": stamp(), "from": state["pairs"], "to": pairs,
+                                                          "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, "pairs": pairs})
+    return pairs_line(directory)
+
+
+def pairs_line(directory):
+    free, _ = budget(directory, plan(directory), load(directory, "children.json"))
+    pairs = load(directory, "state.json")["pairs"]
+    return f"pairs {pairs}, free {max(0, free)}" + (f", {-free} over it until they end" if free < 0 else "")
+
+
+def pairs_changes(directory):
+    """Each change of the run's number of executors since `start`. A run opened before there could be one has no key."""
+    return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
+            for record in load(directory, "state.json").get("pairs_changed", [])]
 
 
 # The survey
@@ -1153,9 +1181,9 @@ def unread_answers(directory, steps):
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
-    free, _ = budget(directory, steps, entries)
-    lines = [f"run {state['run']}, --lang {state['lang']}, {', '.join(state['repos'])}",
-             f"pairs {state['pairs']}, free {free}"]
+    lines = [f"run {state['run']}, --lang {state['lang']}, {', '.join(state['repos'])}", pairs_line(directory)]
+    if pairs_changes(directory):
+        lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     if additions(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
@@ -1624,6 +1652,7 @@ def report(directory):
         wakes = 0
     lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} of {state['pairs']} "
               "executors at once",
+              *(f"- pairs changed {change}" for change in pairs_changes(directory)),
               f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
               if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
@@ -1712,6 +1741,10 @@ def _parser():
     which.add_argument("--dry-run", action="store_true")
     for name in ("status", "wake", "news", "report", "stop"):
         sub.add_parser(name).add_argument("--run", required=True)
+    s = sub.add_parser("pairs")
+    s.add_argument("pairs", type=int)
+    s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
+    s.add_argument("--run", required=True)
     sub.add_parser("prompt")
     for name in APPROVALS:
         s = sub.add_parser(name)
@@ -1768,7 +1801,7 @@ def main(argv=None):
             print("\n".join(survey(names=_list(args.repos) or None)))
             return 0
         directory = run_dir(args.run)
-        if args.command in ("wake", "news", "plan", "question", "scope", *APPROVALS):
+        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", *APPROVALS):
             held_here(directory)
         if args.command == "survey":
             print("\n".join(survey(directory, _list(args.repos) or None)))
@@ -1781,6 +1814,8 @@ def main(argv=None):
             print("\n".join(wake(directory)))
         elif args.command == "news":
             print("\n".join(news(directory) or ["none"]))
+        elif args.command == "pairs":
+            print(set_pairs(directory, args.pairs, args.by))
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":

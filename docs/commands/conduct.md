@@ -271,6 +271,15 @@ waits. A conducted night left open keeps the number it opened with, whatever
 nothing else runs. `children.json` records each share, so a resume counts the
 same. A checkout holds one night at a time.
 
+The owner may change the number while the run is open, in the terminal or in
+Telegram, and `start`, which names the open run, never does. `pairs <n> --by
+terminal|telegram` takes 1 to 12 under the run's lock, and `state.json` keeps
+each change: when, from what to what, and where the owner asked; `status` and
+the report list them. `wake` reads the number on every call, so the next one
+shares by it. A lower number stops no night: nothing more is started until the
+nights running hold fewer executors than it. A night's own share stays what it
+started with.
+
 ## Waking
 
 The session wakes on a background task's exit or a Telegram message, and never
@@ -520,7 +529,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs, language, scope and what was added to it, the sessions that held it |
+| `state.json` | Pairs and each change of them, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
