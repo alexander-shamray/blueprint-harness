@@ -251,7 +251,8 @@ def _end_posix(proc, read):
 
 def end_tree(tree, read=processes):
     """End each process of `tree` that is still the one recorded, by pid and start time, parents first so none
-    starts another; then any child one of them started meanwhile. Returns the processes ended."""
+    starts another; then, on Windows, any child one of them started meanwhile, which Linux and macOS hand to init on
+    the kill, so there it survives. Returns the processes ended."""
     def end(proc):
         return _end_windows(proc) if os.name == "nt" else _end_posix(proc, read)
 
