@@ -22,7 +22,7 @@ its first line.
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
-| Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers and the sync-PR reader. |
+| Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers, the sync-PR reader and the review brief's check. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
 | Sweep push denies and chained commands | Push denies in the sweeps, and why a command /ship runs before it pushes never denies push. |
 | Output deny and shell-expansion residuals | The --output entry closed by the hook and lifted for a path judgement, expansion readings, locale quotes, process substitution, crashes and pipes. |
@@ -2199,6 +2199,13 @@ with those lines. Its one write is a `.diff` under `artifacts/review/`. Not
 proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
+
+**The check of a review round's brief only reads.** `Bash(py -3.12
+.claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
+will name and prints them or their faults. It opens a file only directly under
+this checkout's `artifacts/review/`, where no part of the path is a link, and
+its one child is `git show` of `origin/main`'s `docs/harness/working-rules.md`,
+so no argument chooses a revision or reaches git.
 
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
