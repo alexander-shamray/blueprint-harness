@@ -945,6 +945,12 @@ class AnOlderRun(Workspace):
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
         self.assertEqual(f"run {OLD_RUN}, --lang ru, {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
+        self.assertIn("listening: no", lines)
+        # It kept no news, and its survey is the read the first one is compared with.
+        self.assertEqual((0, "none"), self.main("news", "--run", OLD_RUN))
+        self.issue(FRONTEND, 8)
+        self.assertEqual([f"{FRONTEND}#8 ready Title"], cb.survey(self.run_dir, [FRONTEND], told=False))
+        self.assertEqual((0, f"new {FRONTEND}#8 ready Title"), self.main("news", "--run", OLD_RUN))
         self.assertEqual(["none: s2 running"], self.wake())
         self.planned(*self.steps().values())
         self.assertEqual((0, f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"),
@@ -1324,6 +1330,92 @@ class TheReport(Workspace):
         self.main("stop", "--run", self.run_name)
         self.report()
         self.assertFalse((self.root / "artifacts" / "conduct" / "open").exists())
+
+
+class TheNews(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        for number in (1, 2, 3):
+            self.issue(BACKEND, number)
+        self.issue(ADMIN, 1)
+        cb.survey(self.run_dir)
+
+    def news(self):
+        code, said = self.main("news", "--run", self.run_name)
+        self.assertEqual(0, code, said)
+        return said.splitlines()
+
+    def test_what_changed_between_two_reads_is_told_once(self):
+        self.issue(BACKEND, 4, title="New one")
+        self.issue(BACKEND, 2, "question")
+        self.issue(BACKEND, 3, is_open=False)
+        self.issue(ADMIN, 1, is_open=False, updated="2026-12-02T00:00:00Z")
+        self.issue(ADMIN, 1, updated="2026-12-03T00:00:00Z")
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual([f"changed {BACKEND}#2 owner (was ready) Title", f"new {BACKEND}#4 ready New one",
+                          f"closed {BACKEND}#3 closed (was ready) Title"], self.news())
+        self.assertEqual(["none"], self.news())
+        # What the session's own survey prints is told by its lines.
+        self.issue(BACKEND, 5)
+        cb.survey(self.run_dir)
+        self.assertEqual(["none"], self.news())
+
+    def test_a_running_nights_repository_wakes_nobody_but_for_a_new_issue_waiting_on_the_owner(self):
+        self.planned(step("s1"))
+        self.wake()
+        for number, labels in ((4, ()), (5, ("question",)), (6, ("paused",))):
+            self.issue(BACKEND, number, *labels)
+        self.issue(BACKEND, 1, is_open=False)
+        self.issue(BACKEND, 2, "question")
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual([f"new {BACKEND}#5 owner (s1 runs there) Title", f"new {BACKEND}#6 paused (s1 runs there) Title"],
+                         self.news())
+
+    def test_an_issue_opened_and_closed_between_two_reads_wakes_nobody_and_is_reported(self):
+        self.issue(BACKEND, 4, is_open=False)
+        self.issue(BACKEND, 5)
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual([f"new {BACKEND}#5 ready Title"], self.news())
+        code, path = self.main("report", "--run", self.run_name)
+        text = Path(path).read_text(encoding="utf-8")
+        self.assertIn("## Appeared during the run", text)
+        self.assertRegex(text, rf"- {BACKEND}#4, first read \S+: closed\n")
+        self.assertRegex(text, rf"- {BACKEND}#5, first read \S+: open, ready\n")
+
+    def test_a_read_begun_before_the_one_kept_neither_replaces_it_nor_is_news(self):
+        self.issue(BACKEND, 4)
+        older = cb.read_each(cb.repositories([BACKEND]), cb.read_repo)
+        cb.survey(self.run_dir, [BACKEND])
+        with mock.patch.object(cb, "read_each", lambda *_: older):
+            cb.survey(self.run_dir, [BACKEND], told=False)
+        self.assertEqual(["none"], self.news())
+        self.assertGreater(cb.load(self.run_dir, "survey.json")[BACKEND]["read"], older[BACKEND]["read"])
+
+    def test_a_fourth_night_on_issues_alone_needs_the_owners_answer(self):
+        nights = [step("s1"), *(step(f"s{n}", trigger=f"{BACKEND}#{n}") for n in (2, 3, 4))]
+        cb.save(self.run_dir, "plan.json", nights)
+        for each in nights:
+            self.ended(each["id"])
+        self.issue(BACKEND, 9, updated="2099-01-01T00:00:00Z")
+        cb.survey(self.run_dir)
+        said = self.plan(*self.steps().values(), step("s5", trigger=f"{BACKEND}#9"))
+        self.assertEqual(2, said[0])
+        self.assertIn(f"more than {cb.ISSUE_NIGHTS} nights in {BACKEND} on issues alone", said[1])
+        self.assertEqual((0, "Q1"), self.ask())
+        self.planned(*self.steps().values(), step("s5", trigger=f"Q1: {BACKEND}#9", blocked_by=["Q1"]))
+        # A skipped night started nothing, so it counts for none.
+        entries = cb.load(self.run_dir, "children.json")
+        entries["s4"]["skipped"] = True
+        cb.save(self.run_dir, "children.json", entries)
+        self.planned(*(each for sid, each in self.steps().items() if sid != "s5"), step("s6", trigger=f"{BACKEND}#9"))
+
+    def test_status_says_whether_a_listener_lives(self):
+        self.assertIn("listening: no", self.main("status", "--run", self.run_name)[1].splitlines())
+        self.table[77] = 7.0
+        cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "2026-12-09T10:00:00.000+05:00"})
+        self.assertIn("listening: since 2026-12-09T10:00:00.000+05:00",
+                      self.main("status", "--run", self.run_name)[1].splitlines())
 
 
 class TheCommand(unittest.TestCase):
