@@ -313,26 +313,24 @@ class Runs:
 
     def _counts(self, path, nights, is_open):
         """How many issues these nights of one repository finished and, where `is_open`, how many run, remain and are
-        paused. A night is what `_night` gives. A sync has no keys, so it is in no number."""
+        paused. A night is what `_night` gives, the oldest first. A sync has no keys, so it is in no number."""
         done, running, closing = set(), set(), set()
         for directory, _, night_open, groups in nights:
-            finished = set()
             for entry, shown in groups:
                 keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                 keys = {key for key in keys if isinstance(key, str)}
                 if shown["status"] in FINISHED:
-                    finished |= keys
+                    done |= keys
                 if shown["alive"]:
                     running |= keys
-                # A merged group's rows stay in In progress until the dispatcher closes it, which a night can end without.
+                # A merged group's rows stay in In progress until the dispatcher closes it. A night can end before that.
                 if entry.get("status") == "verified":
                     closing |= keys
             if not night_open:
-                # What was still open as the night ended. An older night left no such file, and nothing is subtracted.
+                # What was still open as the night ended, whichever night merged it. An older one left no such file.
                 result = read_json(directory / NIGHT_RESULT)
                 lists = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
-                finished -= {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)}
-            done |= finished
+                done -= {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)}
         if not is_open:
             return {"done": len(done)}
         tasks = self._tasks(path)
@@ -368,7 +366,8 @@ class Runs:
         for name, path in self.repos().items():
             if name in names:
                 base = path / "artifacts" / "dispatch"
-                began = [night for night in self._names(base) if (run <= night < until or (name, night) in resumed)
+                began = [night for night in reversed(self._names(base))
+                         if (run <= night < until or (name, night) in resumed)
                          and read_json(base / night / "state.json").get("conducted") is True]
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
         total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}
