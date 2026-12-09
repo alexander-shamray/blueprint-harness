@@ -141,8 +141,10 @@ the owner. A list that cannot be read leaves its two numbers out. A finished
 night says only how many it finished: the issues of its merged groups, less
 those its `result.json`, where it left one, names as still open. The conductor's
 heading counts its steps. The log closes when its task leaves the list or is
-folded away. The list's edge is dragged to set its width, which the browser
-keeps. From the main checkout:
+folded away. A harness sync that was handed back is shown as not merged, with
+the issue its reason names, and is not counted among what waits for the owner.
+The list's edge is dragged to set its width, which the browser keeps. From the
+main checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py

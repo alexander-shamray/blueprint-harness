@@ -25,6 +25,8 @@ from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKE
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
+# An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
+NAMED = re.compile(r"(\b(?:PR|pull request|sync) )?(?:[\w.-]+/)?([\w.-]*#\d+)\b", re.IGNORECASE)
 # One answer reads this much of a transcript at most, and the page asks again from where it stopped.
 CHUNK = 4 * 1024 * 1024
 # Characters of one entry the page is given: a test run's output can be megabytes.
@@ -67,6 +69,11 @@ def read_json(path, kind=dict):
 def count(value):
     """How many review rounds a result names: a list of them, or in older runs their number."""
     return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
+
+
+def awaited(reason, pr):
+    """The issue a sync's hand-back waits for: the first its reason names that is no pull request, its own included."""
+    return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] != f"#{pr}"), None)
 
 
 def modified(path):
@@ -258,10 +265,14 @@ class Runs:
         # a limit had not ended.
         if status in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
             status = entry["closed_from"]
+        # A sync is handed back for a fix made elsewhere, or for the next sync: it has nothing for the owner to answer.
+        waits = None
+        if entry.get("kind") == "sync" and status == "handed-back":
+            status, waits = "unmerged", awaited(str(result.get("reason") or entry.get("reason") or ""), entry.get("pr"))
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
-                 "pr": entry.get("pr") or result.get("pr"), "rounds": count(result.get("rounds")),
+                 "waits": waits, "pr": entry.get("pr") or result.get("pr"), "rounds": count(result.get("rounds")),
                  "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
