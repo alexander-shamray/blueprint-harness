@@ -1536,7 +1536,7 @@ def run_session(root, run, gid):
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
 
 
-HANG_STEP = 60.0
+HANG_STEP = hang_watch.TRACK
 
 
 def _notice(directory, gid):

@@ -43,6 +43,10 @@ SILENT_AFTER = 10 * 60
 SPAWN_BEFORE = 5.0
 SPAWN_AFTER = 30.0
 START_TOLERANCE = 2.0
+# `Watch.step` is asked every TRACK seconds and judges once a JUDGE: each ask records every process under the
+# executor, so an orphan's parent that lived between two judgements is still known to have been the command's.
+TRACK = 5.0
+JUDGE = 60.0
 # How many times end_tree reads the table again for a child a stopped process started before it stopped.
 SWEEPS = 10
 # What Claude Code runs a command under, and the npm shim a Windows `claude.cmd` starts first.
@@ -218,12 +222,25 @@ def command_tree(procs, executor, pending, calls=()):
     return tree
 
 
-def orphans(procs, pending, seen):
-    """Processes started since the call whose parent has exited and was read in the command's tree, `seen`. An msys
-    `exec` on Windows leaves a command's own process so, out of every tree; it is counted for the idle sign, so a busy
-    one is never read as idle, but never ended. Another executor's orphan is never this command's."""
+def orphans(procs, pending, seen, lineage=None):
+    """Processes started since the call whose parent has exited and was read in the command's tree, `seen`, or
+    descends through `lineage`, every process once read under the executor, from one that was. An msys `exec` on
+    Windows leaves a command's own process so, out of every tree; it is counted for the idle sign, so a busy one is
+    never read as idle, but never ended. Another executor's orphan is never this command's."""
+    lineage = lineage or {}
+
+    def tied(proc):
+        walked = set()
+        while proc.ppid not in seen:
+            parent = lineage.get(proc.ppid)
+            if parent is None or parent.pid in walked or proc.started < parent.started - START_TOLERANCE:
+                return False
+            walked.add(parent.pid)
+            proc = parent
+        return True
+
     return {pid: proc for pid, proc in procs.items()
-            if proc.ppid not in procs and proc.ppid in seen and proc.started >= pending.started - SPAWN_BEFORE}
+            if proc.ppid not in procs and proc.started >= pending.started - SPAWN_BEFORE and tied(proc)}
 
 
 def _end_windows(proc):
@@ -391,15 +408,17 @@ def _told(path, key):
 
 
 class Watch:
-    """One executor's commands, sampled once a step. `find` names the session's transcript, None until there is one;
-    `read` lists processes. A failure to read either judges nothing on that step."""
+    """One executor's commands, read every step and judged once a JUDGE. `find` names the session's transcript, None
+    until there is one; `read` lists processes. A failure to read either judges nothing on that step."""
 
     def __init__(self, executor, find, notice, read=processes):
         self.executor, self.find, self.notice, self.read = executor, find, notice, read
         self.samples, self.hangs, self.ended = {}, [], None
         # Each pending call's tree pids, as read at every step, which ties an orphan to its command.
         self.seen = {}
-        self.last_end = None
+        # Every process read under the executor at any step, by pid: one that has exited still names its parent.
+        self.lineage = {}
+        self.last_end = self.judged = None
 
     def _idle(self, key, current, measured):
         """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old.
@@ -432,10 +451,16 @@ class Watch:
     def step(self, current):
         if self.ended:
             return
-        transcript = self.find()
         procs = self.read()
-        if transcript is None or self.executor not in procs:
+        if self.executor not in procs:
             return
+        self.lineage.update(descendants(procs, self.executor))
+        if self.judged is not None and current - self.judged < JUDGE:
+            return
+        transcript = self.find()
+        if transcript is None:
+            return
+        self.judged = current
         files = session_files(transcript)
         wrote = last_write(files) or 0.0
         for hang in self.hangs:
@@ -460,7 +485,7 @@ class Watch:
                     continue
                 seen = self.seen.setdefault(pending.id, set())
                 seen.update(tree)
-                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending, seen)})
+                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending, seen, self.lineage)})
                 if stood < limit_for(pending.command) or not quiet or not idle:
                     continue
                 self._hung(procs, pending, stood, tree, current)
