@@ -26,9 +26,9 @@ from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, 
                             _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
                             open_issues, owned_issues, parse_tasks, path_which, run_bounded)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
-                          SESSION_ID, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields, _sha256,
-                          _tree_paths, load_state, now, open_run, project_slug, restored, resumes, save_state,
-                          state_lock)
+                          SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
+                          _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
+                          save_state, state_lock)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -1637,8 +1637,12 @@ def handback(directory, repo, number):
     except Refusal:
         records = {}
     for worktree, record in records.items():
-        if (isinstance(record, dict) and number in (record.get("issues") or [])
-                and isinstance(record.get("script"), str) and isinstance(record.get("sha256"), str)):
+        try:
+            # The shape `_hand_back` holds the answer to: a script under HANDOFF, never one reached by `..`.
+            record = _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
+        except Refusal:
+            continue
+        if number in record["issues"] and SHA256.fullmatch(str(record["sha256"])) and ".." not in worktree:
             return {"script": f"{(root / worktree).as_posix()}/{record['script']}", "sha256": record["sha256"]}
     nights =[step["id"] for step in plan(directory) if step["kind"] == "run" and step["repo"] == repo]
     entries = load(directory, "children.json")
