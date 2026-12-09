@@ -1496,9 +1496,10 @@ def apply(directory, qid):
         why = "it is not UTF-8 text"
     if why:
         raise Refusal(f"{asked['script']} needs the terminal: {why}")
-    runner = sys.executable if record["script"].endswith(".py") else git_bash()
+    # Isolated, so no module beside the script, which the owner was not shown, is imported in place of the library's.
+    runner = [sys.executable, "-I"] if record["script"].endswith(".py") else [git_bash()]
     try:
-        code, out, err = run_bounded([runner, script], tree, 4 * CHILD_TIMEOUT)
+        code, out, err = run_bounded([*runner, script], tree, 4 * CHILD_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refusal(f"{asked['script']} did not run to its end: {one_line(error, 200)}") from None
     verdict = _verdict(tree, record)

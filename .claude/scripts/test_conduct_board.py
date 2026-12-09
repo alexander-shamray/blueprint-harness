@@ -1396,6 +1396,12 @@ class TheConductorsOwnScripts(Workspace):
             self.assertIn("left a receipt ending 'failed'", said)
         self.assertEqual(["once", "once"], self.edits())
 
+    def test_a_module_beside_the_script_the_owner_was_not_shown_is_never_imported(self):
+        script = self.written("import planted\n" + OWN % "applied")
+        self.put(self.run_dir / "planted.py", "")
+        self.own(script)
+        self.refuses_to_apply("left no receipt")
+
     def test_a_script_under_the_handoff_directory_is_asked_about_too(self):
         script = self.written(where=self.root / "artifacts" / "handoff")
         self.assertEqual((0, "Q1"), self.own(script))
