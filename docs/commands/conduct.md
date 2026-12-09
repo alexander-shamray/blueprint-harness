@@ -283,11 +283,13 @@ time.
 
 **One pool, counted by what each night may run.** A night starts with a share:
 the free executors over the nights ready now, rounded down, at least one and at
-most four, which is `/dispatch`'s own ceiling, given by the owner's order, the
-harness, then the backends, then the frontends, and by the plan's within it.
-One that does not fit waits. A conducted night left open keeps the number it
-opened with, whatever `--pairs` the call names, so it is given that share, once
-that many are free or nothing else runs. `children.json` records each share.
+most four, which is `/dispatch`'s own ceiling, and no more than the issues the
+last survey found ready in its repository, where it read that repository; given
+by the owner's order, the harness, then the backends, then the frontends, and by
+the plan's within it. One that does not fit waits. A conducted night left
+open keeps the number it opened with, whatever `--pairs` the call names, so it
+is given that share, once that many are free or nothing else runs.
+`children.json` records each share.
 From then on the pool counts the night by the `pairs` its own run's
 `state.json` holds, which its `wake` reads each time, or by what that run holds
 where that is more: each group running or waiting on a limit, and each moved
@@ -301,7 +303,9 @@ stays reserved for work that is not there:
   need beside it, at most four, and never less than one, since a night with
   none ends at its next wake. The rest goes back to the pool at once. Ready is
   read from the last survey, without the issues its task list now holds *In
-  progress*, which a night moves without GitHub knowing.
+  progress*, which a night moves without GitHub knowing. A night whose run
+  has placed or moved no group yet keeps what it was launched with: it runs
+  none only because its interview has not reached a board.
 - A night left waiting for an executor takes what a night below it in the
   owner's order holds and does not run, and only where that starts it. No
   running executor is stopped, and no lower night takes from a higher one.

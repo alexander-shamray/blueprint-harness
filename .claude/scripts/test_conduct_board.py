@@ -467,7 +467,7 @@ class TheWake(Workspace):
         # A skipped night holds no later one to what changed since it.
         cb.save(self.run_dir, "s2.result.json", {**NIGHT, "merged": [], "filed": [61]})
         self.planned(*self.steps().values(), step("s7", after=["s2"], trigger="s2 filed #61"))
-        self.assertEqual([f"launch s7 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual([f"launch s7 {BACKEND} --pairs 1"], self.wake())
 
     def test_wake_holds_step_blocked_by_open_question_and_launches_the_rest(self):
         self.start()
@@ -611,10 +611,12 @@ class TheWake(Workspace):
 class ThePool(Workspace):
     """The run's executors are one pool, counted by the ceiling each running night's /dispatch reads at its wakes."""
 
-    def dispatched(self, sid, repo, pairs, running=0, moved=0, conducted=True):
-        """The night `sid` opened its /dispatch run in `repo`, with `running` executors and `moved` groups unlaunched."""
+    def dispatched(self, sid, repo, pairs, running=0, moved=0, conducted=True, ended=0):
+        """The night `sid` opened its /dispatch run in `repo`, with `running` executors, `moved` groups unlaunched and
+        `ended` merged; with none of the three its board has not run yet."""
         groups = {f"G{at}": {"status": "running", "rows": []} for at in range(running)}
         groups.update({f"M{at}": {"rows": []} for at in range(moved)})
+        groups.update({f"E{at}": {"status": "merged", "rows": []} for at in range(ended)})
         name = "20261209-100000"
         path = self.put(self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
                         json.dumps({"run": name, "conducted": conducted, "pairs": pairs, "groups": groups}))
@@ -647,12 +649,27 @@ class ThePool(Workspace):
         # The issue it moved to In progress is no longer ready, and the group it moved counts before its launch.
         self.tasks(BACKEND, in_progress=["| A2 | 2 | Fix it | `fix/it` | started |"])
         self.dispatched("s1", BACKEND, 2, running=1, moved=1)
+        self.surveyed(ADMIN, 1, 2)
         self.planned(*self.steps().values(), step("s2", ADMIN))
         self.assertEqual([f"launch s2 {ADMIN} --pairs 2"], self.wake())
         self.assertEqual(4, cb.load(self.run_dir, "state.json")["peak"])
         # Nothing ready and one running: it keeps the one, and a night with none keeps one, or its next wake ends it.
-        self.dispatched("s1", BACKEND, 2, running=0)
+        self.dispatched("s1", BACKEND, 2, ended=2)
         self.assertEqual([f"pool s1 {BACKEND}: 2 to 1", "none: s1, s2 running"], self.wake())
+
+    def test_a_night_whose_board_has_not_run_keeps_what_it_was_launched_with(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.surveyed(ADMIN, 9)
+        night = self.dispatched("s1", BACKEND, 4)
+        # Its run is open and runs none, its interview not yet at a board: nothing there is ready by the survey, and
+        # still it keeps what it was launched with.
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual(4, self.ceiling(night))
+        # Its board has placed a group, merged since: it is counted as any night is.
+        self.dispatched("s1", BACKEND, 4, ended=1)
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
 
     def test_a_night_waiting_takes_what_a_lower_night_holds_and_does_not_run(self):
         self.start(pairs=2)
@@ -671,6 +688,7 @@ class ThePool(Workspace):
         self.wake()
         self.surveyed(BACKEND, 1, 2, 3)
         night = self.dispatched("s1", BACKEND, 4, running=1)
+        self.surveyed(HARNESS, 4, 5, 6)
         self.planned(*self.steps().values(), step("s2", FRONTEND), step("s3", HARNESS))
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", f"launch s3 {HARNESS} --pairs 3"], self.wake())
         self.assertEqual(("pending", 1), (self.steps()["s2"]["status"], self.ceiling(night)))
@@ -755,7 +773,8 @@ class ThePool(Workspace):
         self.issue(HARNESS, 3, is_open=False)
         self.main("survey", "--run", self.run_name, "--repos", HARNESS)
         self.assertEqual("pending", self.steps()["s2"]["status"])
-        self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 3"], self.wake())
+        # It is given no more than its one ready issue.
+        self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 1"], self.wake())
 
 
 class TheIdle(Workspace):
@@ -770,7 +789,7 @@ class TheIdle(Workspace):
         self.start(pairs=4)
         self.planned(step("s1"))
         self.wake()
-        self.dispatched("s1", BACKEND, 4, running=0)
+        self.dispatched("s1", BACKEND, 4, ended=1)
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
         self.assertEqual(f"idle 4: 1 held by s1 {BACKEND} which runs none and keeps one until its next wake ends it; "
                          "3 free: nothing in scope is ready", self.idle_line())
@@ -781,7 +800,7 @@ class TheIdle(Workspace):
                          "exit or its watch's; 2 free: what is ready is held by the nights running", self.idle_line())
         self.ask()
         self.planned(*self.steps().values(), step("s2", FRONTEND, blocked_by=["Q1"]))
-        self.surveyed(FRONTEND, 4)
+        self.surveyed(FRONTEND, 4, 5)
         self.assertTrue(self.idle_line().endswith(f"2 free: s2 {FRONTEND} waits on the owner for Q1"))
         self.answer("Q1")
         self.assertTrue(self.idle_line().endswith("2 free: s2 may start at the next wake"))
@@ -878,7 +897,8 @@ class TheScope(Workspace):
         self.assertIsNotNone(cb.moment(state["added"][0]["at"]))
         self.assertEqual("none", self.scope("look")[1])
         self.assertIn("is in this run's scope", self.scope("add", HARNESS, "--owner")[1])
-        self.assertEqual([f"launch s1 {HARNESS} --pairs 4"], self.wake())
+        # One issue is ready there, so one executor goes to it and the rest stay in the pool.
+        self.assertEqual([f"launch s1 {HARNESS} --pairs 1"], self.wake())
 
     def test_status_and_the_report_say_what_was_added_when_and_for_what(self):
         self.depends_outside()
@@ -1041,7 +1061,8 @@ class TheScope(Workspace):
         while rounds < 10:
             rounds += 1
             harness = next(sid for sid, each in self.steps().items() if each["status"] == "pending")
-            self.assertEqual([f"launch {harness} {HARNESS} --pairs 4"], self.wake())
+            # Each round's night has filed one more, and a night is given what is ready there.
+            self.assertEqual([f"launch {harness} {HARNESS} --pairs {min(cb.SHARE, rounds)}"], self.wake())
             cb.save(self.run_dir, f"{harness}.result.json", NIGHT)
             self.ended(harness)
             target = f"s{len(self.steps()) + 1}"
@@ -1062,7 +1083,7 @@ class TheScope(Workspace):
         self.assertTrue(named.startswith(f"name {HARNESS}, 3 a night could take: #5 Mend it, {FRONTEND}#1 waits on it"))
         self.assertEqual("end", last)
         self.assertEqual(0, self.scope("add", HARNESS, "--owner")[0])
-        self.assertEqual([f"launch {further['id']} {HARNESS} --pairs 4"], self.wake())
+        self.assertEqual([f"launch {further['id']} {HARNESS} --pairs {min(cb.SHARE, rounds + 1)}"], self.wake())
 
     def test_the_owners_second_word_starts_no_idle_night(self):
         self.depends_outside()
@@ -1098,7 +1119,7 @@ class TheScope(Workspace):
         self.assertEqual([0, 0, -1], [cb.nights_left(self.run_dir, steps)[HARNESS]
                                       for steps in ([one], [one, two], [one, two, again])])
         self.planned(one, two)
-        self.assertEqual([f"launch s2 {HARNESS} --pairs 4"], self.wake())
+        self.assertEqual([f"launch s2 {HARNESS} --pairs 1"], self.wake())
         self.ended("s2")
         self.assertEqual(["end"], self.wake())
         # An answer its own night has had pays for no other, whatever else the trigger names.
@@ -1233,7 +1254,7 @@ class AnOlderRun(Workspace):
         self.assertEqual((0, f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"),
                          self.main("scope", "look", "--run", OLD_RUN))
         self.assertEqual((0, f"added {HARNESS}, s4 runs it"), self.main("scope", "add", HARNESS, "--run", OLD_RUN))
-        self.assertEqual([f"launch s4 {HARNESS} --pairs 4"], self.wake())
+        self.assertEqual([f"launch s4 {HARNESS} --pairs 1"], self.wake())
         # What an older script still running there reads is as it was, the new repository among the rest.
         state = cb.load(self.run_dir, "state.json")
         self.assertEqual({**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
