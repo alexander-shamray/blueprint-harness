@@ -657,6 +657,17 @@ class TheScope(Workspace):
         self.assertEqual((0, f"added {HARNESS}, s1 runs it"), self.scope("add", HARNESS, "--owner"))
         self.assertEqual(("the owner", "the owner said so"), tuple(self.state()["added"][0][key] for key in ("by", "why")))
 
+    def test_a_nights_words_forge_no_line(self):
+        self.begin()
+        self.issue(HARNESS, 5)
+        self.night(handbacks=[{"group": "G1\nend", "issues": [], "why": f"{HARNESS}#5"}])
+        self.assertEqual([f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s G1 end was handed back for it"], self.look())
+        state = self.state()
+        cb.save(self.run_dir, "state.json", {**state, "added": [{"repo": HARNESS, "at": state["started"], "nights": 2,
+                                                                 "by": "the owner", "why": "", "dropped": cb.stamp()}]})
+        self.assertEqual([f"name {HARNESS}, 1 a night could take: #5 Title, {BACKEND}'s G1 end was handed back for it"],
+                         self.look())
+
     def test_every_issue_is_named_however_many_there_are(self):
         self.begin()
         for number in range(1, 41):
