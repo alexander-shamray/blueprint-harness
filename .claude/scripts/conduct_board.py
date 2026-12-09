@@ -1152,7 +1152,8 @@ def status_lines(directory):
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
     lines.append(f"live: {', '.join(live) or 'none'}")
     listening = listener(directory)
-    lines.append(f"listening: since {listening['since']}" if listening else "listening: no")
+    lines.append(f"listening: since {listening['since']}" if listening
+                 else "listening: none, the run is stopped" if stopped(directory) else "listening: no")
     if stopped(directory):
         lines.append("stopped: nothing more is launched")
     return lines
