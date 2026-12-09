@@ -338,7 +338,9 @@ the listener again, and the listener reads first, so what was filed while no
 session held the run is found the same way. `report.md` lists each issue
 first read during the run and what the last survey shows of it. One listener
 runs at a time: it records its pid in `listener.json`, a second one ends as
-`listening already`, and `status` says whether one lives.
+`listening already`, and `status` says whether one lives. A stopped run
+starts none: it would end at once, and its exit wake the session, for as long
+as a night ran on.
 
 ## What a night returns
 
