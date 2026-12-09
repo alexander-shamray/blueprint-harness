@@ -170,7 +170,7 @@ class TheRowsRead(unittest.TestCase):
 
     def test_every_spelling_that_could_show_as_a_row_is_one(self):
         for line in ("Class | B", "  > - | **Class:** | B |", "| Touch  set | x |", "| [Touch set][r] | x |",
-                     "| <Class:> | B |", "| C1ass | B |", "1. | `class` | B |"):
+                     "| <Class:> | B |", "| <b><Class:></b> | B |", "| C1ass | B |", "1. | `class` | B |"):
             with self.subTest(line=line):
                 self.assertEqual([line], rows(line))
 

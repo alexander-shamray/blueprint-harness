@@ -9,7 +9,8 @@ from pathlib import Path
 
 # What may sit before a row's first cell, then that cell, to the first pipe no backslash escapes.
 LABEL = re.compile(r"^\s*(?:(?:>|[-+*]|\d{1,9}[.)])\s*)*\|?((?:[^|\\]|\\.)*)\|")
-MARKUP = re.compile(r"<!--.*?-->|<[^>]*>|\]\([^)]*\)|\]\[[^\]]*\]")
+# An autolink such as `<Class:>` keeps what it shows, its one group; every other markup shows nothing.
+MARKUP = re.compile(r"<!--.*?-->|<([A-Za-z][^\s<>]*[:@][^\s<>]*)>|<[^>]*>|\]\([^)]*\)|\]\[[^\]]*\]")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
@@ -20,7 +21,7 @@ def is_row(line):
     found = LABEL.match(line)
     if not found:
         return False
-    for label in (found[1], MARKUP.sub("", found[1])):
+    for label in (found[1], MARKUP.sub(r"\1", found[1])):
         letters = re.sub(r"[^a-z0-9]", "", label.lower()).translate(str.maketrans("i10", "llo"))
         if letters in ("class", "touchset"):
             return True
