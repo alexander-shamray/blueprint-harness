@@ -700,7 +700,7 @@ def rewrite(directory, text):
         over = [name for name, left in nights_left(directory, steps).items() if left < 0 and ahead[name]]
         if over:
             raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
-        alone = on_issues_alone(steps, entries)
+        alone = on_issues_alone(known)
         many = Counter(step["repo"] for step in alone)
         over = [step["repo"] for step in alone if step["status"] == "pending" and many[step["repo"]] > ISSUE_NIGHTS]
         if over:
@@ -710,18 +710,26 @@ def rewrite(directory, text):
     return len(steps)
 
 
-def on_issues_alone(steps, entries):
-    """The nights past their repository's first whose trigger names issues and no step or question. A night files
-    issues in another repository, whose night files some back: each is a change the trigger rule lets through, so
-    only a number ends that."""
-    seen, alone = set(), []
-    for step in steps:
-        if step["kind"] != "run" or entries.get(step["id"], {}).get("skipped"):
-            continue
-        refs = [found.group(0) for found in NAMED.finditer(step["trigger"] or "")]
-        if step["repo"] in seen and not any(STEP_ID.fullmatch(ref) or QUESTION_ID.fullmatch(ref) for ref in refs):
+def on_issues_alone(known):
+    """The nights past their repository's first that the steps and questions their trigger names do not justify, only
+    its issues. A night files issues in another repository, whose night files some back: each is a change the trigger
+    rule lets through, so only a number ends that."""
+    nights = [step for step in known.steps if step["kind"] == "run"
+              and not known.entries.get(step["id"], {}).get("skipped")]
+    began = {step["id"]: known.entries.get(step["id"], {}).get("launched") for step in nights
+             if step["status"] != "pending"}
+    alone = []
+    for place, step in enumerate(nights):
+        same = [(at, other) for at, other in enumerate(nights) if other is not step and other["repo"] == step["repo"]]
+        # Those it is judged against: a started night, the nights started before it; a pending one, as a rewrite does.
+        if step["id"] in began:
+            before = [other for _, other in same if later(began[step["id"]], began.get(other["id"]))]
+        else:
+            before = [other for at, other in same if other["id"] in began or at < place]
+        refs = [found.group(0) for found in NAMED.finditer(step["trigger"] or "")
+                if STEP_ID.fullmatch(found.group(0)) or QUESTION_ID.fullmatch(found.group(0))]
+        if not all(any(_newer(ref, step, other, known) for ref in refs) for other in before):
             alone.append(step)
-        seen.add(step["repo"])
     return alone
 
 

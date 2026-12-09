@@ -186,9 +186,10 @@ the wait did not see: name the step or the issue behind it beside the wait.
 Issues alone can loop as well: a night files an issue in another repository,
 whose night, started for it, files one back, and each is a change the rule
 lets through. So past a repository's first night, `plan rewrite` gives it at
-most three whose trigger names issues and no step or question; a fourth names
-the owner's answer to a question, one message that says whether the run goes
-on there. The open run's plan when this was added had none past a first.
+most three that its trigger's issues alone justify, a step or question it names
+counting only where it passes the rule above by itself; a fourth names the
+owner's answer to a question, one message that says whether the run goes on
+there. The open run's plan when this was added had no such night.
 
 ## Adding a repository
 
