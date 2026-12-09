@@ -1622,6 +1622,12 @@ settled before the PR opens: after that the issue's edits are in commits a
 round has read, which rewording their closing lines does not take out, so a
 hand-back found later is the whole group's.
 
+**An issue too large for one pull request lands in parts**, and the result says
+so, since the dispatcher cannot tell from a merge whether the issue it left open
+met an obstacle or has work left that needs nobody
+(`docs/commands/dispatch.md`, *An issue landed in parts*). The part stands alone
+on `main` because nothing promises the next one lands that night.
+
 **`--berserk` lifts the second of those, for one run.** A run the owner started
 with `/dispatch --berserk` asks nothing first, so a decision the issue reserves
 was left to the run on purpose: the recommended option is taken. The first is
