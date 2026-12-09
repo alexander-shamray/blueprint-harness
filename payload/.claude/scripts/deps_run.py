@@ -1041,8 +1041,13 @@ class Repairs:
         or untaken, so given to the `/dispatch` run open now and otherwise repaired here."""
         prs = [pr for rows in found.values() for pr in rows]
         name, record = next(((name, record) for name, record in self.records.items() if record.get("issue") == number),
-                            (JOIN.join(found), None))
+                            (None, None))
+        if record is not None and record.get("state") != "given":
+            return self._known(run_pass, record, prs)
         if record is None:
+            # Every cause the title names, red yet or not: the one repair is for them all, and closes the issue on all.
+            name = next(item["title"] for item in issues if item.get("number") == number)
+            name = name.removeprefix(ISSUE_TITLE.format(cause=""))
             # A title is anyone's to type: a stranger's issue under it is reported, and is no earlier repair.
             try:
                 if number not in self.tools.owned():
