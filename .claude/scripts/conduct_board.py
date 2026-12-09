@@ -65,12 +65,12 @@ MERGE_OK = "agent-merge-ok"
 ANSWERED = ("apply", "approve-merge")
 # Those, and the setting under which the helper answers a merge question itself, which the same prompt turns on or off.
 APPROVALS = (*ANSWERED, "automerge")
-# What a merge the automerge setting answers may not change, at any depth, so a payload's copy counts: Claude Code's
-# settings, which hold the denies; a hook, a command or an agent, whose frontmatter grants, denies and hooks; the
-# harness's config; CI and its gates; a guard or a ruleset by name; and this helper, which holds the setting's checks.
-GUARDED = re.compile(r"(?:^|/)(?:\.claude/[^/]*settings[^/]*\.json$|managed-settings[^/]*\.json$|"
-                     r"\.claude/(?:hooks|commands|agents)/|\.harness/|\.github/|conduct_board\.py$)|guard|ruleset",
-                     re.IGNORECASE)
+# What a merge the automerge setting answers may not change, at any depth, so a payload's copy counts: the harness,
+# whose settings hold the denies, whose hooks guard and whose commands' and agents' frontmatter grant, deny and hook,
+# and whose scripts the gates run; its config and the sync that renders it; the instructions and MCP servers a session
+# loads; CI and its gates; and a guard or a ruleset by name.
+GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
+                     r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
 APPROVAL_CALL = re.compile(rf"conduct_board.*\b(?:{'|'.join(APPROVALS)})\b", re.IGNORECASE | re.DOTALL)
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
@@ -2025,9 +2025,10 @@ def _label_merge(directory, qid, repo, asked, why):
     return night
 
 
-def _not_automerged(repo, pr):
+def _not_automerged(repo, pr, number):
     """Why the automerge setting leaves the merge of `pr` to the owner, or None: it answers only an open pull request
-    that merges clean, every check on its head passed and none pending, that changes no GUARDED path."""
+    that closes issue `number`, merges clean, every check on its head passed and none pending, and changes no GUARDED
+    path, by its name before a rename or after."""
     try:
         read = json.loads(helper(repo.path, "pr-state.sh", pr))
         state, head, merges = read["state"], read["headRefOid"], (read["mergeable"], read["mergeStateStatus"])
@@ -2046,20 +2047,32 @@ def _not_automerged(repo, pr):
     gh = path_which("gh")
     if gh is None:
         return "no gh on PATH"
-    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json", "files,changedFiles,headRefOid"],
-                            repo.path)
+    # REST, not `gh pr view`'s list, which names a renamed file by its new path alone: a guarded file moved away is a
+    # guarded file changed.
+    code, out, err = _child([gh, "api", "--paginate", f"repos/{repo.slug}/pulls/{pr}/files", "--jq",
+                             '.[] | [.filename, (.previous_filename // "")] | @tsv'], repo.path)
     if code:
         return f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}"
+    rows = [line.split("\t") for line in out.splitlines() if line]
+    paths = [path for row in rows for path in row if path]
+    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json",
+                             "headRefOid,changedFiles,closingIssuesReferences"], repo.path)
+    if code:
+        return f"PR #{pr} did not read, gh exited {code}: {one_line(err or out, 200)}"
     try:
         read = json.loads(out)
-        paths, count, files_head = [each["path"] for each in read["files"]], read["changedFiles"], read["headRefOid"]
+        files_head, count = read["headRefOid"], read["changedFiles"]
+        closes = {str(each["url"]).casefold() for each in read["closingIssuesReferences"]}
     except (ValueError, LookupError, TypeError):
-        return f"PR #{pr}'s files did not read as a list"
+        return f"PR #{pr} did not read as a pull request"
+    # Read after the files, so a push since the state's read is a head that moved, whatever the files read showed.
     if files_head != head:
         return f"PR #{pr} moved from {head} while it was read"
-    # gh lists at most a hundred files, and a path past them is one nobody judged.
-    if len(paths) != count or not all(isinstance(path, str) for path in paths):
-        return f"PR #{pr} lists {len(paths)} of its {count} files"
+    if len(rows) != count:
+        return f"PR #{pr} lists {len(rows)} of its {count} files"
+    # The label names the issue, and the night finishes the pull request that closes it: the two must be one.
+    if f"https://github.com/{repo.slug}/issues/{number}".casefold() not in closes:
+        return f"PR #{pr} does not close #{number}"
     guarded = [path for path in paths if GUARDED.search(path)]
     if guarded:
         more = f" and {len(guarded) - 1} more" if len(guarded) > 1 else ""
@@ -2073,7 +2086,7 @@ def automerge(directory, qid):
     asked = load(directory, "questions.json")[qid]
     repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
     try:
-        why = _not_automerged(repo, pr)
+        why = _not_automerged(repo, pr, asked["issue"])
         if why is None:
             night = _label_merge(directory, qid, repo, asked, f"the automerge setting answered {qid}, PR #{pr}")
     except Refusal as error:

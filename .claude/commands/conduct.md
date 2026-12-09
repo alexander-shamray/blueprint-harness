@@ -177,9 +177,10 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      put to the owner this way, never as a line for the terminal first.
 
      With `automerge` on, a merge's `question add` answers it itself where
-     the pull request is open, merges clean, every check passed and none is
-     pending, and it changes no deny, guard, settings, ruleset, command,
-     agent or CI file: `Q<k> answered yes by automerge: …` asks nothing and
+     the pull request is open, closes the issue, merges clean, every check
+     passed and none is pending, and it changes nothing under `.claude/`,
+     `.harness/` or `.github/`, no guard and no ruleset:
+     `Q<k> answered yes by automerge: …` asks nothing and
      has planned its night. `Q<k>, asked: …` says why it is the owner's, and
      is put to them as any other. (why: docs/commands/conduct.md,
      *Approvals*)
