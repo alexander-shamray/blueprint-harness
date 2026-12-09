@@ -315,15 +315,18 @@ its plan only because the owner asked for the second.
 
 **The listener**, `conduct_run.py listen`, is a background task of its own,
 and its exit is the wake, so waiting for news costs no tokens. Every five
-minutes it asks GitHub for the thirty issues each repository of the scope
-changed last, one request where a survey lists them all, and compares their
-times with what `survey.json` last read. Where one is newer, it waits two
+minutes it asks GitHub for the thirty issues each conducted repository of the
+scope changed last, none in a `no-harness` one, one request where a survey
+lists them all, and compares their times with what `survey.json` last read. Where one is newer, it waits two
 minutes, so issues filed together are one wake, then surveys those
 repositories. `survey` keeps in `news.json` what changed since the read
 before it: an issue `new`, reopened or of another class (`changed`), or
 `closed`. The listener ends once one of those is news to the session, and
-`news` prints them, each once. A survey the session runs itself prints its
-issues, so what it finds is told at once.
+`news` prints them, each once. The `survey` command prints its issues, so
+what it finds is told at once. The reads `wake` and `scope look` make print
+none, so what they find waits for the listener, and the read that would end
+the run prints `news:` instead of `end` for an issue it found waiting on the
+owner.
 
 What the listener finds in a repository whose night runs is that night's: its
 first step places what is new, and what it changes there is its own work, so

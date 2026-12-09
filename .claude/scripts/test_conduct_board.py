@@ -740,7 +740,11 @@ class TheScope(Workspace):
         self.put(self.parent / ".todo" / f"{HARNESS}.md", "no list")
         first, second, third = self.wake()
         self.assertTrue(first.startswith(f"unread {HARNESS}: "), first)
-        self.assertEqual((f"name {ADMIN}, 1 a night could take: #3 Title", "end"), (second, third))
+        # The end's own read found the issue waiting on the owner now, which nothing else would tell the session.
+        self.assertEqual((f"name {ADMIN}, 1 a night could take: #3 Title", f"news: {FRONTEND}#1 waits on the owner"),
+                         (second, third))
+        self.assertEqual((0, f"changed {FRONTEND}#1 owner (was blocked) Title"), self.main("news", "--run", self.run_name))
+        self.assertEqual("end", self.wake()[-1])
 
     def test_the_added_night_has_its_place_by_the_owners_order_and_holds_nobody_back(self):
         self.begin(repos=(BACKEND, FRONTEND, ADMIN), pairs=2)

@@ -809,7 +809,7 @@ def _survey_since(directory, found, tried):
     old = [name for name in load(directory, "state.json")["repos"] if name not in tried
            and not all(later(kept.get(name, {}).get("read"), end) for end in ends)]
     if old:
-        survey(directory, old)
+        survey(directory, old, told=False)
 
 
 def ties(directory, found):
@@ -1115,7 +1115,7 @@ def _idle(directory, steps, questions):
     if lines:
         return lines
     # The end is read from GitHub now, never from what an earlier survey kept.
-    survey(directory)
+    survey(directory, told=False)
     read, answered = load(directory, "survey.json"), unread_answers(directory, steps)
     spent = {name: read.pop(name) for name, nights in nights_left(directory, steps).items() if nights <= 0}
     left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, answered)
@@ -1123,7 +1123,11 @@ def _idle(directory, steps, questions):
     left += [key for key in by_key(spent) if key in answered]
     lines = [f"plan: no step moves {one_line(', '.join(left))}"] if left else []
     lines += look_lines(directory)
-    return lines if any(line.startswith(("plan: ", "add ")) for line in lines) else [*lines, "end"]
+    # Those reads print nothing, so what they found that waits on the owner would otherwise end the run unasked.
+    asked = [record["issue"] for record in untold(directory) if record["class"] in ASKED]
+    if asked:
+        lines.append(f"news: {one_line(', '.join(asked))} waits on the owner")
+    return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
 
 
 def unread_answers(directory, steps):
