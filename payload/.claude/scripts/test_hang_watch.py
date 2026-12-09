@@ -328,6 +328,16 @@ class RealProcessTests(unittest.TestCase):
         self.assertIsNone(child.poll())
 
 
+class WiringTests(unittest.TestCase):
+    def test_the_hook_is_wired_for_failed_commands_and_nothing_else(self):
+        settings = Path(__file__).resolve().parents[2] / ".harness" / "settings.base.json"
+        hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
+        wired = [(event, entry.get("matcher"), hook["command"]) for event, entries in hooks.items()
+                 for entry in entries for hook in entry["hooks"] if "hang-notice.sh" in hook["command"]]
+        self.assertEqual([("PostToolUseFailure", "Bash|PowerShell",
+                           'sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/hang-notice.sh"')], wired)
+
+
 @unittest.skipUnless(shutil.which("sh"), "no sh to run the hook under")
 class HookTests(unittest.TestCase):
     def setUp(self):
