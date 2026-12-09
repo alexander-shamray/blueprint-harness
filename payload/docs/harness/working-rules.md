@@ -339,8 +339,9 @@ a person:
   test of an anchor, a line naming one beside `if`, `elif`, `while`,
   `assert`, `grep`, `unless` or `[[`, comments aside, comes before any line
   naming `already` beside one of those words or in the block such a line
-  opens, the main guard's aside, so a docstring or a `print` above it
-  counts for nothing; and one that edits a pull request's description, by
+  opens, by indentation or a shell's `then` and `fi`, the main guard's
+  aside, so a docstring or a `print` naming none of them counts for
+  nothing; and one that edits a pull request's description, by
   `gh pr edit --body` or a `pulls/` write of `body=` in one call, its lines
   continued by `\` or a trailing comma or bracket and its argument list
   ended by the `]` closing it, a subscript's aside where at most one more
