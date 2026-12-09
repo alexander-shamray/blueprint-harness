@@ -175,10 +175,27 @@ class HungCommandTests(WatchCase):
         called = NOW - 60 * 60
         self.write(call("toolu_exec", "dotnet test", called), wrote=called)
         table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash"),
-                                                hw.Proc(600, 999, called + 2, 100.0, "dotnet")])
+                                                hw.Proc(599, SHELL, called + 2, 0.0, "bash"),
+                                                hw.Proc(600, 599, called + 2, 100.0, "dotnet")])
         watch = self.watch(table)
-        self.steps(watch, table, NOW, 15, lambda table, minute: table.spend(600, 45.0))
+
+        def spend(table, minute):
+            if minute == 1:
+                del table.procs[599]
+            table.spend(600, 45.0)
+
+        self.steps(watch, table, NOW, 15, spend)
         self.assertEqual([], table.ended)
+
+    def test_another_executors_busy_orphan_does_not_hold_a_hung_command(self):
+        # Its parent was never read in this command's tree, so nothing ties its CPU to this command.
+        called = NOW - 40 * 60
+        self.write(call("toolu_o", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash"),
+                                            hw.Proc(700, 998, called + 60, 100.0, "dotnet")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11, lambda table, minute: table.spend(700, 45.0))
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
 
     def test_a_command_nothing_could_be_ended_in_is_judged_again(self):
         called = NOW - 40 * 60
