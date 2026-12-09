@@ -253,7 +253,8 @@ class WhatANightLeft(Runs):
         self.launched()
         self.pulls[(BACKEND, 50)] = "MERGED"
         ended = "the executor was ended: its commands hung 3 times"
-        hung = f"a second crash: {cr.ENDED_HUNG}its commands hung 3 times"
+        # Spelt as dispatch_run.py writes it, which its own suite pins, so a rewording of ENDED_HUNG fails here.
+        hung = "a second crash: run ended it: its commands hung 3 times"
         self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": None, "sha256": None, "why": hung},
                                   {"group": "A1", "issues": [7], "script": None, "sha256": None, "why": "denied"},
                                   {"group": ["A3"], "issues": [6], "script": None, "sha256": None, "why": hung}],
