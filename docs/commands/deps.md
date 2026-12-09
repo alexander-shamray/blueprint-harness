@@ -197,7 +197,22 @@ issue. The issue is filed through `gh-issue-hand.sh` under the title
 `Dependabot red: <cause>`, naming each pull request, its head and its
 failed checks; the title is the marker, because the issue helpers list
 titles and never bodies. It is what gives `/ship` its tag, its trailer
-and its closing keyword, with no change to `/ship`. Before filing, the
+and its closing keyword, with no change to `/ship`.
+
+**New causes that fail the same checks in the same directories of one
+ecosystem are one issue**, `bundles` in `deps_run.py`. Three images pinned
+in one Dockerfile, each red on the check that wants a second file's pin
+moved with it, are one edit to the same two files, and as three issues
+they would be three pull requests that conflict. The rollup says which
+checks failed and never why, so the directory stands in for the reason:
+two bumps of one manifest that break one check differently share an issue
+too, and their separate repairs would have met in that manifest anyway.
+The title names every cause, `;` between them, so each is still found by
+its own name on a later night, and a title's length bounds how many one
+issue takes. Only causes found red in one pass are joined: one found later
+is an issue of its own, since an issue already filed may be under repair.
+
+Before filing, the
 night asks the ownership question of each pull request, and one that is
 not wholly Dependabot's is reported and left out of the cause.
 
@@ -240,8 +255,15 @@ the night's own rebase requests give a pull request a new head most
 nights. A failed repair leaves its issue open, and a later night that
 finds an open issue under the title reports the cause and starts nothing:
 a migration an executor could not do is the owner's, not a nightly spend.
-A closed issue with a pull request of the cause still red is reported
-too, as repaired once and still red. A newer version is a new cause.
+The one open issue a night does launch is one given to a `/dispatch` run
+that never took it up (*Beside /dispatch*).
+An issue closed as completed with a pull request of the cause still red is
+a repair that landed, whoever made it: the night asks Dependabot once for
+the rebase that closes the pull request, and one asked already, on this
+night or an earlier one, is reported as repaired once and still red. One
+closed as not planned or as a duplicate is the owner's no, with nothing
+landed to rebase onto, and is reported as that. A newer version is a new
+cause.
 Only an issue the repository's owner opened counts as either: a title is
 anyone's to type, so a stranger's issue under it is reported as that and
 neither stands for a repair nor starts one.
@@ -254,9 +276,9 @@ left. A window's wait still pending at the night's end is ended, and its
 repair resumes the next night.
 
 The report puts a landed cause under *Repaired*, a failed one under
-*Needs a human* with its reason, and one a usage limit cut short under
-*Still waiting*; *Usage* gives the week's figure, where a source for it
-is set, and each executor's tokens.
+*Needs a human* with its reason, and one a usage limit cut short or a
+`/dispatch` run was given under *Still waiting*; *Usage* gives the week's
+figure, where a source for it is set, and each executor's tokens.
 
 ## Beside /dispatch
 
@@ -265,22 +287,54 @@ guards a repair reuses resolve that directory. So `dispatch_run.py`'s
 `open_run` skips a run of kind `deps`: `/dispatch` never resumes a night
 as a run of its own, and `start` beside one opens a new run.
 
-While a `/dispatch` run is open in the checkout, the night still merges,
-asks and reruns, repairs nothing, and names each red cause in its report
-with the run that was open. The dispatcher is the task list's only
-writer among what the run and the night start, bar one, and repair is
-the only part of a night that writes it or spends usage; so the night
-reads no issue, files none and resumes no earlier repair either. Where
-it cannot tell whether a run is open, it repairs nothing for the same
-reason. It asks again before each launch, since a run can open after the
-night began. A repair already running then is that one: it is still read
-and ended, as its row is the night's, so its `tasks done` or `back`
+**While a `/dispatch` run is open in the checkout, a red cause is given to
+that run.** The night still merges, asks and reruns. For a red cause it
+makes the checks it makes before any filing, files the issue, and stops
+there: it places no row, forks no worktree, launches nothing and resumes
+no earlier repair. The dispatcher places every open issue with no row
+after each executor's exit, so the cause reaches the run through a step it
+already takes, and the night writes no row. The night once filed nothing
+here either, on the thought that a run is over by morning; under a
+conductor one is open night after night, and a red pull request then
+waited for days with nobody to repair it (blueprint-harness#971).
+
+The report names the run and the issue under *Still waiting*, and the
+night does not stay up for it: the run may take hours to reach the issue,
+and the chain's next checkout would wait behind it. Where the night cannot
+tell whether a run is open, it files and repairs nothing, since it could
+not say whose the cause is. It asks again at each cause, and once more
+after the filing, since a run can open after the night began. A night
+that began beside a run launches nothing once that run has ended, because
+it never read what earlier nights left running.
+
+**One of them repairs it, never both.** The night's own record says the
+issue was given, and the task list says whether anyone has it since:
+
+| An open issue given away | The next night |
+|---|---|
+| A run is open, and nothing has taken it up | Gives it to that run |
+| No run is open; no row, an unplaced one, or a ready one alone in its group | Launches it, moving the row that is there |
+| No run is open; its row waits on something or shares its group | Leaves it to the next run |
+| *In progress* | Leaves it to whoever has it |
+| Waits on the owner, by its row or its label | Reports it under *Needs a human* |
+| Any run moved it once, or a night began its repair | Reports it as already attempted |
+
+A launch moves the row to *In progress* before an executor starts, and
+`tasks move` refuses a group that is no longer in *Remaining*, so a run
+that opens at that moment finds the row taken. An issue no night recorded
+as given counts as attempted, as it did before: a lost record costs a
+report line, not a second repair.
+
+The dispatcher is the task list's only writer among what the run and the
+night start, bar one: a repair already running when the run opened is still
+read and ended, as its row is the night's, so its `tasks done` or `back`
 writes the list beside the dispatcher. Each `tasks` action re-reads the
-file as it writes, so neither undoes the other's earlier writes; only
-two actions in the same moment can race. A merge that moves `main` under
-dispatch's executors is what the owner's hand merges did, and an
-executor whose branch the merge leaves conflicting rebases at `/ship`
-step 6.
+file as it writes, so neither undoes the other's earlier writes; only two
+actions in the same moment can race.
+
+A merge that moves `main` under dispatch's executors is what the owner's
+hand merges did, and an executor whose branch the merge leaves conflicting
+rebases at `/ship` step 6.
 
 The night's state and the board's are one file: the board's commands
 write the run's groups and the night writes its own notes, so each save
@@ -337,6 +391,35 @@ moment, it reads nothing, writes its report and ends.
 Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
 scheduled task has no terminal to fail in.
+
+## The background task limit
+
+The scheduler's night has no limit but its cutoff. One started by `/deps` is
+a background task, and Claude Code may stop that at its `timeout`. The
+runbook names twelve hours, and a headless session whose maximum nothing
+raised gives two by the documentation (`docs/commands/dispatch.md`,
+*Waking*). A night can need more than either: one started at 17:00 has
+thirteen hours to a 06:00 cutoff, and then up to two more for an executor
+still running.
+
+**A stopped night is run again, not bounded to the limit.** The session
+cannot tell which limit it has, and a night cut to two hours would leave
+unmerged what a rebase or a check was about to make green. Running it again
+costs one turn and loses nothing saved: the stopped run has no report, so
+the next night resumes it, with the heads it asked about and the repairs it
+started.
+
+It is run again with `--until`, not `--cutoff`. Stopped just before 06:00
+and run again just after, a night given the time of day would read it as
+tomorrow's and merge through the owner's day, as a chain's second night
+would. So the night prints `night <run> --until <moment>` before its first
+pass, where a stopped task's output still holds it, and the session copies
+the flag. Past that moment the night reads no pull request, ends what
+repairs it can and writes the report step 3 reads.
+
+Where the stop ended the task and not the script under it, the second night
+refuses as still running, exit 1. That line is the reply: the first night
+goes on and writes `report.md` in the run the line names.
 
 ## Grants
 

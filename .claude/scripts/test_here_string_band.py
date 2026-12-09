@@ -118,10 +118,10 @@ NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
 C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
 C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
 # The scripts that held one when the rule was set, so a walk that stops reaching them fails.
-RANGED = ("dependabot-own.sh", "gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-suppresses.sh",
-          "gh-issue-text.sh", "gh-pr-dependabot-rerun.sh", "gh-pr-merge.sh", "git-branch-create.sh",
+RANGED = ("commit-form.sh", "dependabot-own.sh", "gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-suppresses.sh",
+          "gh-issue-text.sh", "gh-pr-body.sh", "gh-pr-dependabot-rerun.sh", "gh-pr-merge.sh", "git-branch-create.sh",
           "git-branch-drop.sh", "git-push-url.sh", "git-rebase-onto-main.sh", "git-rescue.sh", "git-revert-pr.sh",
-          "git-stage-hunks.sh", "git-switch-existing.sh", "git-sync-head-drop.sh", "git-trailer-pr.sh",
+          "git-reword-pr.sh", "git-stage-hunks.sh", "git-switch-existing.sh", "git-sync-head-drop.sh", "git-trailer-pr.sh",
           "git-worktree-detach.sh", "git-worktree-fork.sh", "git-worktree-remove.sh", "git-worktree-sync.sh",
           "pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-main-checks.sh",
           "pr-state.sh", "sweep-mark.sh")
@@ -195,6 +195,9 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
                 ("git-branch-drop.sh", ("fix/n\u00e9",), name), ("pr-for-branch.sh", ("fix/n\u00e9",), name),
                 ("gh-issue-suppresses.sh", (SUPERSCRIPT,), issue), ("gh-issue-text.sh", (SUPERSCRIPT,), issue),
                 ("git-revert-pr.sh", (SUPERSCRIPT,), pr), ("git-trailer-pr.sh", (SUPERSCRIPT,), pr),
+                ("gh-pr-body.sh", (SUPERSCRIPT, "x"), pr), ("commit-form.sh", (SUPERSCRIPT,), pr),
+                ("git-reword-pr.sh", (SUPERSCRIPT, UPPER, "x"), pr),
+                ("git-reword-pr.sh", ("7", UPPER, "x"), "hex characters"),
                 ("git-stage-hunks.sh", ("a.txt", SUPERSCRIPT), "hunk numbers are"),
                 ("pr-closure-input.sh", (SUPERSCRIPT,), pr), ("pr-locality.sh", (SUPERSCRIPT,), pr),
                 ("pr-state.sh", (SUPERSCRIPT,), pr)):

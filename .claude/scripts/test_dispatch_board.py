@@ -1173,6 +1173,109 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual(2, self.cli("place", "1", "S3", "1700")[0])
                 self.assertEqual(FIXTURE, self.read())
 
+    def filed(self, number=1700, title="Split `src/Late.cs`"):
+        """The list as a filing helper leaves it mid-night: the new issue's row unplaced, in a group made up for it."""
+        text, _ = db.settle(self.read(), db.Issue(number, title, True, ("code",)), new=True, owned=OWNED())
+        self.write(text)
+        return next(r for r in db.parse_tasks(text).remaining if r.number == number)
+
+    def test_an_issue_filed_by_the_helper_during_a_night_is_placed_over_its_unplaced_row(self):
+        # blueprint-backend's night 20261208-205938: an issue filed at 07:48 as U1 was in no set the dispatcher placed.
+        self.start()
+        self.write(FIXTURE)
+        row = self.filed()
+        self.assertEqual(("U1", db.UNPLACED), (row.group, row.cells[db.DEPENDS]))
+        # The model a session gave the unplaced row is kept where the placement names none.
+        self.write(self.read().replace(f"| {db.UNPLACED} | Opus |", f"| {db.UNPLACED} | Sonnet |"))
+        self.assertEqual(["#1700: unplaced as U1"], db.to_place(self.read(), {1700, 1681, 1682}))
+        (self.run_dir / "place-1700.json").write_text('{"depends": "none"}', encoding="utf-8")
+        self.assertEqual((0, ""), self.cli("place", "1", "Z1", "1700"))
+        tasks = db.parse_tasks(self.read())
+        placed = [r for r in db._rows(tasks) if r.number == 1700]
+        self.assertEqual(1, len(placed), "a row lives in one table only")
+        self.assertEqual(("Z1", "none", "Split `src/Late.cs`", "code", "Sonnet"),
+                         (placed[0].group, placed[0].cells[db.DEPENDS], placed[0].cells[db.TASK],
+                          placed[0].cells[db.LABELS], placed[0].cells[db.MODEL]))
+        self.assertTrue(db.ready(next(g for g in db.groups(tasks) if g.id == "Z1"), set(), TODAY)[0])
+        self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
+        self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
+    def test_a_row_another_session_placed_first_is_refused_and_kept(self):
+        # The set was printed while the row was unplaced; a day session's regrouping landed before the night's place.
+        self.start()
+        self.write(FIXTURE)
+        self.filed()
+        regrouped = self.read().replace(f"| {db.UNPLACED} |", "| none |").replace("| U1 |", "| Q1 |")
+        self.write(regrouped)
+        code, err = self.cli("place", "1", "Z1", "1700")
+        self.assertEqual((2, regrouped), (code, self.read()))
+        self.assertIn("#1700 already has a row", err)
+        self.assertEqual([], db.to_place(regrouped, {1700, 1681, 1682}))
+
+    def test_to_place_names_each_open_issue_with_no_row_and_each_unplaced_row_but_a_closed_ones(self):
+        self.write(FIXTURE)
+        self.filed(1700)
+        self.filed(1701)
+        listed = db.OpenIssues({1681, 1682, 1700, 1702}, known={1681, 1682, 1700, 1701, 1702})
+        # 1701 closed since its filing; 1702 has no row; 1703, filed after the read, is in no list and still named.
+        self.filed(1703)
+        self.assertEqual(["#1700: unplaced as U1", "#1702: no row", "#1703: unplaced as U3"],
+                         db.to_place(self.read(), listed))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: listed)
+        self.assertEqual((0, "#1700: unplaced as U1\n#1702: no row\n#1703: unplaced as U3\n"), (code, out.getvalue()))
+        self.write(FIXTURE)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: {1681})
+        self.assertEqual("none\n", out.getvalue())
+
+    def test_to_place_holds_an_issue_with_no_row_a_running_group_may_have_filed_until_its_result_is_read(self):
+        # An executor's filing has no row until its result is read, and an exit of another group placed it in a
+        # group of its own, from a `main` without the change it builds on.
+        self.write(FIXTURE)
+        self.start()
+        state = dr.load_state(self.run_dir)
+        state["groups"] = {"S1": {"status": "running", "launched": "2026-11-01T22:10:00+00:00"},
+                           "S2": {"status": "running", "launched": "2026-11-01T23:00:00+00:00"},
+                           "S4": {"status": "done", "launched": "2026-11-01T22:00:00+00:00", "filed": [1704]}}
+        dr.save_state(self.run_dir, state)
+        # 1702 changed before any running launch; 1703 after S1's; 1705 after both; 1704 a read result names;
+        # 1706's time is unknown, so it may be a filing too.
+        listed = db.OpenIssues({1681, 1682, 1702, 1703, 1704, 1705, 1706},
+                               updated={1702: "2026-11-01T22:05:00Z", 1703: "2026-11-01T22:30:00Z",
+                                        1704: "2026-11-01T23:30:00Z", 1705: "2026-11-01T23:30:00Z"})
+
+        def to_place():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN],
+                               open_source=lambda: listed)
+            return code, out.getvalue().splitlines()
+
+        self.assertEqual((0, ["#1702: no row", "#1703: held until S1 exit", "#1704: no row",
+                              "#1705: held until S1, S2 exit", "#1706: held until S1, S2 exit"]), to_place())
+        # S1's result read, naming 1703 as filed: it is placed, and what S2 may still have filed waits on S2 alone.
+        state["groups"]["S1"].update(status="done", filed=[1703])
+        dr.save_state(self.run_dir, state)
+        self.assertEqual((0, ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: held until S2 exit",
+                              "#1706: held until S2 exit"]), to_place())
+        # A group read as `relaunch` or `window` runs again tonight and still holds; one read as `week` or `account`
+        # ends the night, so nothing it holds would be placed: it holds none.
+        placed = ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: no row", "#1706: no row"]
+        for status, held in (("relaunch", True), ("window", True), ("week", False), ("account", False),
+                             ("handed-back", False)):
+            with self.subTest(status=status):
+                state["groups"]["S2"]["status"] = status
+                dr.save_state(self.run_dir, state)
+                self.assertEqual("#1705: held until S2 exit" in to_place()[1], held)
+        # Once no group runs, nothing is held; and a call without --run holds nothing, as before.
+        self.assertEqual((0, placed), to_place())
+        state["groups"]["S2"]["status"] = "running"
+        dr.save_state(self.run_dir, state)
+        self.assertEqual(placed, db.to_place(self.read(), listed))
+
     def board(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(self.dir),
@@ -1421,6 +1524,73 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual(depends, group.rows[0].cells[db.DEPENDS])
                 self.assertFalse(db.ready(group, set(), date(2026, 11, 3), berserk=flag)[0])
                 self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
+    PART = "#1683 part landed: the address; left: the second service's migration"
+
+    def merge(self, gid, decisions):
+        """Merge a group whose result holds `decisions`, and return what `tasks done` printed."""
+        self.assertEqual((0, ""), self.cli("move", gid))
+        state = dr.load_state(self.run_dir)
+        state["groups"][gid].update(status="verified", decisions=decisions)
+        dr.save_state(self.run_dir, state)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual((0, ""), self.cli("done", gid))
+        return out.getvalue()
+
+    def placed(self, gid, depends="none"):
+        """The *Depends on* that `tasks place` gives 1683's new row, and what it printed."""
+        cells = {} if depends is None else {"depends": depends}
+        (self.run_dir / "place-1683.json").write_text(json.dumps(cells), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual((0, ""), self.cli("place", "1", gid, "1683"))
+        row = next(r for r in db.parse_tasks(self.read()).remaining if r.number == 1683)
+        return row.cells[db.DEPENDS], out.getvalue()
+
+    def test_done_prints_what_is_left_of_each_issue_of_its_group_a_part_landed_of(self):
+        # The dispatcher comments on the issue the line names, so one the group does not hold is never printed.
+        self.start()
+        self.write(FIXTURE)
+        said = self.merge("S1", ["kept the name", "#1683 part landed: the address; left: the migration,\nafter #1700",
+                                 "#9 part landed: a; left: b"])
+        self.assertEqual("part landed #1683: the address; left: the migration, after #1700\n", said)
+
+    def test_the_rest_after_a_landed_part_is_placed_by_what_it_depends_on(self):
+        back = {False: "OWNER", True: f"OWNER; {db.SENT_BACK}"}
+        for flag in back:
+            for given, depends in (("none", "none"), ("after #1700", "after #1700"), (None, back[flag]),
+                                   ("OWNER", back[flag])):
+                with self.subTest(berserk=flag, given=given):
+                    self.start()
+                    self.write(FIXTURE)
+                    self.merge("S1", ["kept the name", self.PART])
+                    dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "berserk": flag, "placed": []})
+                    self.assertEqual((depends, ""), self.placed("S9", given))
+                    self.assertEqual([], dr.load_state(self.run_dir)["placed"], "the rest of an issue is no filing")
+
+    def test_a_merge_that_names_no_part_of_the_issue_leaves_it_to_the_owner(self):
+        for decisions in (None, [], ["#1683 left open: needs a provider key"], [self.PART.replace("1683", "1682")],
+                          ["#1683 part landed: the address"], ["#1683 part landed: ; left: the migration"],
+                          ["#1683 part landed: the address; left: "], [f"as asked, {self.PART}"],
+                          [self.PART, "#1683 left open: the migration needs a provider key"]):
+            with self.subTest(decisions=decisions):
+                self.start()
+                self.write(FIXTURE)
+                self.merge("S1", decisions)
+                self.assertEqual(("OWNER", "#1683 waits on the owner: S1 merged without saying that a part of it "
+                                           "landed\n"), self.placed("S9"))
+
+    def test_an_issue_landed_in_parts_goes_to_the_owner_at_the_nights_limit(self):
+        self.start()
+        self.write(FIXTURE)
+        self.merge("S1", [self.PART])
+        for n in range(1, dr.PARTS_A_NIGHT):
+            self.assertEqual(("none", ""), self.placed(f"P{n}"))
+            self.merge(f"P{n}", [self.PART])
+        depends, said = self.placed("P9")
+        self.assertEqual("OWNER", depends)
+        self.assertIn(f"#1683 waits on the owner: {dr.PARTS_A_NIGHT} merges of this run left it open", said)
 
     def test_back_keeps_how_the_group_ended(self):
         self.start()

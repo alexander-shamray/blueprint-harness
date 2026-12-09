@@ -15,12 +15,12 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 52000,
+    "ship.md": 56000,
     "bug-sweep.md": 19000,
     "security-sweep.md": 14900,
     "branch.md": 9300,
     "team.md": 6300,
-    "dispatch.md": 23000,
+    "dispatch.md": 24200,
     "deps.md": 2900,
 }
 
@@ -30,8 +30,8 @@ ROOT = COMMANDS.parent.parent
 # exit counts these beside ship.md and branch.md, and none was split. A target's
 # own `CLAUDE.md` is resident too, and its ceiling is that target's.
 RESIDENT = {
-    ".claude/commands/pr.md": 11000,
-    ".claude/commands/commit.md": 5200,
+    ".claude/commands/pr.md": 11800,
+    ".claude/commands/commit.md": 5400,
 }
 
 CITATION = re.compile(r"docs/commands/([a-z-]+\.md)`?, \*([^*]+)\*")
@@ -343,6 +343,30 @@ class AHeadlessSessionsWaitsNameTheirLimit(unittest.TestCase):
         self.assertGreater(int(rule[1]), 7200000)
         loop = text[text.index("2. **The night loop.**"):text.index("3. **The morning report.**")]
         self.assertIn("dispatch_board.py resume <run> <g>", loop)
+
+
+class DepsRunsAStoppedNightAgain(unittest.TestCase):
+    """A night can outlast its task's limit, and `--cutoff` read after the cutoff would mean tomorrow's."""
+
+    def test_step_2_runs_it_again_to_the_moment_the_night_printed(self):
+        text = collapsed(COMMANDS / "deps.md")
+        step = text[text.index("2. **Run the night**"):text.index("3. **Give the report as the reply.**")]
+        self.assertIn("**Stopped at its time limit**", step)
+        self.assertIn("`--until <moment>` its first line printed in place of `--cutoff`", step)
+        # The flag the runbook copies is the one the night prints.
+        script = (COMMANDS.parent / "scripts" / "deps_run.py").read_text(encoding="utf-8")
+        self.assertIn('print(f"night {run} --until {until.isoformat()}"', script)
+
+
+class DispatchPlacesACauseANightGaveIt(unittest.TestCase):
+    """A night beside a run files its red cause and launches nothing, so a row left at `OWNER` would be nobody's."""
+
+    def test_the_placing_step_names_the_title_the_night_files(self):
+        text = collapsed(COMMANDS / "dispatch.md")
+        loop = text[text.index("2. **The night loop.**"):text.index("3. **The morning report.**")]
+        self.assertIn("A `Dependabot red: <cause>` issue is a `/deps` night's for this run, `depends` `none`.", loop)
+        script = (COMMANDS.parent / "scripts" / "deps_run.py").read_text(encoding="utf-8")
+        self.assertIn('ISSUE_TITLE = "Dependabot red: {cause}"', script)
 
 
 class DispatchSendsAStoppedWindowGroupBack(unittest.TestCase):

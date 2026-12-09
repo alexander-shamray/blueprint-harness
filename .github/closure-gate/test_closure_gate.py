@@ -9,10 +9,11 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
-from closure_gate import check, closing_references, declared_in_table, repository_of
+from closure_gate import check, check_body, closing_references, declared_in_table, repository_of
 
 REPO = "alexander-shamray/blueprint-backend"
 
@@ -271,7 +272,7 @@ class TableRow(unittest.TestCase):
             with self.subTest(cell=cell):
                 problems = check(payload(body=f"| Closes | {cell} |\n"))
                 self.assertTrue(any("outside" in p and "#764" in p for p in problems), problems)
-                self.assertFalse(any("GitHub linked nothing" in p for p in problems), problems)
+                self.assertFalse(any("GitHub links nothing" in p for p in problems), problems)
 
     def test_this_repositorys_own_prefix_or_url_in_the_row_is_local(self):
         short = REPO.rpartition("/")[2]
@@ -400,6 +401,45 @@ class Directions(unittest.TestCase):
             commit_messages=("docs: a",),
             linked=(),
         )), [])
+
+
+class BeforeItIsPublished(unittest.TestCase):
+    """A description alone, judged as `check` judges it once GitHub links what its closing lines name."""
+
+    BODIES = (
+        ("| Closes | #5, #6 |\n\nCloses #5\nCloses #6\n", (5, 6), 0),
+        ("No issue.\n", (), 0),
+        ("| Closes | #5 |\n", (), 1),
+        ("Closes #5\n", (5,), 1),
+        ("| Closes | #6 |\n\nCloses #5\n", (5,), 2),
+        ("| Closes | other/repo#5 |\n", (), 1),
+        ("| Closes | #5 |\n\nCloses #5\nCloses other/repo#7\n", (5,), 1),
+    )
+
+    def test_it_finds_what_the_open_pull_request_would_be_refused_for(self):
+        for body, linked, count in self.BODIES:
+            with self.subTest(body=body):
+                problems = check_body(body, REPO)
+                self.assertEqual(count, len(problems), problems)
+                self.assertEqual(sorted(check(payload(body=body, linked=linked))), sorted(problems))
+
+    def run_gate(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(Path(__file__).with_name("closure_gate.py")), *args], input=b"",
+                              capture_output=True)
+
+    def test_the_command_line_judges_the_file(self):
+        with tempfile.TemporaryDirectory() as held:
+            body = Path(held, "body.md")
+            for data, code in (("Closes #5 — “quoted”\n".encode("utf-8"), 1),
+                               ("| Closes | #5 |\n\nCloses #5\n".encode("utf-8"), 0), (b"\xff", 2)):
+                with self.subTest(data=data):
+                    body.write_bytes(data)
+                    result = self.run_gate("--body", str(body), "--repository", REPO)
+                    self.assertEqual(code, result.returncode, result.stderr)
+                    self.assertNotIn(b"Traceback", result.stderr)
+            for args in (("--body", str(body)), ("--repository", REPO)):
+                with self.subTest(args=args):
+                    self.assertEqual(2, self.run_gate(*args).returncode)
 
 
 class FailsClosed(unittest.TestCase):

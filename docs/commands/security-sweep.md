@@ -424,7 +424,8 @@ gap to widen by hand. Rows written as remainders survive the repository
 growing — a line for every tracked file at the root, so a new build file is
 owned the day it lands — while a new top-level tree refuses the run until a
 line of the row file gives it a row; the payload's suite partitions each
-checkout's own tree, so that refusal reaches CI first.
+checkout's own tree, its uncommitted and untracked files included, so a run
+of it before the commit meets that refusal, and CI does where none was made.
 
 Give each the same contract: **root every path under `$work`** (the pinned
 worktree, per the rule above — an agent left to default to the caller's

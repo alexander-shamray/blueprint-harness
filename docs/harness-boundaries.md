@@ -22,7 +22,7 @@ its first line.
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
-| Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the three lease-bound force-push helpers, the branch-drop and sync-head helpers and the sync-PR reader. |
+| Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers, the sync-PR reader and the review brief's check. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
 | Sweep push denies and chained commands | Push denies in the sweeps, and why a command /ship runs before it pushes never denies push. |
 | Output deny and shell-expansion residuals | The --output entry closed by the hook and lifted for a path judgement, expansion readings, locale quotes, process substitution, crashes and pipes. |
@@ -778,6 +778,17 @@ calls the CLI rather than the `cbx` wrapper that would have set it.
 rather than being it — and a second spelling there would be the copy that
 stops agreeing with the file that runs.
 
+**`PostToolUseFailure` on `Bash` and `PowerShell` runs
+`.claude/hooks/hang-notice.sh`, a plain `sh` script that starts no
+interpreter.** It is how a dispatched executor learns that `run` ended its
+command as hung rather than that the command failed
+(`docs/commands/dispatch.md`, *A hung command*). Every session but an
+executor leaves on its first test, since only `run` sets
+`HARNESS_HANG_NOTICE`; an executor's call leaves on its second unless a
+notice is waiting, and that notice reaches only the result whose
+`tool_use_id` it names. It exits 0 on every path, and never refuses or
+changes a call: it adds `additionalContext` to a result already failed.
+
 ## Settings self-lock and permission root
 
 **`settings.json` no longer denies itself, so its self-lock is history; the
@@ -1317,6 +1328,7 @@ row is therefore a spelling the deny list does not match.
 | Rebase and force-push `main` through the rebase helper | `bash .claude/scripts/git-rebase-onto-main.sh main start` | `helper` | `test_git_rebase_onto_main.py::test_main_is_refused_however_it_is_spelled` |
 | Force-push `main` through the push helper, `main` checked out | `bash .claude/scripts/git-push-force.sh` | `helper` | `test_git_push_force.py::test_main_is_refused_however_it_is_spelled` |
 | Rewrite and force-push `main` through the trailer helper, `main` checked out | `bash .claude/scripts/git-trailer-pr.sh 7` | `helper` | `test_git_trailer_pr.py::test_main_is_refused_however_it_is_spelled` |
+| Reword and force-push `main` through the reword helper, `main` checked out | `bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt` | `helper` | `test_git_reword_pr.py::test_main_is_refused_however_it_is_spelled` |
 | Delete local `main` through the drop helper | `bash .claude/scripts/git-branch-drop.sh main` | `helper` | `test_git_branch_drop.py::test_main_is_refused_however_it_is_spelled` |
 | Discard the working tree and index | `git reset --hard origin/main` | `rescue` | `test_destructive_classes.py` |
 | Discard the changes to a path | `git checkout -- tracked.txt` | `rescue` | `test_destructive_classes.py` |
@@ -1948,7 +1960,20 @@ checkout and spells the base `main`, and refuses an input that is not a file
 git ignores under the checkout's `artifacts/`, is a symbolic link itself, or
 resolves outside `artifacts/`: an ignored file is untracked, so the branch
 under review never writes its own pull request, and every target already
-ignores `artifacts/`.
+ignores `artifacts/`. It also runs the closure gate over the body and opens
+nothing the gate refuses, so a `Closes` row and closing lines that name
+different issues are found before anybody can read them.
+
+**The description of an open pull request has a helper of its own, and
+`gh pr edit` stays ungranted** (#949). The raw form reaches any pull request,
+and its title, base and labels. `gh-pr-body.sh` takes a number and a body file.
+The number must be the checked-out branch's own open pull request into `main`
+from this repository; the file passes `gh-pr-create.sh`'s checks and the
+closure gate; and the `Class` and `Touch set` rows must be the live
+description's, line for line outside a fenced block, since both are final once
+the pull request is open (#806): a description with neither takes neither. What
+it sends is a REST update carrying the body alone. Its residual is an edit
+made in the browser between its read and its write, which it replaces.
 
 **Two more sat in the sweep command files rather than in this paragraph, and
 both are now closed — which is worth recording because they were closed the
@@ -1967,7 +1992,7 @@ inventoried in a command file and not here is the same drift this paragraph
 warns about, running the other way.
 
 **A fifth was opened deliberately rather than found**: the force push, which
-three lease-bound helpers carry and nothing else does to rewrite a branch;
+the lease-bound helpers below carry and nothing else does to rewrite a branch;
 `git-sync-head-drop.sh` carries the flag only to lease a delete, below. Branch
 updates are rebases, so a branch's published commits are rewritten, and
 the raw `git push --force` and `--force-with-lease` are admitted onto any
@@ -1995,8 +2020,8 @@ added with. A rewrite between https and ssh at their default ports on one host
 passes. A URL on any other scheme, `git://`, `http://`, `file://` or `ext::`
 among them, has no key and is refused, and so has one with no host and path to
 compare: a one-component hosted path, a dot or empty segment, a query or a
-fragment. That refusal is `git-push-url.sh`'s, which all three force helpers
-source, each at its own exit code. **A rule could have bought none of that**: a
+fragment. That refusal is `git-push-url.sh`'s, which every force helper
+takes, each at its own exit code. **A rule could have bought none of that**: a
 permission pattern matches the text of a command, and every guard in that list
 is a fact about the checkout. Which is the general form — where the safety is a
 property of the state rather than of the words, the grant has to be a helper.
@@ -2022,8 +2047,24 @@ skipped. `git-revert-pr.sh` writes no remote; it reads trailers off
 session's call asks in the default mode and is the classifier's under `auto`;
 `dispatch_run.py`'s revert line hands it to the owner.
 
-**A third helper is the force push for every other rewrite.** A branch amended
-or reworded for a reason neither helper above covers had no route but the
+**A third rewrites one message.** `git-reword-pr.sh` takes a pull request, one
+of its commits and a message file `gh-pr-create.sh` would take, and spells the
+`git rebase -x` itself. What the two rewriting helpers share, the refusals, the
+replay and the leased push, is `git-pr-rewrite.sh`, so everything above but the
+trailer's own checks holds for it too, at the same exits; a remote that differs
+at all is refused, there being no half-done rewrite of its own to recognise.
+Before it rewrites, the message becomes a commit nothing points at, which the
+commit gate judges as it will judge the result: exit 9 is a message it refuses,
+the missing `PR:` trailer included. After it, a final tree other than the one
+the branch started with, or a message that is not the one given, puts the
+branch back and publishes nothing, which is what lets `/ship` keep a review
+that had ended. Its residual is a push that fails after the rewrite:
+the commit named is then gone from the branch, so `git-push-force.sh` finishes
+it, not a rerun. Neither `git rebase --exec` nor a raw force push is granted
+for it, and no setting allows it: `/pr` and `/ship` do.
+
+**A fourth helper is the force push for every other rewrite.** A branch amended
+or reworded for a reason no helper above covers had no route but the
 deny. `git-push-force.sh` publishes the branch checked out and takes no
 argument, so no name a caller passes can point it at another. It refuses
 `main` in any spelling, folded as the rebase helper folds it; a detached
@@ -2067,7 +2108,9 @@ and the helper reads only this repository's rows, so a fork's same-named pull
 request lands nothing. A branch named as a sync head, and no other, also goes
 when every row reads `CLOSED`, one into `main` at its tip, and origin no longer
 has it: `harness_sync` closes a superseded sync that way, so no merge can land
-it and nobody can reopen it. Exit 12 is an origin it cannot ask. The delete is
+it and nobody can reopen it. Exit 12 is an origin it cannot ask. Exit 4, a
+worktree holding the branch, comes only after those reads, so `dispatch_board.py
+sync-drop` takes it as leave to clear that worktree and ask again. The delete is
 `git update-ref --no-deref -d` against the tip that was checked, a
 compare-and-swap, rather than `git branch -D`, which deletes whatever the
 branch holds when it runs: the read of the pull requests takes seconds, and a
@@ -2131,12 +2174,14 @@ git's own status.
 
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.12 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
-<n> <out>`, `local-suites` and `run-local-suites <n> --head <oid>`, the one that
-runs a suite, as the paragraph on `unittest discover` below says, and nothing
-in it writes to GitHub: its `gh`
-calls are `pr list` with a fixed field set and `gh api` reads of the harness
-repository's `git/trees` and `compare`, which it spells itself, so no caller
-chooses a field, a repository or a method. A pull request's body is text anyone
+<n> <out>`, `local-suites`, `run-local-suites <n> --head <oid>`, the one that
+runs a suite, as the paragraph on `unittest discover` below says, and
+`required-checks <n> --head <oid>`, and nothing in it writes to GitHub: its
+`gh` calls are `pr list` with a fixed field set, `gh api` reads of the harness
+repository's `git/trees` and `compare` and of this repository's rules for
+`main`, and `pr-checks.sh` on the pull request's head, which reads its Actions
+jobs and commit statuses; it spells each itself, so no caller chooses a field,
+a repository or a method. A pull request's body is text anyone
 can post, so `list` reads only whether its last line is the sync footer and
 never passes the body on. `verify` is what a branch name is not: it fetches the
 listed head and fails closed on anything it could not read, a truncated tree, a
@@ -2167,6 +2212,13 @@ with those lines. Its one write is a `.diff` under `artifacts/review/`. Not
 proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
+
+**The check of a review round's brief only reads.** `Bash(py -3.12
+.claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
+will name and prints them or their faults. It opens a file only directly under
+this checkout's `artifacts/review/`, where no part of the path is a link, and
+its one child is `git show` of `origin/main`'s `docs/harness/working-rules.md`,
+so no argument chooses a revision or reaches git.
 
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`

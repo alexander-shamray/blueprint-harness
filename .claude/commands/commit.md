@@ -1,7 +1,7 @@
 ---
 description: Split the working tree into semantic commits with bodies that argue the change
 argument-hint: "[what to commit — omit for everything staged and unstaged]"
-allowed-tools: Read, Grep, Glob, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(wc:*)
+allowed-tools: Read, Grep, Glob, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(wc:*), Bash(bash .claude/scripts/commit-form.sh:*)
 ---
 
 Commit the working tree. Scope: $ARGUMENTS — if empty, everything modified
@@ -66,8 +66,8 @@ British spelling in prose, identifiers left alone.>
   declaration`).
 - Tables are fine in a body when they carry the summary data.
 - **A `Closes #n` in a body closes that issue on merge**, out of history rather
-  than out of the pull request description — and unlike the description, a
-  commit message cannot be edited afterwards. So write one only where this
+  than out of the pull request description, and a merged message cannot be
+  edited. So write one only where this
   commit genuinely resolves that issue, and never as a remark *about* a
   closure: GitHub's linker does not read markdown, so a `` `Closes #30` ``
   quoted inside an argument links exactly as hard as a real one, and a
@@ -88,7 +88,10 @@ British spelling in prose, identifiers left alone.>
    anything.
 2. Stage each group explicitly by path. Never `git add -A` when the tree holds
    more than one commit's worth.
-3. Commit with a heredoc so the body keeps its line breaks.
+3. Commit with a heredoc so the body keeps its line breaks, then run
+   `bash .claude/scripts/commit-form.sh`, with the pull request's number where
+   one is open. It is the commit gate's own judgement: amend a commit it
+   refuses now, while it is the newest and unpushed.
 4. Repeat, then `git log --oneline` the new commits to confirm the order reads
    as an argument.
 

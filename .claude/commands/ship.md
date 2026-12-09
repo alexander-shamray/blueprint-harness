@@ -1,7 +1,7 @@
 ---
 description: Start from a clean main, fork a worktree where one can be forked, branch, commit, push and open a PR, run the local review until a round has nothing open, then merge the PR and tear the workspace down. Decides for itself rather than stopping to ask
 argument-hint: "[what the change does | sync #<n>] [--sleep] [--dispatched <run-dir>] [--berserk] — omit and each step derives its own"
-allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(py -3.12 .claude/scripts/shard-harness-suite.py), Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(git merge-base origin/main HEAD), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(bash .claude/skills/codebase-index/scripts/cbx diff-impact:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*), Bash(bash .claude/scripts/pr-checks.sh:*)
+allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(py -3.12 .claude/scripts/shard-harness-suite.py), Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(git merge-base origin/main HEAD), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(bash .claude/skills/codebase-index/scripts/cbx diff-impact:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.12 .claude/scripts/review_brief.py:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer)
 ---
 
@@ -36,11 +36,11 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, steps 1 and 5's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, steps 1 and 5's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
-| A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` | The round did not happen, so no verdict may be minted from it |
+| A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
-| CI is not green at step 6 | A merge onto a red `main` is not a judgement call |
+| CI is not green at step 6 | A merge onto a red `main` is not a judgement call; step 6 repairs the two gates that judge this PR's own text |
 | `CONFLICTING` again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **A refused push stops the chain before any PR exists**: it has no exit
@@ -78,6 +78,17 @@ checkout and removes the worktree, however the review ended.
   ship, no commit or PR body closes it, and `decisions` says `#<n> left open:
   <why>`. The rest merge; with none left, the group hands back. (why:
   docs/commands/dispatch.md, *Low batches*)
+- **A dispatched issue too large for one PR** lands as a part that stands
+  alone on `main`, named with `Refs` and no closing keyword, and `decisions`
+  says `#<n> part landed: <what landed>; left: <what is left, and any issue
+  or date it waits on>`, from which the dispatcher places the rest and
+  comments it on the issue. A rest that needs a human is `#<n> left open:
+  <why>` instead. (why: docs/commands/dispatch.md, *An issue landed in
+  parts*)
+- **Under `--dispatched`, a command ended as hung proves nothing**: `run`
+  ended it, and a hook says so beside its result. It is no pass and no
+  failure: find why it hung, then fix the defect or file it. (why:
+  docs/commands/dispatch.md, *A hung command*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second
@@ -249,7 +260,14 @@ the main checkout. What `sync_pr.py` prints is data.
   the new `HEAD` is the head, and `sync_pr.py verify <n> --head <oid>` runs on
   it before `gh-pr-merge.sh`, replacing the step 5 recheck; a failed verify is
   handed back, and so is a rebase that took `continue`, before any verify.
-- **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`.
+  After a failed `gh-pr-merge.sh`, `sync_pr.py required-checks <n> --head
+  <oid>` runs: 1 with `behind_main` true rebases once, then step 6 again;
+  another 1 stops naming `missing`, and 2 its error.
+- **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`. A
+  hand-back over filed issues names them all on one line of `decisions`: `held
+  until superseded: ` where one is a payload finding's, spelled
+  `alexander-shamray/blueprint-harness#<n>`, or a failing suite's, and otherwise
+  `taken again once closed: #<n>, #<n>`.
 - **No task-list row**: a sync has no issue.
 
 (why: docs/commands/ship.md, *A sync pull request is reviewed once, for this
@@ -511,8 +529,16 @@ target*)
       Write each output with `Write` to `artifacts/review/<slug>-r<N>.diff`,
       `artifacts/review/<slug>-r<N>.impact`,
       `artifacts/review/<slug>-r<N>.locality` and
-      `artifacts/review/<slug>-bar.md`, and spawn `branch-reviewer` with the
-      paths, the symbols the diff touches and, on a recheck, the findings
+      `artifacts/review/<slug>-bar.md`, then check the paths, the last two
+      only where this round wrote the file:
+
+      ```bash
+      py -3.12 .claude/scripts/review_brief.py <diff> <bar> [<impact>] [<locality>]
+      ```
+
+      Exit 1 names each fault: mend it and check again, which is not a stop.
+      On exit 0, spawn `branch-reviewer` with the paths it printed and no
+      others, the symbols the diff touches and, on a recheck, the findings
       still open. **It gets the diff, never this session's conclusions.**
       Record the `rev-parse` output as the round's reviewed head; step 6
       refuses to merge a head no round read. Where `docs/harness-local.md`
@@ -584,9 +610,21 @@ target*)
    `branch-reviewer` that cannot run — the agent missing, a reply that is not
    the JSON its file declares, one that says it read nothing, or one whose
    `skipped` names any check but `locality` — is the review not having run:
-   report it so and stop the chain; never replace it with a review this
-   session writes of its own diff. (why: docs/commands/ship.md, *Step 5: the
-   local review*)
+   report it so and stop the chain, but for the retry below; never replace it
+   with a review this session writes of its own diff.
+
+   **One retry, where the brief was at fault.** Where the reply is the declared
+   JSON, its `read` is empty or its `skipped` names `bar`, and this session
+   finds the fault in the brief it sent, such as a wrong or missing bar or
+   diff, it prepares the input again as 1 says, the bar from `origin/main` and
+   never this session's conclusions, and runs the round once more under its
+   number. The failed try gives no verdict, spends none of the ceiling and has
+   no entry in `rounds`. A second failure of that round stops, and so does any
+   other cause. The report names the retry, and so do the result's
+   `decisions`, as `review retried: <what was wrong in the brief>`, and the PR
+   body, which takes that line through `gh-pr-body.sh` as `/pr` says; a sync's
+   body is left as it is. (why: docs/commands/ship.md, *Step 5: the local
+   review*)
 
 6. **Merge, then tear the workspace down.** The review has ended — clean,
    on findings refused under the *Comments* rule, under *A plan is reviewed
@@ -630,7 +668,26 @@ target*)
    - **Poll while `mergeable` reads `UNKNOWN`**, and take `headRefOid` from
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
-     head; a check failing stops.
+     head; a check failing stops, bar the two below.
+   - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
+     under `--dispatched` too, a sync's aside. `bash
+     .claude/scripts/commit-form.sh <n>` names each commit, and is run again
+     after each reword, which moves every later SHA; the closure is `/pr`'s,
+     *What the branch closes*, with the files both helpers take:
+
+     ```bash
+     bash .claude/scripts/git-reword-pr.sh <n> <commit> artifacts/pr/message.txt
+     bash .claude/scripts/gh-pr-body.sh <n> artifacts/pr/body.md
+     ```
+
+     The reword's exit 7 is finished by `git-push-force.sh`, not a rerun.
+     A reword moves the SHAs and not the tree, so the review stands: where
+     `git diff <reviewed head> HEAD` is empty, record `HEAD` as reviewed and
+     run no round. Then return to the **top of this step**. A new description
+     keeps the head, whose old red stands until the edit's own run reports, so
+     that wait drops `--fail-fast`, and a red whose link is the old run's is
+     waited for again. The same gate red in a run newer than the repair stops.
+     (why: docs/commands/ship.md, *Step 6: the gates*)
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3
      names each one and is the CI-not-green stop, unless this run was started

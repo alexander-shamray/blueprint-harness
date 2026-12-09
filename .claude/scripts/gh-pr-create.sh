@@ -4,39 +4,14 @@
 # four, and takes the title and body as files git ignores under `artifacts/`, never as text on the command line, since
 # `--body-file` publishes what it reads (`docs/harness-boundaries.md`, *Grant inventory and push helpers*).
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/published-text.sh"
+
 [ "$#" -eq 2 ] ||
   { echo "usage: gh-pr-create.sh <title-file> <body-file>, both under artifacts/" >&2; exit 2; }
 
-checkout=$(git rev-parse --show-toplevel) ||
-  { echo "not inside a git checkout" >&2; exit 3; }
-checkout=$(cd "$checkout" && pwd -P)
-inputs="$checkout/artifacts"
-
-# Prints the input's path relative to the checkout, or refuses it.
-input() {
-  local arg="$1" dir rel
-  case "$arg" in
-    ''|*$'\n'*|*$'\r'*) echo "not a path this helper reads: $arg" >&2; exit 2 ;;
-  esac
-  [ ! -L "$arg" ] || { echo "a symbolic link is not a PR input: $arg" >&2; exit 2; }
-  [ -f "$arg" ] || { echo "the caller-written file is missing: $arg" >&2; exit 2; }
-  # `pwd -P` resolves every directory above the file, so a linked parent or a
-  # `..` that leaves `artifacts/` lands outside the prefix and is refused.
-  dir=$(cd -- "$(dirname -- "$arg")" && pwd -P) ||
-    { echo "cannot resolve the directory holding $arg" >&2; exit 2; }
-  case "$dir/" in
-    "$inputs"/*) ;;
-    *) echo "a PR input lives under $inputs/: $arg" >&2; exit 2 ;;
-  esac
-  rel="${dir#"$checkout"/}/$(basename -- "$arg")"
-  # Without `--no-index`, check-ignore answers no for a tracked path, so this
-  # one read refuses both a tracked input and an unignored one.
-  git -C "$checkout" check-ignore -q -- "$rel" ||
-    { echo "$rel is not ignored by git, so the branch could have written it" >&2; exit 2; }
-  printf '%s\n' "$rel"
-}
-title_file=$(input "$1")
-body=$(input "$2")
+this_checkout
+title_file=$(text_input "$1")
+body=$(text_input "$2")
 [ "$title_file" != "$body" ] ||
   { echo "the title and the body are one file: $title_file" >&2; exit 2; }
 
@@ -64,10 +39,9 @@ case "$(printf %s "$branch" | tr '[:upper:]' '[:lower:]')" in
     echo "refusing to open a pull request from main into main, spelled $branch" >&2; exit 3 ;;
 esac
 
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
-  { echo "cannot resolve this checkout's repository" >&2; exit 3; }
-[ -n "$repo" ] ||
-  { echo "this checkout's repository resolved to nothing" >&2; exit 3; }
+this_repository
+# GitHub's own parse needs the open pull request; until then the gate reads the closing lines itself.
+judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
 
 # The title is passed as a value, never spliced, so a leading `-` is a title
 # and not a flag. The body goes as a path relative to the checkout, which `gh`

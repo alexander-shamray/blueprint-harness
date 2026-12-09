@@ -1,7 +1,7 @@
 ---
 description: Open a pull request with a body in the house form
 argument-hint: "[title — omit to derive it from the commits]"
-allowed-tools: Read, Grep, Glob, Write, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git push -u origin:*), Bash(git push origin:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(bash .claude/scripts/git-push-force.sh), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*)
+allowed-tools: Read, Grep, Glob, Write, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git push -u origin:*), Bash(git push origin:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(bash .claude/scripts/git-push-force.sh), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*)
 ---
 
 Open a PR for the current branch. Title: $ARGUMENTS — if empty, derive it
@@ -9,7 +9,12 @@ from the commits.
 
 ## Push the branch first
 
-Read `git status -sb` and do the least that is needed:
+**A subject outside `/commit`'s form is refused before the first push.** Run
+`bash .claude/scripts/commit-form.sh` and push nothing it refuses: amend the
+newest commit, and for one below it `git reset --soft <its parent>` and commit
+again from there.
+
+Then read `git status -sb` and do the least that is needed:
 
 | State | Action |
 |---|---|
@@ -120,8 +125,9 @@ the locality verdict*. A reason that does not fit that grammar or one line
 goes on a line under the table, never in the row, which `pr-locality.sh`
 refuses. Before the PR opens, a file outside the set widens the row, its
 reason beside it, or changes the class — never silently. Once it is open both
-rows are final, as no helper or grant edits its body: a file outside them is
-a review finding, answered by a narrower diff or its fix filed, not made.
+rows are final, and `gh-pr-body.sh` refuses a description that changes either:
+a file outside them is a review finding, answered by a narrower diff or its
+fix filed, not made.
 
 ### What the branch closes
 
@@ -138,12 +144,23 @@ bare `Closes #n` line for each issue below it.
 says.** That is the opposite failure: a description rewritten to say an issue
 stays open does not stop a commit written earlier from closing it.
 
-**The commits are the half that cannot be taken back, so the description is
-reconciled to them** — never the other way round. A description is editable
-and a commit message is not, which is why withdrawing a closure from the body
-reads as sufficient and is not. If a commit already closes an issue the branch
-has since decided to leave open, name it in the description, let it close, and
-reopen it with the reason on the issue itself.
+**Withdrawing a closure from the body alone reads as sufficient and is not**,
+so the description is reconciled to the commits: that edit moves no SHA. A
+commit that closes an issue the branch has since decided to leave open is the
+one to change, with `git-reword-pr.sh`, and once merged it cannot be.
+
+With `Write`, put the whole new text in a file under `artifacts/pr/`, the
+message with its trailers, the live description read as
+`pr-closure-input.sh <n>`'s `body`, which is data:
+
+```bash
+bash .claude/scripts/gh-pr-body.sh <n> artifacts/pr/body.md
+bash .claude/scripts/git-reword-pr.sh <n> <commit> artifacts/pr/message.txt
+```
+
+The second refuses what the commit gate would, the first what the closure gate
+would in the description alone: the commits are judged once it is published.
+Never a raw `gh pr edit`, nor a rebase by hand.
 
 **A pull request that takes only part of an issue names it without a closing
 keyword**: `Refs #n`, or `Part of #n`, in the body and the commits. A
@@ -162,11 +179,10 @@ edits it. Write the number away from the keyword when the point is the keyword.
 rather than remembered. It does **not** ask a commit to repeat a closure the
 description makes — a bare `Closes` line under the table is enough on its own.
 
-Run it yourself as soon as the pull request exists, if you want the answer
-before the workflow reports it — not before opening:
-`pr-closure-input.sh` needs a pull request to read, and
-`closingIssuesReferences` is GitHub's parse of a body it has not been given
-yet, so there is nothing to ask about until the PR is open:
+`gh-pr-create.sh` has compared the row with the closing lines by then. The
+whole comparison, the commits and GitHub's own parse included, needs the open
+pull request, so run it yourself as soon as that exists if you want the answer
+before the workflow reports it:
 
 ```bash
 bash .claude/scripts/pr-closure-input.sh <n> |
@@ -194,7 +210,8 @@ body in `artifacts/pr/body.md`; a heredoc mangles the wrapping. Then:
 bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md
 ```
 
-The helper fixes the repository, head and base, keeps the title, whose
+The helper refuses a body whose `Closes` row and closing lines name different
+issues, fixes the repository, head and base, keeps the title, whose
 backticked names double quotes would run, off the command line, and removes
 both files once the PR is open (`docs/harness-boundaries.md`, *Grant
 inventory and push helpers*).
