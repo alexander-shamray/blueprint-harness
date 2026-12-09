@@ -309,13 +309,15 @@ stays reserved for work that is not there:
 
 `wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
 it moved; the listener does it between wakes (*Waking*). A number lowered
-between a night's `wake` and its `launch` does not stop the groups that `wake`
-named, so the pool can be passed by them until they end: refused, `tasks back`
-would mark their rows `OWNER`, and ready work would become a question
-(`docs/commands/dispatch.md`, *The conducted token*). A raised number is taken
-at the night's next wake, which an executor's exit starts, so a night whose
-executors all run uses it only when one ends. A night the owner started,
-without `--conducted`, is counted by the share it was given and never moved.
+between a night's `wake` and its moves is never passed: `tasks move` refuses a
+group past it, before its rows leave *Remaining*, so none is marked for the
+owner, and a group once moved is counted, so no later move lowers the night
+below it. A raised number ends the night's `watch`, which a conducted night
+keeps running beside its executors, and its next wake launches what it
+allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
+repository with the harness sync that carries them. A night the owner
+started, without `--conducted`, is counted by the share it was given and
+never moved.
 
 **Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
 or `idle: none`, for the executors no night runs: held by a night beyond what

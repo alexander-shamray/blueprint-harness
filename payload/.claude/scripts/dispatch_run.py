@@ -200,11 +200,26 @@ def _holding_state(step):
     return held
 
 
+def over_pool(state, gid):
+    """Why a conducted night moves `gid` into no executor now, or None: its conductor lowered `pairs` after the `wake`
+    that named it, and the groups running, waiting on a limit, or moved and not yet launched use them all. Refused here
+    the rows never leave Remaining, so no `tasks back` marks them for the owner."""
+    pairs = state.get("pairs")
+    if state.get("conducted") is not True or not _number(pairs):
+        return None
+    held = sum(1 for other, entry in state.get("groups", {}).items() if other != gid and isinstance(entry, dict)
+               and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
+    if held < pairs:
+        return None
+    return (f"pool: the conductor lowered this night to {pairs}, all held by the groups it runs or moved; "
+            f"{gid} stays in Remaining")
+
+
 def _record_move(directory, gid, moved):
     """Record a move before the list is written, and return how to undo the record if that write is refused."""
     with state_lock(directory):
         state = load_state(directory)
-        reason = reused(state, gid, moved["keys"])
+        reason = reused(state, gid, moved["keys"]) or over_pool(state, gid)
         if reason is not None:
             raise Refusal(reason)
         had_groups = "groups" in state
@@ -2786,20 +2801,28 @@ def _unplaced_numbers(tasks_path):
 def watch(root, run, tasks_path):
     """Wait, reading only the task list, for a row a filing helper adds unplaced that was not there when the watch
     began; an issue with no row, as an executor's filing is, waits for the placement after the next exit. It ends
-    too on the stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
+    too on `pairs` raised past its lowest since the watch began and past what runs, which a conductor does between
+    exits; on the stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
     pid_file = directory / WATCH_PID
     _write(pid_file, f"{os.getpid()}\n")
     try:
-        seen, waited = _unplaced_numbers(tasks_path), 0.0
+        seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, None
         while True:
             if (directory / "STOP").exists():
                 return "stop file: yes"
-            entries = load_state(directory).get("groups", {})
-            if not any(isinstance(e, dict) and e.get("status") in ACTIVE for e in entries.values()):
+            state = load_state(directory)
+            running = sum(1 for e in state.get("groups", {}).values()
+                          if isinstance(e, dict) and e.get("status") in ACTIVE)
+            if not running:
                 return "running: none"
+            pairs = state.get("pairs")
+            if _number(pairs):
+                if lowest is not None and pairs > lowest and pairs > running:
+                    return f"pairs: {lowest} to {pairs}"
+                lowest = pairs if lowest is None else min(lowest, pairs)
             new = sorted(_unplaced_numbers(tasks_path) - seen)
             if new:
                 return "to place: " + " ".join(f"#{n}" for n in new)

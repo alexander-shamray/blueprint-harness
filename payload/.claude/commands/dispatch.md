@@ -230,8 +230,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      night ends*)
 
    **A free slot is watched**: once a `launch:` line, `launch: none`
-   included, is acted on, where it named fewer groups than `free slots` and
-   no `watch: running` was printed, start one background task,
+   included, is acted on, where it named fewer groups than `free slots`, or
+   on any `--conducted` night, and no `watch: running` was printed, start
+   one background task,
    `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
 
    **Launch a group** `<g>`: write its task in one line to
@@ -250,8 +251,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    which checks the hand-back or the pull request again and spends the record
    or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
    of the three launches nothing: once `tasks move` has run, `tasks back` the
-   group, and name the refusal in the report. Then start **one background
-   task** (`run_in_background`):
+   group, and name the refusal in the report. A `pool:` refusal of `tasks
+   move` marks nothing: a later wake naming the group reuses this fork. Then
+   start **one background task** (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
@@ -266,7 +268,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …`, the loop again; `running: none` or `stop file: yes`, nothing.
+   <s> s: …` or `pairs: <k> to <m>`, the loop again; `running: none` or
+   `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which
