@@ -150,7 +150,8 @@ def _clock(text):
 def _posix_processes():
     try:
         done = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "time=", "-o", "comm="],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return {}
     current, found = time.time(), {}
