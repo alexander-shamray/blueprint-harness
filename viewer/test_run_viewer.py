@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -233,6 +234,18 @@ class OverviewTests(Case):
         self.assertEqual((True, True, "S1", cond, "Which?"), (run["open"], run["log"], run["steps"][0]["id"],
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
+
+    def test_an_open_conductor_run_says_when_its_session_last_wrote(self):
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "state.json", {"run": RUN, "sessions": [SESSION]})
+        log = self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl"
+        self.put(log, json.dumps(said("Hi")) + "\n")
+        os.utime(log, (0, 1_000_000))
+        self.assertEqual(1_000_000, self.runs.overview(5)["conducts"][0]["activity"])
+        # A closed run hangs on nothing.
+        self.put(base / "open", "")
+        self.assertIsNone(self.runs.overview(5)["conducts"][0]["activity"])
 
 
 class ListCase(Case):
@@ -670,6 +683,13 @@ split.onkeydown({ key: "ArrowLeft", preventDefault() {} }); note();
 split.ondblclick(); note();
 process.stdout.write(JSON.stringify(seen));
 """
+QUIET_DRIVER = r"""
+const leaf = node => node.tag === "span" && node.kids.every(kid => typeof kid === "string");
+const marks = node => leaf(node) && /ответ/.test(node.textContent) ? [[node.className, node.textContent]]
+  : (node.kids || []).flatMap(marks);
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => process.stdout.write(JSON.stringify(marks($("runs")))));
+"""
 LOG_DRIVER = r"""
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 const box = $("log"), seen = [];
@@ -783,6 +803,17 @@ class LayoutTests(ScriptCase):
                           "выполнено 17 · в работе 0 · осталось 30 · на паузе 10", "выполнено 4 · в работе 2"],
                          re.findall(TALLY, shown["open"]))
         self.assertEqual(["задачи: выполнено 8", "шаги: выполнено 2", "выполнено 5"], re.findall(TALLY, shown["past"]))
+
+    def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
+        ago = lambda minutes: time.time() - minutes * 60
+        groups = [{"id": f"A{i}", "title": f"A{i}", "status": "running", "alive": True, "activity": ago(minutes)}
+                  for i, minutes in enumerate((2, 20, 45))] + [{"id": "A9", "title": "A9", "status": "done"}]
+        runs = [{**self.conduct("x", True), "activity": ago(minutes)} for minutes in (45, 70, 150)]
+        shown = self.drive(QUIET_DRIVER, {"conducts": runs, "nights": [{**self.night("shop", True), "groups": groups}]})
+        # The conductor sleeps through a whole wait, so it is given longer than an executor.
+        self.assertEqual([["dim", "ответ 45 мин назад"], ["wait", "⚠ ответ 1 ч 10 мин назад"],
+                          ["bad", "⚠ ответ 2 ч 30 мин назад"], ["dim", "ответ 2 мин назад"],
+                          ["wait", "⚠ ответ 20 мин назад"], ["bad", "⚠ ответ 45 мин назад"]], shown)
 
     def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
         # The page is read from disk at each load, and the server that answers it may be an older one.

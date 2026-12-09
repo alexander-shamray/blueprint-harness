@@ -150,7 +150,11 @@ numbers are left out. The log closes when its task leaves the list or is folded
 away. A harness sync handed back over an issue is shown as waiting for that
 issue's fix, and is not counted among what waits for the owner, unless the task
 list keeps the issue from every session: it waits on the owner, or is paused or
-tracked. The list's edge is dragged to set its width, which the browser keeps.
+tracked. A running task and an open run's conductor say how long their session
+has written nothing to its transcript, marked once that may be a hang and again
+once it likely is: an executor at 15 and 30 minutes, as one is rarely quiet that
+long, and the conductor, which sleeps through whole waits, at 60 and 120. The
+list's edge is dragged to set its width, which the browser keeps.
 From the main checkout:
 
 ```bash

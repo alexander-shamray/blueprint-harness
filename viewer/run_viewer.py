@@ -391,12 +391,14 @@ class Runs:
         ended = None if is_open else modified(directory / "report.md")
         if ended:
             until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
+        log = self._conductor(run)
         return {"run": run, "started": state.get("started"), "open": is_open,
+                "activity": modified(log) if is_open and log else None,
                 "counts": self._total(run, until, names, is_open) if names else None,
                 "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
                               for q, v in questions.items() if isinstance(v, dict)],
-                "log": self._conductor(run) is not None}
+                "log": log is not None}
 
     def overview(self, limit):
         """The newest `limit` runs of each repository, and any older one still open."""
