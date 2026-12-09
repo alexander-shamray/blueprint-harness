@@ -341,12 +341,13 @@ a person:
   naming `already` beside one of those words or in the block such a line
   opens, by indentation or a shell's `then` and `fi`, the main guard's
   aside, so a docstring or a `print` outside such a block, naming none
-  of them, counts for nothing; and one that edits a pull request's description, by
-  `gh pr edit --body` or a `pulls/` write of `body=` in one call, its lines
-  continued by `\` or a trailing comma or bracket and its argument list
-  ended by the `]` closing it, a subscript's aside where at most one more
-  is nested in it, as `argv[ix[0]]`, without naming `gh-pr-body.sh`. The
-  script `result` writes for the owner's own commands is not read so.
+  of them, counts for nothing; and one that edits a pull request's
+  description, by `gh pr edit --body` or a `pulls/` write of `body=` in
+  one call, its lines continued by `\` or a trailing comma or bracket and
+  its argument list ended by the `]` closing it, a subscript's aside where
+  at most one more is nested in it, as `argv[ix[0]]`, without naming
+  `gh-pr-body.sh`. The script `result` writes for the owner's own commands
+  is not read so.
 
 **With a channel connected, the session runs its own script**
 (`.harness/agent-rules.md`, *Deciding and handing over*). It writes it under
