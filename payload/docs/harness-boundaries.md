@@ -1249,8 +1249,11 @@ the hook under each candidate in turn, and the program it starts checks the
 floor itself and proves its start as `run-guard.py` does, by a status only
 it leaves, 91 for the hook's 0 and 92 for a failure, whose status it writes
 as the last line of the held output. Any other status, a refused `-P` below
-3.11, the floor's 1 below 3.12, a launcher with no such runtime, proves
-nothing, and the next candidate runs. That saved the probe's forked shell,
+3.11, the floor's 1 below 3.12, a launcher with no such runtime, shows the
+hook was never reached, and the next candidate runs; any other, a signal's
+among them, ends the run with that status in the line, since the hook may
+have run and a second run would read the stdin the first used up and add
+its output to the same held file. That saved the probe's forked shell,
 `py` and interpreter in each wrapper, three processes in `index-hook.sh`
 and two in `hint-bound.sh`, whose child shell now forks the run it once
 replaced itself with. The suites' stand-ins run the program as written, the
