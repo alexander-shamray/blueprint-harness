@@ -807,13 +807,13 @@ class LayoutTests(ScriptCase):
     def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
         ago = lambda minutes: time.time() - minutes * 60
         groups = [{"id": f"A{i}", "title": f"A{i}", "status": "running", "alive": True, "activity": ago(minutes)}
-                  for i, minutes in enumerate((2, 20, 45))] + [{"id": "A9", "title": "A9", "status": "done"}]
-        runs = [{**self.conduct("x", True), "activity": ago(minutes)} for minutes in (45, 70, 150)]
+                  for i, minutes in enumerate((2, 14.7, 45))] + [{"id": "A9", "title": "A9", "status": "done"}]
+        runs = [{**self.conduct("x", True), "activity": ago(150)}]
         shown = self.drive(QUIET_DRIVER, {"conducts": runs, "nights": [{**self.night("shop", True), "groups": groups}]})
-        # The conductor sleeps through a whole wait, so it is given longer than an executor.
-        self.assertEqual([["dim", "ответ 45 мин назад"], ["wait", "⚠ ответ 1 ч 10 мин назад"],
-                          ["bad", "⚠ ответ 2 ч 30 мин назад"], ["dim", "ответ 2 мин назад"],
-                          ["wait", "⚠ ответ 20 мин назад"], ["bad", "⚠ ответ 45 мин назад"]], shown)
+        # The conductor waits on its steps and on the owner in silence, so its age is never marked; what reads as 15
+        # minutes is marked as 15 minutes.
+        self.assertEqual([["dim", "ответ 2 ч 30 мин назад"], ["dim", "ответ 2 мин назад"],
+                          ["wait", "⚠ ответ 15 мин назад"], ["wait", "⚠ ответ 45 мин назад"]], shown)
 
     def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
         # The page is read from disk at each load, and the server that answers it may be an older one.
