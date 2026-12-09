@@ -229,6 +229,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      that the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
 
+   **A free slot is watched**: once a `launch:` line, `launch: none`
+   included, is acted on, where it named fewer groups than `free slots` and
+   no `watch: running` was printed, start one background task,
+   `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
+
    **Launch a group** `<g>`: write its task in one line to
    `<dir>/<g>.task.txt`, a low batch's opening `low batch:`, name its
    branch as `/branch` would and its worktree `.claude/worktrees/<slug>`,
@@ -252,11 +257,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
    ```
 
-   Its exit is the only wake: never poll, sleep or read a transcript. Where
-   a `launch:` line named fewer groups than `free slots` and no `watch:
-   running` was printed, start one more,
-   `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
-   (why:
+   Its exit is the only wake: never poll, sleep or read a transcript. (why:
    docs/commands/dispatch.md, *Waking*; *Issue text stays off the command
    line*)
 

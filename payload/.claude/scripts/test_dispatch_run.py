@@ -2192,6 +2192,10 @@ class WakeTests(InRoot):
                       "`stop file: yes`", "`watched "):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
+        # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
+        watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
+        self.assertIn("`launch: none` included", watched)
+        self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
 
     def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
         # The placement after an exit takes no closed issue's row, so the count names only what it will take.
