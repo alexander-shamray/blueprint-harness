@@ -626,25 +626,32 @@ with the setting named as what gave it: in the questions file, in `report.md`
 and in the Telegram summary. Nothing is sent to the owner for it.
 
 It passes only a pull request that is open, reads `MERGEABLE` and `CLEAN`,
-whose every check passed with none pending by `pr-checks.sh`, and whose files
-`gh` lists whole. The state, the checks and the files are each read on one
-head, and a pull request whose head moved between the reads is not passed. No
-changed path may be Claude Code's settings, a hook, a command or an agent,
-whose frontmatter grants, denies and hooks, the harness's config, anything
-under `.github/`, whose workflows are the checks a ruleset requires, a path
-naming a guard or a ruleset, or `conduct_board.py`, which holds these checks;
-a payload's copy counts as the file. The list reads paths, not what a hunk
-changes, so it leaves to the owner a command whose prose alone changed: a
-frontmatter line cannot be told from a hunk without the whole file, and a
-question too many is what the owner had before. Whatever it does not pass,
-and a read or a label that fails, leaves the question open with the reason
-`question add` prints, and it goes to the owner as any other. A merge question
-asked before the setting was turned on stays theirs.
+whose every check passed with none pending by `pr-checks.sh`, which says it
+closes the question's issue, and whose files GitHub lists whole. The label
+names the issue and the night finishes the pull request sent back for it, so
+the two must be one. The head is read before the checks and again after the
+files, and one that moved between is not passed. No changed path, by its name
+before a rename or after, may be under `.claude/`, where the settings hold the
+denies, the hooks guard, the commands' and agents' frontmatter grant, deny and
+hook, and the gates run the scripts; under `.harness/` or `harness_sync/`,
+which render them; under `.github/`, whose workflows are the checks a ruleset
+requires; a `CLAUDE*.md`, `.mcp.json` or `.claude.json`, which a session
+loads; or a path naming a guard or a ruleset. A payload's
+copy counts as the file. The list reads paths, not what a hunk changes, so it
+leaves to the owner a command whose prose alone changed: a frontmatter line
+cannot be told from a hunk without the whole file, and a question too many is
+what the owner had before. Whatever it does not pass, and a read or a label
+that fails, leaves the question open with the reason `question add` prints,
+and it goes to the owner as any other. A merge question asked before the
+setting was turned on stays theirs.
 
 The label binds the approval to the issue, not to a head, as the owner's own
-yes does: the night that finishes the pull request may push to it before it
-merges, under its own review and gates. A touch set that widens is no question
-at all: an open pull request widens it for a fix it needs (#1010).
+yes does, and `/dispatch` binds it on: it finishes only a pull request whose
+head is the one its worktree was sent back at, and holds any other
+(`docs/commands/dispatch.md`, *An approved pull request*). That night may push
+to it before it merges, under its own review and gates. A touch set that
+widens is no question at all: an open pull request widens it for a fix it
+needs (#1010).
 
 ## Resume
 
