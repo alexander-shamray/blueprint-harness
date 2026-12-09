@@ -214,12 +214,12 @@ def command_tree(procs, executor, pending, calls=()):
     return tree
 
 
-def orphans(procs, pending):
-    """Processes started since the call whose parent has exited. An msys `exec` on Windows leaves a command's own
-    process so, out of every tree; it is counted for the idle sign, so a busy one is never read as idle, but never
-    ended, since nothing ties it to the command."""
+def orphans(procs, pending, seen):
+    """Processes started since the call whose parent has exited and was read in the command's tree, `seen`. An msys
+    `exec` on Windows leaves a command's own process so, out of every tree; it is counted for the idle sign, so a busy
+    one is never read as idle, but never ended. Another executor's orphan is never this command's."""
     return {pid: proc for pid, proc in procs.items()
-            if proc.ppid not in procs and proc.started >= pending.started - SPAWN_BEFORE}
+            if proc.ppid not in procs and proc.ppid in seen and proc.started >= pending.started - SPAWN_BEFORE}
 
 
 def _end_windows(proc):
@@ -378,6 +378,8 @@ class Watch:
     def __init__(self, executor, find, notice, read=processes):
         self.executor, self.find, self.notice, self.read = executor, find, notice, read
         self.samples, self.hangs, self.ended = {}, [], None
+        # Each pending call's tree pids, as read at every step, which ties an orphan to its command.
+        self.seen = {}
         self.last_end = None
 
     def _idle(self, key, current, measured):
@@ -437,7 +439,9 @@ class Watch:
                 tree = command_tree(procs, self.executor, pending, calls)
                 if not tree:
                     continue
-                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending)})
+                seen = self.seen.setdefault(pending.id, set())
+                seen.update(tree)
+                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending, seen)})
                 if stood < limit_for(pending.command) or not quiet or not idle:
                     continue
                 self._hung(procs, pending, stood, tree, current)
