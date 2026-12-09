@@ -176,13 +176,15 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      names the repositories it files in, `--paths` the files it edits. It is
      put to the owner this way, never as a line for the terminal first.
 
-     With `automerge` on, a merge's `question add` answers it itself where
-     the pull request is open, closes the issue, merges clean, every check
-     passed and none is pending, and it changes nothing under `.claude/`,
-     `.harness/` or `.github/`, no guard and no ruleset:
-     `Q<k> answered yes by automerge: …` asks nothing and
-     has planned its night. `Q<k>, asked: …` says why it is the owner's, and
-     is put to them as any other. (why: docs/commands/conduct.md,
+     With `automerge` on, a merge's `question add` answers it itself where the
+     pull request is the only one closing the issue, is open, merges clean,
+     every check passed and none is pending, it changes nothing the helper
+     guards, and no other question on the issue is open: `Q<k> answered yes by
+     automerge: …` asks nothing and has planned its night. `Q<k>, asked: …` says
+     why it is the owner's, and is put to them as any other. The label lifts a
+     decision the issue reserves and a resource only the owner has, so a
+     hand-back whose `why` names either is asked first as `--kind answer`, and
+     its merge question once that is answered. (why: docs/commands/conduct.md,
      *Approvals*)
 
      Call the helper only once the owner has answered and `question answer` has

@@ -1243,7 +1243,8 @@ is a dry run's and writes nothing, so it prints `resume held` for it.
 An executor that stops or hands back can leave its pull request open and
 green. Its row reads `OWNER`, and the owner's answer may be no more than "merge
 it". The label `agent-merge-ok` on the issue is that answer. A conductor (*The
-conducted token*) puts it there on the owner's yes, and the owner can by hand.
+conducted token*) puts it there on the owner's yes, or under the run setting
+the owner turns on for a clean, green pull request, and the owner can by hand.
 No rule read it before (blueprint-harness#940), so the approved pull request
 stayed open.
 
