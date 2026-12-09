@@ -1101,10 +1101,10 @@ class TheMorningReport(InRoot):
         self.assertEqual(["- a pass was not read: pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"],
                          sections["Needs a human"])
 
-    def test_a_night_beside_dispatch_says_so_in_needs_a_human(self):
-        sections = self.sections(self.report(beside="20261203-220000"))
-        self.assertEqual(1, len(sections["Needs a human"]))
-        self.assertIn("`/dispatch` run 20261203-220000 is open", sections["Needs a human"][0])
+    def test_a_night_beside_dispatch_says_so_above_the_headings_and_asks_no_human(self):
+        text = self.report(beside="20261203-220000")
+        self.assertIn("`/dispatch` run 20261203-220000 is open", text.split("## ")[0])
+        self.assertEqual(["- none"], self.sections(text)["Needs a human"])
 
     def test_the_usage_is_the_lines_given_or_says_nothing_was_spent(self):
         self.assertEqual(["- weekly: 80% left"], self.sections(self.report(usage=["weekly: 80% left"]))["Usage"])
