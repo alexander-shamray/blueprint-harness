@@ -15,9 +15,9 @@ from datetime import datetime
 from pathlib import Path
 
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, additions, held_here, later, load, moment, new_step, night_text,
-                           open_night, opened, plan, reached, read_repo, run_dir, save, scope, stamp, stopped, survey,
-                           untold)
+from conduct_board import (CONDITIONS, add_question, additions, hang_lines, held_here, later, load, moment, new_step,
+                           night_text, open_night, opened, plan, reached, read_repo, run_dir, save, scope, stamp,
+                           stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, RUN_NAME, TOKEN_KEYS, _remove_temp, executor_temp, load_state,
@@ -447,6 +447,14 @@ def _absorb_night(directory, step, entry):
         lines.append("handed back: " + one_line("; ".join(
             f"{_numbers(item['issues'])}{' with a script' if item['script'] else ''} {one_line(item['why'], 80)}"
             for item in night["handbacks"]), 400))
+    # The owner hears of a hang in Telegram only where its group was handed back; the report lists every one.
+    handed = {item["group"]: item["issues"] for item in night["handbacks"] if isinstance(item.get("group"), str)}
+    hangs = night.get("hangs") if isinstance(night.get("hangs"), list) else []
+    hung = [f"{_numbers(handed[hang['group']])} {hang_lines({'hangs': [hang]})[0].strip().removeprefix('- ')}"
+            for hang in hangs if isinstance(hang, dict) and isinstance(hang.get("group"), str)
+            and hang["group"] in handed]
+    if hung:
+        lines.append("hung and handed back: " + one_line("; ".join(hung), 400))
     if night["filed"]:
         lines.append(f"filed: {_numbers(night['filed'])}")
     if night["questions"]:
