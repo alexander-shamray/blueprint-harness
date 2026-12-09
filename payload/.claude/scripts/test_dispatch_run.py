@@ -2269,7 +2269,7 @@ class WakeTests(InRoot):
         watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
         self.assertIn("`launch: none` included", watched)
         # A conducted night watches with every slot taken, or a raised `pairs` waits for an executor's exit.
-        self.assertIn("or on any `--conducted` night,", watched)
+        self.assertIn("or on a `--conducted` night,", watched)
         self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
 
     def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
