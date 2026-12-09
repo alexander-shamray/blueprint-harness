@@ -1227,9 +1227,10 @@ and nothing else.
   for any Python a guard starts, which the flag does not reach (#731).
 
 **Every other shell launcher takes this rule from
-`.claude/scripts/pick-python.sh` (#723).** `hint-bound.sh`, `index-hook.sh`,
-`gate.sh` and through it `cbx`, `git-worktree-remove.sh`,
-`git-worktree-fork.sh` and `gh-issue-create.sh` source it, and it probes
+`.claude/scripts/pick-python.sh` (#723).** `gate.sh` and through it `cbx`,
+`git-worktree-remove.sh`, `git-worktree-fork.sh` and `gh-issue-create.sh`
+source it for `pick_python`, and `hint-bound.sh` and `index-hook.sh` for
+`run_hook`, which holds the same order and floor with no probe. It probes
 `py -3.12`, `py -3`, `python3` and `python` in this launcher's order
 against the same 3.12 floor, a module probe adding the import `cbx` runs,
 and hands back the first that passes; `cbx.ps1` restates
