@@ -486,6 +486,12 @@ class AListener(Runs):
         with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")):
             self.assertEqual((0, "start: s2"), self.listen())
 
+    def test_a_night_that_could_start_on_the_last_miss_still_wakes_the_session_to_start_it(self):
+        passes = mock.Mock(side_effect=[[]] * (cr.MISSES - 1) + [["s2"]])
+        with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")), \
+                mock.patch.object(cr, "rebalance", passes):
+            self.assertEqual((0, "start: s2"), self.listen())
+
     def test_a_rebalance_that_fails_is_a_miss_and_not_the_listeners_end(self):
         with mock.patch.object(cr, "rebalance", side_effect=cr.Refusal("a night's lock is held")):
             self.assertEqual((0, "ended listen: could not read: a night's lock is held"), self.listen())
