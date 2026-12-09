@@ -7,6 +7,7 @@ cost. Why each sign and limit is what it is: docs/commands/dispatch.md, *A hung 
 import json
 import os
 import re
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ SILENT_AFTER = 10 * 60
 SPAWN_BEFORE = 5.0
 SPAWN_AFTER = 30.0
 START_TOLERANCE = 2.0
+# How many times end_tree reads the table again for a child a stopped process started before it stopped.
+SWEEPS = 10
 # What Claude Code runs a command under, and the npm shim a Windows `claude.cmd` starts first.
 SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
 SHIMS = frozenset({"cmd"})
@@ -238,24 +241,34 @@ def _end_windows(proc):
         kernel.CloseHandle(handle)
 
 
-def _end_posix(proc, read):
-    now = read().get(proc.pid)
-    if now is None or abs(now.started - proc.started) > START_TOLERANCE:
-        return False
+def _signal(proc, number):
     try:
-        os.kill(proc.pid, 9)
+        os.kill(proc.pid, number)
     except OSError:
         return False
     return True
 
 
+def _end_posix(ordered, read):
+    """Stop each process still the one recorded, then each child a stopped one started before it stopped, until a
+    read finds none; then kill them all. A stopped process starts nothing and keeps its children its own, where a
+    killed one's go to init, out of reach of any parent pid."""
+    now, stopped = read(), {}
+    found = [proc for proc in ordered
+             if proc.pid in now and abs(now[proc.pid].started - proc.started) <= START_TOLERANCE]
+    for _ in range(SWEEPS):
+        stopped.update((proc.pid, proc) for proc in found if _signal(proc, signal.SIGSTOP))
+        found = [proc for proc in read().values() if proc.ppid in stopped and proc.pid not in stopped
+                 and proc.started >= stopped[proc.ppid].started - START_TOLERANCE]
+        if not found:
+            break
+    return [proc for proc in stopped.values() if _signal(proc, signal.SIGKILL)]
+
+
 def end_tree(tree, read=processes):
     """End each process of `tree` that is still the one recorded, by pid and start time, parents first so none
-    starts another; then, on Windows, any child one of them started meanwhile, which Linux and macOS hand to init on
-    the kill, so there it survives. Returns the processes ended."""
-    def end(proc):
-        return _end_windows(proc) if os.name == "nt" else _end_posix(proc, read)
-
+    starts another, and any child one of them started meanwhile: on Windows by its parent's pid once the parents are
+    ended, on Linux and macOS by stopping the tree before any of it is killed. Returns the processes ended."""
     def depth(proc):
         steps, seen = 0, {proc.pid}
         while proc.ppid in tree and proc.ppid not in seen:
@@ -264,11 +277,14 @@ def end_tree(tree, read=processes):
             steps += 1
         return steps
 
-    ended = [proc for proc in sorted(tree.values(), key=depth) if end(proc)]
+    ordered = sorted(tree.values(), key=depth)
+    if os.name != "nt":
+        return _end_posix(ordered, read)
+    ended = [proc for proc in ordered if _end_windows(proc)]
     gone = {proc.pid: proc for proc in ended}
     late = [proc for proc in read().values() if proc.ppid in gone and proc.pid not in tree
             and proc.started >= gone[proc.ppid].started - START_TOLERANCE]
-    return ended + [proc for proc in late if end(proc)]
+    return ended + [proc for proc in late if _end_windows(proc)]
 
 
 # The session's own record
