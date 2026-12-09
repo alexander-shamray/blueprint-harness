@@ -294,7 +294,9 @@ class Runs:
         tasks = self._tasks(path)
         owners = {row.key for row in (*tasks.paused, *tasks.tracking)} | {
             row.key for row in tasks.remaining if OWNER.search(row.cells[DEPENDS])} if tasks else set()
-        return None if owners & set(issues) else ", ".join(issue.rpartition("/")[2] for issue in issues)
+        # A payload finding is named with its repository, which in the harness is this one.
+        repo = read_json(path / ".harness" / "config.json").get("repo")
+        return None if {*owners, *(f"{repo}{key}" for key in owners)} & set(issues) else ", ".join(issue.rpartition("/")[2] for issue in issues)
 
     @staticmethod
     def _tasks(path):

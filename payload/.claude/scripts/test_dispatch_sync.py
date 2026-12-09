@@ -1062,7 +1062,9 @@ class Report(InRoot):
                                  [(item["group"], item["why"]) for item in self.night()["handbacks"]])
 
     def test_a_sync_held_by_an_issue_no_session_can_fix_is_the_owners(self):
-        for key in ("#1700", "#1677", "#1406"):
+        os.makedirs(".harness")
+        Path(".harness/config.json").write_text('{"repo": "own/harness"}', encoding="utf-8")
+        for key in ("#1700", "#1677", "#1406", "own/harness#1700"):
             with self.subTest(key=key):
                 record_sync(status="closed", closed_from="handed-back", reason="r",
                             held={"until": "closed", "issues": [key], "at": NOW.isoformat()})

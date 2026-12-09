@@ -2753,11 +2753,17 @@ def _superseded(entry):
     return entry.get("closed_from") == "stopped" and entry.get("reason") == "closed unmerged"
 
 
-def _unfixable(tasks, open_set, today):
+def _unfixable(root, tasks, open_set, today):
     """The issues as a sync's hold names them that no session can fix: each waits on a human, is paused or tracked."""
     held = ("waits on a human", "labelled paused", "labelled tracking")
-    return {row.key for row in (*tasks.tracking, *tasks.paused)} | {
+    keys = {row.key for row in (*tasks.tracking, *tasks.paused)} | {
         row.key for row in tasks.remaining if _blocker(row, open_set, today) in held}
+    try:
+        # With its repository too, as a payload finding is named in the harness's own sync.
+        repo = json.loads(_read(Path(root) / ".harness" / "config.json")).get("repo")
+    except (OSError, ValueError, AttributeError):
+        return keys
+    return keys | {f"{repo}{key}" for key in keys}
 
 
 def _waits(entry, unfixable):
@@ -2854,7 +2860,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     filed = _filed_overnight(state, entries)
     tasks = parse_tasks(_read(tasks_path))
     open_set = OpenIssues.of(open_source())
-    unfixable = _unfixable(tasks, open_set, today)
+    unfixable = _unfixable(root, tasks, open_set, today)
     listed = {row.key for row in tasks.in_progress}
     # The same test `start` reopens by, so the line appears exactly when the next /dispatch resumes this run.
     held = _holds_rows(directory, lambda: (listed, None))[0]
@@ -2989,7 +2995,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     store, merged, handbacks = _handbacks(root), [], []
     tasks = parse_tasks(_read(tasks_path))
     open_set, owned = OpenIssues.of(open_source()), owned_source()
-    unfixable = _unfixable(tasks, open_set, today)
+    unfixable = _unfixable(root, tasks, open_set, today)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in CLOSED else status

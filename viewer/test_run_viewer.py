@@ -144,11 +144,13 @@ class OverviewTests(Case):
             return types.SimpleNamespace(key=f"#{number}", cells=[cells.get(i, "") for i in range(DEPENDS + 1)])
         listed = types.SimpleNamespace(paused=[row(3, "")], tracking=[row(4, "")], in_progress=[],
                                        remaining=[row(1, "none"), row(2, "OWNER")])
+        self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop"})
         with mock.patch.object(rv.Runs, "_tasks", return_value=listed):
-            for number, status in ((1, "unmerged"), (2, "handed-back"), (3, "handed-back"), (4, "handed-back")):
+            for issue, status in (("#1", "unmerged"), ("#2", "handed-back"), ("#3", "handed-back"),
+                                  ("#4", "handed-back"), ("own/shop#2", "handed-back"), ("own/other#2", "unmerged")):
                 self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="r",
-                           held={"until": "closed", "issues": [f"#{number}"]})
-                with self.subTest(number):
+                           held={"until": "closed", "issues": [issue]})
+                with self.subTest(issue):
                     self.assertEqual(status, self.group()["status"])
 
     def test_no_other_group_waits_for_a_fix(self):
