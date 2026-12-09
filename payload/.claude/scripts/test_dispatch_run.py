@@ -2169,6 +2169,31 @@ class WakeTests(InRoot):
         record(RUN, "S8", status="relaunch")
         self.assertEqual(["free slots: 0", "weekly: not read, no source is set", "launch: none"], self.wake()[-3:])
 
+    def test_wake_counts_the_unplaced_rows_when_it_launches_nothing(self):
+        # Night 20261208-205938: `launch: none` beside a free place, with #2571 and #2574 unplaced and unnamed.
+        record(RUN, "S9", status="running")
+        held = [line(number=1701, gid="U1", depends=db.UNPLACED), line(number=1702, gid="U2", depends=db.UNPLACED)]
+        lines = self.wake(tasks_of(line(depends="OWNER"), *held))
+        self.assertEqual(["free slots: 1", "weekly: not read, no source is set", "unplaced: 2, #1701 #1702",
+                          "launch: none"], lines[-4:])
+        self.assertEqual("launch: none", self.wake(tasks_of(line(depends="OWNER")))[-1])
+        self.assertFalse(any(text.startswith("unplaced:") for text in self.wake(tasks_of(line(depends="OWNER")))))
+        # A watch another process runs is named, so the dispatcher starts no second one.
+        self.assertNotIn("watch: running", self.wake())
+        (state_dir() / dr.WATCH_PID).write_text(f"{os.getppid()}\n", encoding="utf-8")
+        self.assertIn("watch: running", self.wake())
+
+    def test_the_runbook_starts_a_watch_and_places_what_to_place_prints(self):
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        loop = runbook[runbook.index("2. **The night loop.**"):runbook.index("3. **The morning report.**")]
+        for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
+                      "dispatch_board.py to-place --tasks <list>", "`to place: ", "`running: none`",
+                      "`stop file: yes`", "`watched "):
+            with self.subTest(named=named):
+                self.assertIn(named, loop)
+
+
     def test_a_week_limit_ends_the_night_until_it_resets(self):
         record(RUN, "S9", status="week")
         self.assertEqual("end: week", self.wake()[-1])
@@ -2527,6 +2552,74 @@ class WakeTests(InRoot):
                           "back S4: stopped", "refused S6: its worktree .claude/worktrees/gone is gone",
                           "launch S7: moved, never launched"], lines)
 
+
+class WatchTests(InRoot):
+    def setUp(self):
+        super().setUp()
+        record(RUN, "S9", status="running")
+        self.list(line(depends="OWNER"))
+        self.slept = []
+
+    def list(self, *rows):
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(*rows))
+
+    def watch(self, during=lambda step: None, open_source=lambda: {1700}):
+        def sleep(seconds):
+            self.slept.append(seconds)
+            during(len(self.slept))
+        with mock.patch.object(dr, "SLEEP", sleep):
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=open_source).strip()
+
+    def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
+        def filed(step):
+            if step == 2:
+                self.list(line(depends="OWNER"), line(number=1701, gid="U1", depends=db.UNPLACED))
+        self.assertEqual("to place: #1701", self.watch(filed))
+        self.assertEqual([dr.WATCH_STEP] * 2, self.slept)
+        self.assertFalse((state_dir() / dr.WATCH_PID).exists(), "a watch that ended names no live one")
+
+    def test_what_it_began_beside_is_no_news_and_it_ends_at_its_limit(self):
+        # A row the night's own place refused is still unplaced, and must not wake the night every minute.
+        self.list(line(depends="OWNER"), line(number=1702, gid="U1", depends=db.UNPLACED))
+        with mock.patch.object(dr, "WATCH_LIMIT", 3 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {3 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+        self.assertEqual(3, len(self.slept))
+
+    def test_an_issue_filed_with_no_row_is_read_from_github_every_few_steps(self):
+        reads = []
+
+        def listed():
+            reads.append(len(self.slept))
+            if len(reads) == 2:
+                raise db.Refusal("gh-issue-list.sh exited 1: rate limited")
+            return {1700, 1703} if len(reads) > 2 else {1700}
+        self.assertEqual("to place: #1703", self.watch(open_source=listed))
+        every = dr.WATCH_ISSUE_READS
+        # A failed read waits for the next turn, and the list is the only read between two of them.
+        self.assertEqual([0, every, 2 * every], reads)
+
+    def test_it_ends_on_the_stop_file_and_once_nothing_runs(self):
+        def stop(step):
+            (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("stop file: yes", self.watch(stop))
+        (state_dir() / "STOP").unlink()
+        self.slept.clear()
+
+        def exited(step):
+            record(RUN, "S9", status="handed-back")
+        self.assertEqual("running: none", self.watch(exited))
+        self.assertEqual(1, len(self.slept))
+
+    def test_a_second_watch_is_refused_while_one_runs(self):
+        pid = state_dir() / dr.WATCH_PID
+        pid.write_text(f"{os.getppid()}\n", encoding="utf-8")
+        self.assertIn(f"refused: a watch of {RUN} is already running", self.watch())
+        self.assertEqual([], self.slept)
+        self.assertEqual(f"{os.getppid()}\n", pid.read_text(encoding="utf-8"), "the live watch's file is its own")
+        pid.write_text("999999999\n", encoding="utf-8")
+        with mock.patch.object(dr, "WATCH_LIMIT", 0.0):
+            self.assertEqual("watched 0 s: nothing new to place", self.watch(), "a dead watch's file is no hold")
 
 class WeeklyTests(InRoot):
     # No cheap source exists today (2026-11-01-dispatch-spike.md, Weekly figure), so the with-source cases run on an

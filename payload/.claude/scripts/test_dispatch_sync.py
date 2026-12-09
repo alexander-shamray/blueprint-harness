@@ -1139,7 +1139,7 @@ class Runbook(unittest.TestCase):
         step_0 = text[text.index("3. Read GitHub and git"):text.index("4. Read the board")]
         self.assertIn("py -3.12 .claude/scripts/sync_pr.py list", step_0)
         self.assertIn("py -3.12 .claude/scripts/sync_pr.py verify <n> --head <oid>", step_0)
-        reads = text[text.index("Then run bash .claude/scripts/gh-issue-list.sh, sync_pr.py list"):]
+        reads = text[text.index("Then run sync_pr.py list and verify on its take"):]
         self.assertIn("verify on its take", reads[:200])
 
     def test_the_board_names_the_sync_and_the_interview_does_not_ask(self):
