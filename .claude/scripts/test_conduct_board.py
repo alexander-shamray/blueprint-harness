@@ -1806,6 +1806,9 @@ class TheSleep(Workspace):
         night = self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-030000" / "state.json",
                          json.dumps({"kind": "deps", "deps": {"pid": os.getpid()}}))
         self.assertEqual(f"stay: a /deps night runs, {BACKEND} 20261209-030000", self.check())
+        # One that died unreported, its pid another process's since, is no night.
+        os.utime(night, (0, 0))
+        self.assertEqual([], cb.deps_nights())
         night.write_text(json.dumps({"kind": "deps", "deps": {"pid": 0x7FFFFFFF}}), encoding="utf-8")
         # A night whose process outlived its step's end still runs executors.
         self.table[30] = 3000.0

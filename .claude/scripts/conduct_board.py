@@ -352,12 +352,14 @@ def claude_sessions(me):
 
 def deps_nights():
     """`<repo> <run>` of each /deps night alive in a checkout conduct.json lists. It holds the machine awake by a power
-    request, which an explicit suspend does not honour."""
+    request, which an explicit suspend does not honour. Its pid counts only beside a state saved lately, as deps_run.py
+    holds its own runs: one that died unreported may have its pid reused since."""
     found = []
     for repo in repositories():
         run = deps_run.open_deps_run(repo.path)
-        notes = load_state(repo.path / "artifacts" / "dispatch" / run).get("deps") if run else None
-        if isinstance(notes, dict) and dispatch_run.alive(notes.get("pid")):
+        path = repo.path / "artifacts" / "dispatch" / str(run)
+        notes = load_state(path).get("deps") if run else None
+        if isinstance(notes, dict) and dispatch_run.alive(notes.get("pid")) and deps_run._fresh(path / "state.json"):
             found.append(f"{repo.name} {run}")
     return found
 
