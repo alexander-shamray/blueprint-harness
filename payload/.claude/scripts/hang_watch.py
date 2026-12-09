@@ -350,7 +350,8 @@ def limit_for(command):
 
 def notice_text(pending, stood):
     return (f"dispatch_run ended this {pending.tool} command as hung after {round(stood / 60)} min: it had stood "
-            f"past its limit, nothing in the session moved for {QUIET // 60} min and its processes used no CPU. It did "
+            f"past its limit, nothing in the session moved for {QUIET // 60} min and its processes used under "
+            f"{IDLE_SHARE:.0%} of one core over {IDLE_SPAN // 60} min. It did "
             "not fail: it proves nothing, so do not count it as a result. Find why it hung, then fix the defect or "
             "file it, as /ship says of a command ended as hung.")
 
