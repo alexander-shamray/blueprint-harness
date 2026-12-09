@@ -3528,7 +3528,7 @@ class ResumeTests(InRoot):
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits only files outside it", prompt)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
         self.assertNotIn("uncommitted", prompt)
 
     def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
