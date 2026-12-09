@@ -10,6 +10,7 @@ from unittest import mock
 import review_brief
 import sync_pr
 from review_helpers import COMMANDS, GIT, temp_root
+from test_link_skips import skip_only_without_links
 from test_sync_pr import link_directory
 
 BAR_TEXT = "# Working rules\n\n## What counts as a finding\n\nTwo statements that cannot both be true.\n"
@@ -106,6 +107,16 @@ class TheBriefsPathsAreChecked(BriefCase):
         code, _, err = self.check(DIFF, BAR)
         self.assertEqual(1, code)
         self.assertIn("a link", err[0])
+
+    def test_a_linked_file_is_refused_even_where_it_points_beside_itself(self):
+        # The parent check resolves the link, so a link to a file in the same directory reaches the link check alone.
+        self.write("artifacts/review/other.diff", "diff --git a/b b/b\n")
+        linked = "artifacts/review/linked.diff"
+        try:
+            (self.root / linked).symlink_to(self.root / "artifacts/review/other.diff")
+        except (OSError, NotImplementedError) as refused:
+            skip_only_without_links(refused, "symbolic link")
+        self.assertEqual((1, [], [f"{linked}: a link"]), self.check(linked, BAR))
 
     def test_an_origin_main_it_cannot_read_is_not_a_fault_of_the_brief(self):
         self.git("update-ref", "-d", sync_pr.MAIN)
