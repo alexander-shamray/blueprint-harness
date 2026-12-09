@@ -395,6 +395,13 @@ class ThePlan(Workspace):
         self.answer("Q1")
         self.planned(one, step("s2", trigger="Q1 was answered"))
 
+    def test_a_plan_whose_ask_was_answered_before_its_turn_is_still_rewritten(self):
+        self.ask()
+        self.planned(step("s1"), step("s2", None, "ask", after=["s1"], blocked_by=["Q1"]))
+        self.answer("Q1")
+        self.assertEqual(["pending", "done"], [each["status"] for each in self.steps().values()])
+        self.planned(*self.steps().values(), step("s3", ADMIN))
+
 
 class TheWake(Workspace):
     def test_wake_shares_budget(self):
