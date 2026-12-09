@@ -365,8 +365,10 @@ class Runs:
         resumed = [(child.get("repo"), child.get("run")) for child in children if isinstance(child, dict)]
         counts = []
         for name, path in self.repos().items():
-            began = [night for night in reversed(self._names(path / "artifacts" / "dispatch"))
-                     if run <= night < until or (name, night) in resumed]
+            base = path / "artifacts" / "dispatch"
+            # The conductor keeps its answers in a run directory, and /deps opens one too: neither is a /dispatch night.
+            began = [night for night in reversed(self._names(base)) if (run <= night < until or (name, night) in resumed)
+                     and "kind" not in read_json(base / night / "state.json")]
             if name in names or began:
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
         total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}

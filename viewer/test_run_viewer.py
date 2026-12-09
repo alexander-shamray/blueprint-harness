@@ -403,6 +403,14 @@ class TotalTests(ListCase):
         self.began("20260101-020202", ("running", 1), ("done", 3), repo=self.barn, conducted=False)
         self.assertEqual({"done": 2, "running": 2, "left": 2}, self.total())
 
+    def test_a_run_directory_that_is_no_dispatch_night_is_passed_over(self):
+        self.tasks("barn", remaining=[8])
+        for kind, groups in (("conduct", {}), ("deps", {"R1": {"status": "done", "keys": ["#3"]}})):
+            self.put(self.barn / "artifacts" / "dispatch" / "20260101-020202" / "state.json",
+                     {"kind": kind, "groups": groups})
+            with self.subTest(kind):
+                self.assertEqual({"done": 0, "running": 0, "left": 0}, self.total())
+
     def test_an_older_night_the_run_went_on_with_is_counted(self):
         for repo in (self.repo, self.shed):
             self.began("20251231-010101", ("running", 1), ("done", 3), repo=repo)
