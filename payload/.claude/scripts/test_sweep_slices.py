@@ -22,12 +22,13 @@ GIT_ID = "-c user.name=t -c user.email=t@example.invalid"
 
 
 # The clone's HEAD becomes the tree `$R` holds: what differs from its HEAD and what is untracked and not ignored, the
-# paths `suite_select.changed` reads. The index, the objects and the commit are the clone's, so `$R` is only read.
+# paths `suite_select.changed` reads. The index, the objects and the commit are the clone's, and `diff-index` refreshes
+# no index as `git diff` does, so `$R` is only read.
 SNAPSHOT = r"""
 set -euo pipefail
 git clone -q --shared --no-checkout "$R" "$C"
 cd "$R"
-git diff --name-only --no-renames -z HEAD > "$C.paths"
+git diff-index --name-only --no-renames -z HEAD > "$C.paths"
 git ls-files --others --exclude-standard -z >> "$C.paths"
 in_clone() { git --git-dir="$C/.git" --work-tree=. "$@"; }
 in_clone read-tree HEAD
