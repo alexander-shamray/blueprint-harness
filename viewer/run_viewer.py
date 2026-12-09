@@ -265,10 +265,12 @@ class Runs:
         # a limit had not ended.
         if status in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
             status = entry["closed_from"]
-        # A sync is handed back for a fix made elsewhere, or for the next sync: it has nothing for the owner to answer.
+        # A sync handed back over an issue waits for its fix, which asks the owner nothing. One that names none may have
+        # left a dirty tree or a refused session, and is theirs to look at.
         waits = None
         if entry.get("kind") == "sync" and status == "handed-back":
-            status, waits = "unmerged", awaited(str(result.get("reason") or entry.get("reason") or ""), entry.get("pr"))
+            waits = awaited(str(result.get("reason") or entry.get("reason") or ""), entry.get("pr"))
+            status = "unmerged" if waits else status
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
