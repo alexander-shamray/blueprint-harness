@@ -1499,7 +1499,10 @@ def apply(directory, qid):
     # Isolated, so no module beside the script, which the owner was not shown, is imported in place of the library's.
     runner = [sys.executable, "-I"] if record["script"].endswith(".py") else [git_bash()]
     try:
-        code, out, err = run_bounded([*runner, script], tree, 4 * CHILD_TIMEOUT)
+        # The conductor's own runs marked as an executor's, as `decide` does: an issue it files is not put in a task
+        # list a night may hold, and the next night's reconcile places it.
+        env = {**os.environ, DISPATCHED: "1"} if own else None
+        code, out, err = run_bounded([*runner, script], tree, 4 * CHILD_TIMEOUT, env)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refusal(f"{asked['script']} did not run to its end: {one_line(error, 200)}") from None
     verdict = _verdict(tree, record)
