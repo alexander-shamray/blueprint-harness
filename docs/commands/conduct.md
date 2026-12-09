@@ -610,6 +610,42 @@ cannot take, such as one whose worktree is gone. A repository reads the label
 only once a sync has brought it that rule; until then the label records the
 approval and starts the night, and nothing more.
 
+**The automerge setting answers a merge question in the owner's place.** In
+the run `20261208-202554` the owner answered a merge question and asked that
+the conductor answer ones like it from then on, since a green, clean pull
+request's merge was always yes and each answer cost the night the owner's reply
+time (#1013). `automerge on|off --by terminal|telegram` keeps the setting in
+`state.json`, each change with who asked and when, and `status` and the report
+show both, as `sleep` does. It is held to the prompt that holds an approval: it
+is one of the subcommands the frontmatter does not grant and the hook asks
+about, so the session cannot turn it on in the owner's place, and `start` takes
+no flag for it, since `start` is granted. While it is on, `question add --kind
+merge` judges the pull request at once and, where it passes, puts the label on
+and plans the night as `approve-merge` does, then records the answer `yes`
+with the setting named as what gave it: in the questions file, in `report.md`
+and in the Telegram summary. Nothing is sent to the owner for it.
+
+It passes only a pull request that is open, reads `MERGEABLE` and `CLEAN`,
+whose every check passed with none pending by `pr-checks.sh`, and whose files
+`gh` lists whole. The state, the checks and the files are each read on one
+head, and a pull request whose head moved between the reads is not passed. No
+changed path may be Claude Code's settings, a hook, a command or an agent,
+whose frontmatter grants, denies and hooks, the harness's config, anything
+under `.github/`, whose workflows are the checks a ruleset requires, a path
+naming a guard or a ruleset, or `conduct_board.py`, which holds these checks;
+a payload's copy counts as the file. The list reads paths, not what a hunk
+changes, so it leaves to the owner a command whose prose alone changed: a
+frontmatter line cannot be told from a hunk without the whole file, and a
+question too many is what the owner had before. Whatever it does not pass,
+and a read or a label that fails, leaves the question open with the reason
+`question add` prints, and it goes to the owner as any other. A merge question
+asked before the setting was turned on stays theirs.
+
+The label binds the approval to the issue, not to a head, as the owner's own
+yes does: the night that finishes the pull request may push to it before it
+merges, under its own review and gates. A touch set that widens is no question
+at all: an open pull request widens it for a fix it needs (#1010).
+
 ## Resume
 
 The session is disposable: all state is under `artifacts/conduct/<run>/`.
@@ -734,8 +770,8 @@ session did. The first real run's figures replace the estimate here.
 
 ## Grants
 
-The frontmatter grants the two helpers but for the two approvals and the hook's
-own `prompt` (*Approvals*), the run's own files, the suspend and the channel's
+The frontmatter grants the two helpers but for the two approvals, the
+`automerge` setting and the hook's own `prompt` (*Approvals*), the run's own files, the suspend and the channel's
 two tools. It denies `claude` as a shell command, since `conduct_run.py run` is
 the only launcher, every agent profile, since it starts sessions and not agents,
 and the issue-filing helpers, since an issue is filed by the repository's own
