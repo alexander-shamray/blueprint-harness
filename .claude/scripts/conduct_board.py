@@ -718,8 +718,12 @@ def on_issues_alone(known):
               and not known.entries.get(step["id"], {}).get("skipped")]
     began = {step["id"]: known.entries.get(step["id"], {}).get("launched") for step in nights
              if step["status"] != "pending"}
+    # A night planned on the owner's word when they added its repository is theirs, as an answer is.
+    owners = {record.get("step") for record in additions(known.directory) if record["by"] == "the owner"}
     alone = []
     for place, step in enumerate(nights):
+        if step["id"] in owners:
+            continue
         same = [(at, other) for at, other in enumerate(nights) if other is not step and other["repo"] == step["repo"]]
         # Those it is judged against: a started night, the nights started before it; a pending one, as a rewrite does.
         if step["id"] in began:
@@ -931,7 +935,8 @@ def add_repo(directory, name, owner=False):
             if fault:
                 raise Refusal(fault)
         state.setdefault("added", []).append({"repo": name, "at": stamp(), "by": "the owner" if owner else "the run",
-                                              "why": why, "nights": used + NIGHTS, "dropped": None})
+                                              "why": why, "nights": used + NIGHTS, "dropped": None,
+                                              "step": planned[0]})
         if name not in state["repos"]:
             state["repos"].append(name)
         # The scope before the plan: a step in a repository outside it is one nothing could start.
