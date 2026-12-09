@@ -1613,7 +1613,7 @@ def report(directory):
     scripts = [script_line(qid, asked) for qid, asked in questions.items() if asked["kind"] == "script"]
     if scripts:
         lines += ["", "## Scripts", "", *scripts]
-    appeared =appeared_lines(read, load(directory, "news.json", list))
+    appeared = appeared_lines(read, load(directory, "news.json", list))
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
     own = conductor_tokens(state.get("sessions", []))
