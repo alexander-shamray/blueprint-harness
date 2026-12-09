@@ -36,8 +36,9 @@ review you were given.
   `pr-locality.sh` output beside the diff. Each `outside <path>` line is a
   finding, and so is each `outside-class <path>` line, a path the class's
   tree set does not admit, the owner's or ignored by the tree, resolved by
-  a narrower diff, since an open pull
-  request's class and touch set rows are final;
+  a narrower diff, or for an `outside` path the pull request needs, a
+  Touch set row widened with its reason, since an open pull request's class
+  is final;
   with no verdict file, or an empty one, skip that check and name
   `locality` in `skipped`.
 - **The impact file**, beside the diff on a full pass where the caller wrote
