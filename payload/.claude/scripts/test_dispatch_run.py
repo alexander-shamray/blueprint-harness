@@ -3648,8 +3648,8 @@ class ResumeTests(InRoot):
         own = f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n"
         cases = [
             ("if ANCHOR not in body:\n    fail('anchor missed')\nif NEW in body:\n    done('already')\n",
-             "line 2 reads an anchor before any line tests whether the edit is already made"),
-            ("if ANCHOR not in body:\n    fail('missed')\n", "line 2 reads an anchor before any line"),
+             "line 2 tests an anchor before any line tests whether the edit is already made"),
+            ("if ANCHOR not in body:\n    fail('missed')\n", "line 2 tests an anchor before any line"),
             ("run(['gh', 'api', 'repos/o/r/pulls/7', '-X', 'PATCH', '-f', f'body={text}'])\n",
              "writes a pull request's body past gh-pr-body.sh"),
             ("run(['gh', 'pr', 'edit', '7', '--body-file', 'body.md'])\n", "past gh-pr-body.sh"),
@@ -3666,6 +3666,10 @@ class ResumeTests(InRoot):
             "    fail('anchor missed')\n",
             "run(['gh', 'api', 'repos/o/r/pulls/7', '--jq', '.body'])\nrun(['bash', '.claude/scripts/gh-pr-body.sh', "
             "'7', 'body.md'])\n",
+            # A comment on a pull request writes no description, and an edit table names its anchors as data.
+            "run(['gh', 'pr', 'comment', '7', '--body', 'Applied.'])\n",
+            "EDITS = [{'anchor': OLD, 'new': NEW}]\nfor edit in EDITS:\n    if edit['new'] in body:\n"
+            "        print('already')\n        continue\n    if edit['anchor'] not in body:\n        fail()\n",
         ]
         for text in taken:
             with self.subTest(text=text):
@@ -3709,8 +3713,10 @@ class ResumeTests(InRoot):
             (lambda: (self.root / RESUMED_TREE / REPLACEMENT).unlink(), REPLACEMENT, (),
              f"{REPLACEMENT} is not a file"),
             (lambda: (self.root / RESUMED_TREE / REPLACEMENT).write_text(
-                f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nfail('anchor missed')\n", encoding="utf-8"),
-             REPLACEMENT, (), "reads an anchor before any line tests whether the edit is already made"),
+                f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
+                encoding="utf-8"), REPLACEMENT, (), "tests an anchor before any line tests whether the edit is already"),
+            (lambda: os.environ.__setitem__(db.DISPATCHED, "1"), REPLACEMENT, (),
+             "a /dispatch executor replaces no hand-back"),
             (lambda: setattr(self, "status", f" M {EDITED}\0"), REPLACEMENT, (), f"{RESUMED_TREE} is not clean: {EDITED}"),
             (lambda: setattr(self, "head", OID), REPLACEMENT, (), f"{RESUMED_TREE} is at {OID}, not the hand-back's {HEAD}"),
             (lambda: (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(
@@ -3725,12 +3731,14 @@ class ResumeTests(InRoot):
                 (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").unlink(missing_ok=True)
                 self.head, self.status = HEAD, ""
                 self.failed()
+                self.addCleanup(os.environ.pop, db.DISPATCHED, None)
                 spoil()
                 before = self.store()
                 out = self.replace(script, *paths)
                 self.assertTrue(out.startswith("refused: "), out)
                 self.assertIn(why, out)
                 self.assertEqual(before, self.store())
+                os.environ.pop(db.DISPATCHED, None)
 
     def test_a_record_whose_worktree_is_gone_is_dropped_by_the_nights_board_alone(self):
         self.back()
@@ -4379,3 +4387,10 @@ class VerdictLineTests(InRoot):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_a_command_the_script_checks_would_refuse_in_a_hand_written_script_is_still_written(self):
+        # The owner's own command is no hand-written edit, so the anchor and description checks do not read it.
+        command = "gh pr edit 7 --body-file body.md"
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(command, refused=command))[0]
+        self.assertIn("artifacts/handoff/verdict-s1.sh runs it once the owner approves", line_)

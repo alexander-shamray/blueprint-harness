@@ -819,7 +819,7 @@ def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
     return data
 
 
-def write_resume_record(tree, group, script, issues, paths):
+def write_resume_record(tree, group, script, issues, paths, edits=True):
     """`handoff`: the executor's resume.json, its branch, head and receipt read or derived here, never typed.
 
     A record `_resume_fields` refuses, a script that is not there or does not spell out its own receipt alone, and
@@ -832,7 +832,7 @@ def write_resume_record(tree, group, script, issues, paths):
             "head": git(tree, "rev-parse", "HEAD").strip(), "script": script, "receipt": f"{script}.receipt",
             "paths": paths}
     _resume_fields(data, name="the record")
-    _script_checks(tree, script)
+    _script_checks(tree, script, edits)
     changed = _changed_paths(tree)
     if changed:
         raise Refusal(f"the tree is not clean: {one_line(', '.join(sorted(changed)), 200)}; commit everything "
@@ -842,15 +842,15 @@ def write_resume_record(tree, group, script, issues, paths):
     return data
 
 
-# A line that is not a comment reading an anchor, and one testing whether the edit is already made.
+# A line that is not a comment testing an anchor, and one naming whether the edit is already made.
 ANCHOR_WORD = re.compile(r"anchor", re.IGNORECASE)
+TEST_WORD = re.compile(r"\b(?:if|elif|while|assert|grep|unless)\b|\[\[")
 ALREADY_WORD = re.compile(r"already", re.IGNORECASE)
-# A pull request body written past `gh-pr-body.sh`, whose check of the Touch set grammar a `gh api` write skips.
-BODY_WRITE = re.compile(r"\bbody=|--body\b")
-PULL_TARGET = re.compile(r"\bpulls/|\bgh\W+pr\b")
+# A pull request description written past `gh-pr-body.sh`, whose check of the Touch set grammar a `gh api` write skips.
+BODY_WRITE = re.compile(r"\bgh\W+pr\W+edit\b.*--body\b|\bpulls/.*\bbody=|\bbody=.*\bpulls/")
 
 
-def _script_checks(tree, script):
+def _script_checks(tree, script, edits=True):
     """Refuse a hand-back script the resume could never act on, while whoever records it can still mend it."""
     target = Path(tree) / script
     if target.is_symlink() or not target.is_file():
@@ -872,15 +872,17 @@ def _script_checks(tree, script):
         line = text.count("\n", 0, built.start()) + 1
         raise Refusal(f"{script}'s line {line} has a .receipt ending no spelled name: "
                       f"{one_line(text.split(chr(10))[line - 1].strip(), 80)!r}; spell out {receipt}, not one in code")
+    if not edits:
+        return
     code = [(n, line) for n, line in enumerate(text.split("\n"), 1)
             if line.strip() and not line.lstrip().startswith("#")]
     # An anchor tested first misses once any route has made the edit, so the script can never write applied again.
-    anchor = next((n for n, line in code if ANCHOR_WORD.search(line)), None)
+    anchor = next((n for n, line in code if ANCHOR_WORD.search(line) and TEST_WORD.search(line)), None)
     already = next((n for n, line in code if ALREADY_WORD.search(line)), None)
     if anchor is not None and (already is None or already > anchor):
-        raise Refusal(f"{script}'s line {anchor} reads an anchor before any line tests whether the edit is already "
+        raise Refusal(f"{script}'s line {anchor} tests an anchor before any line tests whether the edit is already "
                       f"made: test that first, so a rerun after any route to the same end writes {APPLIED}")
-    if any(BODY_WRITE.search(line) for _, line in code) and PULL_TARGET.search(text) and "gh-pr-body.sh" not in text:
+    if any(BODY_WRITE.search(line) for _, line in code) and "gh-pr-body.sh" not in text:
         raise Refusal(f"{script} writes a pull request's body past gh-pr-body.sh, which checks the Touch set's "
                       "grammar: hand the body to gh-pr-body.sh")
 
@@ -889,6 +891,9 @@ def replace_handback(root, worktree, script, paths):
     """`replace`: a corrected script recorded against `worktree`'s hand-back whose script failed, with its own digest,
     receipt and paths, so its `applied` receipt lifts the hold as the original's would. Run in the main checkout; its
     run is the owner's answer. A failed script edits nothing, so the tree must be clean at the hand-back's head."""
+    # The record is the dispatcher's, as `tasks --run` says: an executor's `--root` could name the main checkout.
+    if DISPATCHED in os.environ:
+        raise Refusal("a /dispatch executor replaces no hand-back: the dispatcher alone writes handbacks.json")
     worktree = _slash(worktree)
     store = _handbacks(root)
     if worktree not in store:
@@ -967,7 +972,8 @@ def verdict_script(tree, gid, issues, commands):
     path.parent.mkdir(parents=True, exist_ok=True)
     _write(path, text)
     try:
-        write_resume_record(tree, gid, script, issues, [])
+        # The owner's own commands, which no text check of a script written by hand may refuse.
+        write_resume_record(tree, gid, script, issues, [], edits=False)
     except Refusal:
         # The script is gone, so no record may still name it: `tasks back` would record an earlier ending.
         path.unlink(missing_ok=True)
