@@ -1185,15 +1185,17 @@ class WriteTests(unittest.TestCase):
         self.write(FIXTURE)
         row = self.filed()
         self.assertEqual(("U1", db.UNPLACED), (row.group, row.cells[db.DEPENDS]))
+        # The model a session gave the unplaced row is kept where the placement names none.
+        self.write(self.read().replace(f"| {db.UNPLACED} | Opus |", f"| {db.UNPLACED} | Sonnet |"))
         self.assertEqual(["#1700: unplaced as U1"], db.to_place(self.read(), {1700, 1681, 1682}))
         (self.run_dir / "place-1700.json").write_text('{"depends": "none"}', encoding="utf-8")
         self.assertEqual((0, ""), self.cli("place", "1", "Z1", "1700"))
         tasks = db.parse_tasks(self.read())
         placed = [r for r in db._rows(tasks) if r.number == 1700]
         self.assertEqual(1, len(placed), "a row lives in one table only")
-        self.assertEqual(("Z1", "none", "Split `src/Late.cs`", "code"),
+        self.assertEqual(("Z1", "none", "Split `src/Late.cs`", "code", "Sonnet"),
                          (placed[0].group, placed[0].cells[db.DEPENDS], placed[0].cells[db.TASK],
-                          placed[0].cells[db.LABELS]))
+                          placed[0].cells[db.LABELS], placed[0].cells[db.MODEL]))
         self.assertTrue(db.ready(next(g for g in db.groups(tasks) if g.id == "Z1"), set(), TODAY)[0])
         self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
         self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
