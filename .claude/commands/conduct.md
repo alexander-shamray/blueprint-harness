@@ -1,7 +1,7 @@
 ---
 description: Order work between the sibling repositories - survey their open issues, plan across them, run each one's /dispatch headless in that order until nothing is left to move, and reach the owner in Telegram
 argument-hint: "[--pairs <1-12>] [--repos <a,b>] [--lang <code>] [--fixed-scope] [--dry-run]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
+allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 hooks:
   PreToolUse:
@@ -143,6 +143,10 @@ minutes: give each `timeout` 600000.
      what needs the owner, a night of theirs that holds a step among it. After
      a night, `survey --repos <repo>` reads what it changed, the harness's
      `filed` issues included; then `scope look`, as step 1.
+   - **The owner asks for another number of executors**, 1 to 12, in the
+     terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`,
+     which prints the number and how many are free, then step 4. A lower one
+     stops no night. (why: docs/commands/conduct.md, *Budget*)
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
      says, or an approval, below.
