@@ -5,7 +5,8 @@
 # erases the prompt. Why the bound is here: docs/harness-boundaries.md (*Index hint hooks and hook wiring*).
 set -u
 # `bounded` is the pull request helpers' bound, which macOS, shipping no `timeout`, runs as a watchdog.
-here="$(dirname "${BASH_SOURCE[0]}")"
+here="${BASH_SOURCE[0]%[\\/]*}"
+[ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 . "$here/../scripts/gh-read-bound.sh"
 HINT_BOUND_SECONDS="${HINT_BOUND_SECONDS:-10}"
 event="${1:?event}"
@@ -17,7 +18,20 @@ case "$HINT_HOOK" in
   *) echo "hint-bound.sh: not a hook this launcher runs: $HINT_HOOK" >&2; exit 0 ;;
 esac
 # A file, not a substitution: a launcher's orphaned child would hold a pipe open and keep this waiting.
-out="$(mktemp)"
+# Git Bash's `/tmp` is the user's own temp directory, so there the file is made under noclobber, which refuses a name
+# that exists, and no `mktemp` starts; never under TMPDIR, which may name a shared one. Noclobber lets a name through
+# that is no regular file, so what was made is used only as this user's own regular file and no link. Every other
+# host shares its temp directory and keeps `mktemp`.
+case "$OSTYPE" in
+  msys | cygwin)
+    out="/tmp/hint-bound.$$.$RANDOM"
+    set -C
+    { [ ! -e "$out" ] && [ ! -L "$out" ] && : > "$out" && [ -f "$out" ] && [ -O "$out" ] && [ ! -L "$out" ]; } \
+      2> /dev/null || out="$(mktemp)"
+    set +C
+    ;;
+  *) out="$(mktemp)" ;;
+esac
 trap 'rm -f "$out"' EXIT
 # The interpreter is pick-python.sh's, the one rule every launcher takes, and it is chosen inside the bound, since its
 # probes start the interpreters a stalled launcher would hold: none found is 127, into the line below.
@@ -27,7 +41,9 @@ bounded "$HINT_BOUND_SECONDS" "$BASH" -c '. "$1"; pick_python || exit 127; exec 
   "import os, runpy; runpy.run_path(os.environ['CLAUDE_PROJECT_DIR'] + '/.claude/hooks/' + os.environ['HINT_HOOK'], run_name='__main__')" \
   >"$out" || rc=$?
 if [ "$rc" -eq 0 ]; then
-  cat "$out"
+  # Read back by the shell itself, to the end of the file, since nothing in it is a NUL.
+  IFS= read -r -d '' held < "$out" || :
+  printf '%s' "$held"
 else
   printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"The code-index hint hook %s did not run (exit %s after at most %s s), so no hint here says nothing about whether one applies."}}\n' \
     "$event" "$HINT_HOOK" "$rc" "$HINT_BOUND_SECONDS"
