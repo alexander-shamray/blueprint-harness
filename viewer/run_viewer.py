@@ -324,8 +324,8 @@ class Runs:
                     finished |= keys
                 if shown["alive"]:
                     running |= keys
-                # A merged group's rows stay in In progress until the dispatcher closes it.
-                if night_open and entry.get("status") == "verified":
+                # A merged group's rows stay in In progress until the dispatcher closes it, which a night can end without.
+                if entry.get("status") == "verified":
                     closing |= keys
             if not night_open:
                 # What was still open as the night ended. An older night left no such file, and nothing is subtracted.
