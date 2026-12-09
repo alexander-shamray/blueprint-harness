@@ -748,13 +748,27 @@ class TheScope(Workspace):
         self.assertIn("names nothing that changed", self.scope("add", HARNESS, "--owner")[1])
         self.assertEqual(kept, self.state())
 
-    def test_an_approved_merges_night_is_not_one_of_the_additions(self):
+    def test_an_owners_answer_starts_one_night_past_the_additions(self):
         self.depends_outside()
-        self.scope("add", HARNESS)
-        steps = [*self.steps().values(), *(step(f"s{n}", HARNESS) for n in (2, 3))]
-        self.assertEqual({HARNESS: -1}, cb.nights_left(self.run_dir, steps))
-        cb.save(self.run_dir, "questions.json", {"Q1": {"night": "s3"}})
-        self.assertEqual({HARNESS: 0}, cb.nights_left(self.run_dir, steps))
+        self.issue(HARNESS, 8)
+        self.tasks(HARNESS, task_row(8, "OWNER"))
+        with mock.patch.object(cb, "NIGHTS", 1):
+            self.scope("add", HARNESS)
+        self.wake()
+        self.ended("s1")
+        self.assertEqual("end", self.wake()[-1])
+        self.ask("Which one?", "--issue", f"{HARNESS}#8")
+        with mock.patch.object(cb, "decide"):
+            self.answer("Q1")
+        self.assertEqual([f"plan: no step moves {HARNESS}#8"], self.wake())
+        one, two = self.steps()["s1"], step("s2", HARNESS, trigger="Q1 was answered")
+        again = step("s3", HARNESS, after=["s2"], trigger="Q1 was answered")
+        self.assertEqual([0, 0, -1], [cb.nights_left(self.run_dir, steps)[HARNESS]
+                                      for steps in ([one], [one, two], [one, two, again])])
+        self.planned(one, two)
+        self.assertEqual([f"launch s2 {HARNESS} --pairs 4"], self.wake())
+        self.ended("s2")
+        self.assertEqual(["end"], self.wake())
 
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
