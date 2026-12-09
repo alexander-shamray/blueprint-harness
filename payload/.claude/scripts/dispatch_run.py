@@ -654,7 +654,7 @@ def _left_behind(root, entry, earlier=False):
     # Never the command itself: the message is the executor's text, and the clause is built from none.
     early = ("it ended its turn asking the owner to run a command it was never refused, so take that step "
              "yourself, and write no status table and no verdict line before the result"
-             if entry.get("verdict_relaunch") is True else "")
+             if entry.get("verdict_relaunch") is True and entry.get("status") in RELAUNCHED else "")
     if not parts and not early:
         return ""
     left = f", and left {', '.join(parts)}" if parts else ""
@@ -854,6 +854,8 @@ def verdict_script(tree, gid, issues, commands):
 
     What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one.
     """
+    if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
+        raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
     script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
     record = Path(tree) / RESUME_RECORD
     if os.path.lexists(record):
@@ -865,8 +867,6 @@ def verdict_script(tree, gid, issues, commands):
         if earlier != script:
             raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
         (Path(tree) / f"{script}.receipt").unlink(missing_ok=True)
-    if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
-        raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
     # A subshell each, so a command's `cd` moves neither the next one nor the receipt.
     steps = "".join(f"  (\n{command}\n  ) || {{ verdict=failed; break; }}\n" for command in commands)
     text = ("#!/usr/bin/env bash\n"
@@ -884,7 +884,9 @@ def verdict_script(tree, gid, issues, commands):
     try:
         write_resume_record(tree, gid, script, issues, [])
     except Refusal:
+        # The script is gone, so no record may still name it: `tasks back` would record an earlier ending.
         path.unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
         raise
     return script
 
@@ -2279,11 +2281,12 @@ def _reason(decision, end, result):
         return f"the API refused the account: {end.account_refused}"
     if end.verdict is not None and decision in ("relaunch", "crash-hand-back", "handed-back"):
         named = "; ".join(one_line(command, 200) for command in end.verdict) or "no command"
+        wrote = "no result" if result is None else f"an invalid result ({one_line(result.why, 200)})"
         if decision == "handed-back":
             why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
                    else "the group has had its one relaunch")
-            return f"it wrote no result and ended asking the owner to run {named}, which {why}"
-        said = f"it wrote no result and ended its turn on a verdict line naming {named}"
+            return f"it wrote {wrote} and ended asking the owner to run {named}, which {why}"
+        said = f"it wrote {wrote} and ended its turn on a verdict line naming {named}"
         return said if decision == "relaunch" else f"a second session: {said}"
     if decision == "handed-back":
         # Where the session stopped is what its last message says; a refusal it worked around and outlived is not.
