@@ -3667,6 +3667,7 @@ class ResumeTests(InRoot):
             # A subscript's bracket closes no argument list.
             ("run(['gh', 'pr', 'edit', sys.argv[1], '--body-file', 'b.md'])\n", "past gh-pr-body.sh"),
             ('gh pr edit "${args[0]}" --body-file b.md\n', "past gh-pr-body.sh"),
+            ("run(['gh', 'pr', 'edit', argv[ix[0]], '--body-file', 'b.md'])\n", "past gh-pr-body.sh"),
         ]
         for text, why in cases:
             with self.subTest(why=why):
