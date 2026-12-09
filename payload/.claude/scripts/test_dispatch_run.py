@@ -3656,6 +3656,7 @@ class ResumeTests(InRoot):
             # A call split over lines is one write, a list's continuation or a shell's.
             ("run(['gh', 'api', 'repos/o/r/pulls/7',\n     '-X', 'PATCH', '-f', f'body={text}'])\n", "past gh-pr-body.sh"),
             ("gh pr edit 7 \\\n  --body-file body.md\n", "past gh-pr-body.sh"),
+            ('gh pr edit "$(gh pr view --json number -q .number)" --body-file body.md\n', "past gh-pr-body.sh"),
         ]
         for text, why in cases:
             with self.subTest(why=why):
@@ -3671,6 +3672,7 @@ class ResumeTests(InRoot):
             "'7', 'body.md'])\n",
             # A comment on a pull request writes no description, and an edit table names its anchors as data.
             "run(['gh', 'pr', 'comment', '7', '--body', 'Applied.'])\n",
+            "gh pr edit 7 --add-label done; gh issue comment 9 --body 'Applied.'\n",
             "EDITS = [{'anchor': OLD, 'new': NEW}]\nfor edit in EDITS:\n    if edit['new'] in body:\n"
             "        print('already')\n        continue\n    if edit['anchor'] not in body:\n        fail()\n",
         ]

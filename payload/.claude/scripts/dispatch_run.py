@@ -847,9 +847,10 @@ ANCHOR_WORD = re.compile(r"anchor", re.IGNORECASE)
 TEST_WORD = re.compile(r"\b(?:if|elif|while|assert|grep|unless)\b|\[\[")
 ALREADY_WORD = re.compile(r"already", re.IGNORECASE)
 # A pull request description written past `gh-pr-body.sh`, whose check of the Touch set grammar a `gh api` write skips.
-# Read over the code lines joined, so a call split over lines is one; no later `gh` call is part of it.
-BODY_WRITE = re.compile(r"\bgh\W+pr\W+edit\b(?:(?!\bgh\b).){0,200}?--body\b"
-                        r"|\bpulls/(?:(?!\bgh\b).){0,200}?\bbody=|\bbody=(?:(?!\bgh\b).){0,200}?\bpulls/")
+# Read over one call, its continued lines joined, up to the line's end or a shell's `;`, `&` or `|`.
+BODY_WRITE = re.compile(r"\bgh\W+pr\W+edit\b[^\n;&|]*--body\b|\bpulls/[^\n;&|]*\bbody=|\bbody=[^\n;&|]*\bpulls/")
+# A line a call goes on past: a shell's `\`, or a list or call left open by a comma or bracket.
+CONTINUED = ("\\", ",", "(", "[", "{")
 
 
 def _script_checks(tree, script, edits=True):
@@ -884,7 +885,9 @@ def _script_checks(tree, script, edits=True):
     if anchor is not None and (already is None or already > anchor):
         raise Refusal(f"{script}'s line {anchor} tests an anchor before any line tests whether the edit is already "
                       f"made: test that first, so a rerun after any route to the same end writes {APPLIED}")
-    if BODY_WRITE.search(" ".join(line for _, line in code)) and "gh-pr-body.sh" not in text:
+    calls = "".join(line.rstrip().removesuffix("\\") + (" " if line.rstrip().endswith(CONTINUED) else "\n")
+                    for _, line in code)
+    if BODY_WRITE.search(calls) and "gh-pr-body.sh" not in text:
         raise Refusal(f"{script} writes a pull request's body past gh-pr-body.sh, which checks the Touch set's "
                       "grammar: hand the body to gh-pr-body.sh")
 
