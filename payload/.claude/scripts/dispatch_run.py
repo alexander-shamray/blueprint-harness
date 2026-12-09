@@ -2582,15 +2582,17 @@ def take_reading(directory, source):
     return reading, failure
 
 
-def _unplaced_line(tasks):
-    rows = unplaced(tasks)
+def _unplaced_line(tasks, open_set=None):
+    """The count of unplaced rows the placement after an exit takes: a closed issue's waits for step 0's reconcile."""
+    known = getattr(open_set, "known", None)
+    closed = frozenset() if known is None else known - open_set
+    rows = [r for r in unplaced(tasks) if r.number not in closed]
     return [f"unplaced: {len(rows)}, " + " ".join(f"#{r.number}" for r in rows)] if rows else []
 
 
-# How often a watch reads the task list, how many of those reads pass between two reads of the issue list, and how
-# long it watches before it ends: under the two hours a background task gets unless something raises the maximum.
+# How often a watch reads the task list, and how long it watches before it ends: under the two hours a background task
+# gets unless something raises the maximum.
 WATCH_STEP = 60.0
-WATCH_ISSUE_READS = 5
 WATCH_LIMIT = 6600.0
 WATCH_PID = "watch.pid"
 
@@ -2603,9 +2605,13 @@ def _watching(directory):
     return pid != os.getpid() and alive(pid)
 
 
-def watch(root, run, tasks_path, open_source):
-    """Wait at no token cost for an issue to place that was not there when the watch began: a filing helper's
-    unplaced row, read from the list every step, or an issue with no row, read from GitHub every few steps. It ends
+def _unplaced_numbers(tasks_path):
+    return {r.number for r in unplaced(parse_tasks(_read(tasks_path)))}
+
+
+def watch(root, run, tasks_path):
+    """Wait, reading only the task list, for a row a filing helper adds unplaced that was not there when the watch
+    began; an issue with no row, as an executor's filing is, waits for the placement after the next exit. It ends
     too on the stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
@@ -2613,29 +2619,20 @@ def watch(root, run, tasks_path, open_source):
     pid_file = directory / WATCH_PID
     _write(pid_file, f"{os.getpid()}\n")
     try:
-        listed = OpenIssues.of(open_source())
-        seen = {line.split(":")[0] for line in to_place(_read(tasks_path), listed)}
-        waited, reads = 0.0, 0
+        seen, waited = _unplaced_numbers(tasks_path), 0.0
         while True:
             if (directory / "STOP").exists():
                 return "stop file: yes"
             entries = load_state(directory).get("groups", {})
             if not any(isinstance(e, dict) and e.get("status") in ACTIVE for e in entries.values()):
                 return "running: none"
-            if reads and reads % WATCH_ISSUE_READS == 0:
-                try:
-                    listed = OpenIssues.of(open_source())
-                except Refusal:
-                    # One failed read is retried at the next turn; the list's own rows are still read every step.
-                    pass
-            new = [line for line in to_place(_read(tasks_path), listed) if line.split(":")[0] not in seen]
+            new = sorted(_unplaced_numbers(tasks_path) - seen)
             if new:
-                return "to place: " + " ".join(line.split(":")[0] for line in new)
+                return "to place: " + " ".join(f"#{n}" for n in new)
             if waited >= WATCH_LIMIT:
                 return f"watched {waited:.0f} s: nothing new to place"
             SLEEP(WATCH_STEP)
             waited += WATCH_STEP
-            reads += 1
     finally:
         with contextlib.suppress(OSError):
             pid_file.unlink()
@@ -2677,17 +2674,18 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     if any(entry.get("status") == "account" for entry in entries.values()):
         return out + ["end: account"]
     tasks = parse_tasks(_read(tasks_path))
-    # Above whatever the wake ends on, so a row no session placed never leaves a slot free in silence.
-    out += _unplaced_line(tasks)
-    # A group launched beside a sync would run under the settings the sync is about to replace.
+    # Above each `launch:` line and the drained and held endings, so a row no session placed never sits in silence.
     if any(entries[gid].get("kind") == "sync" for gid in active):
-        return out + ["launch: none"]
+        # A group launched beside a sync would run under the settings the sync is about to replace.
+        return out + _unplaced_line(tasks) + ["launch: none"]
     # Nor before `main` is confirmed to hold a sync whose merge was only claimed.
     claimed = _claimed(entries)
     if claimed:
-        return out + [f"held: {', '.join(claimed)} merge claimed, not yet verified", "launch: none"]
+        return out + _unplaced_line(tasks) + [f"held: {', '.join(claimed)} merge claimed, not yet verified",
+                                              "launch: none"]
     # The list first: its `updatedAt` says which bodies were edited since the run read them.
     open_set = OpenIssues.of(open_source())
+    out += _unplaced_line(tasks, open_set)
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
     candidates = groups(tasks)
     flag, kept = berserk(state)
@@ -3267,7 +3265,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wait":
         print(wait(root, args.run, args.group))
     elif args.command == "watch":
-        print(watch(root, args.run, args.tasks, open_from))
+        print(watch(root, args.run, args.tasks))
     elif args.command == "wake":
         print("\n".join(wake(root, args.run, args.tasks, today, bodies_from, open_from, branch_from, weekly_from,
                               owned_from, red_from)))

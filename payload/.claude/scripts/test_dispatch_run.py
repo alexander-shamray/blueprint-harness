@@ -2193,6 +2193,16 @@ class WakeTests(InRoot):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
 
+    def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
+        # The placement after an exit takes no closed issue's row, so the count names only what it will take.
+        record(RUN, "S9", status="running")
+        held = [line(number=1701, gid="U1", depends=db.UNPLACED), line(number=1702, gid="U2", depends=db.UNPLACED)]
+        listed = db.OpenIssues({1440}, known={1440, 1701})
+        self.wake(tasks_of(line(depends="OWNER"), *held))
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            lines = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                            open_source=lambda: listed, branch_source=NO_BRANCH).splitlines()
+        self.assertEqual(["unplaced: 1, #1702", "launch: none"], lines[-2:])
 
     def test_a_week_limit_ends_the_night_until_it_resets(self):
         record(RUN, "S9", status="week")
@@ -2564,12 +2574,15 @@ class WatchTests(InRoot):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(*rows))
 
-    def watch(self, during=lambda step: None, open_source=lambda: {1700}):
+    def watch(self, during=lambda step: None):
         def sleep(seconds):
             self.slept.append(seconds)
             during(len(self.slept))
+
+        def no_read():
+            raise AssertionError("a watch reads no issue list")
         with mock.patch.object(dr, "SLEEP", sleep):
-            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=open_source).strip()
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=no_read).strip()
 
     def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
         def filed(step):
@@ -2586,18 +2599,10 @@ class WatchTests(InRoot):
             self.assertEqual(f"watched {3 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
         self.assertEqual(3, len(self.slept))
 
-    def test_an_issue_filed_with_no_row_is_read_from_github_every_few_steps(self):
-        reads = []
-
-        def listed():
-            reads.append(len(self.slept))
-            if len(reads) == 2:
-                raise db.Refusal("gh-issue-list.sh exited 1: rate limited")
-            return {1700, 1703} if len(reads) > 2 else {1700}
-        self.assertEqual("to place: #1703", self.watch(open_source=listed))
-        every = dr.WATCH_ISSUE_READS
-        # A failed read waits for the next turn, and the list is the only read between two of them.
-        self.assertEqual([0, every, 2 * every], reads)
+    def test_an_issue_with_no_row_waits_for_the_next_exit(self):
+        # An executor's filing writes no row, and placing it while its group runs could launch it ahead of the merge.
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
 
     def test_it_ends_on_the_stop_file_and_once_nothing_runs(self):
         def stop(step):
@@ -2620,6 +2625,7 @@ class WatchTests(InRoot):
         pid.write_text("999999999\n", encoding="utf-8")
         with mock.patch.object(dr, "WATCH_LIMIT", 0.0):
             self.assertEqual("watched 0 s: nothing new to place", self.watch(), "a dead watch's file is no hold")
+
 
 class WeeklyTests(InRoot):
     # No cheap source exists today (2026-11-01-dispatch-spike.md, Weekly figure), so the with-source cases run on an

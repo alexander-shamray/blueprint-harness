@@ -9,9 +9,10 @@ Run the backlog overnight: $ARGUMENTS
 
 This session is the **dispatcher**. It stays in the main checkout on a clean
 `main`, is the task list's only writer from step 0 to the report, bar the
-`tasks done` or `back` of a `/deps` repair already running when it opened,
-and starts **executors** — each a headless `claude -p` running `/ship
---dispatched` in its own worktree — only through `dispatch_board.py run`. It
+`tasks done` or `back` of a `/deps` repair already running when it opened
+and a filing helper's unplaced row, and starts **executors** — each a
+headless `claude -p` running `/ship --dispatched` in its own worktree —
+only through `dispatch_board.py run`. It
 spawns no agent. (why: docs/commands/dispatch.md, *Sessions, not subagents*
 and *One writer of the task list*)
 
@@ -219,11 +220,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      owner's. Then `launch: <g>` in its place is the group that holds the one
      open issue, the fix: launch it as below. (why: docs/commands/dispatch.md,
      *A red main*)
-   - `launch: none` — wait for the next exit; with `free slots` above 0
-     and no `watch: running`, start one background task,
-     `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
-     When no background task of this session is left to wake it, the night
-     is over: step 3.
+   - `launch: none` — wait for the next exit. When no background task of
+     this session is left to wake it, the night is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
      `end: stop-file` — launch nothing more, handle each running executor's
      exit as below, and go to step 3 once none is left. `end: held` is a
@@ -254,7 +252,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
    ```
 
-   Its exit is the only wake: never poll, sleep or read a transcript. (why:
+   Its exit is the only wake: never poll, sleep or read a transcript. Where
+   a `launch:` line named fewer groups than `free slots` and no `watch:
+   running` was printed, start one more,
+   `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
+   (why:
    docs/commands/dispatch.md, *Waking*; *Issue text stays off the command
    line*)
 

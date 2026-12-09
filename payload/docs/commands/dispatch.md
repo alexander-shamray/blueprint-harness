@@ -51,7 +51,9 @@ reported and keeps the branch.
 From step 0 to the report the dispatcher is the list's only writer (spec
 §4), but for a `/deps` night's repair already running when the run opened,
 whose `tasks done` or `back` the night still writes
-(`docs/commands/deps.md`, *Beside /dispatch*). A night beside the run
+(`docs/commands/deps.md`, *Beside /dispatch*), and for the unplaced row a
+filing helper adds for an issue another session files, which the run places
+(*Waking*). A night beside the run
 files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
@@ -554,20 +556,26 @@ launches, so the two missed each other: on night 20261208-205938 in
 blueprint-backend two issues filed in the morning sat as `U1` and `U2` while
 `wake` printed `launch: none` beside a free place, and the script the session
 had written for the set had the same gap (blueprint-harness#974). `to-place`
-names both kinds, and `tasks place` replaces an unplaced row; a row another
-session placed in between is refused, since its grouping is that session's.
-`wake` says how many rows are unplaced above the line it ends on, so a gap left
-open is never a silent one.
+names both kinds, and `tasks place` replaces an unplaced row; a row placed in
+between, against *One writer of the task list*, is refused rather than
+overwritten.
+`wake` says how many open issues' rows are unplaced above each `launch:` line
+and the drained and held endings, so a gap left open is never a silent one; a
+closed issue's row is step 0's reconcile's, and the stop file, the week and the
+account end the night before the list is read.
 
 An issue filed while the night waits would still wait for the next exit, which
-can be hours away. So a `launch: none` beside a free place starts one `watch`,
-a script that reads the task list every minute and the issue list every five,
-and exits only on a number to place that it did not start beside, the stop
-file, no executor left running, or its limit of 110 minutes, under the two
-hours a background task gets unless something raises the maximum. It reads
-nothing into the session until then, so it costs no tokens while nothing
-changes; `wake` names a live one, and a second is refused, so exits never stack
-watches up.
+can be hours away. So a wake that leaves a place free, `launch: none` or a
+launch of fewer groups than `free slots`, starts one `watch`, a script that
+reads the task list every minute and exits only on an unplaced row it did not
+start beside, the stop file, no executor left running, or its limit of 110
+minutes, under the two hours a background task gets unless something raises
+the maximum. It reads nothing into the session until then, and nothing from
+GitHub, so it costs no tokens while nothing changes; `wake` names a live one,
+and a second is refused, so exits never stack watches up. An issue with no row
+is left to the placement after the next exit: that is how an executor's filing
+reaches the list, and placing it while its group runs could launch it ahead of
+the merge it builds on.
 
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
