@@ -559,10 +559,12 @@ had written for the set had the same gap (blueprint-harness#974). `to-place`
 names both kinds, and `tasks place` replaces an unplaced row; a row placed in
 between, against *One writer of the task list*, is refused rather than
 overwritten.
-`wake` says how many open issues' rows are unplaced above each `launch:` line
-and the drained and held endings, so a gap left open is never a silent one; a
-closed issue's row is step 0's reconcile's, and the stop file, the week and the
-account end the night before the list is read.
+`wake` says how many rows are unplaced above each `launch:` line and the
+drained and held endings, so a gap left open is never a silent one. Where it
+read the issue list it leaves out a closed issue's row, which is step 0's
+reconcile's; beside a sync or a claimed merge it reads none and counts every
+row. The stop file, the week and the account end the night before the list is
+read.
 
 An issue filed while the night waits would still wait for the next exit, which
 can be hours away. So a wake that leaves a place free, `launch: none` or a

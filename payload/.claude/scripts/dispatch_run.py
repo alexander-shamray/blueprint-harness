@@ -2583,7 +2583,7 @@ def take_reading(directory, source):
 
 
 def _unplaced_line(tasks, open_set=None):
-    """The count of unplaced rows the placement after an exit takes: a closed issue's waits for step 0's reconcile."""
+    """The unplaced rows, but a closed issue's where `open_set` was read: that one waits for step 0's reconcile."""
     known = getattr(open_set, "known", None)
     closed = frozenset() if known is None else known - open_set
     rows = [r for r in unplaced(tasks) if r.number not in closed]
