@@ -386,6 +386,26 @@ class LowBatch(unittest.TestCase):
         self.assertIn("or that a low batch left open, keeps depends at OWNER", dispatch)
 
 
+class LandedInParts(unittest.TestCase):
+    """The dispatcher places an issue's rest only from the line /ship is told to write, so the two must agree."""
+
+    def test_the_line_ship_writes_is_the_one_the_dispatcher_reads(self):
+        rule = between(flat(ship()), "A dispatched issue too large for one PR", "(why:")
+        self.assertIn("named with Refs and no closing keyword", rule)
+        written = re.search(r"#<n> part landed: <[^>]+>; left: <[^>]+>", rule)[0]
+        self.assertEqual({"#7": ("<what landed>", "<what is left, and any issue or date it waits on>")},
+                         dispatch_run._parts([written.replace("<n>", "7")]))
+        self.assertIn("#<n> left open: <why> instead", rule)
+        self.assertEqual({}, dispatch_run._parts([written.replace("<n>", "7"), "#7 left open: needs a key"]))
+
+    def test_the_dispatcher_places_the_rest_and_lists_it_on_the_issue(self):
+        dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
+        rule = between(dispatch, "For a part landed #<n> line of result", "(why:")
+        for kept in ("depends is what is left's own, or none", "and comment as step 3 does"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
+
+
 class Berserk(unittest.TestCase):
     """--berserk lifts one of the two hand-backs and no stop; it reads only beside --dispatched."""
 

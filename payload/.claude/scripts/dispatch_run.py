@@ -90,6 +90,13 @@ REPLACED = "held until superseded:"
 HOLDING_ISSUE = re.compile(r"(?:[A-Za-z0-9-]+/[A-Za-z0-9._-]+)?#[1-9][0-9]*")
 # The most a night takes handed-back syncs again, all of them together.
 SYNC_RETAKES = 2
+# How /ship writes, in `decisions` for the same reason, that it landed a part of an issue whose rest needs no human; an
+# issue left out over an obstacle has `#<n> left open: <why>` there instead.
+PART_LANDED = re.compile(r"#([1-9][0-9]*) part landed: (\S.*?); left: (\S.*)")
+# The most merges of one night that may leave one issue open before its rest waits on the owner.
+PARTS_A_NIGHT = 3
+# How much of each half of such a line is shown, where another decision gets 200 characters: it is what is left to do.
+PART_SHOWN = 600
 # What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
 SPENT_KEYS = ("usage", "usage_sources", "usage_models", "cost_usd", "usage_uncounted")
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -269,10 +276,32 @@ def unanswered(root, tasks, bodies):
     return sorted(out)
 
 
-def left_open(state, issue):
-    """Whether a group this run merged held the issue: its row is placed again, not filed."""
-    return any(isinstance(entry, dict) and entry.get("status") == "done" and f"#{issue}" in (entry.get("keys") or [])
-               for entry in state.get("groups", {}).values())
+def left_open(entries, issue):
+    """The groups this run merged that held the issue, by id: where there is one, its row is placed again, not filed."""
+    return {gid: entry for gid, entry in entries.items()
+            if isinstance(entry, dict) and entry.get("status") == "done" and f"#{issue}" in (entry.get("keys") or [])}
+
+
+def _parts(decisions):
+    """Each issue a result says a part of landed, with what landed and what is left; one it also left open is none."""
+    decisions = decisions if isinstance(decisions, (list, tuple)) else ()
+    texts = [" ".join(d.split()) for d in decisions if isinstance(d, str)]
+    found = {f"#{m[1]}": (one_line(m[2], PART_SHOWN), one_line(m[3], PART_SHOWN))
+             for m in map(PART_LANDED.fullmatch, texts) if m}
+    return {key: part for key, part in found.items() if not any(t.startswith(f"{key} left open:") for t in texts)}
+
+
+def parts_spent(merges):
+    if len(merges) < PARTS_A_NIGHT:
+        return None
+    return f"{len(merges)} merges of this run left it open, and a night takes at most {PARTS_A_NIGHT}"
+
+
+def rest_held(merges, issue):
+    """Why an issue `merges` left open waits on the owner whatever its cells say, or None where each landed a part of it
+    and the night may take the next."""
+    bare = [gid for gid, entry in merges.items() if f"#{issue}" not in _parts(entry.get("decisions"))]
+    return f"{bare[-1]} merged without saying that a part of it landed" if bare else parts_spent(merges)
 
 
 def _note_placed(directory, issue):
@@ -2288,7 +2317,10 @@ def absorb(root, run, gid, run_refused=None):
         parts.append(f"- {reason}")
     if end.denials:
         parts.append(f"[denials: {len(end.denials)}]")
-    return [" ".join(parts), f"transcript: {shown}"]
+    landed = _parts(result.decisions) if decision == "merged-claimed" else {}
+    return [" ".join(parts), f"transcript: {shown}",
+            *(f"part landed {key}: {part}; left: {rest}" for key, (part, rest) in landed.items()
+              if key in {f"#{n}" for n in issues})]
 
 
 def _merge_problem(root, pr, oid, branch):
@@ -2604,8 +2636,10 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
     held_keys = {r.key for r in tasks.in_progress}
+    # A merged group holds nothing: a key of its In progress is an issue it landed a part of, which another group holds.
     running = [_entry_group(gid, entry) for gid, entry in entries.items()
-               if "rows" in entry and set(_field(entry, gid, "keys", _texts)) & held_keys]
+               if "rows" in entry and entry.get("status") != "done"
+               and set(_field(entry, gid, "keys", _texts)) & held_keys]
     # A running claim keeps the paths of every text the run read, since its executor may have started on any.
     wide = _every_text(directory, bodies)
     claims.update({g.id: group_claim(g, wide) for g in running})
@@ -2735,11 +2769,17 @@ def _rounds_text(rounds):
     return f"rounds {len(rounds)}: " + "; ".join(kinds)
 
 
+def _decision_text(decision):
+    for key, (part, rest) in _parts([decision]).items():
+        return f"{key} part landed: {part}; left: {rest}"
+    return one_line(decision, 200)
+
+
 def _decisions_text(decisions):
     # Each is the executor's text: one_line keeps a line break in it from forging a report line of its own.
     if not isinstance(decisions, list) or not decisions:
         return ""
-    return "; decisions: " + " / ".join(one_line(d, 200) for d in decisions if isinstance(d, str))
+    return "; decisions: " + " / ".join(_decision_text(d) for d in decisions if isinstance(d, str))
 
 
 def _review_text(entry):
@@ -2923,16 +2963,18 @@ def report(root, run, tasks_path, today, open_source, owned_source):
         usage += _usage_lines(gid, entry)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
-    # A low batch merges without the issue it could not finish, and the dispatcher places that one's row again.
+    # A merge leaves open what a low batch could not finish or the rest after a part; the dispatcher places it again.
     unclosed = {n: gid for gid, entry in entries.items() if entry.get("status") == "done"
                 for n in entry.get("issues") or [] if n in open_set}
+    spent_parts = {n: f", {why}" for n in unclosed if (why := parts_spent(left_open(entries, n)))}
     left = []
     owned = owned_source()
     for group in groups(tasks):
         ok, why = runnable(group, owned, open_set, today, flag, unlifted)
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
-        needs += [f"#{row.number}: " + (f"left open by {unclosed[row.number]}'s merge" if row.number in unclosed
-                                        else "filed overnight") + ", waits on a human" for row in group.rows
+        needs += [f"#{row.number}: " + (f"left open by {unclosed[row.number]}'s merge{spent_parts.get(row.number, '')}"
+                                        if row.number in unclosed else "filed overnight")
+                  + ", waits on a human" for row in group.rows
                   if (row.number in filed or row.number in unclosed)
                   and _blocker(row, open_set, today) == "waits on a human"]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
@@ -3012,7 +3054,9 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
         away = strangers(group, owned)
         for row in group.rows:
             if row.key in away or _blocker(row, open_set, today) == "waits on a human":
-                questions.append((row, reasons.get(row.number) or row.cells[TASK]))
+                spent_parts = parts_spent(left_open(entries, row.number))
+                questions.append((row, reasons.get(row.number)
+                                  or (f"{spent_parts}: " if spent_parts else "") + row.cells[TASK]))
                 continue
             own = _blocker(row, open_set, today, flag and row.key not in unlifted)
             left.append((row, own or ("ready, not launched before the night ended" if ok

@@ -157,8 +157,9 @@ row of the group. The issue left out is then open with no row, which is what
 step 2 places after every exit. `tasks place` marks an issue a merged group of
 the run held as `tasks back` marks a returned one, `OWNER` and, on a flagged
 run, `sent back under --berserk` (*The berserk token*), whatever the caller's
-cell says, or a later `wake` would launch it into the same obstacle. It does
-not record it as filed, so *Needs a human* names it as left open by that
+cell says, or a later `wake` would launch it into the same obstacle; only an
+issue a part of landed is placed as its cells say (*An issue landed in parts*).
+It does not record it as filed, so *Needs a human* names it as left open by that
 merge, and `decisions` carries the reason to its *Merged* line.
 
 The dispatcher marks the batch by opening its task `low batch:`, because the
@@ -170,6 +171,51 @@ What the rule does not cover is a stop. A red check or a refused push ends
 the batch as it ends any group, finished issues included, and a batch claims
 every file its rows name, so fewer groups are free beside it. Both grow with
 its size, which is why it has a ceiling.
+
+## An issue landed in parts
+
+An issue can be too large for one pull request, so its executor merges a first
+part and leaves it open. Its rest met no obstacle and is often possible only
+now that the part is on `main`, but it was marked `OWNER` as an issue a low
+batch left out is. Backend's run 20261208-202554 stopped three issues that way,
+with those waiting on them, and none needed a decision (blueprint-harness#955).
+
+**The executor says which of the two it is**, in the result's `decisions`:
+`#<n> part landed: <what landed>; left: <what is left>`, or `#<n> left open:
+<why>`. A rest that needs a human is the second, whatever landed. It is a line
+there and not a key of the result for the reason a sync's hold is one
+(`docs/commands/ship.md`, *A sync pull request is reviewed once, for this
+target*): a dispatcher that does not know a key relaunches the result.
+
+`result` prints the first as a `part landed #<n>` line once the merge is
+claimed, and the dispatcher places the row by what is left and what that depends
+on. `tasks place` then keeps the cells it is given, so a later `wake` of the
+same night takes the row once it is ready and its files are free. The merged
+group claims no file while the rest runs, though both hold the issue. The
+dispatcher also comments what is left on the issue, since the next executor
+starts from the issue and `/ship` holds no grant to comment there.
+
+**The row waits on the owner all the same** in four cases, the cautious side of
+each:
+
+- a group of the run merged with the issue and its result names no part of it,
+  or names it as left open too;
+- the result was lost and the merge read from GitHub (*Waking*), so nothing
+  says what landed;
+- the cell the dispatcher gave is missing or holds `OWNER`;
+- `PARTS_A_NIGHT` merges of the run, three, have left the issue open.
+
+The last is what keeps an issue from going round for ever, with the rule that a
+part which merges nothing is a hand-back and goes `tasks back`. Three is a
+choice and not a measurement: the issues seen each listed two or three steps,
+and one still open after three merges is worth a look at its scope. It counts
+one run, so a later night starts again. `tasks place` prints the first two and
+the last as `#<n> waits on the owner: <why>`.
+
+The *Merged* line of each part carries what landed and what is left, uncut where
+another decision is cut at 200 characters, up to 600 for each. An issue at the
+limit is under *Needs a human* with that reason, which its entry in
+`result.json`'s `questions` opens with.
 
 ## The interview
 
@@ -390,7 +436,7 @@ holds:
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
 | `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
-| `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task |
+| `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
 

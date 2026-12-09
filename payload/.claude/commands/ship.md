@@ -78,6 +78,13 @@ checkout and removes the worktree, however the review ended.
   ship, no commit or PR body closes it, and `decisions` says `#<n> left open:
   <why>`. The rest merge; with none left, the group hands back. (why:
   docs/commands/dispatch.md, *Low batches*)
+- **A dispatched issue too large for one PR** lands as a part that stands
+  alone on `main`, named with `Refs` and no closing keyword, and `decisions`
+  says `#<n> part landed: <what landed>; left: <what is left, and any issue
+  or date it waits on>`, from which the dispatcher places the rest and
+  comments it on the issue. A rest that needs a human is `#<n> left open:
+  <why>` instead. (why: docs/commands/dispatch.md, *An issue landed in
+  parts*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second

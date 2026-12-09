@@ -648,8 +648,8 @@ def return_to_remaining(text, rows, keys, sent_back=False):
 
 def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
-    waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open, whose
-    row is marked whatever the caller gave: True under --berserk, as `return_to_remaining` takes it."""
+    waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
+    human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`."""
     tasks = parse_tasks(text)
     key = f"#{issue}"
     for section in (tasks.in_progress, tasks.remaining, tasks.tracking, tasks.paused):
@@ -1437,7 +1437,7 @@ def _placement(directory, issue):
 def _tasks_command(args, today):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, left_open, load_state,
-                              record_handback, reused, run_dir)
+                              record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1458,9 +1458,15 @@ def _tasks_command(args, today):
             if reason is not None:
                 raise Refusal(reason)
             cells = _placement(directory, args.issue)
-            if left_open(state, args.issue):
-                # A merge that closed only the rest of its group sent this issue back, so it is marked as `back` marks.
-                return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0], **cells)
+            merges = left_open(state.get("groups", {}), args.issue)
+            if merges:
+                why = rest_held(merges, args.issue)
+                if why:
+                    after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
+                # Left out over an obstacle, or its rest a human's, it is marked as `back` marks; else placed as given.
+                mark = why or OWNER.search(cells.get("depends") or "OWNER")
+                return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0] if mark else None,
+                             **cells)
             after.append(lambda: _note_placed(directory, args.issue))
             return place(text, args.wave, args.group, args.issue, **cells)
         if args.action == "move":
