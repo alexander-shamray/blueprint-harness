@@ -594,7 +594,7 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
         if entry.get("resumed_outside") is True:
-            did = (f"the owner ran {script} in this worktree, and it edits only files outside it, so it left nothing "
+            did = (f"the owner ran {script} in this worktree, and it edits no file in it, so it left nothing "
                    "here to commit; carry on to the merge, the pull request's body saying the owner applied it")
         else:
             did = (f"the owner ran {script} in this worktree and its edits are uncommitted here; commit them, the body "
