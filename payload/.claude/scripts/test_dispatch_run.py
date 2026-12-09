@@ -2188,7 +2188,8 @@ class WakeTests(InRoot):
             encoding="utf-8").split())
         loop = runbook[runbook.index("2. **The night loop.**"):runbook.index("3. **The morning report.**")]
         for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
-                      "dispatch_board.py to-place --tasks <list>", "`to place: ", "`running: none`",
+                      "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
+                      "`to place: ", "`running: none`",
                       "`stop file: yes`", "`watched "):
             with self.subTest(named=named):
                 self.assertIn(named, loop)

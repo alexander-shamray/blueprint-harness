@@ -1231,6 +1231,45 @@ class WriteTests(unittest.TestCase):
             db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: {1681})
         self.assertEqual("none\n", out.getvalue())
 
+    def test_to_place_holds_an_issue_with_no_row_a_running_group_may_have_filed_until_its_result_is_read(self):
+        # blueprint-harness#984: an executor's filing has no row until its result is read, and an exit of another
+        # group placed it in a group of its own, from a `main` without the change it builds on.
+        self.write(FIXTURE)
+        self.start()
+        state = dr.load_state(self.run_dir)
+        state["groups"] = {"S1": {"status": "running", "launched": "2026-11-01T22:10:00+00:00"},
+                           "S2": {"status": "running", "launched": "2026-11-01T23:00:00+00:00"},
+                           "S4": {"status": "done", "launched": "2026-11-01T22:00:00+00:00", "filed": [1704]}}
+        dr.save_state(self.run_dir, state)
+        # 1702 changed before any running launch; 1703 after S1's; 1705 after both; 1704 a read result names;
+        # 1706's time is unknown, so it may be a filing too.
+        listed = db.OpenIssues({1681, 1682, 1702, 1703, 1704, 1705, 1706},
+                               updated={1702: "2026-11-01T22:05:00Z", 1703: "2026-11-01T22:30:00Z",
+                                        1704: "2026-11-01T23:30:00Z", 1705: "2026-11-01T23:30:00Z"})
+
+        def to_place():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN],
+                               open_source=lambda: listed)
+            return code, out.getvalue().splitlines()
+
+        self.assertEqual((0, ["#1702: no row", "#1703: held until S1 exit", "#1704: no row",
+                              "#1705: held until S1, S2 exit", "#1706: held until S1, S2 exit"]), to_place())
+        # S1's result read, naming 1703 as filed: it is placed, and what S2 may still have filed waits on S2 alone.
+        state["groups"]["S1"].update(status="done", filed=[1703])
+        dr.save_state(self.run_dir, state)
+        self.assertEqual((0, ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: held until S2 exit",
+                              "#1706: held until S2 exit"]), to_place())
+        # Once no group runs, nothing is held; and a call without --run holds nothing, as before.
+        state["groups"]["S2"]["status"] = "handed-back"
+        dr.save_state(self.run_dir, state)
+        placed = ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: no row", "#1706: no row"]
+        self.assertEqual((0, placed), to_place())
+        state["groups"]["S2"]["status"] = "running"
+        dr.save_state(self.run_dir, state)
+        self.assertEqual(placed, db.to_place(self.read(), listed))
+
     def board(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(self.dir),

@@ -2955,6 +2955,24 @@ def _filed_overnight(state, entries):
     return list(dict.fromkeys(filed + [n for n in state.get("placed") or [] if _number(n)]))
 
 
+def filing_holds(state, open_issues):
+    """Each open issue a still-running executor may have filed, by number, with the groups it waits on: those whose
+    result is unread and whose launch came before the issue last changed. A filing a read result names is placed."""
+    entries = {gid: entry for gid, entry in (state.get("groups") or {}).items() if isinstance(entry, dict)}
+    read = set(_filed_overnight(state, entries))
+    launches = {gid: _parse_stamp(entry.get("launched")) for gid, entry in entries.items()
+                if entry.get("status") in ACTIVE}
+    updated = getattr(open_issues, "updated", {})
+    holds = {}
+    for number in set(open_issues) - read:
+        # A time either side cannot read is a filing that cannot be ruled out, so it waits too.
+        since = _parse_stamp(updated.get(number))
+        waits = sorted(gid for gid, at in launches.items() if since is None or at is None or at <= since)
+        if waits:
+            holds[number] = waits
+    return holds
+
+
 def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
