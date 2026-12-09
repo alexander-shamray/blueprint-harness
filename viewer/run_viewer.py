@@ -295,7 +295,7 @@ class Runs:
             if entry.get("status") == "verified":
                 closing |= keys
         if not is_open:
-            # What was still open as the night ended; only a conducted night leaves this file.
+            # What was still open as the night ended. An older night left no such file, and nothing is subtracted.
             result = read_json(directory / NIGHT_RESULT)
             lists = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
             return {"done": len(done - {f"#{i.get('issue')}" for held in lists for i in held if isinstance(i, dict)})}
