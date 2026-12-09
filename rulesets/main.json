@@ -89,6 +89,7 @@
       "harness-drift"
     ],
     "alexander-shamray/darkstore-backend": [
+      "build",
       "closure-gate",
       "commit-gate",
       "harness (ubuntu-latest)",
