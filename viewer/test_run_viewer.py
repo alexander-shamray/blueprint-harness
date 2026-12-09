@@ -117,6 +117,7 @@ class OverviewTests(Case):
         for reason, waits in (
                 ("PR #36 is left open: run 2 raised a finding (owner/blueprint-harness#958). Fix #958", "blueprint-harness#958"),
                 ("Sync #36 is not merged. Fix #2216 and merge it, then take sync #36 again", "#2216"),
+                ("owner/shop#36 is left open; fix owner/blueprint-harness#36", "blueprint-harness#36"),
                 ("The fix is the open draft PR #655 (closes #643)", "#643"), ("Take #36 again", None),
                 ("main moved after this sync was cut (PR #593); a new one supersedes #36", None),
                 ("the session was refused Bash and wrote no result", None), (None, None)):
