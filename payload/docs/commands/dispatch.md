@@ -433,6 +433,16 @@ headless session that asked one would wait on nobody, so the call reports it
 and ends; the owner finishes that run in a session of their own. The skipped
 step still writes `night started`, the line a resume reads.
 
+**The conductor moves `pairs`.** Its executors are one pool across the nights
+it runs, so it writes a conducted night's `pairs` in `state.json`, under the
+run's lock, at its own wakes and between them: down to what the night runs
+and what its ready issues need, up to four when the pool has executors free
+and the night has ready work. `wake` reads the number each time, as it always
+has. A group a `wake` named before the number fell is refused at `launch`
+once the night's active groups reach it, and goes `tasks back` as any refused
+launch does, so the pool is never passed; a night the owner started holds its
+number and is never refused so.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a

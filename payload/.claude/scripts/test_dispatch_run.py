@@ -586,6 +586,22 @@ class LaunchTests(InRoot):
         self.assertEqual(f"S1: crashed-before-launch - run refused before launch: {stale}",
                          run_cli(["result", RUN, "S1"]).splitlines()[0])
 
+    def test_a_conducted_launch_past_the_pairs_its_conductor_lowered_is_refused(self):
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        state = dr.load_state(state_dir())
+        state["groups"]["S9"] = {"status": "running"}
+        listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
+        argv = ["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE]
+        for conducted, pairs, said in ((True, 1, "refused: S1 is not launched: the conductor lowered this night to 1 "
+                                                 "executors, and 1 run"), (False, 1, ""), (True, 2, "")):
+            with self.subTest(conducted=conducted, pairs=pairs), mock.patch.object(dr, "git", lambda root, *a: listed):
+                for key in ("status", "launched"):
+                    state["groups"]["S1"].pop(key, None)
+                dr.save_state(state_dir(), {**state, "conducted": conducted, "pairs": pairs})
+                self.assertEqual(said, run_cli(argv).strip())
+                self.assertEqual(None if said else "running", group_state(RUN, "S1").get("status"))
+
     def test_a_second_launch_of_a_running_group_is_refused_and_keeps_its_executors_files(self):
         # Removed, the live pid and the unread record would leave resume to relaunch over the executor.
         self.write_tasks(FIXTURE)
