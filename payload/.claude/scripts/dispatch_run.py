@@ -2722,9 +2722,27 @@ def _superseded(entry):
     return entry.get("closed_from") == "stopped" and entry.get("reason") == "closed unmerged"
 
 
-def _sync_line(root, gid, entry):
+def _unfixable(tasks, open_set, today):
+    """The issues as a sync's hold names them that no session can fix: each waits on a human, is paused or tracked."""
+    held = ("waits on a human", "labelled paused", "labelled tracking")
+    return {row.key for row in (*tasks.tracking, *tasks.paused)} | {
+        row.key for row in tasks.remaining if _blocker(row, open_set, today) in held}
+
+
+def _waits(entry, unfixable):
+    """What a handed-back sync waits for where that asks nothing of the owner, in words, or None."""
+    hold = _hold_of(entry)
+    if entry.get("kind") != "sync" or not hold or set(hold.get("issues") or []) & unfixable:
+        return None
+    named = ", ".join(hold.get("issues") or [])
+    if hold.get("until") == "closed":
+        return f"waits on {named}, and a night takes it again once closed"
+    return "waits for a newer sync" + (f", which the fix of {named} brings" if named else "")
+
+
+def _sync_line(root, gid, entry, waits=None):
     """A closed sync's line under Syncs: its outcome, pull request and, on a merge, its oid."""
-    ended = entry.get("closed_from")
+    ended = waits or entry.get("closed_from")
     if ended == "verified":
         unreviewed = f"{UNREVIEWED}; " if entry.get("unreviewed") else ""
         line = (f"{gid} {_pr_text(entry)} merged as {entry.get('merge_oid')}: {unreviewed}{_review_text(entry)}; "
@@ -2732,6 +2750,7 @@ def _sync_line(root, gid, entry):
     else:
         line = (f"{gid} {_pr_text(entry)} {ended}: {one_line(entry.get('reason') or 'no reason recorded')}; "
                 f"worktree {entry.get('worktree')} {'left in place' if _worktree_kept(root, entry) else 'removed'}")
+    line += f"; taken again in this run, {_retakes(entry)} of at most {SYNC_RETAKES}" if _retakes(entry) else ""
     return line + _decisions_text(entry.get("decisions"))
 
 
@@ -2803,6 +2822,8 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     lifted = _released(state)
     filed = _filed_overnight(state, entries)
     tasks = parse_tasks(_read(tasks_path))
+    open_set = OpenIssues.of(open_source())
+    unfixable = _unfixable(tasks, open_set, today)
     listed = {row.key for row in tasks.in_progress}
     # The same test `start` reopens by, so the line appears exactly when the next /dispatch resumes this run.
     held = _holds_rows(directory, lambda: (listed, None))[0]
@@ -2813,10 +2834,11 @@ def report(root, run, tasks_path, today, open_source, owned_source):
         if flag and ended == "verified" and not sync and (gid in lifted or _took_owners(entry)):
             decided.append(_decided_line(gid, entry))
         if status == "closed":
-            syncs.append(_sync_line(root, gid, entry))
+            waits = _waits(entry, unfixable)
+            syncs.append(_sync_line(root, gid, entry, waits))
             if entry.get("closed_from") == "verified" and entry.get("unreviewed"):
                 needs.append(f"{gid} {_pr_text(entry)} {UNREVIEWED}, as {entry.get('merge_oid')}")
-            elif entry.get("closed_from") in HANDED and not _superseded(entry):
+            elif entry.get("closed_from") in HANDED and not _superseded(entry) and not waits:
                 needs.append(syncs[-1])
         elif ended == "verified" and status == "done" and entry.get("unreviewed"):
             # It landed, but nobody reviewed it: the one kind of merge that is not a merge needing nothing.
@@ -2863,7 +2885,6 @@ def report(root, run, tasks_path, today, open_source, owned_source):
         usage += _usage_lines(gid, entry)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
-    open_set = OpenIssues.of(open_source())
     # A low batch merges without the issue it could not finish, and the dispatcher places that one's row again.
     unclosed = {n: gid for gid, entry in entries.items() if entry.get("status") == "done"
                 for n in entry.get("issues") or [] if n in open_set}
@@ -2934,16 +2955,18 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     state = load_state(directory)
     entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
     store, merged, handbacks = _handbacks(root), [], []
+    tasks = parse_tasks(_read(tasks_path))
+    open_set, owned = OpenIssues.of(open_source()), owned_source()
+    unfixable = _unfixable(tasks, open_set, today)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in CLOSED else status
         if ended == "verified":
             merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
-        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
+        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)
+                                                                or _waits(entry, unfixable)):
             handbacks.append(_handed_back(root, run, gid, entry, store))
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
-    tasks = parse_tasks(_read(tasks_path))
-    open_set, owned = OpenIssues.of(open_source()), owned_source()
     flag, unlifted = berserk(state)
     questions, left = [], [(row, f"in progress: {row.cells[-1]}") for row in tasks.in_progress]
     for group in groups(tasks):
