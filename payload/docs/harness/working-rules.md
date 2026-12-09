@@ -336,9 +336,11 @@ a person:
   script that writes a pull request's body hands it to `gh-pr-body.sh`,
   whose check of the Touch set's grammar a `gh api` write skips.
   `dispatch_board.py handoff` and `replace` refuse a script whose first
-  line naming an anchor, comments aside, comes before one naming
-  `already`, and one that writes a pull request's body without naming
-  `gh-pr-body.sh`.
+  test of an anchor, a line naming one beside `if`, `while`, `assert`,
+  `grep` or `[[`, comments aside, comes before any line naming `already`,
+  and one that edits a pull request's description, by `gh pr edit --body`
+  or a `pulls/` write of `body=`, without naming `gh-pr-body.sh`. The
+  script `result` writes for the owner's own commands is not read so.
 
 **With a channel connected, the session runs its own script**
 (`.harness/agent-rules.md`, *Deciding and handing over*). It writes it under
