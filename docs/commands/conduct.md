@@ -298,8 +298,12 @@ yet.
 A repository has that runbook only once a sync has brought it. Until then its
 waits name nothing, so a child whose checkout holds a `dispatch.md` without the
 value is given `BASH_DEFAULT_TIMEOUT_MS` as well, which by the documentation
-raises the default too. Its executors inherit that, so a foreground command that
-hangs in one is held as long, and it is passed nowhere it is not needed.
+raises the default too, and it is passed nowhere it is not needed. An executor
+whose checkout holds `hang_watch.py` inherits neither: `run` gives it limits of
+its own and ends a hung command (`docs/commands/dispatch.md`, *A hung
+command*), and the report lists each hang under its night's line. In a
+checkout no sync has brought that far, executors inherit them, so a foreground
+command that hangs in one is held as long.
 
 A child is started otherwise as `dispatch_run.py` starts an executor: its own
 temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and

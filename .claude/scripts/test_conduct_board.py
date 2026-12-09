@@ -1504,6 +1504,15 @@ class TheReport(Workspace):
                      "- tokens of the sessions that held the run: 6 in, cache included, 9 out"):
             self.assertIn(line, text.splitlines())
 
+    def test_the_report_lists_each_command_a_night_ended_as_hung(self):
+        hang = {"group": "G1", "command": "dotnet test", "seconds": 9180, "followed": "the executor was told and went on"}
+        cb.save(self.run_dir, "s1.result.json", {**NIGHT, "hangs": [hang, "garbled"]})
+        self.ended("s1")
+        lines = self.report().splitlines()
+        at = lines.index("- s1 done, trigger first run: night 20261208-120000 ended night-end, merged PR #50, 0 handed "
+                         "back, 1 filed")
+        self.assertEqual('  - hung in G1: "dotnet test" stood 153 min; the executor was told and went on', lines[at + 1])
+
     def test_the_report_closes_the_run_only_when_nothing_runs_and_nothing_is_asked(self):
         opened = self.root / "artifacts" / "conduct" / "open"
         self.report()
