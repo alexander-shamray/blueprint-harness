@@ -807,7 +807,8 @@ def bundles(found: dict[str, list[dict]]) -> list[dict[str, list[dict]]]:
 
 
 def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
-    """`new`, or `open` or `closed` with the newest issue whose title names the cause whole; open outranks closed."""
+    """`new`, or `open`, `closed` or `declined` with the newest issue whose title names the cause whole; open outranks
+    the others, and `declined` is one closed with nothing landed."""
     prefix = ISSUE_TITLE.format(cause="")
     found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number"))
              and str(i.get("title")).startswith(prefix) and cause in i["title"][len(prefix):].split(JOIN)]
@@ -815,7 +816,10 @@ def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
     for word, numbers in (("open", [i["number"] for i in found if i.get("state") != "CLOSED"]),
                           ("closed", [i["number"] for i in found])):
         if numbers:
-            return word, max(numbers)
+            newest = max(numbers)
+            # gh-issue-list.sh gives a reason only where the close was not a completion.
+            declined = any(i["number"] == newest and i.get("stateReason") for i in found)
+            return "declined" if word == "closed" and declined else word, newest
     return "new", None
 
 
@@ -1057,6 +1061,11 @@ class Repairs:
                 return self._tell(run_pass, prs, "report",
                                   f"not repaired: whether #{number} is the owner's could not be read: {error}")
             record = {"issue": number, "run": self.run, "prs": [], "state": "given", "why": "", "notes": []}
+        if word == "declined":
+            why = f"#{number} was closed with nothing landed"
+            if name in self.records:
+                record.update(state="failed", why=why)
+            return self._tell(run_pass, prs, "report", f"not repaired: {why}")
         if word == "closed":
             asked = ledger.rebased.get(number, set())
             if all(pr["number"] in asked for pr in prs):
