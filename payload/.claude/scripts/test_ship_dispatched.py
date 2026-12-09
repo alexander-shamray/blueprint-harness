@@ -68,6 +68,9 @@ TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {act
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
 # Step 6's wait where `gh pr checks` is refused, a private target's.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
+# Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
+REPAIR_GRANTS = tuple(f"Bash(bash .claude/scripts/{name}.sh:*)"
+                      for name in ("commit-form", "git-reword-pr", "gh-pr-body", "pr-closure-input"))
 
 SKIP_WRITE = "Under --dispatched, skip this write"
 WHY = "(why: docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)"
@@ -284,9 +287,36 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
+
+    def test_a_red_gate_over_this_runs_own_text_is_repaired_not_handed_back(self):
+        step = ship_step_6()
+        rule = flat(between(step, "- **A red `commit-gate` or `closure-gate` is repaired", "(why:"))
+        self.assertIn("not handed back**, under --dispatched too", rule)
+        for helper in ("commit-form.sh <n>", "git-reword-pr.sh <n> <commit> artifacts/pr/message.txt",
+                       "gh-pr-body.sh <n> artifacts/pr/body.md"):
+            with self.subTest(helper=helper):
+                self.assertIn(f"bash .claude/scripts/{helper}", rule)
+        self.assertIn("where git diff <reviewed head> HEAD is empty, record HEAD as reviewed and run no round", rule)
+        self.assertIn("The same gate red again stops", rule)
+        # A refused text is the one helper exit another text answers, so the row that stops on the rest names each.
+        row = flat(between(ship(), "| A helper or a guarded git command exits non-zero", "\n"))
+        self.assertIn("commit-form.sh's 1, gh-pr-create.sh's and gh-pr-body.sh's 4 and git-reword-pr.sh's 9, is "
+                      "written again", row)
+        self.assertIn("a check failing stops, bar the two below", flat(step))
+
+    def test_the_form_is_asked_for_before_the_first_push(self):
+        # /pr pushes, so its check comes ahead of every push line; /commit asks while the commit can still be amended.
+        pr = (ROOT / ".claude" / "commands" / "pr.md").read_text(encoding="utf-8")
+        body = pr.split("---", 2)[2]
+        self.assertLess(body.index("bash .claude/scripts/commit-form.sh"), body.index("git push -u origin"))
+        commit = ROOT / ".claude" / "commands" / "commit.md"
+        self.assertIn("bash .claude/scripts/commit-form.sh", commit.read_text(encoding="utf-8").split("## Steps")[1])
+        for path in (commit, ROOT / ".claude" / "commands" / "pr.md"):
+            self.assertIn(REPAIR_GRANTS[0], grants(path))
+        self.assertLessEqual(set(REPAIR_GRANTS), set(grants(ROOT / ".claude" / "commands" / "pr.md")))
 
     def test_a_hand_back_writes_resume_json_through_the_helper(self):
         bullet = flat(between(ship(), "- **A dispatched hand-back on a denied edit", "\n- **"))

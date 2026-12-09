@@ -30,10 +30,13 @@ reason and its limits.
   `feat(<scope>):`, `fix:`, `chore:`, `refactor:`, `test:` — and the body
   argues the change. The subject names what changed in words a reviewer
   would search for — a file, a symbol, a behaviour — and leaves the
-  aphorism to the body. The commit gate refuses a type outside that set.
+  aphorism to the body. The commit gate refuses a type outside that set;
+  `commit-form.sh` asks it before a push, and `git-reword-pr.sh` rewords a
+  commit an open pull request already carries.
 - **A `Closes #n` in a commit body fires on merge whatever the description
-  says**, so the description is reconciled to the commits and never the
-  reverse.
+  says**, so the description is reconciled to the commits, and a commit whose
+  closure is itself wrong is reworded before the merge, after which nothing
+  can be.
 - **Every commit carries `PR: #<n>`, and every intermediate commit
   builds.** A pull request lands by rebase, so the trailer is the only
   record of which pull request a commit on `main` came from; `/pr` adds it
