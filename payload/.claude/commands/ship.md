@@ -85,6 +85,10 @@ checkout and removes the worktree, however the review ended.
   comments it on the issue. A rest that needs a human is `#<n> left open:
   <why>` instead. (why: docs/commands/dispatch.md, *An issue landed in
   parts*)
+- **Under `--dispatched`, a command ended as hung proves nothing**: `run`
+  ended it, and a hook says so beside its result. It is no pass and no
+  failure: find why it hung, then fix the defect or file it. (why:
+  docs/commands/dispatch.md, *A hung command*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second
