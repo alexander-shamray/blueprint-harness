@@ -657,6 +657,13 @@ class TheScope(Workspace):
         self.assertEqual((0, f"added {HARNESS}, s1 runs it"), self.scope("add", HARNESS, "--owner"))
         self.assertEqual(("the owner", "the owner said so"), tuple(self.state()["added"][0][key] for key in ("by", "why")))
 
+    def test_every_issue_is_named_however_many_there_are(self):
+        self.begin()
+        for number in range(1, 41):
+            self.issue(HARNESS, number, title="A long title " * 9)
+        line, = self.look()
+        self.assertEqual([f"#{number}" for number in range(1, 41)], [word for word in line.split() if word[0] == "#"])
+
     def test_what_cannot_be_added(self):
         self.begin()
         self.assertIn("is not in conduct.json", self.scope("add", "elsewhere", "--owner")[1])
