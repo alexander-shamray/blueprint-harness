@@ -46,6 +46,10 @@ IN_PROGRESS = "in progress"
 GROUPED = "grouped with "
 # The nights an addition is good for: one for what it was added for, and one for what the syncs after that file there.
 NIGHTS = 2
+# The nights a repository is given past its first on changed issues alone, before a further one needs the owner's word.
+ISSUE_NIGHTS = 3
+# The classes a night does not take, so a new issue in one waits on the owner however long a night runs beside it.
+ASKED = ("owner", "paused")
 # Which repository's night is started first where not all can be, by how its name ends.
 ORDER = ("-harness", "-backend")
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
@@ -369,8 +373,9 @@ def read_each(repos, read):
         return dict(zip((repo.name for repo in repos), pool.map(lambda repo: read(repo, today), repos)))
 
 
-def survey(directory=None, names=None):
-    """Read the run's repositories, or the `names` among them, and keep what was read; with no run, keep nothing."""
+def survey(directory=None, names=None, told=True):
+    """Read the run's repositories, or the `names` among them, and keep what was read and what changed since the last
+    read; with no run, keep nothing. What changed is news to the session but where it is `told` by these lines."""
     if directory is not None:
         inside = load(directory, "state.json").get("repos")
         outside = [name for name in names or () if name not in inside]
@@ -380,10 +385,90 @@ def survey(directory=None, names=None):
     read = read_each(repositories(names), read_repo)
     if directory is not None:
         with state_lock(directory):
-            kept, inside = {**load(directory, "survey.json"), **read}, load(directory, "state.json")["repos"]
+            before, inside = load(directory, "survey.json"), load(directory, "state.json")["repos"]
+            # The listener reads beside the session, so a read begun before the one kept is older and is dropped.
+            fresh = {name: found for name, found in read.items()
+                     if not later(before.get(name, {}).get("read"), found["read"])}
+            _record_news(directory, before, fresh, told)
             # One taken out of the scope while it was read is no part of the survey.
-            save(directory, "survey.json", {name: found for name, found in kept.items() if name in inside})
+            save(directory, "survey.json", {name: found for name, found in {**before, **fresh}.items()
+                                            if name in inside})
     return [line for name, found in read.items() for line in survey_lines(name, found)]
+
+
+# News: what changed in the scope between two reads
+
+def running_nights(steps):
+    """{repository: the night running there}"""
+    return {step["repo"]: step["id"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}
+
+
+def _changes(old, found):
+    """(kind, issue, the class it had or None) for each issue `found` holds new, reopened, of another class or
+    closed since the read `old`."""
+    was = {issue["number"]: issue for issue in old["issues"]}
+    now_open = {issue["number"]: issue for issue in found["issues"]}
+    for number, issue in now_open.items():
+        if number not in was:
+            yield ("new", issue, None) if str(number) not in old["updated"] else ("changed", issue, "closed")
+        elif was[number]["class"] != issue["class"]:
+            yield "changed", issue, was[number]["class"]
+    for number, issue in was.items():
+        if number not in now_open:
+            yield "closed", {**issue, "class": "closed"}, issue["class"]
+    # Opened and closed between the two reads: it appeared all the same.
+    for number in found["updated"].keys() - old["updated"].keys():
+        if int(number) not in now_open:
+            yield "new", {"number": int(number), "class": "closed", "title": ""}, None
+
+
+def _record_news(directory, before, read, told):
+    """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
+    listener found is held for the session, but one in a repository whose night is running, which that night takes,
+    and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes."""
+    records, at = load(directory, "news.json", list), stamp()
+    running = running_nights(plan(directory))
+    for name, found in read.items():
+        old = before.get(name)
+        # A first read, or one of a repository not conducted, which keeps no times, has nothing to compare with.
+        if not old or old.get("held") or found["held"]:
+            continue
+        for kind, issue, was in _changes(old, found):
+            during = running.get(name)
+            quiet = told or (kind, issue["class"]) == ("new", "closed") or (
+                during and not (kind == "new" and issue["class"] in ASKED))
+            records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
+                            "title": issue["title"], "at": at, "during": during, "told": at if quiet else None})
+    save(directory, "news.json", records)
+
+
+def untold(directory):
+    return [record for record in load(directory, "news.json", list) if record["told"] is None]
+
+
+def news_line(record):
+    notes = "; ".join(filter(None, (record["was"] and f"was {record['was']}",
+                                    record["during"] and f"{record['during']} runs there")))
+    return " ".join(filter(None, (record["kind"], record["issue"], record["class"], notes and f"({notes})",
+                                  record["title"])))
+
+
+def news(directory):
+    """What changed in the scope that the session has not been told, each line told from now on."""
+    with state_lock(directory):
+        records = load(directory, "news.json", list)
+        lines = [news_line(record) for record in records if record["told"] is None]
+        at = stamp()
+        for record in records:
+            record["told"] = record["told"] or at
+        save(directory, "news.json", records)
+    return lines
+
+
+def listener(directory):
+    """The live listener's record, or None."""
+    held = load(directory, "listener.json")
+    return held if conduct_watch.alive(held.get("pid"), held.get("started")) else None
 
 
 def by_key(read):
@@ -615,8 +700,29 @@ def rewrite(directory, text):
         over = [name for name, left in nights_left(directory, steps).items() if left < 0 and ahead[name]]
         if over:
             raise Refusal(f"the plan has more nights in {over[0]} than it was added for; the owner can add it again")
+        alone = on_issues_alone(steps, entries)
+        many = Counter(step["repo"] for step in alone)
+        over = [step["repo"] for step in alone if step["status"] == "pending" and many[step["repo"]] > ISSUE_NIGHTS]
+        if over:
+            raise Refusal(f"the plan has more than {ISSUE_NIGHTS} nights in {over[0]} on issues alone; a further one "
+                          "names the owner's answer to a question in its trigger")
         save(directory, "plan.json", steps)
     return len(steps)
+
+
+def on_issues_alone(steps, entries):
+    """The nights past their repository's first whose trigger names issues and no step or question. A night files
+    issues in another repository, whose night files some back: each is a change the trigger rule lets through, so
+    only a number ends that."""
+    seen, alone = set(), []
+    for step in steps:
+        if step["kind"] != "run" or entries.get(step["id"], {}).get("skipped"):
+            continue
+        refs = [found.group(0) for found in NAMED.finditer(step["trigger"] or "")]
+        if step["repo"] in seen and not any(STEP_ID.fullmatch(ref) or QUESTION_ID.fullmatch(ref) for ref in refs):
+            alone.append(step)
+        seen.add(step["repo"])
+    return alone
 
 
 def new_step(steps, **fields):
@@ -1037,6 +1143,8 @@ def status_lines(directory):
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
     lines.append(f"live: {', '.join(live) or 'none'}")
+    listening = listener(directory)
+    lines.append(f"listening: since {listening['since']}" if listening else "listening: no")
     if stopped(directory):
         lines.append("stopped: nothing more is launched")
     return lines
@@ -1386,6 +1494,9 @@ def report(directory):
                                                              else "Not answered."))
     if not questions:
         lines.append("- none")
+    appeared = appeared_lines(read, load(directory, "news.json", list))
+    if appeared:
+        lines += ["", "## Appeared during the run", "", *appeared]
     own = conductor_tokens(state.get("sessions", []))
     try:
         wakes = len(_read(Path(directory) / "journal.md").splitlines())
@@ -1402,6 +1513,22 @@ def report(directory):
             if opened() == state["run"]:
                 (conduct_dir() / "open").unlink()
     return path
+
+
+def appeared_lines(read, records):
+    """One line per issue first read during the run, with what the last survey shows of it now."""
+    lines, seen = [], set()
+    for record in records:
+        if record["kind"] != "new" or record["issue"] in seen:
+            continue
+        seen.add(record["issue"])
+        name, number = record["issue"].rsplit("#", 1)
+        found = read.get(name, {"issues": [], "updated": {}})
+        issue = next((each for each in found["issues"] if str(each["number"]) == number), None)
+        state = f"open, {issue['class']}" if issue else "closed" if number in found["updated"] else "not read since"
+        during = f", while {record['during']} ran there" if record["during"] else ""
+        lines.append(f"- {record['issue']}, first read {record['at']}{during}: {state}")
+    return lines
 
 
 def night_text(night):
@@ -1429,7 +1556,7 @@ def _parser():
     which = s.add_mutually_exclusive_group(required=True)
     which.add_argument("--run")
     which.add_argument("--dry-run", action="store_true")
-    for name in ("status", "wake", "report", "stop"):
+    for name in ("status", "wake", "news", "report", "stop"):
         sub.add_parser(name).add_argument("--run", required=True)
     sub.add_parser("prompt")
     for name in APPROVALS:
@@ -1484,7 +1611,7 @@ def main(argv=None):
             print("\n".join(survey(names=_list(args.repos) or None)))
             return 0
         directory = run_dir(args.run)
-        if args.command in ("wake", "plan", "question", "scope", *APPROVALS):
+        if args.command in ("wake", "news", "plan", "question", "scope", *APPROVALS):
             held_here(directory)
         if args.command == "survey":
             print("\n".join(survey(directory, _list(args.repos) or None)))
@@ -1495,6 +1622,8 @@ def main(argv=None):
             print(helper(repo.path, "gh-issue-text.sh", str(number)).strip())
         elif args.command == "wake":
             print("\n".join(wake(directory)))
+        elif args.command == "news":
+            print("\n".join(news(directory) or ["none"]))
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
