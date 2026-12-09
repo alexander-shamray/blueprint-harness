@@ -118,15 +118,17 @@ class OverviewTests(Case):
                 ("PR #36 is left open: run 2 raised a finding (owner/blueprint-harness#958). Fix #958", "blueprint-harness#958"),
                 ("Sync #36 is not merged. Fix #2216 and merge it, then take sync #36 again", "#2216"),
                 ("The fix is the open draft PR #655 (closes #643)", "#643"), ("Take #36 again", None),
-                ("main moved after this sync was cut (PR #593); a new one supersedes #36", None), (None, None)):
+                ("main moved after this sync was cut (PR #593); a new one supersedes #36", None),
+                ("the session was refused Bash and wrote no result", None), (None, None)):
             self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason=reason)
             with self.subTest(reason):
-                self.assertEqual(("unmerged", waits), tuple(self.group()[k] for k in ("status", "waits")))
+                self.assertEqual(("unmerged" if waits else "handed-back", waits),
+                                 tuple(self.group()[k] for k in ("status", "waits")))
         # The record keeps a long reason cut, and the executor's own file keeps it whole.
         self.put(self.night / "A1.json", {"reason": "Fix #7"})
         self.assertEqual("#7", self.group()["waits"])
 
-    def test_only_a_sync_that_was_handed_back_is_unmerged(self):
+    def test_no_other_group_waits_for_a_fix(self):
         for kind, ended in ((None, "handed-back"), ("sync", "crash-hand-back"), ("sync", "stopped"), ("sync", "verified")):
             self.state(kind=kind, status="closed", closed_from=ended, reason="Fix #7")
             with self.subTest((kind, ended)):
@@ -587,12 +589,12 @@ class LayoutTests(ScriptCase):
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
 
-    def test_an_unmerged_sync_asks_nothing_of_the_owner(self):
+    def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
             {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
-            {"id": "sync-2", "title": "S2", "status": "unmerged", "waits": None}, {"id": "A1", "title": "A", "status": "handed-back"}]}
+            {"id": "sync-2", "title": "S2", "status": "handed-back", "waits": None}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958⏳S2не слито?Aпередано вам", shown["open"])
+        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958?S2передано вам", shown["open"])
         self.assertIn("ждут вас 1", shown["sum"])
 
     def test_a_heading_says_how_much_is_done_and_left(self):
