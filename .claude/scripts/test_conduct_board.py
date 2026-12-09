@@ -673,6 +673,18 @@ class ThePool(Workspace):
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", f"launch s3 {HARNESS} --pairs 3"], self.wake())
         self.assertEqual(("pending", 1), (self.steps()["s2"]["status"], self.ceiling(night)))
 
+    def test_a_night_released_early_keeps_its_place_in_the_plan_within_its_rank(self):
+        self.start(pairs=3)
+        self.ask()
+        self.planned(step("s1", HARNESS), step("s2", after=["s1"], trigger="s1: the harness goes first"),
+                     step("s3", REPOS[4], blocked_by=["Q1"]))
+        self.assertEqual(["ask Q1", f"launch s1 {HARNESS} --pairs 3"], self.wake())
+        self.surveyed(BACKEND, 5)
+        self.dispatched("s1", HARNESS, 3, running=2)
+        self.answer("Q1")
+        # The backend's night is released and the other backend's due: one executor, and the plan's order decides.
+        self.assertEqual([f"pool s1 {HARNESS}: 3 to 2", f"launch s2 {BACKEND} --pairs 1"], self.wake())
+
     def test_a_lower_night_waits_on_what_a_higher_one_holds_for_its_ready_work_and_none_is_stopped(self):
         self.start(pairs=2)
         self.planned(step("s1", HARNESS))
