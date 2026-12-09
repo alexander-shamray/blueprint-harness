@@ -339,8 +339,9 @@ a person:
   test of an anchor, a line naming one beside `if`, `elif`, `while`,
   `assert`, `grep`, `unless` or `[[`, comments aside, comes before any line
   naming `already`, and one that edits a pull request's description, by
-  `gh pr edit --body` or a `pulls/` write of `body=`, one call however many
-  lines it takes, without naming `gh-pr-body.sh`. The
+  `gh pr edit --body` or a `pulls/` write of `body=` in one call, its lines
+  continued by `\` or a trailing comma or bracket, without naming
+  `gh-pr-body.sh`. The
   script `result` writes for the owner's own commands is not read so.
 
 **With a channel connected, the session runs its own script**
