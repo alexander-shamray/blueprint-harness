@@ -42,10 +42,12 @@ concurrency:
 
 # The one write grant is `statuses: write`, held by the `gates` job alone, and
 # the env hands the token only to the steps that post a status and the base's
-# judges that read the pull request. No step in that job runs head code but a
-# bootstrap judge, so a pull request that leaves this file alone, to a base
-# carrying every gate, posts no status of its own. A red suite fails the
-# unrequired `gate-suites` job.
+# judges that read the pull request. A red suite fails the unrequired
+# `gate-suites` job.
+
+# No step in the `gates` job runs head code but a bootstrap judge, so a pull
+# request that leaves this file alone, to a base carrying every gate, posts no
+# status of its own.
 
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
