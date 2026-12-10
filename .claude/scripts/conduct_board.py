@@ -20,7 +20,6 @@ from pathlib import Path
 
 import conduct_watch
 import deps_run
-import dispatch_board
 import dispatch_run
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
@@ -1281,58 +1280,6 @@ def ready_now(directory, name):
     return ready - taken
 
 
-def weighed(directory):
-    """(Weights over the task lists of the run's scope, {repository: its slug}, {slug: its list}), or None and two
-    empty maps where this root's dispatch_board.py predates them, until the sync after the payload's lands. A list that
-    does not read adds no rows, since a weight orders work and holds none."""
-    counter = getattr(dispatch_board, "Weights", None)
-    if counter is None:
-        return None, {}, {}
-    lists, slugs = {}, {}
-    for repo in scope(directory).values():
-        if repo.held or not repo.slug:
-            continue
-        slugs[repo.name] = repo.slug
-        try:
-            lists[repo.slug] = parse_tasks(_read(repo.tasks))
-        except (OSError, TypeError, ValueError, Refusal):
-            continue
-    return counter(lists), slugs, lists
-
-
-def heft(directory):
-    """A function from a repository's name to the sort key of the weight of the rows the last survey shows ready
-    there now, the heaviest least, and whether one of those or of its In progress rows heads the critical path: a head
-    its night runs keeps the raise, for the rows its merge frees. Each is read once."""
-    weights, slugs, lists = weighed(directory)
-    found = {}
-
-    def of(name):
-        if name not in found:
-            slug = slugs.get(name)
-            ready = ready_now(directory, name) if slug else set()
-            running = {row.number for row in lists[slug].in_progress} if slug in lists else set()
-            found[name] = ((weights.of(slug, ready).rank if ready else (0, 0, 0),
-                            bool(ready | running) and weights.critical(slug, ready | running)) if slug
-                           else ((0, 0, 0), False))
-        return found[name]
-    return of
-
-
-def weight_lines(directory, count=3):
-    """A line for each of the `count` heaviest rows of the scope's lists: what waits on it, and what its close frees."""
-    weights, slugs, _ = weighed(directory)
-    if weights is None:
-        return []
-    names = {slug.casefold(): name for name, slug in slugs.items()}
-
-    def named(key):
-        return f"{names.get(key[0], key[0])}#{key[1]}"
-    return [one_line(f"weight {named(key)}: {weight.cross} elsewhere, {weight.same} here, chain {weight.chain}; frees "
-                     f"{', '.join(map(named, weights.freed(key))) or 'nothing alone'}")
-            for key, weight in weights.top(count)]
-
-
 def released(steps, known, ready):
     """Each pending night that is after nights still running, and done ones, with an issue `ready` in its repository
     now: `after` on a night orders the work, and the issues' own *Depends on* say when it can start."""
@@ -1347,10 +1294,9 @@ def released(steps, known, ready):
 
 
 def candidates(directory, steps, entries, questions):
-    """The nights that may start now, one to a checkout, the repository whose ready rows weigh most first, then by
-    the owner's order and then the plan's: those due, and those released early."""
+    """The nights that may start now, one to a checkout, by the owner's order and then the plan's: those due, and
+    those released early."""
     waiting, known, read = set(_open(questions)), facts(directory, steps, entries, questions), {}
-    weight = heft(directory)
 
     def ready(name):
         if name not in read:
@@ -1358,7 +1304,7 @@ def candidates(directory, steps, entries, questions):
         return read[name]
     due = [step for step in _due(steps) if step["kind"] == "run"] + released(steps, known, ready)
     busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
-    for step in sorted(due, key=lambda each: (weight(each["repo"])[0], _rank(each["repo"]), steps.index(each))):
+    for step in sorted(due, key=lambda each: (_rank(each["repo"]), steps.index(each))):
         # One night at a time in one checkout.
         if step["repo"] not in busy and not waiting & set(step["blocked_by"]):
             busy.add(step["repo"])
@@ -1369,8 +1315,8 @@ def candidates(directory, steps, entries, questions):
 def pool(directory, steps, entries, nights):
     """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). A running night
     keeps what it runs and what its ready issues need; a night left waiting takes what a night below it in the owner's
-    order holds and does not run; what is left raises a running night with ready work, the heaviest first, then by
-    that order, to four at most; and what none wants raises a night heading the critical path to four."""
+    order holds and does not run; and what is left raises a running night with ready work, by that order and to four at
+    most."""
     total, held = load(directory, "state.json")["pairs"], holding(directory, steps, entries)
     movable = [night for night in held if night.path]
     ready = {night.repo: ready_now(directory, night.repo) for night in movable}
@@ -1390,12 +1336,10 @@ def pool(directory, steps, entries, nights):
         # Taken only where it starts the night that waited, or it would sit idle in the pool instead.
         if more:
             share, ceiling = {**share, **more}, lowered
-    left, weight = free(ceiling) - sum(share.values()), heft(directory)
-    order = sorted(movable, key=lambda each: (weight(each.repo)[0], _rank(each.repo)))
-    for night, to in [(night, want[night.sid]) for night in order] + [
-            (night, SHARE) for night in order if weight(night.repo)[1]]:
-        if left > 0 and to > ceiling[night.sid]:
-            raised = min(to, ceiling[night.sid] + left)
+    left = free(ceiling) - sum(share.values())
+    for night in sorted(movable, key=lambda each: _rank(each.repo)):
+        if left > 0 and want[night.sid] > ceiling[night.sid]:
+            raised = min(want[night.sid], ceiling[night.sid] + left)
             left -= raised - ceiling[night.sid]
             ceiling[night.sid] = raised
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
@@ -1455,16 +1399,11 @@ def idle_line(directory, steps, entries, questions):
     idle, _, ready = idle_counts(directory, held)
     if not idle:
         return "idle: none"
-    parts, left, weight = [], idle, heft(directory)
+    parts, left = [], idle
     for night in sorted(held, key=lambda each: _rank(each.repo)):
         kept = min(left, night.held - night.live)
-        left -= max(0, kept)
-        # What the pool gave beyond its ready rows to a night on the critical path.
-        spare = kept - len(ready.get(night.repo, ())) if night.path and weight(night.repo)[1] else 0
-        if spare > 0:
-            kept -= spare
-            parts.append(f"{spare} held by {night.sid} {night.repo} on the critical path, for the rows its merges free")
         if kept > 0:
+            left -= kept
             why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit or "
                    "its watch's" if night.repo in ready else "which has not reached its board and keeps what it was "
                    "launched with" if not night.boarded else "which runs none and keeps one until its next wake ends it"
@@ -1683,7 +1622,6 @@ def status_lines(directory):
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
     lines += [f"unasked {key}" for key in unasked(directory)]
-    lines += weight_lines(directory)
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
     lines.append(f"live: {', '.join(live) or 'none'}")

@@ -52,7 +52,8 @@ class CountTest(unittest.TestCase):
         for path in ("tests/Api.Tests/OrderTests.cs", "src/a.spec.ts", "measure/test_lines.py", "e2e/flow.ts"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n# c\n// c\n"), {"tests": 2, "comments": 1})
-        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift", "src/Latest/A.cs"):
+        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift", "src/Latest/A.cs",
+                     "src/Commands/PromoteBuildToTest/Validator.cs"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n"), {"code": 1})
 

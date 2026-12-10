@@ -64,7 +64,7 @@ NAMED = {"Dockerfile": HASH, "Makefile": HASH, "Containerfile": HASH}
 
 TEST = re.compile(
     r"(^|/)(tests?|androidTest|e2e|__tests__)/"
-    r"|(?-i:Tests?)/"
+    r"|(?-i:Tests/|\.Test/)"
     r"|\.(spec|test)\.[jt]sx?$"
     r"|(^|/)test_[^/]+\.py$"
     r"|\.feature$"
