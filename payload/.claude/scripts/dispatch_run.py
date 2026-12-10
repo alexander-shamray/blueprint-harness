@@ -2836,8 +2836,8 @@ def absorb(root, run, gid, run_refused=None):
 
 
 def _merge_problem(root, pr, oid, branch):
-    """Where GitHub contradicts the claim, or None: merged, at this oid, from this branch, into main. A merge a
-    `merged #<n> from <branch>` line names claims no oid, and passes None: any whole merge commit is its own.
+    """Where GitHub contradicts the claim, or None: merged, at this oid, from this branch, into main. A merge named only
+    by a `merged #<n> from <branch>` line, not `pr`, claims no oid and passes None: any whole merge commit is its own.
 
     A read that fails or answers out of shape is a Refusal, not a contradiction: the claim stays to be checked again.
     """
