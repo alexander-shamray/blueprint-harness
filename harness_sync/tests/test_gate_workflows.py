@@ -1,7 +1,8 @@
 """The payload's gate workflow: one job judging every gate but the duplication gate on every event and posting each
 verdict on the head as a commit status named after the gate's check, with `statuses: write` its one write grant, and
-the duplication gate's job of its own holding none. That nothing the pull request wrote runs before every verdict is
-fixed is the commit gate's suite's case, which every target runs."""
+the head's gate suites and the duplication gate in jobs of their own holding none. That nothing the pull request wrote
+runs before every verdict is fixed, or in a job holding a write grant, is the commit gate's suite's case, which every
+target runs."""
 
 import json
 import os
@@ -100,8 +101,7 @@ def step_script(step_id: str, job: str = "gates") -> str:
 def posted(text: str) -> dict[str, str]:
     """The checks the publish step posts: each gate's check name and the variable holding its line."""
     publish = next(step for step in steps_of(text) if re.search(r"(?m)^        id: publish$", step))
-    pairs = run_block(publish).split("for pair in", 1)[1].split("; do", 1)[0]
-    return dict(re.findall(r"\b([a-z-]+)=([A-Z_]+)\b", pairs))
+    return dict(re.findall(r"(?m)^gate=([a-z-]+) line=\$\{([A-Z_]+)-\} post$", run_block(publish)))
 
 
 def pending(text: str) -> set[str]:
@@ -154,9 +154,10 @@ class TheJobs(unittest.TestCase):
             self.assertEqual(["a.yml", "b.yaml"], [p.name for p in workflow_files(Path(directory))])
         self.assertIn("gates.yml", [p.name for p in workflow_files()])
 
-    def test_each_pull_request_event_starts_the_judging_job_and_the_duplication_job(self) -> None:
+    def test_each_pull_request_event_starts_the_judging_the_suites_and_the_duplication_jobs(self) -> None:
         # GitHub bills each job rounded up to a whole minute, and the account's concurrency cap is the queue: a gate a
-        # job each, or a job a check, was a billed minute, a runner slot and a queue wait each.
+        # job each, or a job a check, was a billed minute, a runner slot and a queue wait each. The suites' job is the
+        # one more, since any step of the judging job can read its token.
         started: dict[str, list[str]] = {}
         for path in workflow_files():
             text = path.read_text(encoding="utf-8")
@@ -168,8 +169,9 @@ class TheJobs(unittest.TestCase):
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
-                # The duplication gate runs an npm package, so it shares no job with the grant that posts a verdict.
-                self.assertEqual(["gates.yml:gates", "gates.yml:duplication-gate"], jobs)
+                # The suites and the duplication gate's npm package are head code, so neither shares a job with the
+                # grant that posts a verdict.
+                self.assertEqual(["gates.yml:gates", "gates.yml:gate-suites", "gates.yml:duplication-gate"], jobs)
 
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
@@ -216,7 +218,7 @@ class TheJobs(unittest.TestCase):
     def test_every_job_runs_on_ubuntu_latest_unless_the_repository_variable_names_a_runner(self) -> None:
         # A public target never sets `CI_RUNS_ON`, so each of its jobs reads as `runs-on: ubuntu-latest` did.
         text = GATES_YML.read_text(encoding="utf-8")
-        self.assertEqual(["gates", "duplication-gate"], jobs_of(text))
+        self.assertEqual(["gates", "gate-suites", "duplication-gate"], jobs_of(text))
         for job in jobs_of(text):
             with self.subTest(job=job):
                 lines = re.findall(r"(?m)^    runs-on: (.+)$", job_of(text, job))
@@ -315,7 +317,7 @@ class TheGrants(unittest.TestCase):
         self.assertEqual(["cache-cleanup.yml:closed-pull-request:actions", "cache-cleanup.yml:superseded:actions",
                           "gates.yml:gates:statuses"], writes)
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(4, jobs)
+        self.assertEqual(5, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
@@ -326,19 +328,22 @@ class TheGrants(unittest.TestCase):
                          re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
 
     def test_the_token_reaches_no_step_after_the_verdicts_are_posted(self) -> None:
-        # The head suites run after the publish step and are handed no token, and none of the steps that hold it runs
-        # after them, where a step before could have put a program of its own on the PATH.
-        steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
+        # The publish step is the judging job's last, and the head suites run in a job of their own, holding no write
+        # grant and handed no token.
+        text = GATES_YML.read_text(encoding="utf-8")
+        steps = steps_of(text)
         ids = [(re.search(r"(?m)^        id: (\w+)$", step) or [None, name_of(step)])[1] for step in steps]
         holding = [ids[i] for i, step in enumerate(steps) if "github.token" in step]
         self.assertEqual(self.TOKEN_STEPS, holding)
-        publish = ids.index("publish")
         # Next after the verdicts: the order reader stops there, so a step between them would run unread, before
         # the token is handed out.
-        self.assertEqual(ids.index("verdicts") + 1, publish)
-        later = steps[publish + 1:]
-        self.assertTrue(later)
-        for step in later:
+        self.assertEqual(ids.index("verdicts") + 1, ids.index("publish"))
+        self.assertEqual("publish", ids[-1])
+        suites = steps_of(text, "gate-suites")
+        self.assertTrue(any("python -m unittest" in step for step in suites))
+        self.assertEqual([("contents", "read")],
+                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gate-suites"), 4) or ""))
+        for step in suites:
             with self.subTest(step=name_of(step)):
                 self.assertNotIn("github.token", step)
                 self.assertNotIn("secrets.", step)

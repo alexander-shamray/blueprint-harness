@@ -63,8 +63,14 @@ def reported_checks(directory: Path) -> set[str]:
             if posted:
                 legs.add(posted.group(1))
                 continue
-            # gates.yml posts a status under each gate's name, a `<check>=<LINE>`
-            # pair of its publish step's loop.
+            # gates.yml posts a status under each gate's name, one publish step
+            # line a gate.
+            call = re.fullmatch(r"\s+gate=([a-z-]+) line=\$\{[A-Z_]+-\} post\s*", line)
+            if call:
+                legs.add(call.group(1))
+                continue
+            # A `<check>=<LINE>` pair of a publish step's loop, as gates.yml once
+            # wrote it.
             pairs = re.fullmatch(r"\s+(?:for pair in )?((?:[a-z-]+=[A-Z_]+ ?)+)(?:\\|; do)\s*", line)
             if pairs:
                 legs.update(re.findall(r"([a-z-]+)=", pairs.group(1)))

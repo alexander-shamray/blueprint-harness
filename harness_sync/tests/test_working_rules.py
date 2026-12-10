@@ -121,7 +121,7 @@ class WorkingRulesTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^  (\w+):", block.group(1), re.MULTILINE), ["pull_request"])
         for gate in gates:
             # A status the gates job posts, or the job of its own the duplication gate has.
-            self.assertRegex(workflow, rf"(?m)(?:\b{re.escape(gate)}=[A-Z_]+\b|^  {re.escape(gate)}:$)", gate)
+            self.assertRegex(workflow, rf"(?m)(?:^ +gate={re.escape(gate)} line=|^  {re.escape(gate)}:$)", gate)
         self.assertEqual(["closure-gate", "comment-gate", "commit-gate", "duplication-gate", "harness-drift"], gates)
 
     def test_one_owner_per_fact_leaves_an_untouched_restatement_to_the_finding_bar(self):
