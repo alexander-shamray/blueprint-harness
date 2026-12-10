@@ -25,11 +25,13 @@ class FakeGitHub:
 
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
-                 started: bool = False) -> None:
+                 started: bool = False, jobs: tuple[int, ...] = ()) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
         self.started = started
+        # What each drain pass reads as the jobs still wanting the runner, then none.
+        self.jobs = list(jobs)
         # The state `docker compose ps` reports, which `up` makes running, or exited where the runner dies at once.
         self.container, self.dies = container, dies
 
@@ -43,6 +45,10 @@ class FakeGitHub:
             return "offline" if self.listed else None
         self.polls += 1
         return "online" if self.polls >= self.online_after else "offline"
+
+    def label_jobs(self, repo):
+        self.log.append(("label_jobs", repo))
+        return self.jobs.pop(0) if self.jobs else 0
 
     def registration_token(self, repo):
         self.log.append(("registration_token", repo))
@@ -167,7 +173,21 @@ class OrderTest(unittest.TestCase):
     def test_off_deletes_the_variable_before_it_stops_the_runner(self):
         code, log, _ = run(["off", BACKEND, FRONTEND])
         self.assertEqual(0, code)
-        self.assertEqual(["delete_variable", "docker stop", "delete_variable", "docker stop"], kinds(log))
+        self.assertEqual(["delete_variable", "docker stop", "delete_variable", "docker stop"],
+                         [kind for kind in kinds(log) if kind != "docker ps"])
+
+    def test_off_stops_a_running_runner_only_once_no_job_wants_it(self):
+        code, log, _ = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", jobs=(2, 1)))
+        self.assertEqual(0, code)
+        order = [kind for kind in kinds(log) if kind != "docker ps"]
+        self.assertEqual(["delete_variable", "label_jobs", "label_jobs", "label_jobs", "docker stop"], order)
+
+    def test_off_leaves_a_runner_running_while_jobs_still_want_it_at_the_bound(self):
+        code, log, text = run(["off", BACKEND],
+                              github=lambda log: FakeGitHub(log, container="running", jobs=(1,) * 999))
+        self.assertEqual(1, code)
+        self.assertNotIn("docker stop", kinds(log))
+        self.assertIn("left running", text)
 
     def test_status_reads_the_container_the_variable_and_the_runner(self):
         code, _, text = run(["status", BACKEND], github=lambda log: FakeGitHub(log, container="running"))
@@ -191,6 +211,21 @@ class TokenTest(unittest.TestCase):
             _, _, text = run(argv)
             self.assertNotIn(TOKEN, text)
             self.assertNotIn(REGISTRATION, text)
+
+
+class GitHubTest(unittest.TestCase):
+    def test_label_jobs_counts_the_jobs_queued_for_or_running_on_this_runner_alone(self):
+        runs, jobs = "/repos/r/actions/runs", lambda run: f"/repos/r/actions/runs/{run}/jobs?per_page=100"
+        ours, hosted = ["self-hosted", "ci-runner"], ["ubuntu-latest"]
+        answers = {
+            f"{runs}?status=queued&per_page=100": {"workflow_runs": [{"id": 1}]},
+            f"{runs}?status=in_progress&per_page=100": {"workflow_runs": [{"id": 2}]},
+            jobs(1): {"jobs": [{"status": "queued", "labels": ours}, {"status": "queued", "labels": hosted}]},
+            jobs(2): {"jobs": [{"status": "in_progress", "labels": ours}, {"status": "completed", "labels": ours}]},
+        }
+        github = ci_runner.GitHub(TOKEN)
+        with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+            self.assertEqual(2, github.label_jobs("r"))
 
 
 class ComposeTest(unittest.TestCase):
