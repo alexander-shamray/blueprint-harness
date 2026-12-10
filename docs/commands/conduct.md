@@ -285,8 +285,9 @@ time.
 the free executors over the nights ready now, rounded down, at least one and at
 most four, which is `/dispatch`'s own ceiling, and no more than the issues the
 last survey found ready in its repository, where it read that repository; given
-by the owner's order, the harness, then the backends, then the frontends, and by
-the plan's within it. One that does not fit waits. A conducted night left
+first to the repository whose ready rows weigh most (*The weight*), then by the
+owner's order, the harness, then the backends, then the frontends, and by the
+plan's within it. One that does not fit waits. A conducted night left
 open keeps the number it opened with, whatever `--pairs` the call names, so it
 is given that share, once that many are free or nothing else runs.
 `children.json` records each share.
@@ -309,7 +310,13 @@ stays reserved for work that is not there:
 - A night left waiting for an executor takes what a night below it in the
   owner's order holds and does not run, and only where that starts it. No
   running executor is stopped, and no lower night takes from a higher one.
-- What is left raises a running night with ready work, in the owner's order.
+- What is left raises a running night with ready work, the one whose ready
+  rows weigh most first, then in the owner's order.
+- What no ready work wants then raises a night whose ready rows head the
+  critical path to four, so the chain's next rows launch the moment its
+  merges free them, rather than at the next pool move. A night that starts
+  takes it back first, since every pass lowers a ceiling to what the night's
+  ready work wants before it raises one.
 
 `wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
 it moved; the listener does it between wakes (*Waking*). A number lowered
@@ -322,6 +329,20 @@ allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
 repository with the harness sync that carries them. A night the owner
 started, without `--conducted`, is counted by the share it was given and
 never moved.
+
+**The weight.** Each open row of the scope's task lists weighs the open rows
+that wait on it, by *Depends on*, directly or through others: a row of
+another repository counts above any number of its own, and the longest chain
+behind it, the critical path, breaks a tie. `dispatch_board.py`'s `Weights`
+counts it, and a night's `pick` takes its groups by it too. A pool that
+followed how many rows were ready served a repository of many independent lows
+before the one chain everything waited on: on 2026-12-10 a run held eight
+pairs and used two while 43 open issues in three other repositories waited on
+blueprint-backend#2485 (blueprint-harness#1078). `status` prints a `weight
+<repo>#<n>` line for each of the three heaviest rows, with how many wait on it
+elsewhere and in its own repository, its chain, and the rows its close frees
+alone, so the owner sees why the pairs sit where they do, and the plan names
+that row in the `why` of the step that runs it.
 
 **Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
 or `idle: none`, for the executors no night runs: held by a night beyond what

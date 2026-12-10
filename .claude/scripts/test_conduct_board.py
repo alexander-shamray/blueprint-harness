@@ -781,6 +781,52 @@ class ThePool(Workspace):
         # It is given no more than its one ready issue.
         self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 1"], self.wake())
 
+    def chained(self):
+        """Three task lists: the harness's two ready rows, which nothing waits on, and the frontend's one, which a
+        backend row and an admin row wait on."""
+        for repo, number in ((HARNESS, 1), (HARNESS, 2), (FRONTEND, 5), (BACKEND, 7), (ADMIN, 8)):
+            self.issue(repo, number)
+        self.tasks(HARNESS, task_row(1), task_row(2))
+        self.tasks(FRONTEND, task_row(5))
+        self.tasks(BACKEND, task_row(7, f"o/{FRONTEND}#5"))
+        self.tasks(ADMIN, task_row(8, f"after o/{FRONTEND}#5"))
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+
+    def test_a_free_executor_goes_to_the_repository_whose_ready_rows_others_wait_on(self):
+        self.start(pairs=1)
+        self.chained()
+        # The harness is first in the owner's order and has more ready, and still the frontend's night starts.
+        self.planned(step("s1", HARNESS), step("s2", FRONTEND))
+        self.assertEqual([f"launch s2 {FRONTEND} --pairs 1"], self.wake())
+        self.assertIn(f"weight {FRONTEND}#5: 2 elsewhere, 0 here, chain 1; frees {ADMIN}#8, {BACKEND}#7",
+                      self.main("status", "--run", self.run_name)[1].splitlines())
+
+    def test_a_dispatch_board_with_no_weights_leaves_the_owners_order(self):
+        self.start(pairs=1)
+        self.chained()
+        self.planned(step("s1", HARNESS), step("s2", FRONTEND))
+        # This root's copy lags the payload's until a sync lands, and the conductor keeps running on it.
+        with mock.patch.dict(db.__dict__):
+            del db.__dict__["Weights"]
+            self.assertEqual([f"launch s1 {HARNESS} --pairs 1"], self.wake())
+            self.assertFalse(any(line.startswith("weight ")
+                                 for line in self.main("status", "--run", self.run_name)[1].splitlines()))
+
+    def test_a_running_night_whose_ready_rows_weigh_most_is_raised_first_and_to_four_on_the_critical_path(self):
+        self.start(pairs=3)
+        self.planned(step("s1", HARNESS), step("s2", FRONTEND))
+        self.wake()
+        self.chained()
+        harness = self.dispatched("s1", HARNESS, 1, running=1)
+        frontend = self.dispatched("s2", FRONTEND, 1, running=1)
+        # One is free: the harness wants two more and the frontend one, and the frontend's is what others wait on.
+        self.assertEqual([f"pool s2 {FRONTEND}: 1 to 2", "none: s1, s2 running"], self.wake())
+        self.assertEqual((1, 2), (self.ceiling(harness), self.ceiling(frontend)))
+        # With more free than ready work wants, the night heading the critical path is raised to the ceiling.
+        self.assertEqual(0, self.main("pairs", 8, "--by", "terminal", "--run", self.run_name)[0])
+        self.assertEqual([f"pool s1 {HARNESS}: 1 to 3", f"pool s2 {FRONTEND}: 2 to 4", "none: s1, s2 running"],
+                         self.wake())
+
 
 class TheIdle(Workspace):
     """`status` says why each executor no night runs is idle, and the report adds up the hours they stood so."""
