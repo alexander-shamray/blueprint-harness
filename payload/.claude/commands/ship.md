@@ -644,7 +644,7 @@ target*)
    ```bash
    bash .claude/scripts/pr-state.sh <n>
    gh pr checks <n> --watch --fail-fast --interval 60
-   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is CONFLICTING
+   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
    git log <headRefOid>..HEAD      # empty: nothing extra here
