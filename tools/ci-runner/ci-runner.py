@@ -113,6 +113,13 @@ def resolve(repo: str) -> tuple[str, str]:
     return f"{OWNER}/{name}", name
 
 
+def container_state(name: str, run_docker) -> str:
+    # Compose prints one object per line; releases before 2.21 printed one array.
+    text = run_docker(compose("ps", "--all", "--format", "json", name)).strip()
+    containers = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()]
+    return containers[0]["State"] if containers else "absent"
+
+
 def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     # A registration GitHub no longer lists, removed after two weeks offline, is cleared so the runner registers anew.
     if github.runner_status(repo, runner_name(name)) is None:
@@ -121,11 +128,14 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     run_docker(compose("up", "--detach", "--build", name), {"RUNNER_TOKEN": github.registration_token(repo)})
     deadline = clock() + ONLINE_WAIT
     while github.runner_status(repo, runner_name(name)) != "online":
-        if clock() >= deadline:
+        state = container_state(name, run_docker)
+        if state != "running" or clock() >= deadline:
             # An earlier `on` may have set it, and no job is to queue for a runner that is not online.
             github.delete_variable(repo)
-            raise Failed(f"{repo}: the runner started but GitHub did not list it online within {ONLINE_WAIT} s; "
-                         f"{VARIABLE} is unset. `docker compose logs {name}` in {HERE} says why")
+            why = (f"its container is {state}" if state != "running"
+                   else f"GitHub did not list it online within {ONLINE_WAIT} s")
+            raise Failed(f"{repo}: the runner was started but {why}; {VARIABLE} is unset. "
+                         f"`docker compose logs {name}` in {HERE} says why")
         sleep(POLL)
     github.set_variable(repo)
     print(f"{repo}: on, {VARIABLE}={VALUE}")
@@ -138,10 +148,7 @@ def turn_off(github, repo: str, name: str, run_docker) -> None:
 
 
 def status(github, repo: str, name: str, run_docker) -> None:
-    # Compose prints one object per line; releases before 2.21 printed one array.
-    text = run_docker(compose("ps", "--all", "--format", "json", name)).strip()
-    containers = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()]
-    state = containers[0]["State"] if containers else "absent"
+    state = container_state(name, run_docker)
     runner = github.runner_status(repo, runner_name(name)) or "unregistered"
     print(f"{repo}: {VARIABLE}={github.variable(repo) or '(unset)'} container={state} runner={runner}")
 
