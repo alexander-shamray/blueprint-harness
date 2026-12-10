@@ -2696,6 +2696,10 @@ def _merge_problem(root, pr, oid, branch):
     return None
 
 
+# How `verify` begins the reason of a group that claimed a merge it could not confirm, merged or not.
+UNVERIFIED = "merge not verified: "
+
+
 @_holding_state
 def verify(root, run, gid):
     directory = run_dir(root, run)
@@ -2706,7 +2710,7 @@ def verify(root, run, gid):
     why = _merge_problem(root, entry.get("pr"), entry.get("merge_oid"), entry.get("branch"))
     if why:
         why = one_line(why)
-        entry.update(status="stopped", reason=f"merge not verified: {why}")
+        entry.update(status="stopped", reason=f"{UNVERIFIED}{why}")
         save_state(directory, state)
         return 3, f"not verified: {why}"
     entry["status"] = "verified"
@@ -3215,9 +3219,19 @@ def _hang_line(gid, hang):
             f'{one_line(str(hang.get("followed") or "nothing recorded after it"), 200)}')
 
 
-def _superseded(entry):
-    # Somebody closed the pull request, and the next sync replaces it: the one ending that asks nothing of a human.
-    return entry.get("closed_from") == "stopped" and entry.get("reason") == "closed unmerged"
+def _superseded(entry, later=False):
+    """A stopped sync that asks nothing of a human: somebody closed its pull request, which the next sync replaces, or
+    a later sync of the night has begun, whose opening closed it as stale. A claimed merge `verify` could not confirm
+    may have landed, so that stop stays a human's."""
+    if entry.get("closed_from") != "stopped":
+        return False
+    return entry.get("reason") == "closed unmerged" or later and not str(entry.get("reason")).startswith(UNVERIFIED)
+
+
+def _later_syncs(entries):
+    """Each sync of the night that a later one follows, in the order the night launched them."""
+    syncs = [gid for gid, entry in entries.items() if entry.get("kind") == "sync"]
+    return set(syncs[:-1])
 
 
 def _unfixable(root, tasks, open_set, today):
@@ -3350,6 +3364,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     listed = {row.key for row in tasks.in_progress}
     # The same test `start` reopens by, so the line appears exactly when the next /dispatch resumes this run.
     held = _holds_rows(directory, lambda: (listed, None))[0]
+    followed = _later_syncs(entries)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in ("done", "returned") else status
@@ -3361,7 +3376,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
             syncs.append(_sync_line(root, gid, entry, waits))
             if entry.get("closed_from") == "verified" and entry.get("unreviewed"):
                 needs.append(f"{gid} {_pr_text(entry)} {UNREVIEWED}, as {entry.get('merge_oid')}")
-            elif entry.get("closed_from") in HANDED and not _superseded(entry) and not waits:
+            elif entry.get("closed_from") in HANDED and not _superseded(entry, gid in followed) and not waits:
                 needs.append(syncs[-1])
         elif ended == "verified" and status == "done" and entry.get("unreviewed"):
             # It landed, but nobody reviewed it: the one kind of merge that is not a merge needing nothing.
@@ -3488,12 +3503,14 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     tasks = parse_tasks(_read(tasks_path))
     open_set, owned = OpenIssues.of(open_source()), owned_source()
     unfixable = _unfixable(root, tasks, open_set, today)
+    followed = _later_syncs(entries)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in CLOSED else status
         if ended == "verified":
             merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
-        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
+        elif (ended in HANDED or status == "returned") and not (status == "closed"
+                                                                and _superseded(entry, gid in followed)):
             handbacks.append(_handed_back(root, run, gid, entry, store, _waits(entry, unfixable)))
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     flag, unlifted = berserk(state)

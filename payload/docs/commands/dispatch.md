@@ -1029,12 +1029,16 @@ done` and `back`, and empty `keys`, so it never holds a reported run open.
 confirmed sync as not confirmed in main. One left `verified`, by a failed pull
 or containment read, is named as merged and not confirmed, and claims no rows.
 A closed sync a human owes, each hand-back kind, is under *Needs a human* as
-well as *Syncs*, since its worktree waits for the owner. Two are left out: one
-stopped by a closed pull request, which the next sync supersedes, and one its
-result says an issue holds, which waits on that fix and not on the owner, unless
-the list keeps the issue from every session: it waits on a human, or is paused
-or tracked. `result.json` leaves out only the first: the conductor finds there
-which issue, perhaps another repository's, a held sync waits for.
+well as *Syncs*, since its worktree waits for the owner. Two are left out. The
+first is one stopped by a closed pull request, which the next sync supersedes,
+or stopped short of a merge once a later sync of the night has begun, whose
+opening closed this one's pull request as stale; a stop whose reason begins
+`merge not verified: ` is not, since that pull request may have merged rather
+than closed. The second is one its result says an issue holds, which waits on
+that fix and not on the owner, unless the list keeps the issue from every
+session: it waits on a human, or is paused or tracked. `result.json` leaves out
+only the first: the conductor finds there which issue, perhaps another
+repository's, a held sync waits for.
 *Resume* has lines of its own for a sync, because `done`, `back` and the
 window's `wait` lead to `tasks`. A sync whose worktree is gone has no other
 way out, so `sync-close` takes it once no executor is alive and no exit is
