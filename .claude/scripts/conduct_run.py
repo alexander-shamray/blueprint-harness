@@ -20,8 +20,8 @@ from conduct_board import (CONDITIONS, add_question, additions, hang_lines, held
                            scope, stamp, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
-from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _remove_temp, executor_temp, now, session_end,
-                          state_lock)
+from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _remove_temp, executor_temp, headless_settings, now,
+                          session_end, state_lock)
 
 # The `timeout` /dispatch names on its background tasks, each of which may hold an executor for hours. A `claude -p`
 # gives one two hours at the most unless its environment raises that.
@@ -83,15 +83,6 @@ def _limits(path):
     except OSError:
         named = False
     return {"BASH_MAX_TIMEOUT_MS": limit, **({} if named else {"BASH_DEFAULT_TIMEOUT_MS": limit})}
-
-
-# dispatch_run.py's HEADLESS_SETTINGS, kept here too: a conductor imports the root copy, which a sync renders later.
-HEADLESS_SETTINGS = Path.home() / ".claude" / "headless-settings.json"
-
-
-def headless_settings():
-    """`--settings` and the owner's headless file for a night's `claude -p`, or nothing without one."""
-    return ["--settings", str(HEADLESS_SETTINGS)] if HEADLESS_SETTINGS.is_file() else []
 
 
 def environment(scratch, path):
