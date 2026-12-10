@@ -457,7 +457,8 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     labels = {label.strip().casefold() for label in row.cells[LABELS].split(",")}
     # The helper rewrites the cell only when the row changes section; a label added on GitHub since still holds it.
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
-    if not berserk and ("question" in labels or OWNER.search(f"{row.cells[TASK]} {cell}")):
+    # *Depends on* alone carries the mark: *Task* is often the issue's title, which may name the word itself.
+    if not berserk and ("question" in labels or OWNER.search(cell)):
         return "waits on a human"
     for label in HOLDING_LABELS:
         if label in labels:
@@ -784,7 +785,7 @@ def return_to_remaining(text, rows, keys, sent_back=False):
 
 def lift(text, numbers):
     """`text` with each Remaining row of `numbers` freed of its human wait: OWNER and a --berserk send-back gone from
-    *Depends on*, `question` from *Labels* and OWNER from *Task*, since any one of them holds the row by itself."""
+    *Depends on* and `question` from *Labels*, since either holds the row by itself. *Task* holds nothing and is kept."""
     lines = _lines(text)
     for i in _table(lines, _scan(lines), "Remaining")[2]:
         row = _row("Remaining", lines[i])
@@ -795,7 +796,6 @@ def lift(text, numbers):
         cells[DEPENDS] = "; ".join(p.strip(" ,:.—–-") for p in rest if p.strip(" ,:.—–-")) or "none"
         kept = [label.strip() for label in cells[LABELS].split(",") if label.strip().casefold() != "question"]
         cells[LABELS] = ", ".join(label for label in kept if label) or "code"
-        cells[TASK] = " ".join(OWNER.sub(" ", cells[TASK]).split()).strip(" :;,—–-") or "Read the issue"
         lines[i] = _line(cells, _cr([lines[i]]))
     return "\n".join(lines)
 
