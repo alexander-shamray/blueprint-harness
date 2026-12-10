@@ -204,6 +204,10 @@ class InRoot(unittest.TestCase):
         temp = mock.patch.object(dr, "TEMP_ROOT", str(self.root / "system-temp"))
         temp.start()
         self.addCleanup(temp.stop)
+        # The owner's own headless settings file is no case's: one names it where it means to.
+        settings = mock.patch.object(dr, "HEADLESS_SETTINGS", self.root / "home" / "headless-settings.json")
+        settings.start()
+        self.addCleanup(settings.stop)
 
 
 class PathWhichTests(InRoot):
@@ -650,6 +654,14 @@ class LaunchTests(InRoot):
                 out = run_cli(["resume", RUN])
                 self.assertIn("refused S1: its pid file holds no pid", out)
                 self.assertNotIn("relaunch S1", out)
+
+    def test_run_passes_the_owners_headless_settings_file_only_where_it_exists(self):
+        settings = self.root / "home" / "headless-settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"enabledPlugins": {}}', encoding="utf-8")
+        run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual(["-p", "--output-format", "json", "--model", "opus", "--settings", str(settings)], seen["argv"])
 
     def test_run_passes_the_prompt_on_stdin_and_no_skip_permissions_flag(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)

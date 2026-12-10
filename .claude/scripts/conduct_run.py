@@ -85,6 +85,15 @@ def _limits(path):
     return {"BASH_MAX_TIMEOUT_MS": limit, **({} if named else {"BASH_DEFAULT_TIMEOUT_MS": limit})}
 
 
+# dispatch_run.py's HEADLESS_SETTINGS, kept here too: a conductor imports the root copy, which a sync renders later.
+HEADLESS_SETTINGS = Path.home() / ".claude" / "headless-settings.json"
+
+
+def headless_settings():
+    """`--settings` and the owner's headless file for a night's `claude -p`, or nothing without one."""
+    return ["--settings", str(HEADLESS_SETTINGS)] if HEADLESS_SETTINGS.is_file() else []
+
+
 def environment(scratch, path):
     """What a night in the checkout at `path` inherits. A key would bill an API account, and the marker is an
     executor's: a dispatcher that held it could not write its own task list."""
@@ -128,8 +137,9 @@ def _launch(directory, step, entry):
         scratch = executor_temp(repo.path, Path(directory).name, sid)
         # Files and not pipes: the child outlives this waiter, and what it prints must too.
         with open(directory / f"{sid}.out", "wb") as out, open(directory / f"{sid}.err", "wb") as err:
-            child = SPAWN([claude, "-p", "--output-format", "json"], cwd=repo.path, env=environment(scratch, repo.path),
-                          stdin=subprocess.PIPE, stdout=out, stderr=err, creationflags=APART)
+            child = SPAWN([claude, "-p", "--output-format", "json", *headless_settings()], cwd=repo.path,
+                          env=environment(scratch, repo.path), stdin=subprocess.PIPE, stdout=out, stderr=err,
+                          creationflags=APART)
         _note(directory, sid, **_process(child.pid), launched=stamp(), scratch=str(scratch))
         with contextlib.suppress(OSError), child.stdin as prompt:
             prompt.write(f"/dispatch --pairs {entry['pairs']} --lang en --conducted".encode())
