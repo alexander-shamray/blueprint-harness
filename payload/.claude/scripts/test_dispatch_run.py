@@ -3676,7 +3676,7 @@ class ResumeTests(InRoot):
         self.assertIn(f"(resumed: the owner ran {script} in this worktree and its edits are uncommitted here", prompt)
 
     def test_a_record_naming_no_path_is_recorded_only_for_the_verdict_script_result_wrote(self):
-        # blueprint-harness#1060: an executor's hand-written record with no path would resume on whatever the tree
+        # An executor's hand-written record with no path would resume on whatever the tree
         # held, so it is refused unless it names this group's verdict script at the digest state.json records.
         refused = f"resume not recorded Z1: {dr.RESUME_RECORD} names no path, which only the "
         self.write_record(paths=[])
@@ -4448,7 +4448,7 @@ class VerdictLineTests(InRoot):
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
                               **quiet).stdout.strip()
         # A command's `cd` moves neither the next command nor the receipt, and a `)` in one is its own text, never
-        # the framing's (blueprint-harness#1059): run raw, this one closed the subshell and ran `touch` outside it.
+        # the framing's: run raw, this one closed the subshell and ran `touch` outside it.
         escape = "true ) ; touch escaped ; ( false"
         for commands, verdict, code in (((f"cd {self.root.as_posix()}", "test -d artifacts/handoff"), "applied", 0),
                                         (("false", "true"), "failed", 1), ((escape, "true"), "failed", 1)):
@@ -4464,7 +4464,7 @@ class VerdictLineTests(InRoot):
                 self.assertFalse((tree / "escaped").exists())
 
     def test_the_script_runs_only_a_command_the_reason_names_whole(self):
-        # blueprint-harness#1059: the reason named each command cut to 200 characters while the script ran up to
+        # The reason named each command cut to 200 characters while the script ran up to
         # 2000, and a line break let a command's own text out of its framing.
         whole = "echo " + "x" * (dr.VERDICT_COMMAND_CAP - 5)
         with mock.patch.object(dr, "git", self.git):
@@ -4477,7 +4477,7 @@ class VerdictLineTests(InRoot):
             self.assertIn("is not one line of printable text", str(caught.exception))
 
     def test_a_command_counts_as_refused_only_where_a_refused_call_is_that_command(self):
-        # blueprint-harness#1059: containment either way counted a command refused for a refused call it held, or
+        # Containment either way counted a command refused for a refused call it held, or
         # that held it.
         end = dr.session_end({"exit": 0, "stdout": json.dumps(self.envelope(self.ASKED, refused="git  status")),
                               "stderr": ""})
