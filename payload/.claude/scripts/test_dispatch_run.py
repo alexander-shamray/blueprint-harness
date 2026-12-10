@@ -2719,7 +2719,7 @@ class WakeTests(InRoot):
 
     def test_a_group_stopped_mid_run_reads_as_stopped_and_is_never_relaunched(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
-        self.assertEqual("stopped S1: its executor's end reads as stopped, and nothing launches it again this run\n",
+        self.assertEqual("stopped S1: its executor's end reads as stopped, and no relaunch takes it\n",
                          run_cli(["stop-group", RUN, "S1", "--reason", "the owner paused #1682"]))
         # The executor the conductor ended exits as a crash would.
         started = NOW.isoformat()
@@ -2732,7 +2732,7 @@ class WakeTests(InRoot):
         # A `run` the mark meets, a window's or a resume's, starts nothing either.
         record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1, absorbed=started)
         task_text()
-        self.assertIn("refused: S1 was stopped mid-run, so nothing launches it again: the owner paused #1682",
+        self.assertIn("refused: S1 was stopped mid-run, so no relaunch takes it: the owner paused #1682",
                       run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683}))
         record(RUN, "S1", status="returned")
         self.assertIn("refused: S1 is returned, so no executor of it is left to stop",

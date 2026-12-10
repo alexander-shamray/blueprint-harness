@@ -67,7 +67,7 @@ PRE_LAUNCH = "crashed-before-launch"
 # Each ends in `tasks back`, its worktree left for the owner, and the report's Needs a human.
 HANDED = ("handed-back", "stopped", "crash-hand-back", PRE_LAUNCH)
 # The mark `stop-group` leaves for a group a conductor or the owner stopped mid-run: its dead executor reads as stopped,
-# not as a crash, and nothing launches it again this run.
+# not as a crash, and no relaunch, window wait or resume takes it again; only a fresh launch of the group clears it.
 STOPPED_MARK = ".stopped"
 # The group's files under the run beside state.json, the stop mark among them, which a fresh launch clears.
 LAUNCH_FILES = (".refused.json", ".json", ".session.json", ".pid", STOPPED_MARK)
@@ -1865,7 +1865,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
         raise Refusal("stop file: the owner ended the night, so nothing more launches")
     stopped = _stop_mark(directory, gid)
     if stopped is not None:
-        raise Refusal(f"{gid} was stopped mid-run, so nothing launches it again: {stopped}")
+        raise Refusal(f"{gid} was stopped mid-run, so no relaunch takes it: {stopped}")
     # A relaunch takes the group's saved launch again, so what holds a launch is read again first: an issue paused or
     # closed since the launch is not taken again. A first launch's issues were read by `wake` just now.
     if (earlier or entry.get("status") in RELAUNCHED) and entry.get("kind") != "sync" and open_source is not None:
@@ -1962,7 +1962,7 @@ def stop_group(root, run, gid, reason):
         raise Refusal("stop-group takes a --reason the report names")
     _write(directory / f"{gid}{STOPPED_MARK}",
            json.dumps({"reason": one_line(reason), "at": now().isoformat()}, ensure_ascii=False) + "\n")
-    return f"stopped {gid}: its executor's end reads as stopped, and nothing launches it again this run"
+    return f"stopped {gid}: its executor's end reads as stopped, and no relaunch takes it"
 
 
 def executor_temp(root, run, gid):
