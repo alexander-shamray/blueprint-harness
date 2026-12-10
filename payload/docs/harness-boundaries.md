@@ -3883,14 +3883,13 @@ classes; a check script records itself with `harness_timings.py record
 the test steps of its Windows and macOS legs on. It takes no arguments: it
 reads `GITHUB_EVENT_NAME` from the run, and the merge commit's two parents
 from the checkout, so the checkout takes `fetch-depth: 2`.
-The Linux leg runs every pull request whatever it prints, but in a target
-that gates it too, below. A product pull
-request still reaches the cases that read the whole tracked tree (the
+By default the Linux leg runs every pull request whatever it prints. A product
+pull request still reaches the cases that read the whole tracked tree (the
 tracked-link and root-name cases, and the sweep slices' run over every tracked
 path), and a skip loses their Git Bash and bash 3.2 runs: that is the cost the
-decision accepts, and Linux still judges them on every pull request.
-A target whose Actions minutes are billed may gate its Linux leg on the same
-output, both steps below losing their `runner.os` condition, provided an
+decision accepts, and by default Linux still judges them on every pull request.
+A target whose Actions minutes are billed may instead gate its Linux leg on the
+same output, both steps below losing their `runner.os` condition, provided an
 event the script never skips, a push to `main` or a schedule, still runs the
 whole suite on Linux. The whole-tree cases are then judged by that run, after
 the merge rather than on the pull request: a product change that fails one is
