@@ -2145,14 +2145,27 @@ class ConductedTests(InRoot):
         self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
         dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
         # #1700 is listed unanswered: the one decision it holds is the one its executor gave it back with.
-        self.assertEqual(["freed #1701: depends on after #1690"], cli("lift").splitlines())
+        held = f"unanswered #1700: given back by run {RUN}, with no owner's decision since: the left one is denied"
+        self.assertEqual(["freed #1701: depends on after #1690", held], cli("lift").splitlines())
         rows = {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}
         self.assertEqual(("which side", "bug", "after #1690"),
                          (rows[1701].cells[db.TASK], rows[1701].cells[db.LABELS], rows[1701].cells[db.DEPENDS]))
         for held in (1700, 1702, 1703, 1704):
             with self.subTest(held=held):
                 self.assertIn("OWNER", rows[held].cells[db.DEPENDS])
-        # A decision since the hand-back answers it.
+        # A hand-back from before `decided` was kept, or a run it cannot read, holds the row rather than free it.
+        state = dr.load_state(state_dir())
+        del state["groups"]["Z1"]["decided"]
+        dr.save_state(state_dir(), state)
+        self.assertEqual([f"held #1700: given back by run {RUN}, which kept no record of its decisions, and no "
+                          "decision is dated after it"], cli("lift").splitlines())
+        unread = state_dir("20261101-230000")
+        unread.mkdir()
+        (unread / "state.json").write_text("not json", encoding="utf-8")
+        self.assertTrue(cli("lift").startswith("held #1700: run 20261101-230000's state.json cannot be read"))
+        unread.joinpath("state.json").unlink()
+        unread.rmdir()
+        # A decision since the hand-back answers it, dated after that run's day where no record says what it had.
         shutil.rmtree(state_dir(later) / "bodies")
         text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
         self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
