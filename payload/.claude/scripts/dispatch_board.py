@@ -442,6 +442,10 @@ def model_problem(model):
     return None if model in MODELS else f"model {model!r} is not one of {', '.join(MODELS)}"
 
 
+# The labels that hold a launch whatever --berserk says; `question`, a human wait, is the one it lifts.
+HOLDING_LABELS = ("paused", "tracking")
+
+
 def _blocker(row, open_issues, today, berserk=False, restored=None):
     """Why a row cannot launch, or None. `berserk` lifts the human wait and nothing else; `restored`, for a
     row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back` marked it, so the lift
@@ -455,7 +459,7 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
     if not berserk and ("question" in labels or OWNER.search(f"{row.cells[TASK]} {cell}")):
         return "waits on a human"
-    for label in ("paused", "tracking"):
+    for label in HOLDING_LABELS:
         if label in labels:
             return f"labelled {label}"
     if berserk and SENT_BACK in cell:

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
-                            Group, LABELS, OpenIssues, TASK,
+                            Group, HOLDING_LABELS, LABELS, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
                             lift, model_problem, one_line, open_issues, parse_tasks, path_which, pick, released,
@@ -69,9 +69,7 @@ HANDED = ("handed-back", "stopped", "crash-hand-back", PRE_LAUNCH)
 # The mark `stop-group` leaves for a group a conductor or the owner stopped mid-run: its dead executor reads as stopped,
 # not as a crash, and nothing launches it again this run.
 STOPPED_MARK = ".stopped"
-# What holds a launch on an issue's labels, read again before a relaunch; `question` is the human wait --berserk lifts.
-HOLDING_LABELS = ("paused", "tracking")
-# What a launch leaves under the run beside state.json, which a fresh launch of the group clears.
+# The group's files under the run beside state.json, the stop mark among them, which a fresh launch clears.
 LAUNCH_FILES = (".refused.json", ".json", ".session.json", ".pid", STOPPED_MARK)
 WINDOW = timedelta(hours=5, minutes=10)
 # A limit is read from fields the CLI writes, never from text the executor writes: a limit with a reset is a window
