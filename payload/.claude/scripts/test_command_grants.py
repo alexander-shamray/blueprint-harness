@@ -176,8 +176,8 @@ class TheReviewersContractIsOneVocabularyAndABarItCannotChoose(unittest.TestCase
 
     def test_the_bar_is_written_from_origin_main_and_an_empty_one_fails_closed(self):
         ship = flat(self.SHIP)
-        self.assertIn('git show "origin/main:./docs/harness/working-rules.md"', ship)
-        self.assertIn("artifacts/review/<slug>-bar.md", ship)
+        self.assertIn("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md", ship)
+        self.assertIn("writes `origin/main`'s `docs/harness/working-rules.md` itself", ship)
         profile = flat(self.PROFILE)
         self.assertIn("origin/main", profile)
         self.assertRegex(profile, r"Never fall back to the tree's own")

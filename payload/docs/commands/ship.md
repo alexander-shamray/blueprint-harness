@@ -869,14 +869,15 @@ not run.
 **The bar comes from `origin/main`, never from the branch.** A change under
 `docs/harness/` is ordinary here, so a reviewer taking its bar from the
 checkout would be judged by rules the author of the change wrote for it, and
-report clean because it was told to. The quoted `./` is load-bearing: Git
-Bash's MSYS layer rewrites a bare `origin/main:docs/…` argument into a Windows
-path and git refuses the revision, so this is the spelling that runs on every
-platform the harness job covers. The copy is still written by this session, so
-the reviewer cannot tell a branch-edited copy apart by reading it, which is
-`review_brief.py`'s to refuse; the reviewer names the bar path in its `bar`
-field and `read` list, and fails closed on an empty one or one without *What
-counts as a finding*.
+report clean because it was told to. `review_brief.py bar` writes the copy
+from `origin/main` itself, because a session that read it with `git show` and
+retyped some 14 KB with `Write` slipped a bullet and failed the check on it
+(#1023); the helper's `git show` runs from Python, out of reach of Git Bash's
+MSYS layer, which rewrites a bare `origin/main:docs/…` argument on a shell line
+into a Windows path. The reviewer still cannot tell a branch-edited copy apart
+by reading it, which is `review_brief.py`'s check to refuse; the reviewer
+names the bar path in its `bar` field and `read` list, and fails closed on an
+empty one or one without *What counts as a finding*.
 Its `skipped` holds `locality` or `bar` and nothing else, because this chain
 stops on any other entry: a vocabulary the profile writes and the runbook does
 not read is a round that read everything and stopped the chain (measured in
