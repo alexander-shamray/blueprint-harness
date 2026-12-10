@@ -119,9 +119,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       (why: docs/commands/dispatch.md, *Ready and free*)
    7. Under `--dry-run`, show the rebuild's differences, the `board` lines and
       the groups that would launch first — a verified `take`'s `sync-<n>`,
-      alone, then those ready and free, heaviest first, earliest wave,
-      `released:` after the rest of it, table order, at most `--pairs` — and
-      stop: nothing is written
+      alone, then those ready and free, earliest wave, `released:` after the
+      rest of it, table order, at most `--pairs` — and stop: nothing is written
       to the list or GitHub, nothing launches, and a red `main` goes unread.
       (why: docs/commands/dispatch.md, *Ready and free*)
 
@@ -322,16 +321,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
    a `/deps` night's for this run, `depends` `none`. One that needs a human,
-   or that a low batch left open, keeps `depends` at `OWNER`, and goes in the
-   report.
+   or that a low batch left open, keeps `depends` at `OWNER`; it, a `heavy:`
+   one, to split, and `waits on the owner` from `place` go in the report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
-   own, or `none`, and `task` names what is left, which you write to
-   `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
-   A `place` refused for a row already there: leave it.
-   A `heavy:` issue is placed as any other and goes in the report as one to
-   split where its parts stand alone. (why: docs/commands/dispatch.md,
-   *Waking*)
-   `waits on the owner` from `place` goes in the report. (why:
+   own, or `none`, and `task` names what is left, written to
+   `<dir>/interview/<g>-<n>-left.txt` and `comment`ed as step 3 does.
+   A `place` refused for a row already there: leave it. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)
