@@ -308,8 +308,8 @@ def answered(root, tasks, bodies, listed):
 def _given_back(root, waiting, bodies, strict=False):
     """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since.
 
-    `strict`, as `tasks lift` reads it, holds what the plain read lets pass: an issue behind a run whose state.json
-    cannot be read, and one a run from before `decided` gave back, unless a decision is dated after that run's day.
+    `strict`, as `tasks lift` reads it, also holds an issue a run from before `decided` gave back, unless a decision is
+    dated after that run's day, and, from a run whose state.json cannot be read, every issue no newer run accounts for.
     """
     waiting = set(waiting)
     base, out = Path(root) / "artifacts" / "dispatch", {}
