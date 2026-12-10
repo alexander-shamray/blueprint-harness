@@ -282,10 +282,9 @@ instead (spec §5, §7). The list of who is asked is the spec's §5, less its
 row that edits `.claude/` (*Ready and free*), and a stranger's row, which
 this file adds below; `OWNER` in *Depends on* is how step 0 records it
 once, so the helper's ready test never has to judge a wait written in
-prose. The test looks for
-the bare word `OWNER` in the *Task* cell too, where a row filed as an
-owner's question often says it; a stray one there can only hold back a
-row that could have run, the safe side, so both cells are read.
+prose. The test reads `OWNER` in *Depends on* alone: the *Task* cell is
+often the issue's title, which may name the word, and reading it there held
+a ready row as a question nobody had asked (blueprint-harness#1098).
 
 One question per message, each answerable in a line, so an answer is never
 spread across several decisions. Each is recorded the moment it is given,
@@ -474,7 +473,7 @@ answer. It is a helper and not a read the dispatcher makes, because a step left
 to prose was skipped: one night read both answers, printed no `unanswered`
 line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
-is lifted on GitHub, and that or an `OWNER` in *Task* holds the row by itself.
+is lifted on GitHub, and that holds the row by itself.
 Every `wake` of a conducted night runs the same release over the list before
 it chooses, and prints `freed #<n>` for each row it frees, but for a row in
 `state.json`'s `placed`, which stays held as under `--berserk`: the conductor

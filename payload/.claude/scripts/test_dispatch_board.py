@@ -336,8 +336,14 @@ class ReadyTests(unittest.TestCase):
                 self.assertEqual((True, ""), self.ready(row))
                 first = db.board(tasks_of(row), TODAY, {1700: body}, set(), owned=frozenset({1700}))[0]
                 self.assertTrue(first.startswith("Z1 | wave 1 | ready | free | "), first)
-        self.assertEqual((False, "waits on a human"), self.ready(line(task="OWNER picks `.claude/hooks/x.py`")),
-                         "the reach lifts no other hold")
+        held = line(task="Pick `.claude/hooks/x.py`", depends="OWNER")
+        self.assertEqual((False, "waits on a human"), self.ready(held), "the reach lifts no other hold")
+
+    def test_the_word_owner_in_the_task_cell_holds_nothing(self):
+        # A Task cell is often the issue's title, which may name the mark word while *Depends on* reads none.
+        title = "A conducted night parks the root of a long chain on OWNER after three parts"
+        self.assertEqual((True, ""), self.ready(line(task=title)))
+        self.assertEqual((False, "waits on a human"), self.ready(line(task=title, depends="OWNER")))
 
     def test_a_bare_number_in_depends_on_is_not_an_issue(self):
         self.assertFalse(self.ready(line(depends="14 days after 1440 closes"), {1440})[0])
@@ -360,7 +366,8 @@ class BerserkTests(unittest.TestCase):
         self.assertEqual((True, ""), self.ready(line(labels="question, code")))
 
     def test_berserk_releases_an_owner_row(self):
-        for row in (line(depends="OWNER"), line(depends="OWNER;"), line(task="OWNER decides `x/y.cs`")):
+        asked = line(task="OWNER decides `x/y.cs`", depends="OWNER")
+        for row in (line(depends="OWNER"), line(depends="OWNER;"), asked):
             with self.subTest(row=row):
                 self.assertEqual((False, "waits on a human"), self.ready(row, berserk=False))
                 self.assertEqual((True, ""), self.ready(row))
