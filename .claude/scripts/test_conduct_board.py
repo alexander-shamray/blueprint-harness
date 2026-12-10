@@ -434,6 +434,30 @@ class TheWake(Workspace):
         self.assertEqual([f"launch s3 {FRONTEND} --pairs 1"], self.wake())
         self.assertEqual(2, cb.load(self.run_dir, "state.json")["peak"])
 
+    def test_one_group_of_a_running_night_is_marked_stopped_in_that_nights_run(self):
+        # A group the owner stopped mid-night was relaunched as a crash, so the conductor marks it first.
+        self.start()
+        self.planned(step("s1"))
+        self.wake()
+        name = "20261210-135954"
+        entries = cb.load(self.run_dir, "children.json")
+        entries["s1"] = {**entries.get("s1", {}), "run": name}
+        cb.save(self.run_dir, "children.json", entries)
+        marked = []
+
+        def mark(root, run, gid, reason):
+            marked.append((Path(root), run, gid, reason))
+            return f"stopped {gid}"
+        argv = ("stop-group", BACKEND, "H1", "--reason", "the owner paused #7", "--run", self.run_name)
+        # This checkout's dispatch_run.py is the rendered root's, which has no stop_group until the sync brings it.
+        with mock.patch.object(cb.dispatch_run, "stop_group", None, create=True):
+            self.assertEqual(2, self.main(*argv)[0])
+        with mock.patch.object(cb.dispatch_run, "stop_group", mark, create=True):
+            self.assertEqual((0, "stopped H1"), self.main(*argv))
+            self.assertEqual(2, self.main("stop-group", ADMIN, "H1", "--reason", "x", "--run", self.run_name)[0])
+            self.assertEqual(2, self.main("stop-group", BACKEND, "../H1", "--reason", "x", "--run", self.run_name)[0])
+        self.assertEqual([(self.parent / BACKEND, name, "H1", "the owner paused #7")], marked)
+
     def test_one_checkout_holds_one_night(self):
         self.start()
         self.planned(wait("s1", cond="date", until="2020-01-01"), step("s2"),

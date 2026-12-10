@@ -1164,6 +1164,26 @@ def night_run(repo, entry):
     return None
 
 
+def stop_group(directory, name, gid, reason):
+    """Mark one group of a running night as stopped, before its executor is ended, so that night's dispatcher reads the
+    end as a stop and never relaunches the group as a crash."""
+    if not dispatch_board.GROUP_ID.fullmatch(gid):
+        raise Refusal(f"{gid!r} is not a group id")
+    mark = getattr(dispatch_run, "stop_group", None)
+    if mark is None:
+        raise Refusal("this checkout's dispatch_run.py has no stop-group yet; the sync that brings it ends that")
+    entries = load(directory, "children.json")
+    for step in plan(directory):
+        if (step["kind"], step["status"], step["repo"]) != ("run", "running", name):
+            continue
+        repo = scope(directory).get(name) or repository(name)
+        run = None if repo.held else night_run(repo, entries.get(step["id"], {}))
+        if run is None:
+            raise Refusal(f"{name}'s night has opened no run to mark")
+        return mark(repo.path, run, gid, reason)
+    raise Refusal(f"no night of {name} is running in this conduct")
+
+
 @dataclass(frozen=True)
 class Night:
     """A running night as the pool counts it: the ceiling its /dispatch reads at each wake, where `path` is its run, and
@@ -2293,6 +2313,11 @@ def _parser():
     which.add_argument("--dry-run", action="store_true")
     for name in ("status", "wake", "news", "report", "stop"):
         sub.add_parser(name).add_argument("--run", required=True)
+    s = sub.add_parser("stop-group")
+    s.add_argument("repo")
+    s.add_argument("group")
+    s.add_argument("--reason", required=True)
+    s.add_argument("--run", required=True)
     s = sub.add_parser("pairs")
     s.add_argument("pairs", type=int)
     s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
@@ -2370,6 +2395,8 @@ def main(argv=None):
             print("\n".join(survey(directory, _list(args.repos) or None)))
         elif args.command == "status":
             print("\n".join(status_lines(directory)))
+        elif args.command == "stop-group":
+            print(stop_group(directory, args.repo, args.group, args.reason))
         elif args.command == "issue":
             repo, number = _issue_of(directory, args.issue)
             print(helper(repo.path, "gh-issue-text.sh", str(number)).strip())
