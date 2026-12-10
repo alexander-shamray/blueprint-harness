@@ -424,8 +424,11 @@ line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that or an `OWNER` in *Task* holds the row by itself.
 
-An entry counts only for what the row waits on now, and its recorded question
-says what it answered. A row a run gave back waits on that hand-back, so a
+An entry is one line of the issue's one `## Owner decisions` section, outside a
+fence; an entry-shaped line anywhere else is the author's text. The helper reads
+no entry's question, so on a row no run gave back any entry frees it: a
+conductor that leaves a row waiting on a further question keeps `question` on
+its issue. A row a run gave back waits on that hand-back, so a
 decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
