@@ -1180,6 +1180,13 @@ def stop_group(directory, name, gid, reason):
         run = None if repo.held else night_run(repo, entries.get(step["id"], {}))
         if run is None:
             raise Refusal(f"{name}'s night has opened no run to mark")
+        # Its dispatcher reads the mark with its own copy, which a sync of that target alone brings.
+        try:
+            read = "STOPPED_MARK" in _read(repo.path / ".claude" / "scripts" / "dispatch_run.py")
+        except OSError:
+            read = False
+        if not read:
+            raise Refusal(f"{name}'s dispatch_run.py reads no stop mark until a harness sync lands there")
         return mark(repo.path, run, gid, reason)
     raise Refusal(f"no night of {name} is running in this conduct")
 
