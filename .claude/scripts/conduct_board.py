@@ -1538,11 +1538,10 @@ def wake(directory):
                 save(directory, name, value)
     # A ceiling moved is no start: what runs is said beside it.
     started = [line for line in lines if not line.startswith("pool ")]
-    lines = idle + (lines if started else [*lines, *_idle(directory, steps, questions)])
-    if not stopped(directory):
-        # Read after `_idle`'s survey, and said before an `end`, which the session reaches only once each is asked.
-        ending = lines[-1:] if lines[-1:] == ["end"] else []
-        lines = [*lines[:len(lines) - len(ending)], *(f"unasked {key}" for key in unasked(directory)), *ending]
+    tail = [] if started else _idle(directory, steps, questions)
+    # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
+    ask = [] if stopped(directory) else [f"unasked {key}" for key in unasked(directory)]
+    lines = [*idle, *lines, *ask, *tail]
     _journal(directory, lines)
     return lines
 
