@@ -117,7 +117,8 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 The suite holds the switch's refusals, its order on and off, that it prints
 no token, and that `compose.yml` runs a runner for each repository the switch
 names, under the label it sets, with its work directory off `/tmp` and
-Testcontainers pointed at `host.docker.internal`.
+Testcontainers pointed at `host.docker.internal`, and that the image carries
+the `shellcheck` a target's `workflow-lint` job needs (#1051).
 `harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
 runs on `ubuntu-latest` with the variable unset. The two base images in
 `Dockerfile` are pinned by digest and moved by hand.
