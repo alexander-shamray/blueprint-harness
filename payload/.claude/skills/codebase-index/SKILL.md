@@ -73,10 +73,11 @@ fourteen-question benchmark they lowered code retrieval from 8/8 to 6/8 at
 and cost about 3 GB of packages, a 326-second vector build and a model load
 per query; and `codebase-index` 2.0.0 cannot build their table as shipped,
 since it sizes the vector column from a `dim` set only inside `embed()`.
-Measured again on 2026-12-10 on a GPU (#1053), over twenty `/ship`-style
-questions on this harness's 21 582 chunks, they still lose: recall at 5
-reads 0.44 in `hybrid` without vectors, 0.43 with `all-MiniLM-L6-v2` and
-0.42 with `Qwen/Qwen3-Embedding-0.6B`, a code-capable model. The GPU cuts
+Measured again on 2026-12-10 on a GPU (blueprint-harness#1053), over twenty
+`/ship`-style questions on that repository's 21 582 chunks, they gain
+nothing: at `--limit 3` recall reads 0.325 in `hybrid` without vectors, with
+`all-MiniLM-L6-v2` and with `Qwen/Qwen3-Embedding-0.6B`, a code-capable
+model, and at 5 and 10 it moves by 0.03 at most either way. The GPU cuts
 a MiniLM build from 372 to 39 seconds, but importing the model's packages
 alone takes about eleven seconds, so a per-edit refresh would rise from
 2.7 seconds to about 15 on either device. Do not turn them on again
