@@ -1646,7 +1646,8 @@ def wake(directory):
     tail = [] if started else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
-    lines = [*idle, *lines, *ask, *tail]
+    ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
+    lines = [*idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
     return lines
 
@@ -1687,6 +1688,23 @@ def _idle(directory, steps, questions):
     if asked:
         lines.append(f"news: {one_line(', '.join(asked))} waits on the owner")
     return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
+
+
+def ready_lines(directory, steps, questions):
+    """`ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` for each repository with ready rows,
+    as the last survey or the listener's read them, no night running and its next planned night behind a step not
+    done: the plan's order holds that night, so the rows idle the pool until a night planned for them takes them."""
+    waiting, by_id, running, lines = set(_open(questions)), {s["id"]: s for s in steps}, running_nights(steps), []
+    for name in sorted(scope(directory), key=_rank):
+        pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
+        if name in running or not pending or waiting & set(pending[0]["blocked_by"]):
+            continue
+        after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
+        found = sorted(ready_now(directory, name)) if after else []
+        if found:
+            lines.append(f"ready {name}: {len(found)} rows ({', '.join(f'#{n}' for n in found)}), its next night "
+                         f"{pending[0]['id']} waits on {', '.join(after)}")
+    return lines
 
 
 def unasked(directory, marked=()):
