@@ -2282,6 +2282,10 @@ class WakeTests(InRoot):
                 self.assertEqual(ending, lines[-1])
                 row = db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining[0]
                 self.assertEqual(not conducted, "OWNER" in f"{row.cells[db.TASK]} {row.cells[db.DEPENDS]}")
+        # A row the night placed, a follow-up an executor filed, stays held whatever its body says.
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "placed": [1711]})
+        lines = wake()
+        self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
