@@ -20,6 +20,7 @@ from pathlib import Path
 
 import conduct_watch
 import deps_run
+import dispatch_board
 import dispatch_run
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
