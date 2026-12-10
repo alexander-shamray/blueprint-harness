@@ -666,7 +666,7 @@ class ThePublish(unittest.TestCase):
         self.assertIn("stays pending", out)
 
 
-# A `gh … list` bounded by `--limit N`, and the check that refuses a page of N rows, which may be a cut prefix.
+# A `gh … list` bounded by `--limit N`, and the check that a page of N rows, which may be a cut prefix, is seen.
 BOUNDED_LISTING = re.compile(r"\bgh (?:cache|issue|label|pr|run) list\b.*--limit (\d+)")
 
 
