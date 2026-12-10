@@ -204,8 +204,8 @@ WEIGHT = {
 UNMEASURED = 1.0
 
 # How often the parent looks at the queue while its workers run, and how long it lets pass with no unit finished
-# before naming the units still running. A stalled worker then names its classes while it stalls, rather than the
-# run printing nothing until it ends, which is how a hang a watchdog ended went undiagnosed.
+# before naming the units claimed and not finished. A stalled worker then names its classes while it stalls, rather
+# than the run printing nothing until it ends, which is how a hang a watchdog ended went undiagnosed.
 POLL = 5.0
 QUIET = 300.0
 
@@ -469,7 +469,7 @@ def still_running(work, names, quiet):
     """Name every unit a worker claimed and has not finished, with its classes, after <quiet> seconds with none."""
     held = [name for name in names
             if (work / "taken" / name).exists() and not (work / "done" / name).exists()]
-    print(f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; still running: "
+    print(f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; claimed and not finished: "
           + ("; ".join(f"unit {name} ({', '.join(classes_of(work, name))})" for name in held) or "none claimed"),
           flush=True)
 
