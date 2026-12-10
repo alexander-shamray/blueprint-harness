@@ -502,7 +502,8 @@ waiting.
 **An issue waiting on the owner that no question names is said.** `wake`
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, the set the interview asks about, that no question of the
-run names, answered or not, and `wake` prints them before an `end`. Without
+run names, answered or not; `wake` prints them before a `none:`, `plan:` or
+`end` line, and none on a stopped run. Without
 them the rule that such an issue becomes a question rested on the session
 finding it in a survey's listing: a run of 2026-12-10 held eight executors,
 used two, and left four `owner` issues with no question, one a high bug whose
