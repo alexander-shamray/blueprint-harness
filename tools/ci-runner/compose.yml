@@ -15,7 +15,7 @@ x-environment: &environment
   DISABLE_AUTOMATIC_DEREGISTRATION: "true"
   UNSET_CONFIG_VARS: "true"
   # A published port is on Docker Desktop's host, not 127.0.0.1; left to
-  # guess, Testcontainers takes the gateway and its reaper never starts.
+  # guess, Testcontainers takes the gateway and never reaches its reaper.
   TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
 
 # Two runners at these caps hold half the machine's 24 CPUs and well under half
