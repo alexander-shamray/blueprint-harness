@@ -1,7 +1,7 @@
 ---
 description: Order work between the sibling repositories - survey their open issues, plan across them, run each one's /dispatch headless in that order until nothing is left to move, and reach the owner in Telegram
 argument-hint: "[--pairs <1-12>] [--repos <a,b>] [--lang <code>] [--fixed-scope] [--sleep] [--dry-run]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
+allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 hooks:
   PreToolUse:
@@ -201,6 +201,11 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      lines, `stop` runs `stop`, `add <repo>` and `drop <repo>` are step 1's
      `scope`, and `skip <repo>#<n>` leaves the issue unasked and out of every
      reason for a step. Ask back what is unclear, in one line.
+   - **One group of a running night stopped**, at the owner's word or because
+     its issue was paused: before its executor is ended, `stop-group <repo>
+     <g> --reason <why>` marks it in that night's run, so its dispatcher reads
+     the end as `stopped` and never relaunches it. (why:
+     docs/commands/dispatch.md, *When the night ends*)
 
    Then `plan rewrite` where something changed: a step answered by `Q<k>`, a
    closed dependency, a sync, a filed issue, each named in the new `run`'s
