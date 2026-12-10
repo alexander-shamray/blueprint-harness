@@ -24,8 +24,6 @@ from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKE
                           _superseded, alive, project_slug)
 
 PORT = 5310
-# How `verify` begins the reason of a group that claimed a merge it could not confirm, merged or not.
-UNVERIFIED = "merge not verified: "
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
@@ -369,8 +367,7 @@ class Runs:
             if entry.get("kind") != "sync":
                 continue
             # A stop the dispatcher has not closed yet is judged as one it has.
-            stale = later and not str(entry.get("reason")).startswith(UNVERIFIED)
-            if (group["status"] == "stopped" and (stale or _superseded({**entry, "closed_from": "stopped"}))
+            if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"}, later)
                     or later and group["status"] == "unmerged"):
                 group["status"] = "superseded"
             later = True
