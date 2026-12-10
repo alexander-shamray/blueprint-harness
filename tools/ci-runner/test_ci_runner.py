@@ -278,7 +278,7 @@ class ComposeTest(unittest.TestCase):
 
 
 class DockerfileTest(unittest.TestCase):
-    """The image carries what a job on `ubuntu-latest` finds, or a gate passes there unread."""
+    """The image carries the `shellcheck` a gate finds on `ubuntu-latest` and passes unread without."""
 
     text = (HERE / "Dockerfile").read_text(encoding="utf-8")
 
