@@ -194,24 +194,35 @@ def targets(root):
     return [(name, common.parent.parent / name) for name in names]
 
 
-def survey(repos, ref, days, now=None):
+def survey(repos, ref, days, now=None, from_head=False):
+    """Each repository's counts now and `days` before now, or with `from_head` before its ref's newest commit, as a
+    checkout last fetched months ago still has a month of work to show; and the commits and authors between."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    since = now - datetime.timedelta(days=days)
     rows = []
     for name, repo in repos:
-        row = {"repo": name, "now": None, "then": None, "error": None}
+        row = {"repo": name, "since": None, "now": None, "then": None, "commits": 0, "authors": 0, "error": None}
         try:
             if not (repo / ".git").exists():
                 raise RuntimeError(f"no checkout at {repo}")
-            for key, before in (("now", None), ("then", since)):
-                sha = revision(repo, ref, before)
+            head = revision(repo, ref)
+            if head is None:
+                raise RuntimeError(f"no commit on {ref}")
+            end = (datetime.datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", head)),
+                                                   datetime.timezone.utc) if from_head else now)
+            since = end - datetime.timedelta(days=days)
+            row["since"] = since.date().isoformat()
+            for key, sha in (("now", head), ("then", revision(repo, ref, since))):
                 if sha:
                     date = git(repo, "show", "-s", "--format=%cs", sha).decode().strip()
                     row[key] = {"commit": sha[:8], "date": date, "lines": measure(repo, sha)}
+            span = f"{row['then']['commit']}..{head}" if row["then"] else head
+            emails = git(repo, "log", "--no-merges", "--format=%aE", span).decode(errors="replace").split()
+            row["commits"], row["authors"] = len(emails), len(set(map(str.lower, emails)))
         except RuntimeError as error:
             row["error"] = str(error)
         rows.append(row)
-    return {"ref": ref, "days": days, "since": since.date().isoformat(), "repos": rows}
+    since = (now - datetime.timedelta(days=days)).date().isoformat()
+    return {"ref": ref, "days": days, "from_head": from_head, "since": since, "repos": rows}
 
 
 def number(value):
@@ -223,7 +234,8 @@ def delta(now, then):
 
 
 def report(result):
-    out = [f"Lines on {result['ref']}: now against {result['days']} days ago ({result['since']})", ""]
+    window = "each head" if result["from_head"] else f"now ({result['since']})"
+    out = [f"Lines on {result['ref']}: the head against {result['days']} days before {window}", ""]
     head = ["repo", *(part for k in COLUMNS for part in (k, "Δ"))]
     rows, sums = [], {k: [0, 0] for k in COLUMNS}
     notes = []
@@ -240,7 +252,8 @@ def report(result):
         rows.append(cells)
         notes.append(f"  {row['repo']}: {row['now']['commit']} ({row['now']['date']})"
                      + (f" against {row['then']['commit']} ({row['then']['date']})" if row["then"]
-                        else ", no commit that old"))
+                        else f", no commit before {row['since']}")
+                     + f"; {row['commits']} commits by {row['authors']} authors between, merges aside")
     # Every target's harness is a copy of one payload, so a sum of them is no one's lines.
     rows.append(["total", *(part for k in COLUMNS for part in
                             (("-", "-") if k == "harness" else (number(sums[k][0]), delta(*sums[k]))))])
@@ -255,8 +268,13 @@ def main(argv=None):
     parser.add_argument("--ref", default="origin/main", help="the revision counted in each target (origin/main)")
     parser.add_argument("--days", type=int, default=30, help="how far back the earlier count is taken (30)")
     parser.add_argument("--json", action="store_true", help="print the counts as JSON instead of a table")
+    parser.add_argument("--from-head", action="store_true",
+                        help="count back from each ref's newest commit, not from now: for a checkout fetched long ago")
+    parser.add_argument("repos", nargs="*", type=pathlib.Path,
+                        help="checkouts to count in place of the targets targets.json lists")
     args = parser.parse_args(argv)
-    result = survey(targets(ROOT), args.ref, args.days)
+    repos = [(path.resolve().name, path) for path in args.repos] or targets(ROOT)
+    result = survey(repos, args.ref, args.days, from_head=args.from_head)
     print(json.dumps(result, indent=2) if args.json else report(result))
     return 0
 
