@@ -255,6 +255,15 @@ class ComposeTest(unittest.TestCase):
         self.assertNotIn("CI_RUNNER_TOKEN", self.text)
         self.assertIn('UNSET_CONFIG_VARS: "true"', self.text)
 
+    def test_each_work_directory_is_off_tmp_at_the_same_path_in_the_runner_and_on_the_host(self):
+        # Docker Desktop's VM mounts /tmp noexec, so a tool a job unpacks there cannot run.
+        for name in ci_runner.REPOSITORIES:
+            workdir = f"/var/lib/ci-runner/{name}"
+            self.assertIn(f"RUNNER_WORKDIR: {workdir}\n", self.text)
+            self.assertIn(f"- {workdir}:{workdir}\n", self.text)
+        self.assertEqual(len(ci_runner.REPOSITORIES), len(re.findall(r"(?m)^      RUNNER_WORKDIR: ", self.text)))
+        self.assertNotRegex(self.text, r"(?m)^[^#]*/tmp\b")
+
     def test_each_runner_is_capped(self):
         self.assertRegex(self.text, r"(?m)^  cpus: \d+$")
         self.assertRegex(self.text, r"(?m)^  mem_limit: \d+g$")

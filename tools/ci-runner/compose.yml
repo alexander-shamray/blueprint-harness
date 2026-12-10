@@ -26,6 +26,7 @@ x-runner: &runner
 
 # A job's `docker compose` mounts paths through the host's engine, so each
 # work directory sits at the same path in the runner and on the engine's host.
+# That path is under /var/lib, not /tmp: README.md says why.
 services:
   darkstore-backend:
     <<: *runner
@@ -33,11 +34,11 @@ services:
       <<: *environment
       REPO_URL: https://github.com/alexander-shamray/darkstore-backend
       RUNNER_NAME: ci-runner-darkstore-backend
-      RUNNER_WORKDIR: /tmp/ci-runner/darkstore-backend
+      RUNNER_WORKDIR: /var/lib/ci-runner/darkstore-backend
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - darkstore-backend:/runner/data
-      - /tmp/ci-runner/darkstore-backend:/tmp/ci-runner/darkstore-backend
+      - /var/lib/ci-runner/darkstore-backend:/var/lib/ci-runner/darkstore-backend
 
   darkstore-frontend:
     <<: *runner
@@ -45,11 +46,11 @@ services:
       <<: *environment
       REPO_URL: https://github.com/alexander-shamray/darkstore-frontend
       RUNNER_NAME: ci-runner-darkstore-frontend
-      RUNNER_WORKDIR: /tmp/ci-runner/darkstore-frontend
+      RUNNER_WORKDIR: /var/lib/ci-runner/darkstore-frontend
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - darkstore-frontend:/runner/data
-      - /tmp/ci-runner/darkstore-frontend:/tmp/ci-runner/darkstore-frontend
+      - /var/lib/ci-runner/darkstore-frontend:/var/lib/ci-runner/darkstore-frontend
 
 volumes:
   darkstore-backend:
