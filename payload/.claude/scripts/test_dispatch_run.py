@@ -1767,6 +1767,7 @@ class MergeCheckTests(InRoot):
             self.assertEqual(2, db.main(["verify", RUN, "S1"]))
         self.assertIn("refused: S1 is handed-back, not a claimed merge", err.getvalue())
 
+
 class FollowUpMergeTests(InRoot):
     """A group whose task cell asks for a follow-up pull request merges two, the second from a new branch: `verify`
     reads each `merged #<n> from <branch>` line, and takes the new branch only where its body names the group's
@@ -1837,7 +1838,6 @@ class FollowUpMergeTests(InRoot):
                 record(RUN, "S1", status="merged-claimed", pr=1691, merge_oid=OID, branch=BRANCH,
                        worktree=WORKTREE, decisions=lines)
                 self.assertEqual((3, f"not verified: {why}\n"), self.verify())
-
 
 
 class BerserkTests(InRoot):
