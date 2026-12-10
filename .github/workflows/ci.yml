@@ -47,6 +47,9 @@ jobs:
 
       - run: python -m unittest discover -s tools/ci-runner -t tools/ci-runner
 
+      # Its suite holds the committed setup documents to what the generator writes from the manifest and the pin files.
+      - run: python -m unittest discover -s setup -t setup
+
       # From the payload: the rendered root's copy is a sync behind this commit.
       - name: Every issue-form choice is its owner's word and a label here
         env:

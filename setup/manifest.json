@@ -1,0 +1,180 @@
+{
+  "repo": "alexander-shamray/blueprint-harness",
+  "about": "The shared Claude Code harness: its payload, the sync tool that renders the payload into each target, the stop and line counters, the run viewer and the private targets' self-hosted CI runner.",
+  "clone": {
+    "url": "https://github.com/alexander-shamray/blueprint-harness.git",
+    "where": "Clone it beside the other Blueprint repositories, in one parent directory: the task list a session keeps sits in that parent directory, outside every checkout."
+  },
+  "tools": {
+    "winget": {
+      "name": "winget",
+      "for": "Installs every other tool on Windows.",
+      "os": ["windows"],
+      "check": {"all": ["winget", "--version"]},
+      "output": "v<version>",
+      "download": "https://apps.microsoft.com/detail/9nblggh4nns1",
+      "steps": "Install or update App Installer from the Microsoft Store page, which carries winget, then open a new terminal."
+    },
+    "brew": {
+      "name": "Homebrew",
+      "for": "Installs every other tool on macOS.",
+      "os": ["macos"],
+      "check": {"all": ["brew", "--version"]},
+      "output": "Homebrew <version>",
+      "download": "https://brew.sh/",
+      "steps": "Run the install line the page gives in Terminal, then the two lines it prints to put brew on PATH."
+    },
+    "apt": {
+      "name": "apt",
+      "for": "Installs every other tool on Debian and Ubuntu.",
+      "os": ["linux"],
+      "check": {"all": ["apt", "--version"]},
+      "output": "apt <version>",
+      "steps": "Ships with Debian and Ubuntu; on another distribution, use its own package manager for the same packages."
+    },
+    "wsl": {
+      "name": "WSL 2",
+      "for": "The Linux virtual machine Docker Desktop runs its engine in on Windows.",
+      "os": ["windows"],
+      "version": {"minimum": "2.0", "why": "Docker Desktop's engine runs on WSL 2, not on WSL 1."},
+      "check": {"all": ["wsl", "--version"]},
+      "output": "WSL version: <version>",
+      "install": {"windows": "wsl --install --no-distribution"}
+    },
+    "git": {
+      "name": "Git",
+      "for": "Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in.",
+      "os": ["windows", "macos", "linux"],
+      "version": {"minimum": "2.31", "why": "The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added."},
+      "check": {"all": ["git", "--version"]},
+      "output": "git version <version>",
+      "install": {"windows": "winget install --id Git.Git -e", "macos": "brew install git", "linux": "sudo apt install git"}
+    },
+    "bash": {
+      "name": "Bash",
+      "for": "Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["bash", "--version"]},
+      "output": "GNU bash, version <version>",
+      "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}
+    },
+    "pwsh": {
+      "name": "PowerShell 7",
+      "for": "The shell Claude Code's PowerShell tool and the CI runner's commands run in on Windows.",
+      "os": ["windows"],
+      "version": {"minimum": "7.1", "why": "The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added."},
+      "check": {"all": ["pwsh", "--version"]},
+      "output": "PowerShell <version>",
+      "install": {"windows": "winget install --id Microsoft.PowerShell -e"}
+    },
+    "python": {
+      "name": "Python",
+      "for": "The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only.",
+      "os": ["windows", "macos", "linux"],
+      "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
+      "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
+      "output": "Python <version>",
+      "install": {"windows": "winget install --id Python.Python.3.12 -e", "macos": "brew install python@3.12", "linux": "sudo apt install python3.12"}
+    },
+    "gh": {
+      "name": "GitHub CLI",
+      "for": "Every pull request, issue and check read the commands and helpers make.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["gh", "--version"]},
+      "output": "gh version <version>",
+      "install": {"windows": "winget install --id GitHub.cli -e", "macos": "brew install gh", "linux": "sudo apt install gh"}
+    },
+    "jq": {
+      "name": "jq",
+      "for": "Merges the configs in the local run of the payload's suites and reads JSON in the workflows' steps.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["jq", "--version"]},
+      "output": "jq-<version>",
+      "install": {"windows": "winget install --id jqlang.jq -e", "macos": "brew install jq", "linux": "sudo apt install jq"}
+    },
+    "node": {
+      "name": "Node.js and npm",
+      "for": "Runs jscpd, the duplication gate's counter, when the gate is run locally.",
+      "os": ["windows", "macos", "linux"],
+      "version": {"minimum": "20", "why": "jscpd, at the version the duplication gate pins, needs Node 20 or newer."},
+      "check": {"all": ["node", "--version"]},
+      "output": "v<version>",
+      "install": {"windows": "winget install --id OpenJS.NodeJS.LTS -e", "macos": "brew install node", "linux": "sudo apt install nodejs npm"},
+      "download": "https://nodejs.org/en/download",
+      "steps": "Where the distribution's Node is older than 20, install the LTS build from the download page instead."
+    },
+    "claude": {
+      "name": "Claude Code",
+      "for": "The sessions the harness exists to run.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["claude", "--version"]},
+      "output": "<version> (Claude Code)",
+      "install": {"windows": "winget install --id Anthropic.ClaudeCode -e", "macos": "brew install --cask claude-code", "linux": "curl -fsSL https://claude.ai/install.sh | bash"},
+      "download": "https://code.claude.com/docs/en/setup",
+      "steps": "A winget or Homebrew install does not update itself: run `winget upgrade Anthropic.ClaudeCode` or `brew upgrade claude-code` now and then."
+    },
+    "docker": {
+      "name": "Docker",
+      "for": "Builds and runs the self-hosted CI runner's containers: Docker Desktop on Windows and macOS, Docker Engine on Linux.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["docker", "--version"]},
+      "output": "Docker version <version>",
+      "install": {"windows": "winget install --id Docker.DockerDesktop -e", "macos": "brew install --cask docker-desktop", "linux": "sudo apt install docker.io"},
+      "download": "https://docs.docker.com/get-started/get-docker/",
+      "steps": "Start Docker Desktop once after installing it and accept its terms; on Linux, add yourself to the `docker` group and sign in again."
+    },
+    "compose": {
+      "name": "Docker Compose",
+      "for": "Starts and stops one runner container per private target from `tools/ci-runner/compose.yml`.",
+      "os": ["windows", "macos", "linux"],
+      "version": {"minimum": "2.0", "why": "The switch runs `docker compose`, the plugin's spelling, which Compose 2 introduced."},
+      "check": {"all": ["docker", "compose", "version"]},
+      "output": "Docker Compose version v<version>",
+      "install": {"windows": "Ships with Docker Desktop.", "macos": "Ships with Docker Desktop.", "linux": "sudo apt install docker-compose-v2"}
+    }
+  },
+  "roles": {
+    "developer": {
+      "title": "Developer",
+      "who": "Someone who changes the payload, the sync tool, the counters or the viewer, and runs Claude Code sessions in this repository.",
+      "tools": ["winget", "brew", "apt", "git", "bash", "pwsh", "python", "gh", "jq", "node", "claude"],
+      "secrets": [
+        {"name": "GitHub CLI sign-in", "what": "A GitHub account with write access to this repository; the helpers call `gh` under it.", "how": "gh auth login"},
+        {"name": "Claude Code sign-in", "what": "An Anthropic account or a Claude subscription.", "how": "claude, then /login"}
+      ],
+      "steps": [
+        {"title": "First build", "text": "Nothing compiles: every tool here is Python's standard library. The first build is the rendered root, checked against the payload by the drift gate.", "commands": ["py -3.12 -m harness_sync check --target ."]},
+        {"title": "First run", "text": "Start Claude Code in the clone; its session runs under the harness this repository renders into its own root.", "commands": ["claude"]},
+        {"title": "First test", "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.12 -m unittest discover -s harness_sync/tests -t .", "py -3.12 -m unittest discover -s measure -t .", "py -3.12 -m unittest discover -s viewer -t .", "py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m unittest discover -s setup -t setup"]}
+      ],
+      "failures": [
+        {"symptom": "`python` runs a version newer than 3.12 and a suite behaves differently from CI.", "fix": "Run every command as `py -3.12` on Windows, or `python3.12` elsewhere; CI pins 3.12."},
+        {"symptom": "On Windows, `bash --version` names a Linux build rather than `msys`.", "fix": "WSL's `bash.exe` comes first on PATH: put `C:\\Program Files\\Git\\bin` before `C:\\Windows\\System32`, or run the command from Git Bash."},
+        {"symptom": "A helper stops on `gh: To get started with GitHub CLI, please run: gh auth login`.", "fix": "Run `gh auth login` and sign in to the account with write access."},
+        {"symptom": "`claude` is not found right after installing it.", "fix": "Open a new terminal: the one that installed it keeps its old PATH."},
+        {"symptom": "The drift check names a file under `.claude/` or `docs/harness/` as differing.", "fix": "That file is managed: change it under `payload/`, never at the root; the next sync renders it."}
+      ]
+    },
+    "devops": {
+      "title": "DevOps",
+      "who": "Someone who keeps the sync workflow's and the rulesets' tokens and runs the self-hosted CI runner for the private targets.",
+      "tools": ["winget", "brew", "apt", "wsl", "git", "bash", "pwsh", "python", "gh", "docker", "compose"],
+      "secrets": [
+        {"name": "HARNESS_SYNC_TOKEN", "what": "A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it.", "how": "README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment"},
+        {"name": "RULESETS_READ_TOKEN", "what": "A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it.", "how": "README.md, *Changes*: an Actions secret of this repository"},
+        {"name": "CI_RUNNER_TOKEN", "what": "A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container.", "how": "tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt"}
+      ],
+      "steps": [
+        {"title": "First build", "text": "The runner image, which the first `on` would otherwise build. Docker has to be running.", "commands": ["docker compose -f tools/ci-runner/compose.yml build"]},
+        {"title": "First run", "text": "Read the runners' state without changing it, in PowerShell from the clone's root.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend"]},
+        {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m harness_sync check --target ."]}
+      ],
+      "failures": [
+        {"symptom": "`docker` answers `Cannot connect to the Docker daemon`.", "fix": "Start Docker Desktop, or on Linux `sudo systemctl start docker`, and wait until `docker info` answers."},
+        {"symptom": "`on` exits 1 because a runner is not online within five minutes.", "fix": "Read the log of the Compose service it names: `docker compose -f tools/ci-runner/compose.yml logs <service>`."},
+        {"symptom": "`off` is turned down with nothing changed.", "fix": "The token lacks Actions read; tools/ci-runner/README.md, *The token*, lists the three permissions it needs."},
+        {"symptom": "On Windows, Docker Desktop will not start and names WSL.", "fix": "Run `wsl --install --no-distribution` in an elevated terminal, restart, and start Docker Desktop again."}
+      ]
+    }
+  }
+}
