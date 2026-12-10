@@ -3983,19 +3983,20 @@ when it is red.
 **The gate checks hold against accident, not against a same-repository
 pull request that edits `gates.yml`.** `pull_request` runs the head's copy
 of the workflow, and every protection in it is in that copy: the steps that
-take each judge from the base commit, the `report` legs' refusal of a fork,
-and the job names a ruleset requires. A branch that edits it can run its
-own judge, drop a gate's steps, or name a job (in it or in a workflow it
-adds) `closure-gate`, `commit-gate` or `harness-drift` and post a passing
-check of that name, since a job's check run needs no token. The only mark
-such an edit leaves is a `::notice::` from the closure gate's take step, and
-the locality gate's where a target has one, and only while the edited copy
-keeps those steps; a workflow the branch adds leaves none. It held before
-the `report` legs too, when the verdicts were posted through the API. It is
-accepted, and the fix is not filed again. The three ways to close it each
-fail here: a required workflow taken from `main`, a ruleset `workflows`
-rule, is offered to organisation repositories only; a CODEOWNERS review
-required on `.github/workflows/**` and the gate trees asks the owner, who
+take each judge from the base commit, the publish step's refusal of a fork,
+and the status names a ruleset requires. A branch that edits it can run its
+own judge, drop a gate's steps, or post a passing `closure-gate`,
+`commit-gate` or `harness-drift` of its own: a status, with the
+`statuses: write` grant the job holds, or a job of that name, in it or in a
+workflow it adds, since a job's check run needs no token. The only mark
+such an edit leaves is a `::notice::` from the closure gate's take step,
+and the locality gate's where a target has one, and only while the edited
+copy keeps those steps; a workflow the branch adds leaves none. It held
+under each way the verdicts have been posted, legs of a `report` job
+included. It is accepted, and the fix is not filed again. The three ways to
+close it each fail here: a required workflow taken from `main`, a ruleset
+`workflows` rule, is offered to organisation repositories only; a CODEOWNERS
+review required on `.github/workflows/**` and the gate trees asks the owner, who
 opens every pull request that edits them but Dependabot's action-pin bumps,
 for a review GitHub never lets an author give; and verdicts posted from a
 `pull_request_target` or `workflow_run` workflow are a redesign that runs

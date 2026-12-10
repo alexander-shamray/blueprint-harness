@@ -96,11 +96,12 @@ testable without a network. The live invocation is in
 ## How it runs
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
-gate of that workflow but the duplication gate, while the `closure-gate`
-leg of its `report` job, which checks nothing out, concludes as this gate did
-and is the `closure-gate` check, on every pull request with no path filter,
-and on `edited` as well as pushes, because a description edit with no push
-behind it can break the claim. **The gate that judges is read out of the base
+gate of that workflow and posts this one's verdict on the head as the
+`closure-gate` commit status, the `closure-gate` check, on every pull
+request with no path filter, and on `edited` as well as pushes, because a
+description edit with no push behind it can break the claim; each run marks
+the check pending before it judges, so the verdict on the old description
+does not stand meanwhile. **The gate that judges is read out of the base
 commit**, while the suite runs the branch's copy, so a pull request cannot
 supply its own judge; a base carrying no gate fails rather than falling back.
 The suite runs only after every verdict is fixed, so head test code cannot

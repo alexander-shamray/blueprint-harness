@@ -83,10 +83,11 @@ branch locally.
 
 ## How it runs
 
-The `duplication-gate` job in [`gates.yml`](../workflows/gates.yml), a job of
-its own because jscpd is an npm package: the `gates` job runs nothing but the
-base commit's judges before its verdicts are fixed. The job's name is its
-check. A ruleset need not require it.
+Steps of the `gates` job in [`gates.yml`](../workflows/gates.yml), run only
+once every other gate's verdict is posted and beside no token, because jscpd
+is an npm package: nothing it runs can reach a verdict or the grant that
+posts one. A red duplication gate fails the `gates` job, a check no ruleset
+requires; the gate posts no check of its own.
 
 **The gate and the jscpd pin come from the base commit**, so a pull request is
 not judged by a gate it edits. **The baseline comes from the pull request**: a
