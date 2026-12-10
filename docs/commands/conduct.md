@@ -468,6 +468,19 @@ runs at a time: it records its pid in `listener.json`, a second one ends as
 starts none: it would end at once, and its exit wake the session, for as long
 as a night ran on.
 
+Ready rows behind a wait reached no rule of their own (#1092). On 2026-12-10 a
+sibling's close freed three rows at once in a repository whose one planned
+night waited on a step elsewhere: the listener's `closed` line names what
+closed, not what it freed, the repository had a night ahead, so the rule above
+did not apply, and `status` said `<step> waits on <wait>` for twenty minutes,
+until the owner asked. So `wake` prints `ready <repo>: <n> rows (#<n>, …), its
+next night <step> waits on <steps>` for each repository with no night running
+whose rows the last survey or the listener's read shows ready while its next
+night waits on a step not done, and the move is that rule's: a `run` planned
+ahead of the waiting night, its trigger the issue whose close freed the rows.
+The waiting night keeps its place behind the wait, its trigger naming the wait,
+for what the wait brings.
+
 ## What a night returns
 
 `absorb` reads the night's `result.json`
