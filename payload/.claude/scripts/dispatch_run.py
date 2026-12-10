@@ -2979,9 +2979,13 @@ WEEKLY_SOURCE = None
 WEEKLY_STOP_PERCENT_LEFT = 1
 
 
+    # A stop-group mark ends it too, and the `run` that follows refuses on it, so the group goes back at once.
 @dataclass(frozen=True)
 class WeeklyReading:
     percent_left: float
+        stopped = _stop_mark(directory, gid)
+        if stopped is not None:
+            return f"{gid} was stopped mid-run: {stopped}"
     resets_at: datetime
 
 

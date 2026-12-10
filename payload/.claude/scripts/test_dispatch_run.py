@@ -2762,6 +2762,10 @@ class WakeTests(InRoot):
                absorbed=(NOW - timedelta(hours=1)).isoformat())
         (state_dir() / "S1.pid").write_text(f"{finished_pid()}\n", encoding="utf-8")
         (state_dir() / "STOP").write_text("", encoding="utf-8")
+        # A rate-limited group's wait ends on the mark as on the stop file, so it does not hold its slot to the reset.
+        record(RUN, "S1", status="window", resets_at=(NOW + timedelta(hours=4)).isoformat())
+        with mock.patch.object(dr, "SLEEP", lambda _: self.fail("waited on a stopped group")):
+            self.assertEqual("S1 was stopped mid-run: the owner paused #1682\n", run_cli(["wait", RUN, "S1"]))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(2, db.main(["run", RUN, "S1"]))
         self.assertFalse((state_dir() / "S1.pid").exists())
