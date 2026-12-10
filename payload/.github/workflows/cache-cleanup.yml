@@ -1,0 +1,101 @@
+name: Cache cleanup
+
+# A closed pull request's caches, scoped to `refs/pull/<n>/merge`, are never
+# restored again, nor is a cache on `main` a newer hash or version of its key
+# replaced. Either leaves only by eviction, which takes `main`'s live caches as
+# readily as dead ones once the repository passes its 10 GB. So this deletes
+# both: the first on the close, the second on each push to `main`.
+
+# Neither job checks anything out or runs a program the repository holds:
+# each step is `gh` and `jq` on what the cache API lists, so the one write
+# grant, `actions: write`, reaches no code a pull request wrote. Values reach
+# a step through its env, never spelled into its script.
+on:
+  pull_request:
+    types: [closed]
+  push:
+    branches: [main]
+
+# None here: each job names its own, and a job added later inherits nothing.
+permissions: {}
+
+# Each job runs where the repository variable `CI_RUNS_ON` says, as gates.yml's
+# jobs do, and on `ubuntu-latest` where it is unset.
+jobs:
+  closed-pull-request:
+    # A fork's pull request, and an event Dependabot started, are handed a
+    # read-only token whatever the job asks for, so the delete could only fail;
+    # their caches are left to eviction.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    timeout-minutes: 5
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    permissions:
+      actions: write
+    steps:
+      - name: Delete every cache of the closed pull request's merge ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          # A pull request whose runs saved nothing is a pass, not a failure.
+          gh cache delete --all --ref "$REF" --succeed-on-no-caches
+
+  superseded:
+    if: github.event_name == 'push'
+    timeout-minutes: 5
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    # Two pushes close together would each delete the same ids, and the second
+    # delete of one fails; the later run waits for the earlier instead.
+    concurrency:
+      group: cache-cleanup-superseded
+      cancel-in-progress: false
+    permissions:
+      actions: write
+    steps:
+      - name: Delete each cache on the branch a newer version of itself replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          # A series is a key with its trailing hash or version masked, and one
+          # `version`, the hash of the cached paths. Its newest replaces an
+          # older one once a run restored the newest and none restored the
+          # older since the newest was saved: two lockfiles' npm caches over one
+          # path, both still restored, are both kept.
+
+          # `buildkit-blob-` keys are content-addressed layers, not versions.
+          # Times are padded to six fractional digits: the API prints as many
+          # as it holds, and a raw string compares `.79Z` above `.791Z`.
+          superseded=$(cat <<'JQ'
+          def series: .key | sub("(?<=[-_])(?:[0-9a-fA-F]{7,}|v?[0-9]+(?:[.][0-9]+)+)$"; "*");
+          def at: sub("Z$"; "") | split(".") | .[0] + "." + ((.[1] // "") + "000000")[:6];
+          map(select(.key | startswith("buildkit-blob-") | not))
+          | group_by([series, .version])
+          | map(max_by(.createdAt | at) as $newest
+                | select(($newest.lastAccessedAt | at) > ($newest.createdAt | at))
+                | .[] | select((.lastAccessedAt | at) < ($newest.createdAt | at)) | .id)
+          | .[]
+          JQ
+          )
+          # Newest first, so a listing cut at its limit leaves out the oldest,
+          # never a series' newest; what it leaves out waits for a later push.
+          list=$(gh cache list --ref "$REF" --sort created_at --order desc --limit 1000 \
+            --json id,key,version,createdAt,lastAccessedAt)
+          count=$(jq length <<<"$list")
+          [ "$count" -lt 1000 ] ||
+            echo "::notice::1000 caches listed on $REF; the older ones wait for a later push"
+          # Taken whole first: a `for` over a failing substitution loops over
+          # nothing and passes.
+          ids=$(jq -r "$superseded" <<<"$list")
+          failed=0
+          while read -r id; do
+            [ -z "$id" ] || gh cache delete "$id" || failed=1
+          done <<<"$ids"
+          exit "$failed"

@@ -73,11 +73,13 @@ its sessions run under the harness it develops.
   `docs/commands/**` but `conduct.md`,
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
-  `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
+  `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, `gates.yml`,
   the one workflow running the closure, comment, commit and drift gates, and
   the locality gate of a target whose base carries
   `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
-  duplication gate),
+  duplication gate, and `cache-cleanup.yml`, which deletes a closed pull
+  request's Actions caches and each one on `main` a newer version of itself
+  replaced),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
