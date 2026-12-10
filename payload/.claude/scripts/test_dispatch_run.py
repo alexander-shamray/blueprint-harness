@@ -4471,10 +4471,17 @@ class VerdictLineTests(InRoot):
             line_ = self.absorb(None, self.envelope(whole, refused=whole))[0]
         self.assertIn(f"ended asking the owner to run {whole}, which it was refused: artifacts/handoff/verdict-s1.sh "
                       "runs it", line_)
-        for command in (whole + "x", "true\n) ; touch escaped", "echo a  b", "echo \x1b[8mhidden"):
-            with self.subTest(command=command), self.assertRaises(dr.Refusal) as caught:
-                dr.verdict_script(WORKTREE, "S1", [], (command,))
+        half = "echo " + "x" * (dr.VERDICT_COMMAND_CAP // 2)
+        for commands in ((whole + "x",), ("true\n) ; touch escaped",), ("echo a  b",), ("echo \x1b[8mhidden",),
+                         (half, half)):
+            with self.subTest(commands=commands), self.assertRaises(dr.Refusal) as caught:
+                dr.verdict_script(WORKTREE, "S1", [], commands)
             self.assertIn("is not one line of printable text", str(caught.exception))
+        # The report and the conductor's `why` read the reason, so a written script's is never cut there.
+        entry = group_state(RUN, "S1")
+        self.assertGreater(len(entry["reason"]), 300)
+        self.assertEqual(entry["reason"], dr.reason_text(entry))
+        self.assertTrue(dr.reason_text({**entry, "verdict_sha256": None}).endswith("…"))
 
     def test_a_command_counts_as_refused_only_where_a_refused_call_is_that_command(self):
         # Containment either way counted a command refused for a refused call it held, or
