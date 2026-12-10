@@ -1691,20 +1691,39 @@ def _idle(directory, steps, questions):
 
 
 def ready_lines(directory, steps, questions):
-    """`ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` for each repository with ready rows,
-    as the last survey or the listener's read them, no night running and its next planned night behind a step not
-    done: the plan's order holds that night, so the rows idle the pool until a night planned for them takes them."""
+    """`ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` for each repository with rows a close
+    freed, as the last survey or the listener's read them, no night running and its next planned night behind a step
+    that holds it: the plan's order holds that night, so the rows idle the pool until a night planned for them takes
+    them. A running `run` holds no night after it, which `released` starts."""
     waiting, by_id, running, lines = set(_open(questions)), {s["id"]: s for s in steps}, running_nights(steps), []
     for name in sorted(scope(directory), key=_rank):
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         if name in running or not pending or waiting & set(pending[0]["blocked_by"]):
             continue
-        after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
-        found = sorted(ready_now(directory, name)) if after else []
+        after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"
+                 and (by_id[sid]["kind"], by_id[sid]["status"]) != ("run", "running")]
+        found = freed_rows(directory, steps, name) if after else []
         if found:
             lines.append(f"ready {name}: {len(found)} rows ({', '.join(f'#{n}' for n in found)}), its next night "
                          f"{pending[0]['id']} waits on {', '.join(after)}")
     return lines
+
+
+def freed_rows(directory, steps, name):
+    """The rows of `name` ready now that a close freed since its last night started: read blocked still, on issues
+    closed since, or read ready where the read before had them blocked. A row ready when the plan was written is
+    behind its night's wait on purpose, a sync's above all."""
+    entries = load(directory, "children.json")
+    began = [at for step in steps if (step["kind"], step["repo"]) == ("run", name)
+             if (at := entries.get(step["id"], {}).get("launched"))]
+    last = max(began, key=moment) if began else None
+    read = load(directory, "survey.json").get(name, {})
+    classes = {issue["number"]: issue["class"] for issue in read.get("issues", [])}
+    freed = {int(record["issue"].rsplit("#", 1)[1]) for record in load(directory, "news.json", list)
+             if record["issue"].rsplit("#", 1)[0] == name and (last is None or later(record["at"], last))
+             and (record["kind"], record["class"], record["was"]) == ("changed", "ready", "blocked")}
+    return sorted(number for number in ready_now(directory, name)
+                  if classes.get(number) == "blocked" or number in freed)
 
 
 def unasked(directory, marked=()):
