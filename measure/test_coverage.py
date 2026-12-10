@@ -141,6 +141,25 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual((row["covered"], row["valid"], row["passed"], row["failed"]), (3, 5, 9, 1))
         self.assertEqual((row["stacks"], row["branch"], row["notes"]), ([".NET"], "main", ["note"]))
 
+    def test_an_angular_report_an_earlier_run_left_is_not_scored(self):
+        stale = self.repo / "coverage" / "cobertura-coverage.xml"
+        stale.parent.mkdir(parents=True)
+        stale.write_text(report(str(self.repo), [("src/Rule.cs", {1: 1})]))
+        os.utime(stale, (0, 0))
+        run = ("Angular", [sys.executable, "-c", "print('Tests  1 passed (1)')"], self.repo, self.repo / "coverage")
+        with mock.patch.object(coverage, "plan", lambda repo, out: ([run], [])):
+            row = coverage.measure("shop", self.repo, self.out)
+        self.assertEqual((row["valid"], row["passed"]), (0, 1))
+        self.assertRegex(row["notes"][0], r"^Angular wrote no report \(exit 0\)")
+
+    def test_an_error_in_one_repository_is_a_note_on_its_row(self):
+        broken = (".NET", [sys.executable, "-c", f"open({str(self.out / 'cut.xml')!r}, 'w').write('<coverage')"],
+                  self.repo, self.out / "cut.xml")
+        with mock.patch.object(coverage, "plan", lambda repo, out: ([broken], [])):
+            row = coverage.attempt("shop", self.repo, self.out)
+        self.assertEqual(row["valid"], 0)
+        self.assertRegex(row["notes"][0], r"^stopped: ")
+
     def test_a_run_that_writes_no_report_is_named_with_its_log(self):
         missing = (".NET", [sys.executable, "-c", "print('Build FAILED.')"], self.repo, self.out / "none.xml")
         with mock.patch.object(coverage, "plan", lambda repo, out: ([missing], [])):
