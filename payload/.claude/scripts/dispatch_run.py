@@ -3227,8 +3227,12 @@ def watch(root, run, tasks_path, open_source=None, today=None):
                 return "to place: " + " ".join(f"#{n}" for n in new)
             # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
             rows = _on_issues(tasks_path) if open_source is not None and _number(pairs) and pairs > running else []
-            if rows:
-                held, free = _freed(rows, open_source, today or date.today())
+            try:
+                held, free = _freed(rows, open_source, today or date.today()) if rows else (None, None)
+            except Refusal:
+                # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
+                held, free = None, None
+            if held is not None:
                 ready = sorted(free & waiting) if waiting is not None else []
                 if ready:
                     return "ready: " + " ".join(f"#{n}" for n in ready)
