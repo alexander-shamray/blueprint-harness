@@ -1711,8 +1711,8 @@ def ready_lines(directory, steps, questions):
 
 def freed_rows(directory, steps, name):
     """The rows of `name` ready now that a close freed since its last night started: read blocked still, on issues
-    closed since, or read ready where the read before had them blocked. A row ready when the plan was written is
-    behind its night's wait on purpose, a sync's above all."""
+    closed since, or read ready where the read before had them blocked. A row ready before that night, or at the run's
+    first read, is behind its night's wait on purpose, a sync's above all."""
     entries = load(directory, "children.json")
     began = [at for step in steps if (step["kind"], step["repo"]) == ("run", name)
              if (at := entries.get(step["id"], {}).get("launched"))]
