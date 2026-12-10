@@ -66,9 +66,9 @@ jobs:
           set -euo pipefail
           # A series is a key with its trailing hash or version masked, and one
           # `version`, the cached paths' hash. Its newest replaces an older one
-          # once a run restored the newest and none the older since the newest
-          # was saved. Two live caches of a series are kept only while each is
-          # restored between the other's saves; else one is deleted and resaved.
+          # once a run restored the newest, and none the older since the newest
+          # was saved nor in three days: a sibling over one path restored that
+          # often, a weekend included, is kept; a rarer one is deleted, resaved.
 
           # `buildkit-blob-` keys are content-addressed layers, not versions.
           # Times are padded to six fractional digits: the API prints as many
@@ -76,11 +76,13 @@ jobs:
           superseded=$(cat <<'JQ'
           def series: .key | sub("(?<=[-_])(?:[0-9a-fA-F]{7,}|v?[0-9]+(?:[.][0-9]+)+)$"; "*");
           def at: sub("Z$"; "") | split(".") | .[0] + "." + ((.[1] // "") + "000000")[:6];
-          map(select(.key | startswith("buildkit-blob-") | not))
+          (now - 3 * 86400 | floor | todate | at) as $recent
+          | map(select(.key | startswith("buildkit-blob-") | not))
           | group_by([series, .version])
           | map(max_by(.createdAt | at) as $newest
                 | select(($newest.lastAccessedAt | at) > ($newest.createdAt | at))
-                | .[] | select((.lastAccessedAt | at) < ($newest.createdAt | at)) | .id)
+                | .[] | (.lastAccessedAt | at) as $last
+                | select($last < ($newest.createdAt | at) and $last < $recent) | .id)
           | .[]
           JQ
           )
