@@ -325,9 +325,18 @@ what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files
 is the anti-goal it prevents (spec §2).
 
-The earliest wave goes first and table order breaks a tie; a later wave's
-group runs beside an earlier one when it is ready and free, since the wave
-is an order and the dependency is the rule (spec §6.1). A group the
+The heaviest group goes first: the one whose merge unblocks the most open
+rows, counted across the task lists of every checkout beside the main
+checkout, the rows that wait on it through others included, a row of another
+repository above any number of its own, and the longest chain behind it as
+the tie-break (blueprint-harness#1078). The waves are set by hand per
+repository and a night's pool once followed how many rows were ready, so on
+2026-12-10 a run held eight pairs and used two while 43 open issues in three
+other repositories waited on one backend chain. Then the earliest wave goes
+first and table order breaks a tie; a later wave's group runs beside an
+earlier one when it is ready and free, since the wave is an order and the
+dependency is the rule (spec §6.1). A part-landed issue keeps its weight for
+its next part, since the rows behind it still name it. A group the
 owner's script resumed (*Resume*), or whose pull request the owner approved
 (*An approved pull request*), goes before every other, whatever its
 wave: its work is all but done, and its worktree holds that work, with the
@@ -626,7 +635,12 @@ blueprint-backend two issues filed in the morning sat as `U1` and `U2` while
 had written for the set had the same gap (blueprint-harness#974). `to-place`
 names both kinds, and `tasks place` replaces an unplaced row; a row placed in
 between, against *One writer of the task list*, is refused rather than
-overwritten.
+overwritten. An issue five open rows or more wait on, across the same lists as
+the pick's weight, prints with `heavy:`, how many and how many elsewhere: a
+serial issue with rows behind it is what leaves pairs idle, so the report
+names it as one to split where its parts stand alone. The night places it as
+any other: a split is filed work, and its parts' text is a day session's or
+the owner's to write.
 `wake` says how many rows are unplaced above each `launch:` line and the
 drained and held endings, so a gap left open is never a silent one. Where it
 read the issue list it leaves out a closed issue's row, which is step 0's

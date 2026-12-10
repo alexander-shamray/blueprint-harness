@@ -26,11 +26,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
-                            Group, LABELS, OpenIssues, TASK,
+                            Group, LABELS, OpenIssues, TASK, Weights,
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
                             lift, model_problem, one_line, parse_tasks, path_which, pick, released, row_branch,
-                            runnable, strangers, task_list, to_place, unplaced)
+                            runnable, scope_lists, strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -3124,7 +3124,12 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     wide = _every_text(directory, bodies)
     claims.update({g.id: group_claim(g, wide) for g in running})
     taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
-    chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed)
+    # Read each wake, since a sibling's night closes and places rows while this one runs.
+    slug, lists = scope_lists(root, tasks)
+    weighed = Weights(lists)
+    weights = {g.id: weighed.of(slug, _own_issues(g)) for g in candidates}
+    chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed,
+                  weights)
     if chosen:
         # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a
         # group whose only issue it is, which is then the one thing this wake may launch.
@@ -3132,7 +3137,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         if red:
             fixes = [g for g in candidates if answers_red(g, red)]
             chosen = pick(fixes + running, ready_map, claims, [g.id for g in running], taken, slots, lifted,
-                          resumed) if fixes else []
+                          resumed, weights) if fixes else []
             if not chosen:
                 return out + red + ["launch: none"]
             out += red
