@@ -43,6 +43,15 @@ a job is code a pull request wrote. So the switch refuses a public
 repository: `on` asks GitHub for each one's visibility before it starts
 anything, and turns every one down if any is public.
 
+The runner is not ephemeral either: it serves job after job, and its tool
+cache, home directory and anything a job leaves outside its workspace stay.
+`gates.yml` runs each judge from the base commit before any head code, which
+on GitHub's fresh runners keeps a head suite from steering a verdict; here a
+head suite's leftovers reach the judges of every later run. An ephemeral
+runner would have to register again for each job, which puts the switch's own
+token in the container, so the risk is accepted for the owner's private
+repositories, and it is one more reason the switch refuses a public one.
+
 A container a job starts through the socket is the host's, not the runner's,
 so the 6-CPU and 12-GB cap does not hold it.
 
