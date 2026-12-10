@@ -36,9 +36,10 @@ concurrency:
 # runner keeps a suite's leftovers for later runs: blueprint-harness's
 # `tools/ci-runner/README.md`.
 
-# Nor against intent: a pull request can edit this file, and a bootstrap judge
-# (a base with no copy) is head code ahead of the verdicts. That risk is
-# accepted: docs/harness-boundaries.md, *Managed files*.
+# Nor against intent: a pull request can edit this file, a risk
+# docs/harness-boundaries.md, *Managed files*, accepts. A bootstrap judge (a
+# base with no copy) is head code ahead of the verdicts, as the commit, drift
+# and comment gates' READMEs say; the closure gate has none and fails instead.
 
 # The one write grant is `statuses: write`, held by the `gates` job alone, and
 # the env hands the token only to the steps that post a status and the base's
