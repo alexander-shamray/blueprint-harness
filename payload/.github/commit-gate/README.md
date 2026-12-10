@@ -63,8 +63,9 @@ the form, Dependabot's included, and the commits are rewritten or the branch
 replaced. **The gate that judges is read out of the base commit**, while the
 suite runs the branch's copy, so a pull
 request cannot supply its own judge. The suite runs only after the gate has
-judged, as in [`closure-gate`](../closure-gate/README.md), so head test code
-cannot alter the run ahead of it. The pull request that introduces the gate
+judged, in a job holding no write grant, as in
+[`closure-gate`](../closure-gate/README.md), so head test code cannot alter
+the run ahead of it or post a status. The pull request that introduces the gate
 has no base copy and is judged by its own, with a notice; a base without the
 gate and a head without it fails. The workflow file itself is the branch's copy,
 as in [`closure-gate`](../closure-gate/README.md): the required check holds
