@@ -6,7 +6,8 @@
         "payload/**/*.sh",
         "harness_sync/**/*.py",
         "measure/**/*.py",
-        "viewer/**/*.py"
+        "viewer/**/*.py",
+        "tools/**/*.py"
       ],
       "except": [
         "**/test_*.py",
@@ -19,7 +20,8 @@
         "payload/**/test_*.py",
         "harness_sync/**/test_*.py",
         "measure/**/test_*.py",
-        "viewer/**/test_*.py"
+        "viewer/**/test_*.py",
+        "tools/**/test_*.py"
       ],
       "duplicated_lines": 242
     }
