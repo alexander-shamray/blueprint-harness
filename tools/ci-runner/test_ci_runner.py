@@ -277,5 +277,17 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(len(ci_runner.REPOSITORIES), self.text.count("<<: *runner"))
 
 
+class DockerfileTest(unittest.TestCase):
+    """The image carries what a job on `ubuntu-latest` finds, or a gate passes there unread."""
+
+    text = (HERE / "Dockerfile").read_text(encoding="utf-8")
+
+    def test_the_image_carries_the_shellcheck_actionlint_runs_over_each_run_block(self):
+        # Without `shellcheck` on PATH, actionlint lints no `run:` block's shell and still passes.
+        runs = "\n".join(re.findall(r"(?m)^RUN (?:.*\\\n)*.*$", self.text))
+        self.assertRegex(runs, r"apt-get install -y --no-install-recommends shellcheck\b")
+        self.assertIn("&& shellcheck --version", runs)
+
+
 if __name__ == "__main__":
     unittest.main()
