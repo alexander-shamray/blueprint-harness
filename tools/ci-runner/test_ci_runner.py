@@ -24,11 +24,12 @@ class FakeGitHub:
     """GitHub as the switch sees it, writing each call into one log shared with the fake docker."""
 
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
-                 public: tuple[str, ...] = (), container: str = "absent", dies: bool = False) -> None:
+                 public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
+                 started: bool = False) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
-        self.started = False
+        self.started = started
         # The state `docker compose ps` reports, which `up` makes running, or exited where the runner dies at once.
         self.container, self.dies = container, dies
 
@@ -128,6 +129,12 @@ class OrderTest(unittest.TestCase):
         self.assertNotIn("set_variable", kinds(log))
         self.assertEqual("delete_variable", kinds(log)[-1])
         self.assertIn("CI_RUNS_ON is unset", text)
+
+    def test_a_runner_already_online_is_left_running_and_only_the_variable_is_set(self):
+        code, log, _ = run(["on", BACKEND],
+                           github=lambda log: FakeGitHub(log, container="running", online_after=0, started=True))
+        self.assertEqual(0, code)
+        self.assertEqual(["is_private", "runner_status", "docker ps", "set_variable"], kinds(log))
 
     def test_a_runner_whose_container_dies_is_not_waited_on(self):
         code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9, dies=True))

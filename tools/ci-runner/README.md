@@ -56,7 +56,9 @@ py -3.12 tools/ci-runner/ci-runner.py off darkstore-backend darkstore-frontend
 ```
 
 A repository is named as `name` or `alexander-shamray/name`. The first `on`
-builds the image, which takes a few minutes. A runner stopped by `off` keeps
+builds the image, which takes a few minutes. `on` over a runner already
+running and online only sets the variable, so the job it holds runs on. A
+runner stopped by `off` keeps
 its registration, and `restart: unless-stopped` brings a running one back
 after a reboot and leaves a stopped one stopped.
 

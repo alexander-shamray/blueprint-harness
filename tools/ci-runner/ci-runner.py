@@ -121,8 +121,14 @@ def container_state(name: str, run_docker) -> str:
 
 
 def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
+    listed = github.runner_status(repo, runner_name(name))
+    # A new token would make Compose recreate a running runner and cut off the job it holds.
+    if listed == "online" and container_state(name, run_docker) == "running":
+        github.set_variable(repo)
+        print(f"{repo}: on, {VARIABLE}={VALUE}, its runner already running")
+        return
     # A registration GitHub no longer lists, removed after two weeks offline, is cleared so the runner registers anew.
-    if github.runner_status(repo, runner_name(name)) is None:
+    if listed is None:
         run_docker(compose("rm", "--stop", "--force", name))
         run_docker(["volume", "rm", "--force", f"{PROJECT}_{name}"])
     run_docker(compose("up", "--detach", "--build", name), {"RUNNER_TOKEN": github.registration_token(repo)})
