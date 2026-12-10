@@ -2258,6 +2258,31 @@ class WakeTests(InRoot):
         two = [*red, "main is red: #1895 u2"]
         self.assertEqual([*two, "launch: none"], self.wake(red_source=lambda: two)[-3:])
 
+    def test_a_conducted_wake_frees_a_row_answered_during_the_night(self):
+        # The conductor recorded the answer and lifted `question` after this night's step 0.5 had run.
+        decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
+        held = line(depends="OWNER; after #1690", labels="code, question", task="OWNER: which side of `x/y.cs`",
+                    number=1711, gid="A1")
+
+        def wake():
+            with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+                handle.write(tasks_of(held))
+            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                           body_source={1711: decided}.get,
+                           open_source=lambda: db.OpenIssues({1711: decided}, labels={1711: {"bug"}}),
+                           branch_source=NO_BRANCH).splitlines()
+        for conducted, said, ending in ((False, [], "end: drained"),
+                                        (True, ["freed #1711: depends on after #1690"], "launch: A1")):
+            with self.subTest(conducted=conducted):
+                shutil.rmtree(state_dir(), ignore_errors=True)
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": conducted,
+                                            "groups": {}})
+                lines = wake()
+                self.assertEqual(said, [text for text in lines if text.startswith("freed ")])
+                self.assertEqual(ending, lines[-1])
+                row = db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining[0]
+                self.assertEqual(not conducted, "OWNER" in f"{row.cells[db.TASK]} {row.cells[db.DEPENDS]}")
+
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
         self.wake()
