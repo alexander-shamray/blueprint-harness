@@ -264,6 +264,13 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(len(ci_runner.REPOSITORIES), len(re.findall(r"(?m)^      RUNNER_WORKDIR: ", self.text)))
         self.assertNotRegex(self.text, r"(?m)^[^#]*/tmp\b")
 
+    def test_testcontainers_reaches_published_ports_on_docker_desktops_host_name(self):
+        # Inside Docker, Testcontainers takes the container's gateway as the host, which on Docker
+        # Desktop never reaches its resource reaper; the shared environment reaches every runner.
+        environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal", environment.splitlines())
+        self.assertEqual(len(ci_runner.REPOSITORIES), self.text.count("<<: *environment"))
+
     def test_each_runner_is_capped(self):
         self.assertRegex(self.text, r"(?m)^  cpus: \d+$")
         self.assertRegex(self.text, r"(?m)^  mem_limit: \d+g$")

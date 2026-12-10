@@ -63,6 +63,19 @@ repositories, and it is one more reason the switch refuses a public one.
 A container a job starts through the socket is the host's, not the runner's,
 so the 6-CPU and 12-GB cap does not hold it.
 
+## Reaching a container a job starts
+
+A port such a container publishes is on Docker Desktop's host, not on the
+job's 127.0.0.1: a job reaches it on `host.docker.internal`, which Docker
+Desktop resolves in every container, so a test hands its client that name,
+never `127.0.0.1`. Testcontainers would otherwise take the started
+container's network gateway as the host, which on Docker Desktop never
+reaches its resource reaper, and every fixture fails after about a minute
+with `ResourceReaperException`. So `compose.yml` sets
+`TESTCONTAINERS_HOST_OVERRIDE` to `host.docker.internal` in each runner's
+environment, which every job inherits, and a target needs no step of its own
+to set it (#1056).
+
 ## Turning it on and off
 
 From the repository root, in PowerShell, with Docker running:
@@ -103,7 +116,8 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 
 The suite holds the switch's refusals, its order on and off, that it prints
 no token, and that `compose.yml` runs a runner for each repository the switch
-names, under the label it sets, with its work directory off `/tmp`.
+names, under the label it sets, with its work directory off `/tmp` and
+Testcontainers pointed at `host.docker.internal`.
 `harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
 runs on `ubuntu-latest` with the variable unset. The two base images in
 `Dockerfile` are pinned by digest and moved by hand.
