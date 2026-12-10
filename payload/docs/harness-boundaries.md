@@ -2290,12 +2290,14 @@ proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
 
-**The check of a review round's brief only reads.** `Bash(py -3.12
+**The check of a review round's brief writes only the bar.** `Bash(py -3.12
 .claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
-will name and prints them or their faults. It opens a file only directly under
-this checkout's `artifacts/review/`, where no part of the path is a link, and
-its one child is `git show` of `origin/main`'s `docs/harness/working-rules.md`,
-so no argument chooses a revision or reaches git.
+will name and prints them or their faults; its `bar <out>` form writes the bar.
+It opens a file only directly under this checkout's `artifacts/review/`, where
+no part of the path is a link, and writes one only there, a `.md` that is not a
+link; its one child is `git show` of `origin/main`'s
+`docs/harness/working-rules.md`, so no argument chooses a revision or reaches
+git, or a text to write.
 
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
