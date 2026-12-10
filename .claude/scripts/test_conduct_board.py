@@ -878,10 +878,16 @@ class TheIdle(Workspace):
         self.assertEqual(f"idle 4: 1 held by s1 {BACKEND} which runs none and keeps one until its next wake ends it; "
                          "3 free: nothing in scope is ready", self.idle_line())
         self.surveyed(BACKEND, 2)
-        self.dispatched("s1", BACKEND, 1, running=1)
+        night = self.dispatched("s1", BACKEND, 1, running=1)
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
         self.assertEqual(f"idle 3: 1 held by s1 {BACKEND} for 1 ready there, launched at its next wake, an executor's "
                          "exit or its watch's; 2 free: what is ready is held by the nights running", self.idle_line())
+        # A ready group the night's wake left beside a free pair says why it did not start.
+        state = json.loads(night.read_text(encoding="utf-8"))
+        night.write_text(json.dumps({**state, "held_back": {"I1": "overlaps A5"}}), encoding="utf-8")
+        self.assertIn("exit or its watch's, its last wake holding I1 (overlaps A5); 2 free", self.idle_line())
+        night.write_text(json.dumps({**state, "held_back": {}}), encoding="utf-8")
+        self.assertIn("exit or its watch's; 2 free", self.idle_line())
         self.ask()
         self.planned(*self.steps().values(), step("s2", FRONTEND, blocked_by=["Q1"]))
         self.surveyed(FRONTEND, 4, 5)
