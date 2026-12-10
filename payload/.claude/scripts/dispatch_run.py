@@ -109,6 +109,12 @@ PART_LANDED = re.compile(r"#([1-9][0-9]*) part landed: (\S.*?); left: (\S.*)")
 PARTS_A_NIGHT = 6
 # How much of each half of such a line is shown, where another decision gets 200 characters: it is what is left to do.
 PART_SHOWN = 600
+# How /ship names, in `decisions`, each pull request a group merged where it merged more than one, as a follow-up its
+# task cell asks for from a new branch: `pr` and `merge_oid` are one of them, and `verify` reads every one. A line and
+# not a key, for the reason a part is one.
+MERGED_FROM = re.compile(r"merged #([1-9][0-9]*) from (\S+)")
+# An issue a pull request's body names: `#<n>` on its own, not another repository's `owner/repo#<n>`.
+BODY_ISSUE = re.compile(r"(?<![\w./-])#([1-9][0-9]*)(?![0-9])")
 # What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
 SPENT_KEYS = ("usage", "usage_sources", "usage_models", "cost_usd", "usage_uncounted")
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -2830,11 +2836,13 @@ def absorb(root, run, gid, run_refused=None):
 
 
 def _merge_problem(root, pr, oid, branch):
-    """Where GitHub contradicts the claim, or None: merged, at this oid, from this branch, into main.
+    """Where GitHub contradicts the claim, or None: merged, at this oid, from this branch, into main. A merge a
+    `merged #<n> from <branch>` line names claims no oid, and passes None: any whole merge commit is its own.
 
     A read that fails or answers out of shape is a Refusal, not a contradiction: the claim stays to be checked again.
     """
-    if not _number(pr) or not _oid(oid) or not isinstance(branch, str) or not BRANCH_NAME.fullmatch(branch):
+    if (not _number(pr) or not (oid is None or _oid(oid)) or not isinstance(branch, str)
+            or not BRANCH_NAME.fullmatch(branch)):
         raise Refusal("the claim in state.json names no pr, whole oid or branch")
     try:
         view = json.loads(helper(root, "pr-state.sh", str(pr)))
@@ -2849,8 +2857,8 @@ def _merge_problem(root, pr, oid, branch):
         return f"#{pr} is {view.get('state')}, not MERGED"
     commit = view.get("mergeCommit")
     merged = commit.get("oid") if isinstance(commit, dict) else None
-    if merged != oid:
-        return f"#{pr} merged as {merged}, not {oid}"
+    if merged != oid and not (oid is None and _oid(merged)):
+        return f"#{pr} merged as {merged}, not {oid or 'a whole oid'}"
     mine = next((p for p in listed if isinstance(p, dict) and p.get("number") == pr), None)
     if mine is None:
         return f"#{pr} is not a pull request from {branch}"
@@ -2859,6 +2867,54 @@ def _merge_problem(root, pr, oid, branch):
     heads = (mine.get("headRefOid"), view.get("headRefOid"))
     if not all(_oid(head) for head in heads) or heads[0] != heads[1]:
         return f"#{pr}'s head is not {branch}'s"
+    return None
+
+
+def _follow_up_problem(root, pr, branch, issues):
+    """Why a merge from a branch the group did not record is not its follow-up, or None: its body names every issue of
+    the group, as the helpers that publish a dispatched description already ask of it."""
+    try:
+        view = json.loads(helper(root, "pr-closure-input.sh", str(pr)))
+    except Refusal as error:
+        raise Refusal(f"GitHub could not be read: {error}") from None
+    except ValueError:
+        raise Refusal("GitHub's answer was not JSON") from None
+    body = view.get("body") if isinstance(view, dict) else None
+    if not isinstance(body, str):
+        raise Refusal("GitHub's answer has another shape")
+    unnamed = sorted(set(issues) - {int(n) for n in BODY_ISSUE.findall(body)})
+    if not issues or unnamed:
+        return (f"#{pr} is from {branch}, which the group did not record, and its body does not name "
+                f"{_issues_text(unnamed) if unnamed else 'the group, which holds no issue'}")
+    return None
+
+
+def _merges_problem(root, entry):
+    """Where GitHub contradicts any merge the group claims, or None. `pr` is from the branch a `merged #<n> from
+    <branch>` line gives it, else the recorded one; each other line is a merge of its own. One from a branch the group
+    did not record is its follow-up only where its body names the group's issues."""
+    recorded, pr = entry.get("branch"), entry.get("pr")
+    if not _oid(entry.get("merge_oid")):
+        raise Refusal("the claim in state.json names no pr, whole oid or branch")
+    decisions = entry.get("decisions") if isinstance(entry.get("decisions"), list) else []
+    named = {}
+    for m in (MERGED_FROM.fullmatch(" ".join(d.split())) for d in decisions if isinstance(d, str)):
+        if m and named.setdefault(int(m[1]), m[2]) != m[2]:
+            return f"#{m[1]} is named as merged from both {named[int(m[1])]} and {m[2]}"
+    bad = next((head for head in named.values() if not BRANCH_NAME.fullmatch(head)), None)
+    if bad is not None:
+        return f"{one_line(bad, 200)} is not a branch name"
+    claims = [(pr, entry.get("merge_oid"), named.pop(pr, recorded))]
+    claims += [(number, None, head) for number, head in sorted(named.items())]
+    # A follow-up comes after the group's own merge, so lines cannot move every claim off the recorded branch.
+    if all(head != recorded for _, _, head in claims):
+        return f"none of the merges it names is from {recorded}"
+    for number, oid, head in claims:
+        why = _merge_problem(root, number, oid, head)
+        if why is None and head != recorded:
+            why = _follow_up_problem(root, number, head, _entry_issues(entry))
+        if why:
+            return why
     return None
 
 
@@ -2873,7 +2929,7 @@ def verify(root, run, gid):
     entry = _entry(state, gid)
     if entry.get("status") != "merged-claimed":
         raise Refusal(f"{gid} is {entry.get('status') or 'not launched'}, not a claimed merge")
-    why = _merge_problem(root, entry.get("pr"), entry.get("merge_oid"), entry.get("branch"))
+    why = _merges_problem(root, entry)
     if why:
         why = one_line(why)
         entry.update(status="stopped", reason=f"{UNVERIFIED}{why}")

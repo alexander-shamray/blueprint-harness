@@ -1767,6 +1767,78 @@ class MergeCheckTests(InRoot):
             self.assertEqual(2, db.main(["verify", RUN, "S1"]))
         self.assertIn("refused: S1 is handed-back, not a claimed merge", err.getvalue())
 
+class FollowUpMergeTests(InRoot):
+    """A group whose task cell asks for a follow-up pull request merges two, the second from a new branch: `verify`
+    reads each `merged #<n> from <branch>` line, and takes the new branch only where its body names the group's
+    issues."""
+
+    FOLLOW = "chore/dispatch-s1-part-3"
+
+    def fake(self, first_state="MERGED", second_state="MERGED", body="Closes #1682\n\nRefs #1683\n", second_branch=FOLLOW):
+        views = {1690: {"state": first_state, "headRefOid": HEAD,
+                        "mergeCommit": {"oid": OTHER_OID} if first_state == "MERGED" else None},
+                 1691: {"state": second_state, "headRefOid": OTHER_OID,
+                        "mergeCommit": {"oid": OID} if second_state == "MERGED" else None}}
+        rows = {BRANCH: [{"number": 1690, "state": first_state, "headRefOid": HEAD, "baseRefName": "main"}],
+                second_branch: [{"number": 1691, "state": second_state, "headRefOid": OTHER_OID,
+                                 "baseRefName": "main"}]}
+        stub(self.root, "pr-state.sh", "".join(f"[ \"$1\" = {n} ] && {{ echo '{json.dumps(v)}'; exit 0; }}\n"
+                                               for n, v in views.items()) + "exit 9\n")
+        stub(self.root, "pr-for-branch.sh", "".join(f"[ \"$1\" = {b} ] && {{ echo '{json.dumps(r)}'; exit 0; }}\n"
+                                                    for b, r in rows.items()) + "echo '[]'\n")
+        stub(self.root, "pr-closure-input.sh",
+             f"[ \"$1\" = 1691 ] || exit 9\necho '{json.dumps({'number': 1691, 'body': body})}'\n")
+        # The result names the follow-up as `pr`, as K2's did, and the first merge by a line.
+        record(RUN, "S1", status="merged-claimed", pr=1691, merge_oid=OID, branch=BRANCH, worktree=WORKTREE,
+               decisions=[f"merged #1690 from {BRANCH}", f"merged #1691 from {second_branch}"])
+
+    def verify(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = db.main(["verify", RUN, "S1"])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_two_merged_pull_requests_from_two_branches_verify(self):
+        self.fake()
+        self.assertEqual((0, f"verified {OID}\n"), self.verify())
+        self.assertEqual("verified", group_state(RUN, "S1")["status"])
+
+    def test_without_the_lines_a_pull_request_from_a_new_branch_is_still_refused(self):
+        self.fake()
+        record(RUN, "S1", status="merged-claimed", pr=1691, merge_oid=OID, branch=BRANCH, worktree=WORKTREE)
+        self.assertEqual((3, f"not verified: #1691 is not a pull request from {BRANCH}\n"), self.verify())
+
+    def test_an_unmerged_second_pull_request_is_a_stop(self):
+        self.fake(second_state="OPEN")
+        self.assertEqual((3, "not verified: #1691 is OPEN, not MERGED\n"), self.verify())
+        self.assertEqual("stopped", group_state(RUN, "S1")["status"])
+        # The first merge named only by a line is read too, so one GitHub does not show stops the group as well.
+        self.fake(first_state="OPEN")
+        self.assertEqual((3, "not verified: #1690 is OPEN, not MERGED\n"), self.verify())
+
+    def test_a_pull_request_from_an_unrelated_branch_is_a_stop(self):
+        for body in ("A cleanup of something else.\n", "Refs #1682 and other/repo#1683\n"):
+            with self.subTest(body=body):
+                self.fake(body=body)
+                code, out = self.verify()
+                self.assertEqual(3, code)
+                self.assertIn(f"#1691 is from {self.FOLLOW}, which the group did not record, and its body does not "
+                              "name ", out)
+                self.assertIn("#1683\n", out)
+                self.assertEqual("stopped", group_state(RUN, "S1")["status"])
+
+    def test_a_merge_named_from_two_branches_or_a_bad_branch_is_a_stop(self):
+        for lines, why in (([f"merged #1691 from {self.FOLLOW}", "merged #1691 from fix/other"],
+                            f"#1691 is named as merged from both {self.FOLLOW} and fix/other"),
+                           (["merged #1690 from -rf"], "-rf is not a branch name"),
+                           ([f"merged #1691 from {self.FOLLOW}"], f"none of the merges it names is from {BRANCH}")):
+            with self.subTest(why=why):
+                self.fake()
+                record(RUN, "S1", status="merged-claimed", pr=1691, merge_oid=OID, branch=BRANCH,
+                       worktree=WORKTREE, decisions=lines)
+                self.assertEqual((3, f"not verified: {why}\n"), self.verify())
+
+
 
 class BerserkTests(InRoot):
     """The flag's run half: where it is stored, what it reaches, and the rows it must not reach."""
