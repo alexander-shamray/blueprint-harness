@@ -305,6 +305,7 @@ class ComposeTest(unittest.TestCase):
         # In the container's layer, a recreated runner downloads the JDK, Node and the SDK again
         # inside a pull request's checks; setup-android reads only ANDROID_SDK_ROOT.
         environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache", environment.splitlines())
         self.assertIn("  ANDROID_SDK_ROOT: /opt/android-sdk", environment.splitlines())
         for name in ci_runner.REPOSITORIES:
             workdir = f"/var/lib/ci-runner/{name}"

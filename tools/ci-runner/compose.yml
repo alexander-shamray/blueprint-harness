@@ -17,6 +17,9 @@ x-environment: &environment
   # A published port is on Docker Desktop's host, not 127.0.0.1; left to
   # guess, Testcontainers takes the gateway and never reaches its reaper.
   TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+  # The runner's tool cache, which the base image sets too, named here so the
+  # mount below cannot drift from it when the image moves.
+  AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
   # setup-android reads only this, installs the SDK under it and skips
   # sdkmanager's download when it is already there; its own fallback is the
   # home directory, which lives in the container's layer.
