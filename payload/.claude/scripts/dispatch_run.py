@@ -1867,7 +1867,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     if stopped is not None:
         raise Refusal(f"{gid} was stopped mid-run, so nothing launches it again: {stopped}")
     # A relaunch takes the group's saved launch again, so what holds a launch is read again first: an issue paused or
-    # closed since the launch is not taken again. A first launch was read by `wake` and `launch` just now.
+    # closed since the launch is not taken again. A first launch's issues were read by `wake` just now.
     if (earlier or entry.get("status") in RELAUNCHED) and entry.get("kind") != "sync" and open_source is not None:
         held = _relaunch_hold(entry, gid, OpenIssues.of(open_source()), flag)
         if held:
