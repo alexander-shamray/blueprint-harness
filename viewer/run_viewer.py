@@ -356,8 +356,18 @@ class Runs:
         state = read_json(directory / "state.json")
         groups = state.get("groups") if isinstance(state.get("groups"), dict) else {}
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
-        return directory, state, is_open, [(e, self._group(path, directory, gid, e)) for gid, e in groups.items()
-                                           if isinstance(e, dict)]
+        shown = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
+        # A sync that asks nothing of anyone any more: one stopped by its closed pull request, which the next sync
+        # supersedes, as the report judges it, and one held for a fix once a later sync of the night carries main on.
+        later = False
+        for entry, group in reversed(shown):
+            if entry.get("kind") != "sync":
+                continue
+            if (group["status"] == "stopped" and entry.get("reason") == "closed unmerged"
+                    or later and group["status"] == "unmerged"):
+                group["status"] = "superseded"
+            later = True
+        return directory, state, is_open, shown
 
     def night(self, name, run):
         path = self._repo(name)

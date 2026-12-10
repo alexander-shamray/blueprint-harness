@@ -163,6 +163,18 @@ class OverviewTests(Case):
             with self.subTest((kind, ended)):
                 self.assertEqual((ended, None), tuple(self.group()[k] for k in ("status", "waits")))
 
+    def test_a_sync_a_later_one_replaced_asks_nothing(self):
+        held = {"kind": "sync", "status": "closed", "closed_from": "handed-back", "reason": "Fix #7",
+                "held": {"until": "closed", "issues": ["#7"]}}
+        closed = {"kind": "sync", "status": "closed", "closed_from": "stopped", "reason": "closed unmerged"}
+        groups = {"sync-1": closed, "sync-2": held, "B1": {"status": "returned", "closed_from": "stopped"},
+                  "sync-3": {**closed, "reason": "CI is red"}, "sync-4": held}
+        self.put(self.night / "state.json", {"run": RUN, "groups": groups})
+        shown = {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]}
+        # The newest sync still waits for its fix, and a stop for any other reason, or another group's, is the owner's.
+        self.assertEqual({"sync-1": "superseded", "sync-2": "superseded", "B1": "stopped", "sync-3": "stopped",
+                          "sync-4": "unmerged"}, shown)
+
     def test_an_executor_that_died_keeps_its_log(self):
         self.put(self.night / "A1.pid", "0")
         self.transcript(said("the launch before"))
@@ -785,6 +797,15 @@ class LayoutTests(ScriptCase):
         self.assertEqual([False, True, False], shown["open"])
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
+
+    def test_a_replaced_sync_is_folded_with_the_finished(self):
+        night = {"repo": "shop", "run": RUN, "open": True, "groups": [
+            {"id": "T1", "title": "T1", "status": "superseded"}, {"id": "T2", "title": "T2", "status": "stopped"},
+            {"id": "T3", "title": "T3", "status": "done"}]}
+        shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
+        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        self.assertIn("↷T1заменена следующей синхронизацией", shown["folded"])
+        self.assertIn("ждут вас 1", shown["sum"])
 
     def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
