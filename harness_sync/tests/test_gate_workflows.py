@@ -3,6 +3,7 @@ verdict on the head as a commit status named after the gate's check, with `statu
 the duplication gate's job of its own holding none. That nothing the pull request wrote runs before every verdict is
 fixed is the commit gate's suite's case, which every target runs."""
 
+import json
 import os
 import re
 import shutil
@@ -108,6 +109,15 @@ def pending(text: str) -> set[str]:
     step = next(step for step in steps_of(text) if re.search(r"(?m)^        id: pending$", step))
     found = re.search(r"(?m)^          GATES: (.+)$", step)
     return set(found.group(1).split()) if found else set()
+
+
+def runs_on(expression: str, variables: dict[str, str]) -> object:
+    """Where a `runs-on` sends its job, for the one form the workflow writes: `fromJSON(vars.<name> || '<json>')`."""
+    found = re.fullmatch(r"\$\{\{ fromJSON\(vars\.(\w+) \|\| '([^']*)'\) \}\}", expression)
+    if found is None:
+        raise ValueError(f"a runs-on this reader cannot evaluate: {expression}")
+    # An unset variable reads as the empty string, which `||` passes over, as GitHub's expressions do.
+    return json.loads(variables.get(found.group(1)) or found.group(2))
 
 
 def find_bash() -> str | None:
@@ -282,6 +292,25 @@ class TheGrants(unittest.TestCase):
         self.assertEqual(["gates.yml:gates:statuses"], writes)
         # A reader that found no job would pass the case above vacuously.
         self.assertEqual(2, jobs)
+
+    def test_every_job_runs_on_ubuntu_latest_unless_the_repository_variable_names_a_runner(self) -> None:
+        # A public target never sets `CI_RUNS_ON`, so each of its jobs reads as `runs-on: ubuntu-latest` did.
+        text = GATES_YML.read_text(encoding="utf-8")
+        self.assertEqual(["gates", "duplication-gate"], jobs_of(text))
+        for job in jobs_of(text):
+            with self.subTest(job=job):
+                lines = re.findall(r"(?m)^    runs-on: (.+)$", job_of(text, job))
+                self.assertEqual(1, len(lines))
+                self.assertEqual("ubuntu-latest", runs_on(lines[0], {}))
+                self.assertEqual(["self-hosted", "ci-runner"],
+                                 runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
+
+    def test_the_runner_reader_refuses_what_it_cannot_evaluate(self) -> None:
+        # The last is a default GitHub's `fromJSON` fails on too: a bare label is not JSON.
+        for expression in ("ubuntu-latest", "${{ vars.CI_RUNS_ON }}",
+                           "${{ fromJSON(vars.CI_RUNS_ON || 'ubuntu-latest') }}"):
+            with self.subTest(expression=expression), self.assertRaises(ValueError):
+                runs_on(expression, {})
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
