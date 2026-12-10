@@ -67,8 +67,9 @@ jobs:
           # A series is a key with its trailing hash or version masked, and one
           # `version`, the hash of the cached paths. Its newest replaces an
           # older one once a run restored the newest and none restored the
-          # older since the newest was saved: two lockfiles' npm caches over one
-          # path, both still restored, are both kept.
+          # older since the newest was saved: two lockfiles' caches over one
+          # path, both restored, are both kept; one not restored since the other
+          # was last saved is taken for replaced, and its next run saves it.
 
           # `buildkit-blob-` keys are content-addressed layers, not versions.
           # Times are padded to six fractional digits: the API prints as many
