@@ -826,6 +826,12 @@ class ThePool(Workspace):
         self.assertEqual(0, self.main("pairs", 8, "--by", "terminal", "--run", self.run_name)[0])
         self.assertEqual([f"pool s1 {HARNESS}: 1 to 3", f"pool s2 {FRONTEND}: 2 to 4", "none: s1, s2 running"],
                          self.wake())
+        # Its night runs the head now: it keeps the raise for the rows the head's merge frees, and says so.
+        self.tasks(FRONTEND, in_progress=["| A5 | 5 | Fix it | `fix/it` | started |"])
+        self.assertEqual(["none: s1, s2 running"], self.wake())
+        self.assertEqual(4, self.ceiling(frontend))
+        self.assertIn(f"3 held by s2 {FRONTEND} on the critical path, for the rows its merges free",
+                      self.main("status", "--run", self.run_name)[1].splitlines()[2])
 
 
 class TheIdle(Workspace):
