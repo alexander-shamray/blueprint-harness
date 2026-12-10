@@ -2713,8 +2713,10 @@ def absorb(root, run, gid, run_refused=None):
     named = transcript if end.session_id is not None else None
     decision = classify(end, result, crashes, now())
     reason = _reason(decision, end, result)
-    # A session a conductor or the owner stopped ends as a crash does; its mark says it was not one.
-    stopped = _stop_mark(directory, gid) if decision in ("relaunch", "crash-hand-back") else None
+    # A session a conductor or the owner stopped ends with no result, as a crash, a deny met on the way or a rate limit
+    # can; its mark says which. A week or account end is the whole night's, and stays one.
+    stopped = (_stop_mark(directory, gid) if not isinstance(result, Result)
+               and decision in ("relaunch", "crash-hand-back", "handed-back", "window") else None)
     if stopped is not None:
         decision, reason = "stopped", f"stopped mid-run: {stopped}"
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):

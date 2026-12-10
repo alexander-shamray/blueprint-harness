@@ -1501,6 +1501,20 @@ class ResultCommandTests(InRoot):
         lines = self.absorb({**MERGED_S1, "group": "S2"})
         self.assertTrue(lines[0].startswith("S1: relaunch - invalid result: group 'S2' is not S1"), lines[0])
 
+    def test_a_stopped_groups_end_reads_as_stopped_after_a_deny_or_a_rate_limit_too(self):
+        # An executor that met a deny earlier and carried on, or one rate-limited, ends with no result as a crash does.
+        denied = {**SUCCESS, "permission_denials": [{"tool_name": "Bash"}]}
+        for name, envelope, code in (("deny", denied, 0), ("window", LIMIT_429, 1)):
+            with self.subTest(case=name):
+                record(RUN, "S1", status="running")
+                (state_dir() / "S1.stopped").write_text('{"reason": "the owner paused #1682"}\n', encoding="utf-8")
+                line_ = self.absorb(None, envelope, code=code)[0]
+                self.assertTrue(line_.startswith("S1: stopped - stopped mid-run: the owner paused #1682"), line_)
+        # A result the executor wrote before it was ended is its own word, mark or not.
+        record(RUN, "S1", status="running")
+        (state_dir() / "S1.stopped").write_text('{"reason": "late"}\n', encoding="utf-8")
+        self.assertTrue(self.absorb(MERGED_S1)[0].startswith("S1: merged-claimed"))
+
     def test_result_before_the_session_ended_is_refused(self):
         record(RUN, "S1", status="running")
         self.assertIn("refused: S1 has no session record; its executor has not exited",
