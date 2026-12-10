@@ -184,8 +184,9 @@ build and every suite as well.
 On a pull request, **the gate that judges is read out of the base commit**,
 on the closure gate's design, so a pull request cannot loosen the rule it is
 judged by. The suite
-runs the head copy only after every verdict is fixed, so head test code
-cannot alter the run ahead of it. A base with no gate directory is
+runs the head copy only after every verdict is fixed, in a job holding no
+write grant, so head test code cannot alter the run ahead of it or post a
+status. A base with no gate directory is
 judged by the head copy under a warning, the bootstrap, because the pull
 request that lands the gate has no base copy. The testing
 document `docs/harness-local.md` *Documents* names has the local invocation.

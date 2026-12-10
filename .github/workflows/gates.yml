@@ -5,12 +5,14 @@ name: Gates
 # A ruleset requires gates by check name, so the job posts each gate's verdict
 # on the head as a commit status of that name.
 
-# The duplication gate alone has a job of its own, for the reason above it.
+# The head's gate suites and the duplication gate have a job each, holding no
+# write grant, for the reason above the duplication gate's: a billed minute
+# more for each, against a token any step of a job can read.
 # Each gate's README owns its rules and trust model; this file only runs them.
 
-# Every run judges and posts every gate, so an edited description or a label
-# is judged as a push is; a status is the head's, and the newest one posted
-# under a name is the one a ruleset reads.
+# An edited description or a label runs the gates again, judged as a push is;
+# a status is the head's, and the newest one posted under a name is the one a
+# ruleset reads.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
@@ -29,14 +31,23 @@ concurrency:
   cancel-in-progress: true
 
 # Every judge is the base commit's copy and the head suites run after the
-# verdicts are posted, so head test code cannot steer a judge or a verdict by
-# accident. Not against intent: a pull request can edit this file, and a
-# bootstrap judge (a base with no copy) is head code ahead of the verdicts.
-# That risk is accepted: docs/harness-boundaries.md, *Managed files*.
+# verdicts are posted, in a job of their own, so on a fresh runner head test
+# code cannot steer a judge or a verdict by accident. A persistent `CI_RUNS_ON`
+# runner keeps a suite's leftovers for later runs: blueprint-harness's
+# `tools/ci-runner/README.md`.
 
-# The one write grant is `statuses: write`, and the env hands the token only
-# to the steps that post a status and the base's judges that read the pull
-# request. A red suite fails the unrequired `gates` job.
+# Nor against intent: a pull request can edit this file, and a bootstrap judge
+# (a base with no copy) is head code ahead of the verdicts. That risk is
+# accepted: docs/harness-boundaries.md, *Managed files*.
+
+# The one write grant is `statuses: write`, held by the `gates` job alone, and
+# the env hands the token only to the steps that post a status and the base's
+# judges that read the pull request. A red suite fails the unrequired
+# `gate-suites` job.
+
+# No step in the `gates` job runs head code but a bootstrap judge, so a pull
+# request that leaves this file alone, to a base carrying every gate, posts no
+# status of its own.
 
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
@@ -45,9 +56,12 @@ jobs:
   gates:
     # A hung judge ends the job at this limit with its gates' statuses still
     # pending, which holds the merge, rather than every check waiting six
-    # hours; a suite hung after the verdicts were posted changes none of them.
+    # hours.
     timeout-minutes: 15
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    # The suites' job stands the commit and locality suites down on it.
+    outputs:
+      dependabot: ${{ steps.dependabot.outputs.own }}
     permissions:
       contents: read
       # Each gate's verdict is a commit status on the head.
@@ -515,34 +529,42 @@ jobs:
             echo "::error::the head is $HEAD_REPO, a fork; push its commits to a branch of $REPO to be judged"
             exit 1
           fi
-          # A gate's state and its description, from its line.
+          # A gate's state and its description, from its line: the decision,
+          # then the outcome of each of its steps. No `case` and no indirect
+          # name: the commit gate's suite reads every step of a job holding a
+          # write grant for head code, and refuses what it cannot parse.
           verdict() {
-            # The line unquoted on purpose: the decision, then each outcome.
+            decision=
+            outcomes=no
+            state=success
+            description="every step of the gate passed"
+            # The line unquoted on purpose: a word each.
             # shellcheck disable=SC2086
-            set -- $1
-            case "${1-}" in
-              true) shift ;;
-              false) echo "success the base commit carries no gate, so there is nothing to judge"; return ;;
-              *) echo "error the gates job published no verdict"; return ;;
-            esac
-            if [ "$#" -eq 0 ]; then
-              echo "error the gates job published no outcome"
-              return
-            fi
-            for outcome in "$@"; do
-              if [ "$outcome" != success ]; then
-                echo "failure a step of the gate concluded $outcome"
-                return
+            for word in $1; do
+              if [ -z "$decision" ]; then
+                decision=$word
+              else
+                outcomes=yes
+                if [ "$word" != success ] && [ "$state" = success ]; then
+                  state=failure
+                  description="a step of the gate concluded $word"
+                fi
               fi
             done
-            echo "success every step of the gate passed"
+            if [ "$decision" = false ]; then
+              state=success
+              description="the base commit carries no gate, so there is nothing to judge"
+            elif [ "$decision" != true ]; then
+              state=error
+              description="the gates job published no verdict"
+            elif [ "$outcomes" = no ]; then
+              state=error
+              description="the gates job published no outcome"
+            fi
           }
-          posted=0
-          for pair in closure-gate=CLOSURE_GATE commit-gate=COMMIT_GATE harness-drift=HARNESS_DRIFT \
-            comment-gate=COMMENT_GATE locality-gate=LOCALITY_GATE; do
-            gate=${pair%%=*}
-            line=${pair#*=}
-            read -r state description <<< "$(verdict "${!line-}")"
+          # Posts `gate`'s verdict, from `line`.
+          post() {
+            verdict "$line"
             echo "$gate: $state, $description"
             if [ "$state" != success ]; then
               echo "::error::$gate: $description; this job holds its output"
@@ -553,18 +575,44 @@ jobs:
               echo "::error::$gate: its verdict was not posted, so its check stays pending"
               posted=1
             fi
-          done
+          }
+          posted=0
+          gate=closure-gate line=${CLOSURE_GATE-} post
+          gate=commit-gate line=${COMMIT_GATE-} post
+          gate=harness-drift line=${HARNESS_DRIFT-} post
+          gate=comment-gate line=${COMMENT_GATE-} post
+          gate=locality-gate line=${LOCALITY_GATE-} post
           exit "$posted"
 
-      # The head copies, deliberately: a proposal that fails its own suite
-      # belongs red. Last, after the verdicts, for the reason at the top.
+  # The head copies, deliberately: a proposal that fails its own suite belongs
+  # red. After the gates job, so they run once its verdicts are posted, and
+  # whatever it concluded.
+  gate-suites:
+    needs: gates
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The checkout the suites ran on in the gates job, history included.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: setup
+        with:
+          python-version: '3.12'
+
       - name: Test the proposed closure gate
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: .github/closure-gate
         run: python -m unittest
 
       - name: Test the proposed commit gate
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.dependabot.outputs.own != 'true' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.gates.outputs.dependabot != 'true' }}
         working-directory: .github/commit-gate
         run: python -m unittest
 
@@ -584,7 +632,7 @@ jobs:
       - name: Test the proposed locality gate
         if: >-
           ${{ !cancelled() && steps.setup.outcome == 'success'
-          && steps.dependabot.outputs.own != 'true' && hashFiles('.github/locality-gate/locality_gate.py') != '' }}
+          && needs.gates.outputs.dependabot != 'true' && hashFiles('.github/locality-gate/locality_gate.py') != '' }}
         working-directory: .github/locality-gate
         run: python -m unittest
 

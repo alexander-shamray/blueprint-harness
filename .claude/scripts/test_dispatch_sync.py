@@ -1085,6 +1085,28 @@ class Report(InRoot):
         record_sync(status="closed", closed_from="handed-back", reason="closed unmerged")
         self.assertIn("handed-back: closed unmerged", self.section(self.report(), "Needs a human")[0])
 
+    def test_a_stop_a_later_sync_of_the_night_follows_is_superseded(self):
+        # The later sync's opening closed this one's pull request as stale, and `sync-drop` took its clean worktree.
+        record_sync(status="closed", closed_from="stopped", reason="CI is red: sync-tool")
+        self.assertIn(f"{GID} #{PR} stopped: CI is red", self.section(self.report(), "Needs a human")[0])
+        record_sync(pr=6, status="running")
+        lines = self.report()
+        self.assertNotIn(GID, "\n".join(self.section(lines, "Needs a human")))
+        self.assertIn(f"{GID} #{PR} stopped: CI is red", self.section(lines, "Syncs")[0])
+        self.assertEqual([], [item for item in self.night()["handbacks"] if item["group"] == GID])
+
+    def test_an_unverified_merge_is_a_humans_after_a_later_sync_too(self):
+        # `verify` could not confirm the merge it claimed, so the pull request may have merged rather than closed.
+        record_sync(status="closed", closed_from="stopped", reason=f"{dr.UNVERIFIED}main does not contain it")
+        record_sync(pr=6, status="running")
+        self.assertIn(f"{GID} #{PR} stopped: {dr.UNVERIFIED}main", self.section(self.report(), "Needs a human")[0])
+        self.assertEqual([GID], [item["group"] for item in self.night()["handbacks"]])
+
+    def test_a_later_sync_supersedes_a_stop_and_not_a_hand_back(self):
+        record_sync(status="closed", closed_from="handed-back", reason="a local suite fails")
+        record_sync(pr=6, status="running")
+        self.assertIn(f"{GID} #{PR} handed-back: a local suite fails", self.section(self.report(), "Needs a human")[0])
+
     def test_with_no_sync_the_section_says_none(self):
         sync_state()
         self.assertEqual(["none"], self.section(self.report(), "Syncs"))
