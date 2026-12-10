@@ -492,10 +492,24 @@ label or closes it, and its task-list write refuses, so the list keeps its one
 writer. The next night's `tasks reconcile` moves a row whose `paused` label was
 lifted, and its rebuild reads the answers of a row in *Remaining* and takes the
 `OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
-token*). A row whose `question` label was not lifted stays held, so an answer
-that settles the issue is given with `--unblock question`. An issue answered
+token*), at its step 0.5 and at every `wake` after it, so an answer recorded
+while that repository's night runs frees its row at that night's next wake.
+A row whose `question` label was not lifted stays held, so an answer that
+settles the issue is given with `--unblock question`. An issue answered
 since its repository's last night counts to `wake` as work left rather than as
 waiting.
+
+**An issue waiting on the owner that no question names is said.** `wake`
+and `status` print `unasked <repo>#<n>` for each issue the last survey classes
+`owner` or `paused`, the set the interview asks about, that no question of the
+run names, answered or not, and `wake` prints them before an `end`. Without
+them the rule that such an issue becomes a question rested on the session
+finding it in a survey's listing: a run of 2026-12-10 held eight executors,
+used two, and left four `owner` issues with no question, one a high bug whose
+fix was named and whose prerequisite had merged, while `wake` and `status`
+said only that a night ran and nothing in scope was ready (#1076). An issue
+the owner skipped stays printed, since a skip is not recorded, and the
+session leaves it.
 
 Questions about private repositories go to Telegram like the others, so their
 text passes through Telegram's servers.
