@@ -1714,8 +1714,10 @@ def run_session(root, run, gid):
             raise Refusal(f"{refusal}; {unwritten}") from None
         raise
     worktree = Path(root) / entry["worktree"]
+    # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
+    result = worktree / "artifacts" / "dispatch" / run / f"{gid}.json"
     watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
-                             _notice(directory, gid))
+                             _notice(directory, gid), done=result.is_file)
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
@@ -1730,6 +1732,8 @@ def run_session(root, run, gid):
         record["hangs"] = watch.report()
     if watch.ended:
         record["ended_hung"] = watch.ended
+    if watch.lingered:
+        record["lingered"] = watch.lingered
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -2488,6 +2492,7 @@ def _unrecorded(directory, state, gid, entry, line):
 
 
 NO_RESULT_MERGED = "the executor left no valid result: its merge was read from GitHub"
+LINGERED = "run ended the executor past its final turn"
 
 
 def _merged_unreported(root, gid, entry, worktree, issues):
@@ -2629,6 +2634,10 @@ def absorb(root, run, gid, run_refused=None):
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if hold:
             entry["held"] = {**hold, "at": raw.get("ended")}
+    if isinstance(raw.get("lingered"), str):
+        # Among the decisions, so a recurrence shows on the group's lines in the report.
+        earlier = entry.get("decisions") if isinstance(entry.get("decisions"), list) else []
+        entry["decisions"] = [*earlier, f"{LINGERED}: {one_line(raw['lingered'], 200)}"]
     hangs = [hang for hang in raw.get("hangs") if isinstance(hang, dict)] if isinstance(raw.get("hangs"), list) else []
     if hangs:
         entry["hangs"] = (entry.get("hangs") if isinstance(entry.get("hangs"), list) else []) + hangs
