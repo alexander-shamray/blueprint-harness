@@ -514,7 +514,7 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
         with mock.patch.object(SHARD.time, "monotonic", side_effect=itertools.count(0, 100)):
             codes, out = self.drain([["a.A.x"], ["b.Hangs.x", "b.Hangs.y", "c.Too.z"]], workers)
         self.assertEqual([0], codes)
-        self.assertIn("still running: unit 0001.ids (b.Hangs, c.Too)", out)
+        self.assertIn("claimed and not finished: unit 0001.ids (b.Hangs, c.Too)", out)
         self.assertNotIn("0000.ids", out)
 
     def test_a_unit_that_finishes_before_the_last_poll_is_still_printed(self):
