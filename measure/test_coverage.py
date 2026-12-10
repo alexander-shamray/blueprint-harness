@@ -45,6 +45,11 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(coverage.results("      Tests  2 failed | 1178 passed (1180)"), (1178, 2))
         self.assertEqual(coverage.results("Ran 40 tests in 1.2s\n\nOK\n"), (40, 0))
         self.assertEqual(coverage.results("Ran 40 tests in 1.2s\n\nFAILED (failures=2, errors=1)\n"), (37, 3))
+        self.assertEqual(coverage.results("Ran 9 tests in 1s\n\nOK (skipped=3)\n"), (6, 0))
+        self.assertEqual(coverage.results("Ran 9 tests in 1s\n\nFAILED (failures=1, skipped=3)\n"), (5, 1))
+        vstest = ("Passed!  - Failed:     0, Passed:    42, Skipped:     0, Total:    42 - A.Tests.dll\n"
+                  "Failed!  - Failed:     2, Passed:     8, Skipped:     0, Total:    10 - B.Tests.dll\n")
+        self.assertEqual(coverage.results(vstest), (50, 2))
         self.assertIsNone(coverage.results("Build FAILED.\n"))
 
 
@@ -141,7 +146,13 @@ class MeasureTest(unittest.TestCase):
         with mock.patch.object(coverage, "plan", lambda repo, out: ([missing], [])):
             row = coverage.measure("shop", self.repo, self.out)
         self.assertEqual(row["valid"], 0)
-        self.assertRegex(row["notes"][0], r"^\.NET wrote no report \(exit 0\): .*step0\.log$")
+        self.assertRegex(row["notes"][0], r"^\.NET gave no test summary \(exit 0\): .*step0\.log$")
+        self.assertRegex(row["notes"][1], r"^\.NET wrote no report \(exit 0\): .*step0\.log$")
+
+    def test_a_target_with_no_checkout_is_a_row_that_says_so(self):
+        gone = (self.repo.parent / "gone").resolve()
+        row = coverage.measure("gone", gone, self.out)
+        self.assertEqual((row["valid"], row["notes"]), (0, [f"no checkout at {gone}"]))
 
     def test_the_table_gives_each_share_and_the_total(self):
         rows = [{"repo": "a", "stacks": [".NET"], "covered": 1, "valid": 4, "passed": 3, "failed": 0,

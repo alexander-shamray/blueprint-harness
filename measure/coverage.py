@@ -24,8 +24,9 @@ PYTHON_SUITES = (("harness_sync/tests", "."), ("measure", "."), ("viewer", "."),
 RESULTS = (
     re.compile(r"^\s*failed: (?P<failed>\d+)\s+succeeded: (?P<passed>\d+)", re.M),
     re.compile(r"Tests\s+(?:(?P<failed>\d+) failed \| )?(?P<passed>\d+) passed"),
-    re.compile(r"^Ran (?P<ran>\d+) tests?[^\n]*\n+(?:OK|FAILED \((?P<counts>[^)]*)\))", re.M),
+    re.compile(r"^Ran (?P<ran>\d+) tests?[^\n]*\n+(?:OK|FAILED)(?: \((?P<counts>[^)]*)\))?", re.M),
 )
+VSTEST = re.compile(r"(?:Passed|Failed)!\s+-\s+Failed:\s+(?P<failed>\d+),\s+Passed:\s+(?P<passed>\d+)")
 
 
 def cobertura(text, base):
@@ -65,14 +66,20 @@ def own(repo, paths):
 
 
 def results(log):
-    """How many tests passed and failed, as the runner's summary says, or None where it gives none."""
+    """How many tests passed and failed, as the runner's summary says, or None where it gives none. VSTest prints
+    one summary per test project, so its are summed; the others print one for the run."""
+    projects = list(VSTEST.finditer(log))
+    if projects:
+        return sum(int(m["passed"]) for m in projects), sum(int(m["failed"]) for m in projects)
     for pattern in RESULTS:
         found = list(pattern.finditer(log))
         if found:
             match = found[-1].groupdict()
             if "ran" in match:
-                failed = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", match["counts"] or ""))
-                return int(match["ran"]) - failed, failed
+                counts = {k: int(n) for k, n in re.findall(r"([a-z]+(?: [a-z]+)*)=(\d+)", match["counts"] or "")}
+                failed = counts.get("failures", 0) + counts.get("errors", 0)
+                return int(match["ran"]) - failed - counts.get("skipped", 0) - counts.get("expected failures", 0), \
+                    failed
             return int(match["passed"]), int(match["failed"] or 0)
     return None
 
@@ -125,6 +132,9 @@ def measure(name, repo, out):
     repo = pathlib.Path(repo).resolve()
     out = out / name
     out.mkdir(parents=True, exist_ok=True)
+    if not (repo / ".git").exists():
+        return {"repo": name, "head": None, "branch": None, "stacks": [], "covered": 0, "valid": 0, "passed": 0,
+                "failed": 0, "minutes": 0.0, "notes": [f"no checkout at {repo}"]}
     branch = lines.git(repo, "branch", "--show-current").decode().strip() or "detached"
     row = {"repo": name, "head": lines.git(repo, "rev-parse", "HEAD").decode().strip(), "branch": branch,
            "stacks": [], "covered": 0, "valid": 0, "passed": 0, "failed": 0, "minutes": 0.0, "notes": []}
@@ -137,6 +147,8 @@ def measure(name, repo, out):
             code = subprocess.run(command, cwd=folder, stdout=sink, stderr=subprocess.STDOUT).returncode
         text = COLOUR.sub("", log.read_text("utf-8", errors="replace"))
         counts = results(text)
+        if counts is None and (stack != "Python" or "discover" in command):
+            row["notes"].append(f"{stack} gave no test summary (exit {code}): {log}")
         if counts:
             row["passed"] += counts[0]
             row["failed"] += counts[1]
