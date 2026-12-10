@@ -1120,6 +1120,22 @@ a rate-limited one's `wait` prints `stop file: yes` and leaves it `window`,
 so the runbook sends it back with `tasks back`, or the report would list it
 as interrupted.
 
+One group can be ended without the night. A relaunch takes the group's
+saved launch again, so `run` first reads each of its issues as a launch
+does: one no longer open, or labelled `paused` or `tracking`, or
+`question` without `--berserk`, refuses it, and `result` sends the group
+back with that reason. On 2026-12-10 the owner paused a frontend target's
+flake issue mid-night and its executor was stopped; the dispatcher read the
+death as `no result; exit 1` and relaunched onto the paused issue within
+minutes, restarting the reproduction the owner had stopped (#1086). A stop
+the conductor or the owner makes is told from a crash by a mark:
+`dispatch_board.py stop-group <run> <g> --reason <why>` writes
+`<run>/<g>.stopped`, before the executor is ended, so `result` reads its
+end as `stopped`, counts no crash and sends the group back, and any `run`
+the mark meets, a window's or a resume's, refuses. A first launch reads
+nothing here, since `wake` and `launch` read the list moments before; a
+launch of the group later in the run clears the mark with its other files.
+
 An account the API refuses outright ends the night as well, as
 `end: account`: an `api_error` of 400 or 401, no credit or no valid key,
 before a second turn. Nothing in the group was at fault and every launch
