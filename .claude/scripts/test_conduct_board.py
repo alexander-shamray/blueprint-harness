@@ -930,6 +930,19 @@ class TheIdle(Workspace):
         self.assertIn("- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all",
                       Path(path).read_text(encoding="utf-8").splitlines())
 
+    def test_with_nothing_ready_the_idle_line_names_the_heaviest_rows_held_on_the_owner(self):
+        # "nothing in scope is ready" hid a root 43 issues waited on, held on OWNER.
+        self.start(pairs=4)
+        self.planned()
+        self.tasks(BACKEND, task_row(2485, "OWNER"), task_row(3, "#2485"), task_row(4, "OWNER"))
+        self.tasks(FRONTEND, task_row(5, f"o/{BACKEND}#2485"), task_row(6, "OWNER"), task_row(7, "#6"))
+        self.tasks(ADMIN, task_row(8, f"after o/{BACKEND}#2485"))
+        self.assertEqual(f"idle 4: 4 free: {BACKEND}#2485 (3 waiting) is held on OWNER; {FRONTEND}#6 (1 waiting) is "
+                         "held on OWNER", self.idle_line())
+        with mock.patch.dict(db.__dict__):
+            del db.__dict__["Weights"]
+            self.assertEqual("idle 4: 4 free: nothing in scope is ready", self.idle_line())
+
     def test_hours_add_up_from_no_count_or_a_broken_one_as_none(self):
         self.assertEqual((0.0, 0.0), cb.idle_hours(None, cb.stamp()))
         self.assertEqual((1.0, 0.5), cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
@@ -1392,6 +1405,31 @@ class TheQuestions(Workspace):
         cb.save(self.run_dir, "questions.json", {})
         self.main("stop", "--run", self.run_name)
         self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
+
+    def test_a_running_nights_held_rest_and_owner_rows_are_said_before_a_survey_reads_them(self):
+        # On 2026-12-10 a night held a chain's root on OWNER after three parts, and for three hours the conductor's
+        # wake read a survey taken before it and said nothing.
+        why = "3 parts of this run landed and the last left no less to do than the one before it"
+        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
+            {"number": n, "class": "ready", "title": "Title", "why": ""} for n in (2485, 12, 13)]}})
+        self.planned(step("s1"))
+        self.assertEqual(f"launch s1 {BACKEND} --pairs 3", self.wake()[0])
+        night = ThePool.dispatched(self, "s1", BACKEND, 3, running=1)
+        state = json.loads(night.read_text(encoding="utf-8"))
+        self.put(night, json.dumps({**state, "held": {"2485": why, "13": why}}))
+        self.tasks(BACKEND, task_row(2485, "OWNER"), task_row(12, "OWNER"), task_row(13))
+
+        def said(lines):
+            return [line for line in lines if line.startswith(("held ", "unasked "))]
+        # 13 no longer waits on the owner, whatever the night kept.
+        owner = [f"held {BACKEND}#2485: {why}", f"unasked {BACKEND}#12"]
+        self.assertEqual(owner, said(self.wake()))
+        self.assertEqual(owner, said(self.main("status", "--run", self.run_name)[1].splitlines()))
+        self.ask("Go on?", "--issue", f"{BACKEND}#2485")
+        self.assertEqual([f"unasked {BACKEND}#12"], said(self.wake()))
+        # The night ends: its list is the survey's to read again.
+        self.ended("s1")
+        self.assertEqual([], said(self.main("status", "--run", self.run_name)[1].splitlines()))
 
     def test_an_answer_is_recorded_by_the_repositorys_own_script_and_never_its_task_list(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)

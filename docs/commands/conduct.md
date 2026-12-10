@@ -354,7 +354,11 @@ path, for the rows its merges free; or free, with why no night
 takes them: the run stopped, a night that may start at the next wake, nothing
 in scope ready, what is ready held already, a night holding four, one raised
 at the next move, or a pending step waiting on the owner or on the steps before
-it.
+it. With nothing ready, the line names in place of that the three heaviest rows
+held on `OWNER` that other rows wait on, by *The weight*, as `6 free:
+blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the pool then
+is the owner's mark on the row the most work is behind, and "nothing in scope
+is ready" hid it for three hours on 2026-12-10 (#1083).
 `wake` and the listener's pass each count the idle executors, and how many of
 them ready work could take, an issue to an executor and four to a repository as
 the pool counts it, and add the time since the count before, at what that one
@@ -536,6 +540,21 @@ fix was named and whose prerequisite had merged, while `wake` and `status`
 said only that a night ran and nothing in scope was ready (#1076). An issue
 the owner skipped stays printed, since a skip is not recorded, and the
 session leaves it.
+
+**A row a running night holds is said while it runs.** A repository is not
+surveyed again until its night ends, so a row that night marks for the owner
+reached no `unasked` line: on 2026-12-10 a night held a chain's root on
+`OWNER` at its part limit, and `wake` said nothing of it for three hours,
+reading a survey taken before (#1083). `wake` and `status` therefore read the
+task list of each repository whose night runs, a file read with no call to
+GitHub, and add each row marked `OWNER` there to the survey's. A rest the
+night held at its part limit (`docs/commands/dispatch.md`, *The row waits on
+the owner all the same*) is kept with its reason in the night's `state.json`,
+under `held`, and is printed ahead of the `unasked` lines as `held
+<repo>#<n>: <why>` while its row is marked and no question names it. It is a
+question at once; where the issue's own last comment says its rest waits on
+nothing, the conductor answers it itself, as its own tactical choice, which
+the report names, and the night's next wake frees the row.
 
 Questions about private repositories go to Telegram like the others, so their
 text passes through Telegram's servers.
