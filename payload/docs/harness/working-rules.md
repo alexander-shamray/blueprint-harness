@@ -197,9 +197,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   (`docs/commands/dispatch.md`, *A red main*).
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
-  again, and `closure-gate`, `comment-gate`, `commit-gate`, `gates`, which
-  holds the duplication gate, and `harness-drift` run on `pull_request`
-  alone, so `main` never runs them.
+  again, and `closure-gate`, `comment-gate`, `commit-gate`,
+  `duplication-gate` and `harness-drift` run on `pull_request` alone, so
+  `main` never runs them.
   *None of it* means a fault outside what the pull request changed, so a
   gate's refusal of its own commits, body or added lines is its own to fix.
   A rerun comes first, and one that turns green is a flake, as above. Failing
