@@ -8,6 +8,14 @@ included minutes reset on 2027-01-01, and off otherwise.
 - `compose.yml` runs one Linux runner container per private target, built
   from `Dockerfile`, and keeps each registration in a volume, so a runner
   registers once. Each container is capped at 6 CPUs and 12 GB.
+- Each runner's work directory is `/var/lib/ci-runner/<repo>`, at the same
+  path in the runner and on the Docker engine's host, so a job's
+  `docker compose` mounts what the job sees. It is not under `/tmp`: Docker
+  Desktop's Linux VM mounts its `/tmp` as a RAM-backed tmpfs with `noexec`,
+  so a tool a job unpacks into its work directory, such as the Python
+  `actions/setup-python` installs, cannot run there, and a build's output
+  would fill the VM's memory. The VM's `/var/lib` is on its disk and runs
+  what is put there (#1038).
 - `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
   GitHub lists it online, and only then sets the repository variable
   `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` deletes the variable
@@ -95,7 +103,7 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 
 The suite holds the switch's refusals, its order on and off, that it prints
 no token, and that `compose.yml` runs a runner for each repository the switch
-names, under the label it sets. `harness_sync/tests/test_gate_workflows.py`
-holds that each `gates.yml` job runs on `ubuntu-latest` with the variable
-unset. The two base images in `Dockerfile` are pinned by digest and moved by
-hand.
+names, under the label it sets, with its work directory off `/tmp`.
+`harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
+runs on `ubuntu-latest` with the variable unset. The two base images in
+`Dockerfile` are pinned by digest and moved by hand.
