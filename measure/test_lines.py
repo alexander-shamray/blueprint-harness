@@ -18,7 +18,7 @@ def kinds(path, text):
 
 class CountTest(unittest.TestCase):
     def test_a_source_file_splits_into_code_and_comments_and_skips_blanks(self):
-        text = "// one\nint a = 1;\n\n/* two\n   three */\nint b = 2; // trailing\n/** four */\n"
+        text = "// one\nint a = 1;\n\n/* two\n\n   three */\nint b = 2; // trailing\n/** four */\n"
         self.assertEqual(kinds("src/A.cs", text), {"code": 2, "comments": 4})
 
     def test_a_block_comment_counts_only_where_a_line_opens_with_it(self):
@@ -126,9 +126,17 @@ class SurveyTest(unittest.TestCase):
                       "docs/harness/b.md": "# B\n", ".claude/local.py": "y = 2\n", "src/c.py": "z = 3\n"},
                NOW - datetime.timedelta(days=1))
         self.assertEqual(lines.measure(repo, "main"),
-                         {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 1, "harness": 3})
+                         {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 4})
         text = lines.report(lines.survey([("r", repo)], "main", 30, now=NOW))
-        self.assertRegex(text, r"harness +Δ\n.*\nr +2 +new .* 3 +new\ntotal +2 .* - +-\n")
+        self.assertRegex(text, r"harness +Δ\n.*\nr +2 +new .* 4 +new\ntotal +2 .* - +-\n")
+
+    def test_a_manifest_in_another_shape_is_reported_for_its_target_alone(self):
+        bad, good = self.repo("bad"), self.repo("good")
+        commit(bad, {".harness/manifest.json": "[1]"}, NOW - datetime.timedelta(days=1))
+        commit(good, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=1))
+        result = lines.survey([("bad", bad), ("good", good)], "main", 30, now=NOW)
+        self.assertIn("holds no files object", result["repos"][0]["error"])
+        self.assertEqual(result["repos"][1]["now"]["lines"]["code"], 1)
 
     def test_targets_sit_beside_the_main_checkout_even_from_a_worktree(self):
         main = self.repo("blueprint-harness")
