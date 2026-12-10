@@ -1003,8 +1003,7 @@ def verdict_script(tree, gid, issues, commands):
     """The script `result` writes for the commands an executor ended asking the owner to run, with its resume record,
     so `tasks back` records the hand-back and the conductor asks the owner it as a script question.
 
-    What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one.
-    """
+    What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one."""
     # Each command runs as exactly the text the reason shows: one printable line, no longer than it is shown at.
     if any(not command.isprintable() or one_line(command, VERDICT_COMMAND_CAP) != command for command in commands):
         raise Refusal(f"a command is not one line of printable text, single-spaced, of at most {VERDICT_COMMAND_CAP} "
