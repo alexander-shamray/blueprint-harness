@@ -12,7 +12,8 @@ tool renders them into each target through an ordinary pull request.
 - `harness_sync/` — the sync tool, Python 3.12 standard library only; its
   tests are in `harness_sync/tests/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
-  November baseline it produced.
+  November baseline it produced. Beside it the line counter, `lines.py`
+  (*Counting lines*).
 - `viewer/` — the local page that follows runs by their logs, and its tests
   (*The run viewer*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
@@ -179,6 +180,40 @@ lists and the sessions' transcripts: an answer goes through Telegram or the
 terminal, and so does a stop. A log can hold a secret a command printed, so the
 server listens on this machine alone, refuses a request made under another host
 name, and sends no header that lets another site read it.
+
+## Counting lines
+
+```bash
+py -3.12 -m measure.lines                  # every target, now and 30 days ago
+py -3.12 -m measure.lines --days 7 --json
+```
+
+It counts each target `targets.json` lists in the checkout of that name
+beside this repository's main checkout, a worktree's run included, and
+reports a target with no checkout there. It reads the committed tree of
+`origin/main`, or `--ref`, and of the newest first-parent commit before the
+cutoff, from git's objects, so a checkout's branch and edits change nothing.
+It does not fetch: the counts are as of each checkout's last fetch.
+
+What a line counts as:
+
+- **docs**: a line that is not blank, in Markdown, reStructuredText or
+  AsciiDoc;
+- **config**: a line that is not blank, in a data or build format: JSON,
+  YAML, XML, MSBuild, TOML and the like;
+- **comments**: a comment line of a source file in its language's syntax,
+  and a Python docstring, as scc counts them;
+- **tests**: a line of a test file, by its path (`tests/`, `e2e/`,
+  `*.spec.ts`, `test_*.py`, `*Tests.cs`), that is neither blank nor a
+  comment;
+- **code**: the same in any other source file.
+
+Lock files, binary files and files over 1 MiB count as nothing, and so does a
+text format none of these names. A block comment is seen only where a line
+opens with it. On the Blueprint checkouts the counts land within about 1% of
+scc's code and comment counts for C#, TypeScript, Python and shell. A target
+with no commit that old reads `new`, and the total counts all its lines as
+growth.
 
 ## Tests
 
