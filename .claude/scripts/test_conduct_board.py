@@ -897,9 +897,10 @@ class TheIdle(Workspace):
     def test_wake_says_rows_a_close_freed_where_the_only_night_waits_on_another_step(self):
         self.start(pairs=4)
         self.issue(BACKEND, 7, title="Mend it")
-        for number in (1, 2):
+        for number in (1, 2, 3):
             self.issue(FRONTEND, number)
-        self.tasks(FRONTEND, task_row(1, f"o/{BACKEND}#7"), task_row(2, f"o/{BACKEND}#7"))
+        # Row 3 is ready from the start, so the sync wait holds it on purpose and no line names it.
+        self.tasks(FRONTEND, task_row(1, f"o/{BACKEND}#7"), task_row(2, f"o/{BACKEND}#7"), task_row(3))
         self.planned(step("s1", HARNESS), wait("s2", FRONTEND, after=["s1"]),
                      step("s3", FRONTEND, after=["s2"], trigger="the sync s2 waits on"))
         self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
@@ -913,8 +914,20 @@ class TheIdle(Workspace):
         # A night planned ahead of the wait, on the close that freed them, takes them, and the line is gone.
         s1, s2, s3 = self.steps().values()
         self.planned(s1, s2, step("s4", FRONTEND, trigger=f"{BACKEND}#7 closed"), s3)
-        self.assertEqual([f"launch s4 {FRONTEND} --pairs 2"], self.wake())
+        self.assertEqual([f"launch s4 {FRONTEND} --pairs 3"], self.wake())
         self.assertEqual(["none: s1, s4 running"], self.wake())
+
+    def test_wake_says_no_ready_line_for_a_night_after_a_running_night_which_releases_it(self):
+        self.start(pairs=1)
+        self.issue(BACKEND, 7, title="Mend it")
+        self.issue(FRONTEND, 1)
+        self.tasks(FRONTEND, task_row(1, f"o/{BACKEND}#7"))
+        self.planned(step("s1", HARNESS), step("s2", FRONTEND, after=["s1"], trigger="after s1"))
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.assertEqual([f"launch s1 {HARNESS} --pairs 1"], self.wake())
+        self.issue(BACKEND, 7, title="Mend it", is_open=False)
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.assertEqual(["none: s1 running"], self.wake())
 
     def test_a_night_at_four_leaves_the_rest_free_and_says_so(self):
         self.start(pairs=6)

@@ -475,11 +475,14 @@ closed, not what it freed, the repository had a night ahead, so the rule above
 did not apply, and `status` said `<step> waits on <wait>` for twenty minutes,
 until the owner asked. So `wake` prints `ready <repo>: <n> rows (#<n>, …), its
 next night <step> waits on <steps>` for each repository with no night running
-whose rows the last survey or the listener's read shows ready while its next
-night waits on a step not done, and the move is that rule's: a `run` planned
-ahead of the waiting night, its trigger the issue whose close freed the rows.
-The waiting night keeps its place behind the wait, its trigger naming the wait,
-for what the wait brings.
+whose rows the last survey or the listener's read shows freed by a close since
+its last night started, while its next night waits on a step that holds it,
+and the move is that rule's: a `run` planned ahead of the waiting night, its
+trigger the issue whose close freed the rows. The waiting night keeps its place
+behind the wait, its trigger naming the wait, for what the wait brings. A row
+ready when the plan was written is no such row: the plan put it behind the
+wait, a sync's above all, on purpose. Nor is a night after a running `run`
+held, since `released` starts it once its repository has ready work.
 
 ## What a night returns
 
