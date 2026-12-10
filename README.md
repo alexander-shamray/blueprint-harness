@@ -13,7 +13,8 @@ tool renders them into each target through an ordinary pull request.
   tests are in `harness_sync/tests/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
   November baseline it produced. Beside it the line counter, `lines.py`
-  (*Counting lines*).
+  (*Counting lines*), and the coverage run, `coverage.py` (*Measuring
+  coverage*).
 - `viewer/` — the local page that follows runs by their logs, and its tests
   (*The run viewer*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
@@ -236,6 +237,42 @@ counts for C#, TypeScript, Python and shell on the Blueprint checkouts, and
 for Visual Basic and ASP.NET pages on another .NET checkout. A target
 with no commit that old reads `new`, and the total counts all its lines as
 growth.
+
+## Measuring coverage
+
+```bash
+py -3.12 -m measure.coverage               # every target, now
+py -3.12 -m measure.coverage --json <checkout> <checkout>   # any others
+```
+
+It runs each repository's unit tests with line coverage, in the checkout as
+it stands, and gives the share of the repository's own lines they run, with
+the tests passed and failed and the minutes taken. A checkout not on `main`
+is named, since its branch and edits are what ran. There is no earlier figure
+to compare with: coverage comes from a run, not from git's objects. The logs
+and reports stay in the temporary folder the table names.
+
+What runs:
+
+- **.NET**: each `*.slnx`, or else each `*.sln`, at the root, as
+  `dotnet test` under `dotnet-coverage collect`, filtered to
+  `FullyQualifiedName!~ArchitectureTests&Category!=Integration`; with
+  `--solution` and exit code 8, a project holding none of the tests, ignored
+  where `global.json` names Microsoft.Testing.Platform. A test a project does
+  not mark `Integration` runs, Testcontainers ones included, so Docker must
+  be up;
+- **Angular**: each `package.json` at the root or in `src/*/` whose `test`
+  script is `ng test`, as `ng test --watch=false --coverage` with a Cobertura
+  reporter, where its `node_modules` is installed, and named where it is not;
+- **Python**: in this repository, each suite *Tests* lists, under coverage.py,
+  over the folders those suites test. The payload's suites need the rendered
+  clone *Tests* describes, so `payload/` is not run.
+
+A stack whose tool is missing, `dotnet-coverage` or coverage.py, is named
+with its install line and skipped. A line counts where the repository tracks
+its file and *Counting lines* takes that file for code: tests, generated
+files and the harness copy are left out, and so is what a build wrote under
+`obj/` or a package's own sources.
 
 ## Tests
 
