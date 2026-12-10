@@ -1869,7 +1869,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     # A relaunch takes the group's saved launch again, so what holds a launch is read again first: an issue paused or
     # closed since the launch is not taken again. A first launch's issues were read by `wake` just now.
     if (earlier or entry.get("status") in RELAUNCHED) and entry.get("kind") != "sync" and open_source is not None:
-        held = _relaunch_hold(entry, gid, OpenIssues.of(open_source()), flag)
+        held = _relaunch_hold(entry, gid, OpenIssues.of(open_source()), flag, lambda: _branch_merged(root, entry))
         if held:
             raise Refusal(f"{gid} is not relaunched: {held}")
     text = _prompt_for(directory, gid, entry, run, flag, _left_behind(root, entry, earlier))
@@ -1936,14 +1936,31 @@ def _stop_mark(directory, gid):
     return one_line(said) if isinstance(said, str) and said.strip() else "no reason given"
 
 
-def _relaunch_hold(entry, gid, listed, flag):
+def _branch_merged(root, entry):
+    """Whether the group's branch has a merged PR into main; a read that fails or is out of shape says no."""
+    branch = entry.get("branch")
+    if not isinstance(branch, str) or not BRANCH_NAME.fullmatch(branch):
+        return False
+    try:
+        rows = json.loads(helper(root, "pr-for-branch.sh", branch))
+    except (Refusal, ValueError):
+        return False
+    return isinstance(rows, list) and any(isinstance(row, dict) and row.get("state") == "MERGED" for row in rows)
+
+
+def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
     """Why a relaunch may not start, as a launch reads its issues: one no longer open, or labelled to hold a launch;
-    `flag` is --berserk, which lifts `question` as it does for a launch."""
+    `flag` is --berserk, which lifts `question` as it does for a launch. An issue the group's own merged PR closed
+    holds nothing: the relaunch's /ship reads that merge and reports it, where a hold would send it back unread."""
     held = []
+    closed_by_merge = None
     for number in _field(entry, gid, "issues", _numbers_list, []):
         labels = listed.labels.get(number, frozenset())
         if number not in listed:
-            held.append(f"#{number} is no longer open")
+            if closed_by_merge is None:
+                closed_by_merge = merged()
+            if not closed_by_merge:
+                held.append(f"#{number} is no longer open")
         elif not flag and "question" in labels:
             held.append(f"#{number} is labelled question")
         else:
@@ -2962,9 +2979,13 @@ def wait(root, run, gid):
         raise Refusal(f"{gid} is {entry.get('status') or 'not launched'}, not waiting on a window")
     total = left = window_wait(resets, now())
     # In steps, so the owner's stop file ends a five-hour wait within a minute; a reset already past still reads it.
+    # A stop-group mark ends it too, and the `run` that follows refuses on it, so the group goes back at once.
     while True:
         if (directory / "STOP").exists():
             return "stop file: yes"
+        stopped = _stop_mark(directory, gid)
+        if stopped is not None:
+            return f"{gid} was stopped mid-run: {stopped}"
         if left <= 0:
             break
         step = min(60.0, left)
@@ -2979,13 +3000,9 @@ WEEKLY_SOURCE = None
 WEEKLY_STOP_PERCENT_LEFT = 1
 
 
-    # A stop-group mark ends it too, and the `run` that follows refuses on it, so the group goes back at once.
 @dataclass(frozen=True)
 class WeeklyReading:
     percent_left: float
-        stopped = _stop_mark(directory, gid)
-        if stopped is not None:
-            return f"{gid} was stopped mid-run: {stopped}"
     resets_at: datetime
 
 

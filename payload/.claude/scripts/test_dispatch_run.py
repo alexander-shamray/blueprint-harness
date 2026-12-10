@@ -2703,9 +2703,14 @@ class WakeTests(InRoot):
                 (state_dir() / "S1.session.json").write_text(json.dumps(
                     {"exit": 1, "started": earlier, "ended": earlier, "stdout": "", "stderr": ""}), encoding="utf-8")
                 task_text()
+                # The branch has no merged PR, so a closed issue is not its own merge's.
+                stub(self.root, "pr-for-branch.sh", "echo '[]'\n")
                 launched = []
+                real = subprocess.Popen
 
                 def popen(*args, **kwargs):
+                    if any("pr-for-branch.sh" in str(part) for part in args[0]):
+                        return real(*args, **kwargs)
                     launched.append(args)
                     raise OSError("an executor was started")
                 with mock.patch.object(dr.subprocess, "Popen", popen):
@@ -2718,6 +2723,15 @@ class WakeTests(InRoot):
                               run_cli(["result", RUN, "S1"]))
                 self.assertEqual(["back S1: crashed-before-launch"], run_cli(["resume", RUN]).splitlines())
                 (state_dir() / "S1.refused.json").unlink()
+
+    def test_a_relaunch_whose_issue_its_own_merged_pr_closed_starts_to_read_that_merge(self):
+        record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1,
+               absorbed=(NOW - timedelta(hours=1)).isoformat())
+        task_text()
+        stub(self.root, "pr-for-branch.sh", f"echo '{json.dumps([{'number': 1690, 'state': 'MERGED'}])}'\n")
+        with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", "print('{}')"]):
+            self.assertEqual("", run_cli(["run", RUN, "S1"], open_source=lambda: db.OpenIssues(set(), known={1682})))
+        self.assertTrue((state_dir() / "S1.session.json").is_file())
 
     def test_a_relaunch_onto_open_unlabelled_issues_starts(self):
         record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1,
@@ -2748,6 +2762,10 @@ class WakeTests(InRoot):
         task_text()
         self.assertIn("refused: S1 was stopped mid-run, so no relaunch takes it: the owner paused #1682",
                       run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683}))
+        # A rate-limited group's wait ends on the mark as on the stop file, so it does not hold its slot to the reset.
+        record(RUN, "S1", status="window", resets_at=(NOW + timedelta(hours=4)).isoformat())
+        with mock.patch.object(dr, "SLEEP", lambda _: self.fail("waited on a stopped group")):
+            self.assertEqual("S1 was stopped mid-run: the owner paused #1682\n", run_cli(["wait", RUN, "S1"]))
         record(RUN, "S1", status="returned")
         self.assertIn("refused: S1 is returned, so no executor of it is left to stop",
                       run_cli(["stop-group", RUN, "S1", "--reason", "late"]))
@@ -2762,10 +2780,6 @@ class WakeTests(InRoot):
                absorbed=(NOW - timedelta(hours=1)).isoformat())
         (state_dir() / "S1.pid").write_text(f"{finished_pid()}\n", encoding="utf-8")
         (state_dir() / "STOP").write_text("", encoding="utf-8")
-        # A rate-limited group's wait ends on the mark as on the stop file, so it does not hold its slot to the reset.
-        record(RUN, "S1", status="window", resets_at=(NOW + timedelta(hours=4)).isoformat())
-        with mock.patch.object(dr, "SLEEP", lambda _: self.fail("waited on a stopped group")):
-            self.assertEqual("S1 was stopped mid-run: the owner paused #1682\n", run_cli(["wait", RUN, "S1"]))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(2, db.main(["run", RUN, "S1"]))
         self.assertFalse((state_dir() / "S1.pid").exists())
