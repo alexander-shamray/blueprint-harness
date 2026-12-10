@@ -358,13 +358,15 @@ class Runs:
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
         shown = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         # A sync that asks nothing of anyone any more: one stopped by its closed pull request, which the next sync
-        # supersedes, as the report judges it, and one held for a fix once a later sync of the night carries main on.
+        # supersedes, as the report judges it, and, once a later sync of the night has begun, one held for a fix or
+        # stopped for any other reason, whose pull request that sync's opening closed as stale. One handed back keeps
+        # its worktree for the owner.
         later = False
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
                 continue
             # A stop the dispatcher has not closed yet is judged as one it has.
-            if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"})
+            if (group["status"] == "stopped" and (later or _superseded({**entry, "closed_from": "stopped"}))
                     or later and group["status"] == "unmerged"):
                 group["status"] = "superseded"
             later = True

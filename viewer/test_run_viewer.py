@@ -167,13 +167,18 @@ class OverviewTests(Case):
         held = {"kind": "sync", "status": "closed", "closed_from": "handed-back", "reason": "Fix #7",
                 "held": {"until": "closed", "issues": ["#7"]}}
         closed = {"kind": "sync", "status": "closed", "closed_from": "stopped", "reason": "closed unmerged"}
-        groups = {"sync-1": closed, "sync-2": held, "B1": {**closed, "kind": None, "status": "returned"},
-                  "sync-3": {**closed, "reason": "CI is red"}, "sync-4": held}
-        self.put(self.night / "state.json", {"run": RUN, "groups": groups})
-        shown = {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]}
-        # The newest sync still waits for its fix, and a stop for any other reason, or another group's, is the owner's.
-        self.assertEqual({"sync-1": "superseded", "sync-2": "superseded", "B1": "stopped", "sync-3": "stopped",
-                          "sync-4": "unmerged"}, shown)
+        red, theirs = {**closed, "reason": "CI is red"}, {**held, "reason": "refused Bash", "held": None}
+        # The newest sync still waits for its fix or its checks, one handed back keeps its worktree for the owner, and
+        # another group's stop is the owner's.
+        for groups, shown in (
+                ({"sync-1": closed, "sync-2": held, "B1": {**closed, "kind": None, "status": "returned"},
+                  "sync-3": red, "sync-5": theirs, "sync-4": held},
+                 {"sync-1": "superseded", "sync-2": "superseded", "B1": "stopped", "sync-3": "superseded",
+                  "sync-5": "handed-back", "sync-4": "unmerged"}),
+                ({"sync-1": held, "sync-2": red}, {"sync-1": "superseded", "sync-2": "stopped"})):
+            self.put(self.night / "state.json", {"run": RUN, "groups": groups})
+            with self.subTest(list(groups)):
+                self.assertEqual(shown, {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]})
 
     def test_an_executor_that_died_keeps_its_log(self):
         self.put(self.night / "A1.pid", "0")
