@@ -314,7 +314,7 @@ def answered(root, tasks, bodies, listed):
         return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
 
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
-            and ("question" in labels(row) or OWNER.search(f"{row.cells[TASK]} {row.cells[DEPENDS]}"))]
+            and ("question" in labels(row) or OWNER.search(row.cells[DEPENDS]))]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
                and "paused" not in labels(row) and _decisions(bodies[row.number])]

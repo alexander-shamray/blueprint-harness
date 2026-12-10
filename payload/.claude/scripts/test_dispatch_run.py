@@ -2237,7 +2237,8 @@ class ConductedTests(InRoot):
         held = f"unanswered #1700: given back by run {RUN}, with no owner's decision since: the left one is denied"
         self.assertEqual(["freed #1701: depends on after #1690", held], cli("lift").splitlines())
         rows = {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}
-        self.assertEqual(("which side", "bug", "after #1690"),
+        # The Task cell holds nothing, so the lift leaves it as written.
+        self.assertEqual(("OWNER: which side", "bug", "after #1690"),
                          (rows[1701].cells[db.TASK], rows[1701].cells[db.LABELS], rows[1701].cells[db.DEPENDS]))
         for held in (1700, 1702, 1703, 1704):
             with self.subTest(held=held):
@@ -2260,10 +2261,10 @@ class ConductedTests(InRoot):
         self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
 
     def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
-        # `reconcile` leaves a row already in Remaining as it was, so any one of these cells still holds it.
+        # `reconcile` leaves a row already in Remaining as it was, so either cell it mends holds it; Task does not.
         freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}
         for cells, ready in (({}, True), ({"labels": "code, question"}, False), ({"depends": "OWNER"}, False),
-                             ({"task": "OWNER: which"}, False)):
+                             ({"task": "OWNER: which"}, True)):
             with self.subTest(left=cells):
                 group = db.groups(db.parse_tasks(tasks_of(line(**{**freed, **cells}))))[0]
                 self.assertEqual(ready, db.ready(group, {1700}, NOW.date())[0])
@@ -2368,7 +2369,7 @@ class WakeTests(InRoot):
                 self.assertEqual(said, [text for text in lines if text.startswith("freed ")])
                 self.assertEqual(ending, lines[-1])
                 row = db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining[0]
-                self.assertEqual(not conducted, "OWNER" in f"{row.cells[db.TASK]} {row.cells[db.DEPENDS]}")
+                self.assertEqual(not conducted, "OWNER" in row.cells[db.DEPENDS])
         # A row the night placed, a follow-up an executor filed, stays held whatever its body says.
         dr.save_state(state_dir(), {**dr.load_state(state_dir()), "placed": [1711]})
         lines = wake()
