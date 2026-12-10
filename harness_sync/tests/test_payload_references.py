@@ -29,6 +29,8 @@ TARGET_HELD = {
     ".github/duplication-gate/baseline.json",
     # The rows `sweep-slices.sh` cuts a sweep into: every target holds its own, and the helper exits 3 without it.
     ".harness/sweep-rows.tsv",
+    # `actionlint`'s config: it reads one where a target holds it, and lints with its defaults where none does.
+    ".github/actionlint.yaml",
 }
 # Paths an argument invents to show a case — a link anchor, a spelling the edit guard refuses — not files it cites.
 EXAMPLES = {
