@@ -1,6 +1,9 @@
 """Tests for the line counter, on single files and on scratch repositories with dated commits."""
 
+import contextlib
 import datetime
+import io
+import json
 import os
 import pathlib
 import subprocess
@@ -129,6 +132,25 @@ class SurveyTest(unittest.TestCase):
                          {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 4})
         text = lines.report(lines.survey([("r", repo)], "main", 30, now=NOW))
         self.assertRegex(text, r"harness +Δ\n.*\nr +2 +new .* 4 +new\ntotal +2 .* - +-\n")
+
+    def test_from_head_counts_back_from_the_newest_commit_with_its_commits_and_authors(self):
+        repo = self.repo("quiet")
+        commit(repo, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=100))
+        commit(repo, {"a.py": "x = 1\ny = 2\n"}, NOW - datetime.timedelta(days=80))
+        commit(repo, {"a.py": "x = 1\ny = 2\nz = 3\n"}, NOW - datetime.timedelta(days=60))
+        row = lines.survey([("quiet", repo)], "main", 30, now=NOW, from_head=True)["repos"][0]
+        self.assertEqual((row["now"]["lines"]["code"], row["then"]["lines"]["code"]), (3, 1))
+        self.assertEqual((row["commits"], row["authors"]), (2, 1))
+        row = lines.survey([("quiet", repo)], "main", 30, now=NOW)["repos"][0]
+        self.assertEqual((row["now"]["lines"]["code"], row["then"]["lines"]["code"], row["commits"]), (3, 3, 0))
+
+    def test_checkouts_named_on_the_command_line_replace_the_targets(self):
+        repo = self.repo("named")
+        commit(repo, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=1))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            lines.main(["--json", str(repo)])
+        self.assertEqual([r["repo"] for r in json.loads(out.getvalue())["repos"]], ["named"])
 
     def test_a_manifest_in_another_shape_is_reported_for_its_target_alone(self):
         bad, good = self.repo("bad"), self.repo("good")

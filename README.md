@@ -186,7 +186,13 @@ name, and sends no header that lets another site read it.
 ```bash
 py -3.12 -m measure.lines                  # every target, now and 30 days ago
 py -3.12 -m measure.lines --days 7 --json
+py -3.12 -m measure.lines --from-head <checkout> <checkout>   # any others
 ```
+
+Checkouts named on the line replace the targets. `--from-head` counts back
+from each ref's newest commit rather than from now, so a checkout last
+fetched months ago still shows a month of work. Each repository's note gives
+the commits between the two counts, merges aside, and their authors.
 
 It counts each target `targets.json` lists in the checkout of that name
 beside this repository's main checkout, a worktree's run included, and
