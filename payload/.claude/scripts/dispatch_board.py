@@ -678,7 +678,7 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
 
 def held_back(candidates, ready_map, claims, running, taken, chosen):
     """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
-    In progress row or chosen group whose claim its own overlaps, or no slot left."""
+    In progress row or chosen group whose claim its own overlaps, its own paths unknown, or no slot left."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
             if (g.id in running or g.id in chosen) and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
