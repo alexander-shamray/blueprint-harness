@@ -431,7 +431,7 @@ def spawn(args, log):
     """One worker process, writing everything to one log, reading nothing.
 
     The environment is this process's, unchanged, since anything set here would reach every process the tests spawn.
-    Its input is empty, not this process's console, which a prompt from any `git` or `gh` a test starts could wait on.
+    Its input is empty, not this process's console: a child that reads stdin for an answer reads end of file.
     """
     return subprocess.Popen([sys.executable, str(HERE), *args],
                             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
