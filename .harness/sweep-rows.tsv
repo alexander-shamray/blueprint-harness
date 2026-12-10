@@ -16,6 +16,7 @@
 *	^rulesets/	rulesets	the ruleset data the sync tool applies to each repository's `main`
 *	^targets/	targets	a copy of each other target's config
 *	^tools/	tools	the private targets' self-hosted runner: its Compose file, image, switch and suite; the runner holds the host's Docker socket
+*	^setup/	setup	the setup manifest, the generator of the setup documents and the local tool check, and its suite
 *	^docs/	samples	fenced code in `docs/`, audited as code but excerpt-aware; the closed records are owned and not read
 *	^.*/.*$	-	a directory no line above names: the run refuses until one owns it
 *	^[^/]+$	root	every tracked file at the repository root: `README.md`, `IMPORT.md`, `CLAUDE.md`, `targets.json` and the dotfiles
