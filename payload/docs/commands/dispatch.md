@@ -396,7 +396,7 @@ the line.
 | | Without | With `--berserk` |
 |---|---|---|
 | Step 1, the interview | Asks about each row | Skipped whole; `night started` is written |
-| `question` label, `OWNER` in a row | `waits on a human` | Runnable |
+| `question` label, `OWNER` in *Depends on* | `waits on a human` | Runnable |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
