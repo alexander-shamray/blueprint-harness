@@ -301,7 +301,7 @@ def unanswered(root, tasks, bodies):
                     continue
                 if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
                     out.append(f"unanswered #{number}: given back by run {path.name}, with no owner's decision since: "
-                               f"{one_line(entry.get('reason') or 'no reason recorded')}")
+                               f"{reason_text(entry)}")
     return sorted(out)
 
 
@@ -990,9 +990,15 @@ def replace_handback(root, worktree, script, paths):
     return f"resume replaced {data['group']}: {script} for {old} in {worktree}"
 
 
-# The width the hand-back's reason names each command at, and so the longest the script runs: a longer one would run
+# The width the hand-back's reason names the commands at, together, and so the most the script runs: more would run
 # text the owner was never shown, and is handed back without a script.
 VERDICT_COMMAND_CAP = 200
+
+
+def reason_text(entry):
+    """A group's reason on one line: whole where it names a verdict script's commands, cut at the usual width else."""
+    reason = entry.get("reason") or "no reason recorded"
+    return one_line(reason, len(str(reason))) if entry.get("verdict_sha256") else one_line(reason)
 
 
 def verdict_name(gid):
@@ -1004,10 +1010,11 @@ def verdict_script(tree, gid, issues, commands):
     so `tasks back` records the hand-back and the conductor asks the owner it as a script question.
 
     What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one."""
-    # Each command runs as exactly the text the reason shows: one printable line, no longer than it is shown at.
-    if any(not command.isprintable() or one_line(command, VERDICT_COMMAND_CAP) != command for command in commands):
-        raise Refusal(f"a command is not one line of printable text, single-spaced, of at most {VERDICT_COMMAND_CAP} "
-                      "characters, the reason's whole naming of it")
+    # Each command runs as exactly the text the reason shows: one printable line, the lot no longer than it is shown at.
+    if any(not command.isprintable() or one_line(command) != command for command in commands) or len(
+            "; ".join(commands)) > VERDICT_COMMAND_CAP:
+        raise Refusal(f"a command is not one line of printable text, single-spaced, or the commands run over "
+                      f"{VERDICT_COMMAND_CAP} characters together, the reason's whole naming of them")
     script = verdict_name(gid)
     record = Path(tree) / RESUME_RECORD
     if os.path.lexists(record):
@@ -2449,8 +2456,8 @@ def _reason(decision, end, result):
     if decision == "account":
         return f"the API refused the account: {end.account_refused}"
     if end.verdict is not None and decision in ("relaunch", "crash-hand-back", "handed-back"):
-        # At the width `verdict_script` holds each command to, so a command it writes is named whole.
-        named = "; ".join(one_line(command, VERDICT_COMMAND_CAP) for command in end.verdict) or "no command"
+        # At the width `verdict_script` holds the commands to, so the commands it writes are named whole.
+        named = one_line("; ".join(end.verdict), VERDICT_COMMAND_CAP) or "no command"
         wrote = "no result" if result is None else f"an invalid result ({one_line(result.why, 200)})"
         if decision == "handed-back":
             why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
@@ -3282,7 +3289,7 @@ def _sync_line(root, gid, entry, waits=None):
         line = (f"{gid} {_pr_text(entry)} merged as {entry.get('merge_oid')}: {unreviewed}{_review_text(entry)}; "
                 f"filed {_issues_text(entry.get('filed'))}")
     else:
-        line = (f"{gid} {_pr_text(entry)} {ended}: {one_line(entry.get('reason') or 'no reason recorded')}; "
+        line = (f"{gid} {_pr_text(entry)} {ended}: {reason_text(entry)}; "
                 f"worktree {entry.get('worktree')} {'left in place' if _worktree_kept(root, entry) else 'removed'}")
     line += f"; taken again in this run, {_retakes(entry)} of at most {SYNC_RETAKES}" if _retakes(entry) else ""
     return line + _decisions_text(entry.get("decisions"))
@@ -3417,7 +3424,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
             kept = _path_text(worktree) and (Path(root) / worktree).is_dir()
             failure = f", point of failure on {_issues_text(entry.get('issues'))}" if gid in lifted else ""
             needs.append(f"{gid} {ended or 'returned'}{failure}: "
-                         f"{one_line(entry.get('reason') or 'no reason recorded')}; "
+                         f"{reason_text(entry)}; "
                          f"worktree {worktree} {'left in place' if kept else 'removed'}"
                          + _decisions_text(entry.get("decisions")))
         elif status in ACTIVE and not (_path_text(entry.get("worktree"))
@@ -3507,7 +3514,7 @@ def _handed_back(root, run, gid, entry, store, waits=None):
         _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
         script, digest = (Path(root).resolve() / worktree / record["script"]).as_posix(), record["sha256"]
     return {"group": gid, "issues": _entry_issues(entry), "script": script, "sha256": digest,
-            "why": (f"{waits}: " if waits else "") + one_line(entry.get("reason") or "no reason recorded")}
+            "why": (f"{waits}: " if waits else "") + reason_text(entry)}
 
 
 def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):

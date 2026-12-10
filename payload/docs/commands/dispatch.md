@@ -703,9 +703,11 @@ hands back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in
 the worktree, a script that runs each command, quoted as data, in a child
 `bash -c` of its own, in turn, and writes its receipt, with `resume.json`
 naming no path, since what a command edits nobody can name. The reason
-names each command whole, so the script runs only one that is a single
-line of printable, single-spaced text no longer than the reason shows: the
-owner approves no text they were not shown (blueprint-harness#1059).
+names the commands whole, and the report and the conductor's `why` read
+that reason uncut, so the script runs only commands that are each a single
+line of printable, single-spaced text and together no longer than the
+reason shows them: the owner approves no text they were not shown
+(blueprint-harness#1059).
 `tasks back` records it as any hand-back script, but a record naming no
 path only for this script at the digest `result` kept in `state.json`,
 since it resumes on whatever the tree then holds (blueprint-harness#1060);
