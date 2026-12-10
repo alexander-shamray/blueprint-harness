@@ -154,9 +154,11 @@ issue's fix, and is not counted among what waits for the owner, unless the task
 list keeps the issue from every session: it waits on the owner, or is paused or
 tracked. A sync stopped by its closed pull request has been replaced, and so,
 once a later sync of the night has begun, has one shown waiting for a fix or
-stopped for any other reason, since opening the later one closed its pull
-request as stale: it waits on nobody and is folded with the finished. One
-handed back keeps its worktree for the owner, and stays. A running task and an
+stopped short of a merge, since opening the later one closed its pull request
+as stale: it waits on nobody and is folded with the finished, though the
+night's report still lists the last kind as needing a human. One stopped after
+its merge landed, and one handed back naming no issue, which only a human
+settles, stay. A running task and an
 open run's conductor say how long their session, its subagents included, has
 written nothing. An executor quiet for 15 minutes is marked as one that may
 hang, as dispatch's hang watch counts silence; a CI wait is as silent, and only

@@ -168,13 +168,14 @@ class OverviewTests(Case):
                 "held": {"until": "closed", "issues": ["#7"]}}
         closed = {"kind": "sync", "status": "closed", "closed_from": "stopped", "reason": "closed unmerged"}
         red, theirs = {**closed, "reason": "CI is red"}, {**held, "reason": "refused Bash", "held": None}
-        # The newest sync still waits for its fix or its checks, one handed back keeps its worktree for the owner, and
-        # another group's stop is the owner's.
+        merged = {**closed, "reason": "merge not verified: #3 merged as abc, not in main"}
+        # The newest sync still waits for its fix or its checks; one that merged was closed by nothing, one handed back
+        # is for a human to settle, and another group's stop is the owner's.
         for groups, shown in (
                 ({"sync-1": closed, "sync-2": held, "B1": {**closed, "kind": None, "status": "returned"},
-                  "sync-3": red, "sync-5": theirs, "sync-4": held},
+                  "sync-3": red, "sync-5": theirs, "sync-6": merged, "sync-4": held},
                  {"sync-1": "superseded", "sync-2": "superseded", "B1": "stopped", "sync-3": "superseded",
-                  "sync-5": "handed-back", "sync-4": "unmerged"}),
+                  "sync-5": "handed-back", "sync-6": "stopped", "sync-4": "unmerged"}),
                 ({"sync-1": held, "sync-2": red}, {"sync-1": "superseded", "sync-2": "stopped"})):
             self.put(self.night / "state.json", {"run": RUN, "groups": groups})
             with self.subTest(list(groups)):
