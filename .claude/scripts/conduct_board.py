@@ -23,9 +23,9 @@ import deps_run
 import dispatch_board
 import dispatch_run
 import issue_decisions
-from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, FOREIGN_REF, NOT_OWNERS, UNPLACED, Refusal, _blocker, _child,
-                            _number, _read, _write, all_issues, git, git_bash, groups, helper, issues_from, one_line,
-                            open_issues, owned_issues, parse_tasks, path_which, run_bounded)
+from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, UNPLACED, Refusal,
+                            _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
+                            issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
@@ -1509,7 +1509,7 @@ def _free_why(directory, steps, entries, questions, held, ready):
     if starting:
         return f"{', '.join(step['id'] for step in starting)} may start at the next wake"
     if not ready:
-        return "nothing in scope is ready"
+        return held_heaviest(directory) or "nothing in scope is ready"
     running, waiting, by_id, why = {night.repo: night for night in held}, set(_open(questions)), \
         {step["id"]: step for step in steps}, []
     for name in sorted(ready, key=_rank):
@@ -1532,6 +1532,23 @@ def _free_why(directory, steps, entries, questions, held, ready):
             after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
             why.append(f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
     return "; ".join(why) or "what is ready is held by the nights running"
+
+
+def held_heaviest(directory, count=3):
+    """`<repo>#<n> (<k> waiting) is held on OWNER` for each of the `count` heaviest rows of the scope's lists marked
+    for the owner that other rows wait on, or None: with nothing ready, what idles the pool is the row the owner holds
+    that the most work is behind, and `nothing in scope is ready` would hide it."""
+    weights, slugs, lists = weighed(directory)
+    if weights is None:
+        return None
+    held = []
+    for name, slug in slugs.items():
+        for row in lists[slug].remaining if slug in lists else ():
+            weight = weights.of(slug, [row.number]) if row.number and OWNER.search(row.cells[DEPENDS]) else None
+            if weight and weight.cross + weight.same:
+                held.append((weight.rank, _rank(name), row.number, f"{name}#{row.number}", weight))
+    return "; ".join(f"{key} ({weight.cross + weight.same} waiting) is held on OWNER"
+                     for *_, key, weight in sorted(held, key=lambda each: each[:3])[:count]) or None
 
 
 def count_idle(directory, steps, entries):
@@ -1628,7 +1645,7 @@ def wake(directory):
     started = [line for line in lines if not line.startswith("pool ")]
     tail = [] if started else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
-    ask = [] if stopped(directory) else [f"unasked {key}" for key in unasked(directory)]
+    ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     lines = [*idle, *lines, *ask, *tail]
     _journal(directory, lines)
     return lines
@@ -1672,14 +1689,58 @@ def _idle(directory, steps, questions):
     return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
 
 
-def unasked(directory):
-    """`<repo>#<n>` of each issue the last survey shows waiting on the owner that no question of the run names: the
-    rule that such an issue becomes a question otherwise rests on the session finding it in a survey's listing, and
-    one missed leaves executors idle with nothing saying why."""
+def unasked(directory, marked=()):
+    """`<repo>#<n>` of each issue the last survey shows waiting on the owner, or `marked` (repository, number) pairs
+    name, that no question of the run names: the rule that such an issue becomes a question otherwise rests on the
+    session finding it in a survey's listing, and one missed leaves executors idle with nothing saying why."""
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     read = load(directory, "survey.json")
-    return [f"{name}#{issue['number']}" for name in sorted(read, key=_rank) for issue in read[name]["issues"]
-            if issue["class"] in ASKED and (name, issue["number"]) not in named]
+    found = {(name, issue["number"]) for name in read for issue in read[name]["issues"] if issue["class"] in ASKED}
+    return [f"{name}#{number}" for name, number in sorted(found | set(marked), key=lambda key: (_rank(key[0]), key))
+            if (name, number) not in named]
+
+
+def marked_now(directory, steps):
+    """(repository, number) of each row in *Remaining* that the task list of a repository whose night runs marks
+    `OWNER` now: such a night places and holds rows while it runs, and no survey reads its repository again until it
+    ends, so this file read keeps `unasked` from going a whole night stale."""
+    repos, found = scope(directory), set()
+    for name in running_nights(steps):
+        repo = repos.get(name)
+        try:
+            rows = [] if repo is None or repo.held else parse_tasks(_read(repo.tasks)).remaining
+        except (OSError, TypeError, ValueError, Refusal):
+            continue
+        found |= {(name, row.number) for row in rows if row.number and OWNER.search(row.cells[DEPENDS])}
+    return found
+
+
+def held_rests(directory, steps, entries, marked):
+    """{(repository, number): why} of each row a running conducted night held for the owner past its part limit, kept
+    in its state as it placed the row, while `marked` still shows the row waiting on the owner."""
+    found = {}
+    for night in holding(directory, steps, entries):
+        try:
+            held = load_state(night.path).get("held") if night.path else None
+        except Refusal:
+            continue
+        for number, why in (held.items() if isinstance(held, dict) else ()):
+            key = (night.repo, int(number)) if str(number).isdigit() else None
+            if key in marked and isinstance(why, str):
+                found[key] = one_line(why)
+    return found
+
+
+def owner_lines(directory, steps, entries):
+    """`held <repo>#<n>: <why>` for each rest a running night held, then `unasked <repo>#<n>` for every other row
+    waiting on the owner that no question names, read from the survey and the running nights' task lists."""
+    marked = marked_now(directory, steps)
+    named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
+    held = {key: why for key, why in held_rests(directory, steps, entries, marked).items() if key not in named}
+    shown = {f"{name}#{number}" for name, number in held}
+    return ([f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
+                held, key=lambda key: (_rank(key[0]), key))]
+            + [f"unasked {key}" for key in unasked(directory, marked) if key not in shown])
 
 
 def unread_answers(directory, steps):
@@ -1709,7 +1770,7 @@ def status_lines(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
-    lines += [f"unasked {key}" for key in unasked(directory)]
+    lines += owner_lines(directory, steps, entries)
     lines += weight_lines(directory)
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
