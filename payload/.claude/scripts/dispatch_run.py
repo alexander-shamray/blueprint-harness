@@ -22,15 +22,15 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
-                            Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights,
-                            Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
-                            _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
-                            lift, model_problem, one_line, open_issues, parse_tasks, path_which, pick, pr_merged,
-                            released, row_branch, runnable, scope_lists, strangers, task_list, to_place, unplaced)
+from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
+                            ROW_GROUP, SENT_BACK, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights, Refusal,
+                            _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues, _read, _row,
+                            _without_owner, _write, git, git_bash, group_claim, groups, held_back, helper, lift,
+                            model_problem, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, released,
+                            row_branch, runnable, scope_lists, strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -3176,11 +3176,28 @@ def _unplaced_numbers(tasks_path):
     return {r.number for r in unplaced(parse_tasks(_read(tasks_path)))}
 
 
-def watch(root, run, tasks_path):
-    """Wait, reading only the task list, for a row a filing helper adds unplaced that was not there when the watch
-    began; an issue with no row, as an executor's filing is, waits for the placement after the next exit. It ends
-    too on `pairs` raised past its lowest since the last wake and past what runs, which a conductor does between
-    exits; on the stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
+def _on_issues(tasks_path):
+    """The Remaining rows whose *Depends on* names an issue of this repository's: the only rows a close can free."""
+    return [r for r in parse_tasks(_read(tasks_path)).remaining
+            if r.number is not None and ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS]))]
+
+
+def _freed(rows, open_source, today):
+    """(the rows an open issue of this repository's holds, the rows nothing holds) by one read of the issue list.
+    Another repository's issue is left unread, so a step costs that one read: a row it holds waits for the wake."""
+    listed = OpenIssues.of(open_source())
+    local = OpenIssues(listed, known=getattr(listed, "known", None), labels=getattr(listed, "labels", None))
+    why = {r.number: _blocker(r, local, today) for r in rows}
+    return ({n for n, text in why.items() if text and text.startswith("depends on open #")},
+            {n for n, text in why.items() if text is None})
+
+
+def watch(root, run, tasks_path, open_source=None, today=None):
+    """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
+    an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last
+    wake and past what runs; while a pair is free, on a row an open issue held at an earlier step that nothing holds
+    now, read from `open_source` once a step; on the stop file, once no executor of the run is active, and at its
+    limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -3190,6 +3207,8 @@ def watch(root, run, tasks_path):
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
         seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
+        # The rows an open issue held at a step with a pair free; None until such a step has read the list.
+        waiting = None
         while True:
             if (directory / "STOP").exists():
                 return "stop file: yes"
@@ -3206,6 +3225,14 @@ def watch(root, run, tasks_path):
             new = sorted(_unplaced_numbers(tasks_path) - seen)
             if new:
                 return "to place: " + " ".join(f"#{n}" for n in new)
+            # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
+            rows = _on_issues(tasks_path) if open_source is not None and _number(pairs) and pairs > running else []
+            if rows:
+                held, free = _freed(rows, open_source, today or date.today())
+                ready = sorted(free & waiting) if waiting is not None else []
+                if ready:
+                    return "ready: " + " ".join(f"#{n}" for n in ready)
+                waiting = held if waiting is None else waiting | held
             if waited >= WATCH_LIMIT:
                 return f"watched {waited:.0f} s: nothing new to place"
             SLEEP(WATCH_STEP)
@@ -3238,7 +3265,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     slots = max(0, pairs - len(active))
     out.append(f"free slots: {slots}")
     with state_lock(directory):
-        save_state(directory, {**load_state(directory), "woke_pairs": pairs})
+        # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
+        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {}})
     if _watching(directory):
         out.append("watch: running")
     if stop:
@@ -3299,26 +3327,37 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     weights = {g.id: weighed.of(slug, _own_issues(g)) for g in candidates}
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed,
                   weights)
+    # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a group
+    # whose only issue it is, which is then the one thing this wake may launch.
+    red = red_source() if chosen else []
+    fixes = {g.id for g in candidates if answers_red(g, red)} if red else set()
+    if red:
+        chosen = pick([g for g in candidates if g.id in fixes] + running, ready_map, claims, [g.id for g in running],
+                      taken, slots, lifted, resumed, weights) if fixes else []
+    # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
+    held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen)
+    _note_held_back(directory, {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
+                                for gid, why in held.items()})
     if chosen:
-        # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a
-        # group whose only issue it is, which is then the one thing this wake may launch.
-        red = red_source()
         if red:
-            fixes = [g for g in candidates if answers_red(g, red)]
-            chosen = pick(fixes + running, ready_map, claims, [g.id for g in running], taken, slots, lifted,
-                          resumed, weights) if fixes else []
-            if not chosen:
-                return out + red + ["launch: none"]
             out += red
         named = {gid: lifted[gid] for gid in chosen if gid in lifted}
         # The report names what the flag released, so it is recorded from the one read that launched it.
         _note_released(directory, named)
         return (out + [resumed_line(gid, resumed[gid]) for gid in chosen if gid in resumed]
                 + [f"released {gid}: {why}" for gid, why in named.items()] + [f"launch: {' '.join(chosen)}"])
+    if red:
+        return out + red + ["launch: none"]
     if active:
         return out + ["launch: none"]
     # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row.
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
+
+
+def _note_held_back(directory, held):
+    """Write `held`, {group id: why}, as the state's `held_back`, under the run's lock."""
+    with state_lock(directory):
+        save_state(directory, {**load_state(directory), "held_back": held})
 
 
 def _lift_answered(root, tasks_path, tasks, bodies, listed, placed):
@@ -3932,7 +3971,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wait":
         print(wait(root, args.run, args.group))
     elif args.command == "watch":
-        print(watch(root, args.run, args.tasks))
+        print(watch(root, args.run, args.tasks, open_from, today))
     elif args.command == "wake":
         print("\n".join(wake(root, args.run, args.tasks, today, bodies_from, open_from, branch_from, weekly_from,
                               owned_from, red_from)))

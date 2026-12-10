@@ -2328,6 +2328,23 @@ class WakeTests(InRoot):
         # A night the owner started is never lowered, and is never refused by this count either.
         self.assertIsNone(dr.over_pool({"pairs": 1, "groups": {"A1": {"rows": []}}}, "B1"))
 
+    def test_a_wake_with_two_ready_groups_and_two_free_pairs_launches_both_or_records_why_not(self):
+        # A night's wake launched two groups of four while two more stood ready, and nothing a conductor reads said why.
+        a5 = line(number=1685, gid="A5", task="Do `a.cs`", depends="after #1001")
+        i1 = line(number=1686, gid="I1", task="Do `b.cs`", depends="after #1001")
+        self.assertEqual("launch: A5 I1", self.wake(tasks_of(a5, i1))[-1])
+        self.assertEqual({}, dr.load_state(state_dir())["held_back"])
+        beside = line(number=1686, gid="I1", task="Do `a.cs`", depends="after #1001")
+        self.assertEqual("launch: A5", self.wake(tasks_of(a5, beside))[-1])
+        self.assertEqual({"I1": "overlaps A5"}, dr.load_state(state_dir())["held_back"])
+        third = line(number=1440, gid="J1", task="Do `c.cs`", depends="none")
+        self.assertEqual("launch: A5 I1", self.wake(tasks_of(a5, i1, third))[-1])
+        self.assertEqual({"J1": "no slot left"}, dr.load_state(state_dir())["held_back"])
+        # A wake that ends before its pick holds nothing back by choice, so the last one's reasons do not stand.
+        (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("end: stop-file", self.wake(tasks_of(a5, beside))[-1])
+        self.assertEqual({}, dr.load_state(state_dir())["held_back"])
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -2340,6 +2357,8 @@ class WakeTests(InRoot):
     def test_the_group_holding_the_one_red_issue_is_all_a_red_main_launches(self):
         red = ["main is red: #1681 u1"]
         self.assertEqual([*red, "launch: S3"], self.wake(red_source=lambda: red)[-2:])
+        self.assertEqual({"M1", "M2", "S1"}, set(dr.load_state(state_dir())["held_back"]))
+        self.assertEqual("main is red, and only its fix launches", dr.load_state(state_dir())["held_back"]["S1"])
         # S1 holds a second row beside the red issue, so it is no fix and nothing launches.
         beside = ["main is red: #1682 u1"]
         self.assertEqual([*beside, "launch: none"], self.wake(red_source=lambda: beside)[-2:])
@@ -2500,7 +2519,7 @@ class WakeTests(InRoot):
         for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
                       "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
                       "`to place: ", "`running: none`",
-                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "A `pool:` refusal of `tasks move` marks nothing; a fork refused on the unused worktree it left is made"):
+                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "`ready: #<n> …`", "A `pool:` refusal of `tasks move` marks nothing; a fork refused on the unused worktree it left is made"):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
         # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
@@ -2975,15 +2994,46 @@ class WatchTests(InRoot):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(*rows))
 
-    def watch(self, during=lambda step: None):
+    def watch(self, during=lambda step: None, listed=None):
         def sleep(seconds):
             self.slept.append(seconds)
             during(len(self.slept))
 
         def no_read():
-            raise AssertionError("a watch reads no issue list")
+            raise AssertionError("a watch with no row an issue holds, or no pair free, reads no issue list")
         with mock.patch.object(dr, "SLEEP", sleep):
-            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=no_read).strip()
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=listed or no_read).strip()
+
+    def closing(self, at):
+        """An issue list whose one dependency is open until the watch's `at`th sleep, and the count of its reads."""
+        reads = []
+
+        def listed():
+            reads.append(len(self.slept))
+            return db.OpenIssues(set() if len(self.slept) >= at else {1440}, known={1440, 1700, 1701})
+        return listed, reads
+
+    def test_a_row_made_ready_by_its_dependency_closing_ends_it_while_a_pair_is_free(self):
+        # A5 and I1 stood ready beside two free pairs from the close until an executor's exit, an hour or more.
+        self.list(line(depends="OWNER"), line(number=1701, gid="A5", depends="after #1440"))
+        listed, reads = self.closing(2)
+        self.assertEqual("ready: #1701", self.watch(listed=listed))
+        self.assertEqual([0, 1, 2], reads, "one read of the list a step")
+        self.assertFalse((state_dir() / dr.WATCH_PID).exists())
+
+    def test_a_row_already_free_when_it_began_is_no_news(self):
+        # The wake that started it held that row for another reason, and would hold it again a minute later.
+        self.list(line(number=1701, gid="A5", depends="after #1440"))
+        listed, reads = self.closing(0)
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch(listed=listed))
+        self.assertEqual(3, len(reads))
+
+    def test_with_every_pair_running_it_reads_no_issue_list(self):
+        record(RUN, "S8", status="running")
+        self.list(line(number=1701, gid="A5", depends="after #1440"))
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
 
     def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
         def filed(step):
@@ -4595,8 +4645,8 @@ class StateLockTests(InRoot):
         # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
-        self.assertEqual(["_close", "_note_held", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
-                          "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
+        self.assertEqual(["_close", "_note_held", "_note_held_back", "_note_placed", "_note_released", "_record_move",
+                          "_unrecorded", "absorb", "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
                           "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
