@@ -975,9 +975,9 @@ it moved so the next resume offers it again, is rejected because no `wake` line
 would launch it in the meantime. It reads after the group's own checks and
 before anything is written.
 
-Three residues are accepted. A relaunch reads nothing, since its group already
-holds its worktree and its session's work, and a hold would leave a running
-group that no `wake` line relaunches. `--dry-run` reads nothing either, since
+Three residues are accepted. A relaunch reads no red `main`, since its
+group already holds its worktree and its session's work, and a hold would
+leave a running group that no `wake` line relaunches. `--dry-run` reads nothing either, since
 the dispatcher holds no grant on the helper and a read through
 `dispatch_board.py` would only preview what the night may hold. And the signal
 lags as step 6's does: the issue opens only once the push run has finished.
@@ -1133,8 +1133,8 @@ the conductor or the owner makes is told from a crash by a mark:
 `<run>/<g>.stopped`, before the executor is ended, so `result` reads its
 end as `stopped`, counts no crash and sends the group back, and any `run`
 the mark meets, a window's or a resume's, refuses. A first launch reads
-nothing here, since `wake` and `launch` read the list moments before; a
-launch of the group later in the run clears the mark with its other files.
+nothing here, since `wake` read the list moments before; a launch of the
+group later in the run clears the mark with its other files.
 
 An account the API refuses outright ends the night as well, as
 `end: account`: an `api_error` of 400 or 401, no credit or no valid key,
