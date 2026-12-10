@@ -29,8 +29,8 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             Group, HOLDING_LABELS, LABELS, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
-                            lift, model_problem, one_line, open_issues, parse_tasks, path_which, pick, released,
-                            row_branch, runnable, strangers, task_list, to_place, unplaced)
+                            lift, model_problem, one_line, open_issues, parse_tasks, path_which, pick, pr_merged,
+                            released, row_branch, runnable, strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -1937,15 +1937,14 @@ def _stop_mark(directory, gid):
 
 
 def _branch_merged(root, entry):
-    """Whether the group's branch has a merged PR into main; a read that fails or is out of shape says no."""
+    """Whether the group's branch has a merged PR into main and none open; a read that fails says no."""
     branch = entry.get("branch")
     if not isinstance(branch, str) or not BRANCH_NAME.fullmatch(branch):
         return False
     try:
-        rows = json.loads(helper(root, "pr-for-branch.sh", branch))
-    except (Refusal, ValueError):
+        return pr_merged(root, branch)
+    except Refusal:
         return False
-    return isinstance(rows, list) and any(isinstance(row, dict) and row.get("state") == "MERGED" for row in rows)
 
 
 def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
