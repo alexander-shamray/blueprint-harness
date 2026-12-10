@@ -1105,6 +1105,13 @@ class WriteTests(unittest.TestCase):
         with mock.patch.object(db, "_write", refuse_the_list):
             self.assertEqual(2, self.cli("move", "S1")[0])
         self.assertEqual(before, (self.run_dir / "state.json").read_text(encoding="utf-8"))
+        # A rest a conducted night held stays held, its reason with it, while the move did not happen.
+        keys = next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "S1").rows
+        dr.save_state(self.run_dir, {"run": "x", "held": {str(row.number): "the part limit" for row in keys}})
+        before = (self.run_dir / "state.json").read_text(encoding="utf-8")
+        with mock.patch.object(db, "_write", refuse_the_list):
+            self.assertEqual(2, self.cli("move", "S1")[0])
+        self.assertEqual(before, (self.run_dir / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(FIXTURE, self.read())
 
     def test_an_undo_that_fails_is_named_beside_the_refused_list_write(self):

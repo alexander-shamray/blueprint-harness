@@ -248,8 +248,8 @@ def _record_move(directory, gid, moved):
                 moved = {**moved, "sent_back": sent}
         state.setdefault("groups", {})[gid] = moved
         # A held rest that launches is no longer held, and a later mark on its row is a new one.
-        for key in moved["keys"] if isinstance(state.get("held"), dict) else ():
-            state["held"].pop(key.lstrip("#"), None)
+        held = state.get("held") if isinstance(state.get("held"), dict) else {}
+        dropped = {key.lstrip("#"): held.pop(key.lstrip("#")) for key in moved["keys"] if key.lstrip("#") in held}
         save_state(directory, state)
 
     def undo():
@@ -264,6 +264,8 @@ def _record_move(directory, gid, moved):
                 groups[gid] = old
             if not groups and not had_groups:
                 del now_state["groups"]
+            if dropped:
+                now_state["held"] = {**(now_state.get("held") or {}), **dropped}
             save_state(directory, now_state)
     return undo
 
