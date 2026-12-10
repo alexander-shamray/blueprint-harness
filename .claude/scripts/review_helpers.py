@@ -33,12 +33,31 @@ LOCAL_COMMANDS = "local_commands"
 
 
 def assert_launched_on_the_floor(case, command, guard):
-    """`command` runs `guard` through `run-guard.sh`, and the launcher and `run-guard.py` keep the 3.12 floor."""
-    case.assertEqual(f"{GUARD_LAUNCHER} {guard}", command)
+    """`command` runs `guard` through `run-guard.sh`, alone or among the guards of one event, and the launcher and
+    `run-guard.py` keep the 3.12 floor."""
+    case.assertTrue(command.startswith(GUARD_LAUNCHER + " "), command)
+    case.assertIn(guard, command[len(GUARD_LAUNCHER):].split())
     launcher = code_lines((HOOKS / "run-guard.sh").read_text(encoding="utf-8"))
     prover = code_lines((HOOKS / "run-guard.py").read_text(encoding="utf-8"))
     case.assertTrue(any("sys.version_info < (3, 12)" in line for line in launcher), "no floor in the launcher's code")
     case.assertIn("FLOOR = (3, 12)", prover)
+
+
+def assert_starts_no_program_the_shell_replaces(case, wrapper):
+    """An index wrapper cuts its own directory and holds its output through `held-output.sh`, which reaches `mktemp`
+    only off Git Bash or past a failure: Git Bash starts two processes for each program, on every call."""
+    code = code_lines(wrapper.read_text(encoding="utf-8"))
+    for program in ("dirname", "cat", "basename", "mktemp"):
+        with case.subTest(program=program):
+            case.assertEqual([], [line for line in code if re.search(rf"(?<![\w-]){program}(?![\w-])", line)])
+    for needed in ('. "$here/held-output.sh"', "hold_output " + wrapper.stem, "  show_held"):
+        with case.subTest(needed=needed):
+            case.assertIn(needed, code)
+    helper = code_lines((HOOKS / "held-output.sh").read_text(encoding="utf-8"))
+    case.assertEqual(2, sum("$(mktemp)" in line for line in helper), helper)
+    # Git Bash alone: Cygwin's `/tmp` is one directory for every user.
+    case.assertEqual(1, sum(line.strip() == "msys)" for line in helper))
+    case.assertEqual([], [line for line in helper if "cygwin" in line or "TMPDIR" in line])
 
 
 class Declared(NamedTuple):
@@ -234,12 +253,12 @@ def python_as_py(env, directory):
     return dict(env, PATH=str(directory) + os.pathsep + env["PATH"])
 
 
-# A stand-in interpreter for pick-python.sh's candidates. A probe, any `-c` naming `sys.version_info`, is run by this
-# interpreter as written, with the stand-in's version put for `sys.version_info` and its modules taken as importable,
-# so a launcher's probe is judged by what it says rather than by a match on its text. Any other call is logged, and
-# prints `RAN <name>` and leaves 0. A stand-in with no version fails every call, as a launcher with no such runtime
-# or Windows' Store alias does.
-_STAND_IN = '''import json, re, sys
+# A stand-in interpreter for pick-python.sh's candidates. A probe, a `-c` naming `sys.version_info`, and a hook's run,
+# one naming `runpy`, are run by this interpreter as written, with the stand-in's version put for `sys.version_info`,
+# its modules taken as importable and the hook a stub, so each is judged by what it says rather than by its text. The
+# stub, and any other call, is logged and prints `RAN <name>`; another call then leaves 0. A stand-in with no version
+# fails every call, as a launcher with no such runtime or Windows' Store alias does.
+_STAND_IN = '''import json, re, sys, types
 conf = json.loads(%r)
 args = sys.argv[1:]
 selector = args[0] if conf["name"] == "py" and args else ""
@@ -247,6 +266,20 @@ if selector not in conf["versions"]:
     sys.exit(103)
 lead, args = ([selector], args[1:]) if selector else ([], args)
 version = tuple(conf["versions"][selector])
+
+
+def ran(*_, **__):
+    with open(conf["log"], "a", encoding="utf-8") as log:
+        log.write(" ".join([conf["name"]] + lead + args) + "\\n")
+    print("RAN " + " ".join([conf["name"]] + lead))
+
+
+if "-c" in args and "runpy" in args[args.index("-c") + 1]:
+    at = args.index("-c")
+    code = args[at + 1].replace("sys.version_info", repr(version))
+    sys.modules["runpy"] = types.SimpleNamespace(run_path=ran)
+    sys.argv = ["-c"] + args[at + 2:]
+    exec(compile(code, "<run>", "exec"), {"__name__": "__main__"})
 if "-c" in args and "sys.version_info" in args[args.index("-c") + 1]:
     code = args[args.index("-c") + 1].replace("sys.version_info", repr(version))
     held = re.search(r"import sys, (\\w+)", code)
@@ -256,9 +289,7 @@ if "-c" in args and "sys.version_info" in args[args.index("-c") + 1]:
         code = code.replace(held.group(0), "import sys")
     exec(compile(code, "<probe>", "exec"))
     sys.exit(0)
-with open(conf["log"], "a", encoding="utf-8") as log:
-    log.write(" ".join([conf["name"]] + lead + args) + "\\n")
-print("RAN " + " ".join([conf["name"]] + lead))
+ran()
 '''
 
 

@@ -105,13 +105,19 @@ loads*).
   spelling in place of the refused one, and no note in a PR body
   standing in for the ask.
 - **For those cases alone, do everything else first, then hand the
-  work over as a script.** Write it to the scratchpad, or a dispatched
-  executor to its worktree's `artifacts/handoff/`
+  work over as a script.** Write it to the scratchpad, or, with a channel
+  connected or as a dispatched executor, to `artifacts/handoff/`
   (`docs/harness/working-rules.md`, *Hand-back scripts*), as a script
   that replaces exact
   anchored strings and checks every anchor before writing anything, so it
   applies all its edits or none and names the file on a miss; dry-run the
   anchors and say they matched. Name it without underscores.
+- **With a channel connected, the session runs the script itself**, as
+  `bash` or `py -3.12` and its path under `artifacts/handoff/`: an `ask`
+  rule prompts for it under auto mode too, the channel relays the prompt,
+  and the owner's Allow is the approval. A script running a command the
+  deny core denies or editing outside the checkout, and a refused run, go
+  as a line, below (`docs/harness/working-rules.md`, *Hand-back scripts*).
 - **Every command the owner runs is one line with its leading `!`**, so it
   pastes straight into the prompt and its output lands in the session. A
   pasted line loses `_` and `*`, so a command holding either goes in a

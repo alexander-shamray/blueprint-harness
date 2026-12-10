@@ -8,7 +8,9 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,14 +78,79 @@ class TheRule(unittest.TestCase):
         self.assertFalse(log.exists(), log.read_text(encoding="utf-8") if log.exists() else "")
 
 
+def run(directory, hook, root=None):
+    """What `run_hook` answers for `hook` under the candidates in `directory`, first on PATH, and `root` as the
+    project: (status, `$python`, stdout, stderr)."""
+    script = '. "$HELPER"; run_hook "$1"; status=$?; printf "|%s|%s" "$status" "$python"'
+    done = subprocess.run([BASH, "-c", 'PATH="$SHIM:$PATH"; ' + script, "run", hook], capture_output=True,
+                          text=True, encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "HELPER": HELPER.as_posix(), "SHIM": bash_path(directory),
+                               "CLAUDE_PROJECT_DIR": str(root or directory)})
+    out, status, python = done.stdout.rsplit("|", 2)
+    return int(status), python, out, done.stderr
+
+
+class TheRun(unittest.TestCase):
+    """`run_hook` proves the floor in the run it starts, so no probe starts first, and passes over what proves nothing."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory(prefix="pick-python-")
+        self.addCleanup(held.cleanup)
+        self.dir = Path(held.name)
+
+    def test_the_first_candidate_on_the_floor_runs_the_hook_once_with_no_probe(self):
+        log = interpreter_stand_ins(self.dir, py={"-3": (3, 11, 9)}, python3=(3, 13, 0), python=(3, 12, 0))
+        self.assertEqual((0, "python3", "RAN python3\n"), run(self.dir, "x.py")[:3])
+        # The run's program spans lines, so a call is a line opening on a candidate's name.
+        calls = [line for line in log.read_text(encoding="utf-8").splitlines() if line.startswith(("py", "python"))]
+        self.assertEqual(1, len(calls), calls)
+        self.assertTrue(calls[0].startswith("python3 -P -c "), calls)
+        self.assertTrue(log.read_text(encoding="utf-8").endswith(" x.py\n"), "the hook's name, after the program")
+
+    def test_none_on_the_floor_is_127_with_nothing_chosen(self):
+        log = interpreter_stand_ins(self.dir, py={"-3": (3, 11, 9)}, python3=(3, 10, 0), python=(3, 11, 0))
+        self.assertEqual((127, ""), run(self.dir, "x.py")[:2])
+        self.assertFalse(log.exists())
+
+    def real_python3(self, hook_source):
+        """This host's own interpreter as the only `python3`, beside a `py` and a `python` that fail, and a hook."""
+        for name, body in (("py", "exit 103\n"), ("python", "exit 103\n"),
+                           ("python3", f"exec '{Path(sys.executable).as_posix()}' \"$@\"\n")):
+            (self.dir / name).write_text("#!/bin/sh\n" + body, encoding="utf-8")
+            (self.dir / name).chmod(0o755)
+        hooks = self.dir / "project" / ".claude" / "hooks"
+        hooks.mkdir(parents=True)
+        (hooks / "x.py").write_text(hook_source, encoding="utf-8")
+        return self.dir / "project"
+
+    def test_the_hook_s_status_is_proved_by_the_run_on_a_real_interpreter(self):
+        # The program itself, not a stand-in's reading of it: each way a hook can leave, and what the run says of it.
+        for source, status, out, err in (
+                ("import sys\nprint('said')\nprint(sys.argv[1:])\n", 0, "said\n[]\n", ""),
+                ("import sys\nprint('half')\nsys.exit(0)\n", 0, "half\n", ""),
+                ("import sys\nprint('half')\nsys.exit(3)\n", 92, "half\n\n3", ""),
+                ("import sys\nsys.exit('gone')\n", 92, "\n1", "gone"),
+                ("raise ValueError('broke')\n", 92, "\n1", "ValueError: broke")):
+            with self.subTest(source=source):
+                shutil.rmtree(self.dir, ignore_errors=True)
+                self.dir.mkdir()
+                root = self.real_python3(source)
+                done = run(self.dir, "x.py", root)
+                self.assertEqual((status, "python3", out), done[:3], done[3])
+                self.assertIn(err, done[3])
+
+
 class TheCopies(unittest.TestCase):
     """run-guard.sh unrolls the rule for its marks and cbx.ps1 restates it for PowerShell; both are held to it."""
 
     def test_the_helper_holds_the_order_and_the_floor(self):
         text = HELPER.read_text(encoding="utf-8")
-        listed = re.search(r"for python in (.+); do", text).group(1)
-        self.assertEqual(ORDER, [quoted or bare for quoted, bare in re.findall(r"'([^']+)'|(\S+)", listed)])
+        loops = re.findall(r"for python in (.+); do", text)
+        self.assertEqual(2, len(loops), "the probe's and the run's")
+        for listed in loops:
+            self.assertEqual(ORDER, [quoted or bare for quoted, bare in re.findall(r"'([^']+)'|(\S+)", listed)])
         self.assertEqual(2, text.count(FLOOR), "both probes, bare and with a module, hold the floor")
+        self.assertIn("if sys.version_info < (3, 12):\n    sys.exit(1)", text, "and the run holds it")
 
     def test_run_guard_probes_in_the_same_order_against_the_same_floor(self):
         text = RUN_GUARD.read_text(encoding="utf-8")

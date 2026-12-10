@@ -205,6 +205,14 @@ the rest runs, though both hold the issue. The dispatcher also comments what is
 left on the issue, since the next executor starts from the issue and `/ship`
 holds no grant to comment there.
 
+**The description names every issue of the group either way.** `verify` reads
+the merge and not what it closed, so a body that closed nothing merged green
+and left its issue open with its row ended (blueprint-harness#1003). The
+helpers that publish a description now refuse one that neither closes each
+issue of the group nor names it `Refs #<n>` or `Part of #<n>`, a low batch's
+issue left out included (`.github/closure-gate/README.md`, *A dispatched
+executor's group*).
+
 **The row waits on the owner all the same** in four cases, the cautious side of
 each:
 
@@ -438,9 +446,27 @@ it runs, so it writes a conducted night's `pairs` in `state.json`, under the
 run's lock, at its own wakes and between them: down to what the night runs
 and what its ready issues need, up to four when the pool has executors free
 and the night has ready work. `wake` reads the number each time, as it always
-has, and nothing else here reads it. A group a `wake` named before the number
-fell still launches: refused, `tasks back` would mark its rows `OWNER` and
-turn ready work into a question. A night the owner started holds its number.
+has, and so does `watch`. A raised number would otherwise wait for an
+executor's exit, hours on a night whose executors all run, so a conducted
+night keeps a `watch` running whatever its last wake launched, and the watch
+exits on `pairs: <k> to <m>` once the number passes its lowest since the
+last wake, which `wake` records as `woke_pairs`, and what runs. A group a
+`wake` named before the number fell is refused at `tasks move`, which
+counts, under the run's lock, the groups running, waiting on a limit, or
+moved and not launched: that refusal comes before any row leaves
+*Remaining*, so the group waits unmarked. Its fork is kept, since no helper
+deletes a branch that never landed, and nothing records it. So a later
+launch of the group, that night or another, whose fork is refused on
+`.claude/worktrees/<slug>` takes that worktree as made where it is unused:
+on `<branch>`, clean, and holding nothing `origin/main` lacks, as a status
+read in it and `git log origin/main..<branch>` show. `launch` checks the
+worktree holds the branch; the executor works on that older base, as a
+resumed group does, and `/ship` lands it by rebase. A refusal at `launch`
+was tried and withdrawn (blueprint-harness#996): `tasks back` would have
+marked its rows `OWNER` and turned ready work into a question, and once a
+group is moved the conductor counts it and lowers the night no further. A
+night the owner started holds its number, and `tasks move` counts nothing
+there.
 
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
@@ -580,7 +606,8 @@ An issue filed while the night waits would still wait for the next exit, which
 can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
-start beside, the stop file, no executor left running, or its limit of 110
+start beside, a conductor's raised `pairs` (*The conducted token*), the stop
+file, no executor left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
 the maximum. It reads nothing into the session until then, and nothing from
 GitHub, so it costs no tokens while nothing changes; `wake` names a live one,
@@ -639,11 +666,39 @@ A sync's relaunch carries none, since its tree is held to its proved head
 and never committed to, and the clause is built from the branch name, a
 commit count and a PR number, never issue text.
 
-A session that wrote no result, met a denial, and was refused neither by a
-limit nor by the API's account check is a hand-back, since a relaunch would
-meet the deny again. The index hint's refusal was once the exception, read
-as a crash since a rerun passed it (blueprint-harness#549); since
-2026-12-06 the hint refuses nothing, so every denial is a deny.
+A session that wrote no result, met a denial, did not end on a verdict
+line, and was refused neither by a limit nor by the API's account check is
+a hand-back, since a relaunch would meet the deny again. The index hint's
+refusal was once the exception, read as a crash since a rerun passed it
+(blueprint-harness#549); since 2026-12-06 the hint refuses nothing, so
+every denial is a deny. Its reason is its last message's last line, not the
+refusal: an executor works round a deny and goes on, and blueprint-admin's
+D4 on night 20261209-091855 went back named by a `guard-sed-crlf` refusal
+it had already outlived (blueprint-harness#993).
+
+A session that wrote no result and ended on the owner's verdict line is
+read by that line, before any denial. D4 ended there after `/ship` step 3,
+asking the owner to run `pr-for-branch.sh`, a read on its own grants, and
+went to a person for a step it could take itself. So `result` reads the
+last message: `NOTHING TO APPLY`, or a command the session was never
+refused, relaunches once, as a crash does; for a command, `run`'s relaunch
+clause says to take that step itself and to write no table or verdict line
+before the result, never naming the command, which is executor text. A
+command it was refused, by a `Bash` denial whose command holds it or that
+it holds, or any command once the group has had its one relaunch, hands
+back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in the
+worktree, a script that runs each command in its own subshell, in turn,
+and writes its receipt, with `resume.json` naming no path, since what a
+command edits nobody can name. `tasks back` records it as any hand-back
+script, so the conductor asks it as a `script` question the owner approves
+in Telegram, and a later `/dispatch` resumes the group once the receipt
+reads `applied`, taking whatever the tree then holds for the session to
+commit, since `tasks back` saw it clean. A command that commits moves the
+head, and the resume stays held for a person. A token's refusal is no
+denial, so it takes the relaunch and is asked on the second ending. An
+executor's own `resume.json`, a tree not clean, or text the record refuses
+leaves the hand-back without a script, its reason saying why; the
+dispatcher's own earlier record of the same script is replaced.
 
 A `Model` cell `launch` would refuse holds its group at `board` and `wake`,
 since `launch` comes after the fork and `tasks move`, and a refusal there
@@ -1127,7 +1182,9 @@ of these hold, and otherwise `board` prints `resume held <worktree>:
   tree was clean when the executor exited, so these edits came after it.
   A path outside the worktree is not one `git status` can name, so it is
   left out, and a script with no other path asks for a clean tree
-  (blueprint-harness#854);
+  (blueprint-harness#854). A record that names no path at all is the
+  script `result` writes for a command (*Waking*), whose edits nobody
+  could name, and it takes whatever the tree then holds;
 - one group in *Remaining* holds exactly the recorded issues.
 
 The lift puts *Depends on* back as it read before the marks, on either
@@ -1142,6 +1199,21 @@ prints the `resumed` line only for a group that is ready, and `resume held
 <worktree>: <g> is not ready: <why>` for one that is not, so the interview
 asks about one a restored question holds. The owner's script answers the
 question the hand-back asked and no other.
+
+**A recorded script that failed is replaced, not worked round**
+(blueprint-harness#1012). Its receipt can never read `applied` once another
+route has made its edit, and no approval of a corrected script moved the
+group. So a corrected script, written beside it in the worktree's
+`artifacts/handoff/`, is recorded against the same hand-back from the main
+checkout with `dispatch_board.py replace <worktree> <script> [--paths
+<path>...]`, which prints `resume replaced <g>: <script> for <old> in
+<worktree>`. It keeps the record's run, head and rows, and takes the new
+script's digest, receipt and paths, the old ones unless `--paths` names
+others; its `applied` receipt then lifts the hold as the original's would,
+by every check above. It refuses unless the recorded receipt's last line
+is `failed`, the tree is still clean at the recorded head, since a failed
+script edits nothing, and the new script passes `handoff`'s checks of its
+text; its run is the owner's answer, asked as the first one's was.
 
 The record outlives a move of its group in the same run, since `tasks
 move` keeps where a back sent the group from, so a script the owner runs
@@ -1171,7 +1243,8 @@ is a dry run's and writes nothing, so it prints `resume held` for it.
 An executor that stops or hands back can leave its pull request open and
 green. Its row reads `OWNER`, and the owner's answer may be no more than "merge
 it". The label `agent-merge-ok` on the issue is that answer. A conductor (*The
-conducted token*) puts it there on the owner's yes, and the owner can by hand.
+conducted token*) puts it there on the owner's yes, or under the run setting
+the owner turns on for a clean, green pull request, and the owner can by hand.
 No rule read it before (blueprint-harness#940), so the approved pull request
 stayed open.
 

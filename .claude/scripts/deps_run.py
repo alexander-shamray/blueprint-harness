@@ -138,6 +138,8 @@ CUTOFF = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 PREFLIGHT = ((("gh", "auth", "status"), "gh is not signed in"), (("claude", "--version"), "claude does not start"))
+# A chain's pid and the moment it wrote them, in each of its checkouts, from before its first night to after its last.
+CHAIN = Path("artifacts") / "dispatch" / "chain.json"
 
 
 def start_night(root, pairs: int, now: datetime) -> str:
@@ -228,17 +230,46 @@ class Awake:
 
 
 def chain(checkouts: list[str], run_child, kernel32=None) -> int:
-    """One night a checkout, in order and past a failure, under one power request; the highest exit."""
-    worst = 0
-    with Awake(kernel32):
-        for checkout in checkouts:
-            try:
-                code, why = run_child(checkout), ""
-            except OSError as error:
-                code, why = 2, f" ({error})"
-            print(f"{checkout}: exit {code}{why}", flush=True)
-            worst = max(worst, code)
+    """One night a checkout, in order and past a failure, under one power request; the highest exit. Each checkout's
+    CHAIN names the chain until it ends: a night records its pid only after its preflight, so a reader between two
+    nights would otherwise find nothing holding the machine."""
+    worst, mark = 0, {"pid": os.getpid(), "at": time.time()}
+    marks = [_mark(checkout, mark) for checkout in checkouts]
+    try:
+        with Awake(kernel32):
+            for checkout in checkouts:
+                try:
+                    code, why = run_child(checkout), ""
+                except OSError as error:
+                    code, why = 2, f" ({error})"
+                print(f"{checkout}: exit {code}{why}", flush=True)
+                worst = max(worst, code)
+    finally:
+        for path in filter(None, marks):
+            _unmark(path, mark)
     return worst
+
+
+def _mark(checkout, mark) -> Path | None:
+    """CHAIN written in `checkout`, or None where it is no directory or refuses the write."""
+    path = Path(checkout) / CHAIN
+    if not Path(checkout).is_dir():
+        return None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(mark), encoding="utf-8")
+    except OSError:
+        return None
+    return path
+
+
+def _unmark(path, mark):
+    """`path` removed while it still names this chain: one a later chain wrote over is that chain's."""
+    try:
+        if json.loads(path.read_text(encoding="utf-8")) == mark:
+            path.unlink()
+    except (OSError, ValueError):
+        pass
 
 
 # The pass: one reading of every open pull request, and what each state is owed.
