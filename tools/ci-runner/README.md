@@ -1,0 +1,88 @@
+# The CI runner switch
+
+A self-hosted GitHub Actions runner on the owner's machine for the private
+targets, `darkstore-backend` and `darkstore-frontend`, whose Actions minutes
+are billed. It is meant to be on while their budget is spent, until the
+included minutes reset on 2027-01-01, and off otherwise.
+
+- `compose.yml` runs one Linux runner container per private target, built
+  from `Dockerfile`, and keeps each registration in a volume, so a runner
+  registers once. Each container is capped at 6 CPUs and 12 GB.
+- `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
+  GitHub lists it online, and only then sets the repository variable
+  `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` deletes the variable
+  first and then stops the runner. Neither order leaves a job queued for a
+  runner that is not there.
+- `payload/.github/workflows/gates.yml` runs each of its jobs where
+  `CI_RUNS_ON` says, and on `ubuntu-latest` where it is unset, so a target
+  that never sets it sees no change.
+
+## The token
+
+The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
+from nowhere else, and prints nothing of it. Make it a fine-grained personal
+access token whose repository access is those two repositories alone, with
+two permissions, read and write each:
+
+- **Administration**, to fetch a runner registration token and list the
+  repository's runners;
+- **Variables**, to set, read and delete `CI_RUNS_ON`.
+
+The token never enters a container. The switch fetches a registration token
+with it, valid for an hour and good only for registering a runner, and hands
+that to Compose in its environment; the runner unsets its configuration
+variables before any job runs.
+
+## Why only a private repository
+
+Each runner holds the host's Docker socket, so that a job running
+`docker compose` works. Whoever controls that socket controls the machine, and
+a job is code a pull request wrote. So the switch refuses a public
+repository: `on` asks GitHub for each one's visibility before it starts
+anything, and turns every one down if any is public.
+
+A container a job starts through the socket is the host's, not the runner's,
+so the 6-CPU and 12-GB cap does not hold it.
+
+## Turning it on and off
+
+From the repository root, in PowerShell, with Docker running:
+
+```powershell
+$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
+py -3.12 tools/ci-runner/ci-runner.py on darkstore-backend darkstore-frontend
+py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend
+py -3.12 tools/ci-runner/ci-runner.py off darkstore-backend darkstore-frontend
+```
+
+A repository is named as `name` or `alexander-shamray/name`. The first `on`
+builds the image, which takes a few minutes. A runner stopped by `off` keeps
+its registration, and `restart: unless-stopped` brings a running one back
+after a reboot and leaves a stopped one stopped.
+
+GitHub removes a self-hosted runner that has been offline for two weeks. `on`
+finds a registration GitHub no longer lists and clears its volume, so the
+runner registers again. If a runner is not online within five minutes, `on`
+leaves `CI_RUNS_ON` unset, exits 1, and names the Compose service whose log
+says why.
+
+Turn it off on 2027-01-01, once GitHub's own runners are paid for again.
+
+## What it moves
+
+Only a job whose `runs-on` reads `CI_RUNS_ON`. The gates read it once the sync
+carrying this `gates.yml` lands in a target; each target's own workflows, such
+as its `ci.yml`, move only once their `runs-on` reads it the same way.
+
+## Tests
+
+```bash
+py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
+```
+
+The suite holds the switch's refusals, its order on and off, that it prints
+no token, and that `compose.yml` runs a runner for each repository the switch
+names, under the label it sets. `harness_sync/tests/test_gate_workflows.py`
+holds that each `gates.yml` job runs on `ubuntu-latest` with the variable
+unset. The two base images in `Dockerfile` are pinned by digest and moved by
+hand.

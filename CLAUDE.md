@@ -11,7 +11,8 @@ harness it develops.
 - **`harness_sync/`** is the sync tool, Python 3.12 standard library only,
   and its suites; **`measure/`** the stop counter; **`viewer/`** the
   local page that follows runs; **`targets/`** a copy of each other target's
-  config.
+  config; **`tools/ci-runner/`** the private targets' self-hosted runner and
+  its switch.
 - **`README.md`** owns the layout, the tests and the sync workflow;
   **`IMPORT.md`** what was taken from backend and why; and
   **`docs/harness-local.md`** what the payload's commands name by role here.
