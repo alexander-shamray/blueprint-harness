@@ -676,6 +676,25 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
     return chosen
 
 
+def held_back(candidates, ready_map, claims, running, taken, chosen):
+    """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
+    In progress row or chosen group whose claim its own overlaps, or no slot left."""
+    held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
+            if (g.id in running or g.id in chosen) and g.id in claims]
+    held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
+    unknown = Claim(frozenset(), frozenset(), frozenset(), True)
+    out = {}
+    for group in candidates:
+        if group.id in running or group.id in chosen or not ready_map.get(group.id, (False, ""))[0]:
+            continue
+        claim, issues = claims.get(group.id, unknown), _own_issues(group)
+        by = [oid or "an In progress row" for other, oid, oissues in held
+              if overlaps(claim, group.id, issues, other, oid, oissues)]
+        out[group.id] = ("no slot left" if not by else "its paths are unknown, so it runs beside nothing"
+                         if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
+    return out
+
+
 # Writes
 
 def _line(cells, cr):
