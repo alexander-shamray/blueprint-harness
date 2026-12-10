@@ -297,6 +297,9 @@ class TheGrants(unittest.TestCase):
         holding = [ids[i] for i, step in enumerate(steps) if "github.token" in step]
         self.assertEqual(self.TOKEN_STEPS, holding)
         publish = ids.index("publish")
+        # Next after the verdicts: the order reader stops there, so a step between them would run unread, before
+        # the token is handed out.
+        self.assertEqual(ids.index("verdicts") + 1, publish)
         later = steps[publish + 1:]
         self.assertTrue(later)
         for step in later:
