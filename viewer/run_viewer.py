@@ -24,7 +24,7 @@ from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKE
                           _superseded, alive, project_slug)
 
 PORT = 5310
-# How `verify` begins the reason of a group whose pull request merged and whose merge it could not confirm.
+# How `verify` begins the reason of a group that claimed a merge it could not confirm, merged or not.
 UNVERIFIED = "merge not verified: "
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
@@ -361,9 +361,9 @@ class Runs:
         shown = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         # A sync that asks nothing of anyone any more: one stopped by its closed pull request, which the next sync
         # supersedes, as the report judges it, and, once a later sync of the night has begun, one held for a fix or
-        # stopped on its way to a merge, whose pull request that sync's opening closed as stale. A stop after the merge
-        # landed closed nothing, and a hand-back naming no issue is something only a human settles, a refused session
-        # say, which the next sync may meet again.
+        # stopped on its way to a merge, whose pull request that sync's opening closed as stale. A claimed merge
+        # `verify` could not confirm may have landed, and a hand-back naming no issue is something only a human
+        # settles, a refused session say, which the next sync may meet again.
         later = False
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
