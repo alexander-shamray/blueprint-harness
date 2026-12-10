@@ -697,21 +697,27 @@ last message: `NOTHING TO APPLY`, or a command the session was never
 refused, relaunches once, as a crash does; for a command, `run`'s relaunch
 clause says to take that step itself and to write no table or verdict line
 before the result, never naming the command, which is executor text. A
-command it was refused, by a `Bash` denial whose command holds it or that
-it holds, or any command once the group has had its one relaunch, hands
-back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in the
-worktree, a script that runs each command in its own subshell, in turn,
-and writes its receipt, with `resume.json` naming no path, since what a
-command edits nobody can name. `tasks back` records it as any hand-back
-script, so the conductor asks it as a `script` question the owner approves
-in Telegram, and a later `/dispatch` resumes the group once the receipt
-reads `applied`, taking whatever the tree then holds for the session to
-commit, since `tasks back` saw it clean. A command that commits moves the
-head, and the resume stays held for a person. A token's refusal is no
-denial, so it takes the relaunch and is asked on the second ending. An
-executor's own `resume.json`, a tree not clean, or text the record refuses
-leaves the hand-back without a script, its reason saying why; the
-dispatcher's own earlier record of the same script is replaced.
+command it was refused, by a `Bash` denial whose command, single-spaced,
+is that command, or any command once the group has had its one relaunch,
+hands back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in
+the worktree, a script that runs each command, quoted as data, in a child
+`bash -c` of its own, in turn, and writes its receipt, with `resume.json`
+naming no path, since what a command edits nobody can name. The reason
+names each command whole, so the script runs only one that is a single
+line of printable, single-spaced text no longer than the reason shows: the
+owner approves no text they were not shown (blueprint-harness#1059).
+`tasks back` records it as any hand-back script, but a record naming no
+path only for this script at the digest `result` kept in `state.json`,
+since it resumes on whatever the tree then holds (blueprint-harness#1060);
+the conductor asks it as a `script` question the owner approves in
+Telegram, and a later `/dispatch` resumes the group once the receipt reads
+`applied`, taking whatever the tree then holds for the session to commit,
+since `tasks back` saw it clean. A command that commits moves the head,
+and the resume stays held for a person. A token's refusal is no denial, so
+it takes the relaunch and is asked on the second ending. An executor's own
+`resume.json`, a tree not clean, a command the script refuses or text the
+record refuses leaves the hand-back without a script, its reason saying
+why; the dispatcher's own earlier record of the same script is replaced.
 
 A `Model` cell `launch` would refuse holds its group at `board` and `wake`,
 since `launch` comes after the fork and `tasks move`, and a refusal there
