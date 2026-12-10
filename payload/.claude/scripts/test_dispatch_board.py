@@ -1748,6 +1748,18 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual("OWNER", self.placed("P9")[0])
                 held = {"1683": "2 parts of this run landed and the last left no less to do than the one before it"}
                 self.assertEqual(held if conducted else None, dr.load_state(self.run_dir).get("held"))
+                # Once it launches it is held no more, and a later mark on its row is not this one.
+                self.assertEqual((0, ""), self.cli("move", "P9"))
+                self.assertIn(dr.load_state(self.run_dir).get("held"), ({}, None))
+
+    def test_a_conducted_night_keeps_no_held_rest_for_a_merge_that_named_no_part(self):
+        # Nothing tells the conductor what is left there, so its row is an ordinary owner's one.
+        self.start()
+        self.write(FIXTURE)
+        dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "conducted": True})
+        self.merge("S1", ["kept the name"])
+        self.assertEqual("OWNER", self.placed("S9")[0])
+        self.assertNotIn("held", dr.load_state(self.run_dir))
 
     def test_back_keeps_how_the_group_ended(self):
         self.start()
