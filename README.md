@@ -78,8 +78,9 @@ its sessions run under the harness it develops.
   the locality gate of a target whose base carries
   `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
   duplication gate, and `cache-cleanup.yml`, which deletes the Actions
-  caches of a pull request closed in the repository itself, and each one on
-  `main` that the workflow's own rule takes for replaced by a newer version),
+  caches of a pull request closed in the repository itself by anyone but
+  Dependabot, and each one on `main` that the workflow's own rule takes for
+  replaced by a newer version),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
