@@ -85,7 +85,8 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
   account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"], unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
-  pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"] };
+  pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
+  superseded: ["↷", "dim", "заменена следующей синхронизацией"] };
 const state = s => STATES[s] || ["○", "dim", s || "не начато"];
 const KINDS = { run: "ночь", wait: "ожидание", ask: "вопрос" };
 // What a wait is for, by its condition, in the case both "ждёт" and "ожидание" take.
@@ -186,7 +187,8 @@ function nightPart(n) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
   if (n.counts) h.append(tally(n.counts));
-  const finished = n.open ? n.groups.filter(g => FINISHED.includes(g.status)) : [];
+  // A sync a later one replaced waits on nobody, and goes with what is finished.
+  const finished = n.open ? n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)) : [];
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
