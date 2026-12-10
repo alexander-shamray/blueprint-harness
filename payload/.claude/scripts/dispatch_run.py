@@ -104,8 +104,9 @@ SYNC_RETAKES = 2
 # How /ship writes, in `decisions` for the same reason, that it landed a part of an issue whose rest needs no human; an
 # issue left out over an obstacle has `#<n> left open: <why>` there instead.
 PART_LANDED = re.compile(r"#([1-9][0-9]*) part landed: (\S.*?); left: (\S.*)")
-# The most merges of one night that may leave one issue open before its rest waits on the owner.
-PARTS_A_NIGHT = 3
+# The most merges of one night that may leave one issue open before its rest waits on the owner, however much each
+# landed; below it, a part that leaves no less to do than the part before it holds the rest all the same.
+PARTS_A_NIGHT = 6
 # How much of each half of such a line is shown, where another decision gets 200 characters: it is what is left to do.
 PART_SHOWN = 600
 # What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
@@ -365,17 +366,24 @@ def part_lines(entry):
             if key in entry["keys"]]
 
 
-def parts_spent(merges):
-    if len(merges) < PARTS_A_NIGHT:
-        return None
-    return f"{len(merges)} merges of this run left it open, and a night takes at most {PARTS_A_NIGHT}"
+def parts_spent(merges, issue):
+    """Why the merges of this run that left `issue` open hold its rest for the owner, or None while each part leaves
+    less to do than the one before it, counted in words: a rest that does not shrink would go round for ever, and one
+    that does is still stopped at the night's ceiling, where its scope wants a look."""
+    if len(merges) >= PARTS_A_NIGHT:
+        return f"{len(merges)} merges of this run left it open, and a night takes at most {PARTS_A_NIGHT}"
+    rests = [len(part[1].split()) for entry in merges.values()
+             if (part := _parts(entry.get("decisions")).get(f"#{issue}"))]
+    if len(rests) > 1 and rests[-1] >= rests[-2]:
+        return f"{len(rests)} parts of this run landed and the last left no less to do than the one before it"
+    return None
 
 
 def rest_held(merges, issue):
     """Why an issue `merges` left open waits on the owner whatever its cells say, or None where each landed a part of it
     and the night may take the next."""
     bare = [gid for gid, entry in merges.items() if f"#{issue}" not in _parts(entry.get("decisions"))]
-    return f"{bare[-1]} merged without saying that a part of it landed" if bare else parts_spent(merges)
+    return f"{bare[-1]} merged without saying that a part of it landed" if bare else parts_spent(merges, issue)
 
 
 def _note_placed(directory, issue):
@@ -385,6 +393,15 @@ def _note_placed(directory, issue):
         if issue not in placed:
             placed.append(issue)
             save_state(directory, state)
+
+
+def _note_held(directory, issue, why):
+    """Keep why a conducted night holds `issue`'s rest for the owner, in the state its conductor's `wake` reads while
+    the night runs: the task list's `OWNER` alone reaches the conductor only with the survey after the night ends."""
+    with state_lock(directory):
+        state = load_state(directory)
+        state["held"] = {**(state.get("held") if isinstance(state.get("held"), dict) else {}), str(issue): why}
+        save_state(directory, state)
 
 
 def _note_released(directory, lifted):
@@ -3593,7 +3610,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     # A merge leaves open what a low batch could not finish or the rest after a part; the dispatcher places it again.
     unclosed = {n: gid for gid, entry in entries.items() if entry.get("status") == "done"
                 for n in entry.get("issues") or [] if n in open_set}
-    spent_parts = {n: f", {why}" for n in unclosed if (why := parts_spent(left_open(entries, n)))}
+    spent_parts = {n: f", {why}" for n in unclosed if (why := parts_spent(left_open(entries, n), n))}
     left = []
     owned = owned_source()
     for group in groups(tasks):
@@ -3687,7 +3704,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
         away = strangers(group, owned)
         for row in group.rows:
             if row.key in away or _blocker(row, open_set, today) == "waits on a human":
-                spent_parts = parts_spent(left_open(entries, row.number))
+                spent_parts = parts_spent(left_open(entries, row.number), row.number)
                 questions.append((row, reasons.get(row.number)
                                   or (f"{spent_parts}: " if spent_parts else "") + row.cells[TASK]))
                 continue

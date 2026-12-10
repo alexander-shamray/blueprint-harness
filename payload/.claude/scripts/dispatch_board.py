@@ -1623,8 +1623,8 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, answered, berserk, left_open,
-                              load_state, part_lines, record_handback, rest_held, reused, run_dir)
+    from dispatch_run import (_close, _field, _note_held, _note_placed, _record_move, _texts, answered, berserk,
+                              left_open, load_state, part_lines, record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1661,6 +1661,8 @@ def _tasks_command(args, today, open_from, bodies_from):
                 why = rest_held(merges, args.issue)
                 if why:
                     after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
+                    if state.get("conducted") is True:
+                        after.append(lambda: _note_held(directory, args.issue, why))
                 # Left out over an obstacle, or its rest a human's, it is marked as `back` marks; else placed as given.
                 mark = why or OWNER.search(cells.get("depends") or "OWNER")
                 return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0] if mark else None,

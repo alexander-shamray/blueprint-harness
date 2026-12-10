@@ -1703,16 +1703,49 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual(("OWNER", "#1683 waits on the owner: S1 merged without saying that a part of it "
                                            "landed\n"), self.placed("S9"))
 
+    def left(self, words):
+        return f"#1683 part landed: the address; left: {' '.join(['step'] * words)}"
+
     def test_an_issue_landed_in_parts_goes_to_the_owner_at_the_nights_limit(self):
+        # Each part leaves less to do, and the ceiling stops it all the same.
         self.start()
         self.write(FIXTURE)
-        self.merge("S1", [self.PART])
+        self.merge("S1", [self.left(dr.PARTS_A_NIGHT + 1)])
         for n in range(1, dr.PARTS_A_NIGHT):
             self.assertEqual(("none", ""), self.placed(f"P{n}"))
-            self.merge(f"P{n}", [self.PART])
+            self.merge(f"P{n}", [self.left(dr.PARTS_A_NIGHT + 1 - n)])
         depends, said = self.placed("P9")
         self.assertEqual("OWNER", depends)
         self.assertIn(f"#1683 waits on the owner: {dr.PARTS_A_NIGHT} merges of this run left it open", said)
+
+    def test_a_part_that_leaves_no_less_to_do_than_the_one_before_it_holds_the_rest(self):
+        # On 2026-12-10 a fourth part that waited on nothing went to the owner after three that each left less.
+        for rests, depends in (((5, 3, 2), "none"), ((3, 3), "OWNER"), ((3, 4), "OWNER"), ((5, 3, 3), "OWNER")):
+            with self.subTest(rests=rests):
+                self.start()
+                self.write(FIXTURE)
+                for n, words in enumerate(rests):
+                    if n:
+                        self.assertEqual(("none", ""), self.placed(f"P{n}"))
+                    self.merge(f"P{n}" if n else "S1", [self.left(words)])
+                said = "" if depends == "none" else (f"#1683 waits on the owner: {len(rests)} parts of this run landed "
+                                                     "and the last left no less to do than the one before it\n")
+                self.assertEqual((depends, said), self.placed("P9"))
+
+    def test_a_conducted_night_keeps_a_held_rest_where_its_conductor_reads_it(self):
+        # The conductor's wake reads the night's state while it runs; the task list reaches it only after.
+        for conducted in (False, True):
+            with self.subTest(conducted=conducted):
+                self.start()
+                self.write(FIXTURE)
+                dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "conducted": conducted})
+                self.merge("S1", [self.left(3)])
+                self.placed("P1")
+                self.assertNotIn("held", dr.load_state(self.run_dir))
+                self.merge("P1", [self.left(3)])
+                self.assertEqual("OWNER", self.placed("P9")[0])
+                held = {"1683": "2 parts of this run landed and the last left no less to do than the one before it"}
+                self.assertEqual(held if conducted else None, dr.load_state(self.run_dir).get("held"))
 
     def test_back_keeps_how_the_group_ended(self):
         self.start()
