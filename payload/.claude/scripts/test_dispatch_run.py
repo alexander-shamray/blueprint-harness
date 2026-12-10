@@ -4522,7 +4522,7 @@ class StateLockTests(InRoot):
         # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
-        self.assertEqual(["_close", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
+        self.assertEqual(["_close", "_note_held", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
                           "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
                           "undo", "verify", "wake"], sorted(writers))
 
