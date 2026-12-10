@@ -10,7 +10,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 
 HELPER = SCRIPTS / "pr-checks.sh"
 SHA = "c" * 40
@@ -338,11 +338,11 @@ class ShipWaitsThroughItWhereTheReadIsRefused(unittest.TestCase):
         # The helper's comment owns the codes; the runbook must name the conflict's before the rebase it takes.
         helper = HELPER.read_text(encoding="utf-8")
         self.assertIn("5 a pull request in conflict with its", helper)
-        self.assertIn("exit 5", helper)
+        self.assertTrue(any("exit 5" in line for line in code_lines(helper)), "no line exits 5")
         step = self.SHIP.read_text(encoding="utf-8").split("6. **Merge, then tear the workspace down.**")[1]
-        # The gate block names the code a CONFLICTING read, and every CONFLICTING read takes the rebase.
+        # The gate block names the code a conflict, and every CONFLICTING read takes the rebase.
         mapped = step.index("bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is "
-                            "CONFLICTING")
+                            "a conflict")
         resolved = step.index("`CONFLICTING` read at any point, is a rebase:")
         self.assertLess(mapped, resolved)
         self.assertLess(resolved, step.index("bash .claude/scripts/git-rebase-onto-main.sh <branch> start"))
