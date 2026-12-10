@@ -441,8 +441,6 @@ class Watch:
     def __init__(self, executor, find, notice, read=processes, done=None):
         self.executor, self.find, self.notice, self.read, self.done = executor, find, notice, read, done
         self.samples, self.hangs, self.ended, self.lingered = {}, [], None, None
-        # The transcript whose ended turn the linger was judged on, the session's own record once no envelope names it.
-        self.lingered_in = None
         # Each pending call's tree pids, as read at every judgement, which ties an orphan to its command.
         self.seen = {}
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
@@ -496,7 +494,6 @@ class Watch:
         # The result is asked last: a turn still going costs no read of it.
         if silent >= LINGER_GRACE and self.done is not None and turn_ended(transcript) and self.done():
             if end_tree(descendants(procs, self.executor), self.read):
-                self.lingered_in = str(transcript)
                 self.lingered = (f"it stayed alive {round(silent)} s after its final turn's Stop hooks ran and its "
                                  "result was written")
             return
