@@ -2274,7 +2274,7 @@ class EventTests(unittest.TestCase):
         (run / "state.json").write_text("{}", encoding="utf-8")
         # Every action the built parser gives --run, so one added later fails here until its case is written.
         given = {"move": ("S1",), "back": ("S1",), "done": ("S1",), "place": ("1", "S3", "1700"),
-                 "rewrite": ("--from", "x")}
+                 "rewrite": ("--from", "x"), "lift": ()}
         self.assertEqual(run_actions(), set(given))
         with mock.patch.dict(os.environ, {db.DISPATCHED: ""}):
             for args in ((action, *given[action]) for action in sorted(given)):

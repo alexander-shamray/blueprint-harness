@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
-                            Group, OpenIssues, TASK,
+                            Group, LABELS, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
                             model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
@@ -286,7 +286,30 @@ def unanswered(root, tasks, bodies):
     executor already worked from would read as one to the hand-back. A run from before `decided` was kept says nothing.
     """
     waiting = {row.number for row in tasks.remaining if row.number in bodies and OWNER.search(row.cells[DEPENDS])}
-    base, out = Path(root) / "artifacts" / "dispatch", []
+    return sorted(_given_back(root, waiting, bodies).values())
+
+
+def answered(root, tasks, bodies, listed):
+    """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them.
+
+    The issue is open, with neither `question` nor `paused` on GitHub, it holds a decision, and no hand-back that
+    decision is older than holds it: the rows `unanswered` names stay held, every other answered one is freed.
+    """
+    def labels(row):
+        return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
+
+    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
+            and ("question" in labels(row) or OWNER.search(f"{row.cells[TASK]} {row.cells[DEPENDS]}"))]
+    given_back = _given_back(root, {row.number for row in held}, bodies)
+    return [row.number for row in held
+            if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
+            and "paused" not in labels(row) and _decisions(bodies[row.number]) and row.number not in given_back]
+
+
+def _given_back(root, waiting, bodies):
+    """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since."""
+    waiting = set(waiting)
+    base, out = Path(root) / "artifacts" / "dispatch", {}
     for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
         try:
             entries = load_state(path).get("groups", {}).values()
@@ -300,9 +323,9 @@ def unanswered(root, tasks, bodies):
                 if known is None:
                     continue
                 if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
-                    out.append(f"unanswered #{number}: given back by run {path.name}, with no owner's decision since: "
-                               f"{reason_text(entry)}")
-    return sorted(out)
+                    out[number] = (f"unanswered #{number}: given back by run {path.name}, with no owner's decision "
+                                   f"since: {reason_text(entry)}")
+    return out
 
 
 def left_open(entries, issue):
