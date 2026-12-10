@@ -3100,7 +3100,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
         # than at the repository's next night, which the conductor cannot plan while this one runs.
-        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set)
+        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set,
+                                      {f"#{n}" for n in state.get("placed") or [] if _number(n)})
         out += freed
     candidates = groups(tasks)
     flag, kept = berserk(state)
@@ -3146,11 +3147,11 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
 
 
-
-def _lift_answered(root, tasks_path, tasks, bodies, listed):
+def _lift_answered(root, tasks_path, tasks, bodies, listed, placed):
     """(the list, a `freed` line per row) after `tasks lift`'s release of each Remaining row the issue's answers settle,
-    written to `tasks_path` read again at the write, so another write since this wake read it is kept."""
-    freed = answered(root, tasks, bodies, listed)[0]
+    written to `tasks_path` read again at the write, so another write since this wake read it is kept. A row the night
+    placed stays held, as under --berserk: lifted, an issue filed mid-night would launch unread."""
+    freed = [n for n in answered(root, tasks, bodies, listed)[0] if f"#{n}" not in placed]
     if not freed:
         return tasks, []
     text = _read(tasks_path)
