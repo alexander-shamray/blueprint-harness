@@ -213,6 +213,8 @@ DEPENDABOT_LOGIN = "dependabot[bot]"
 DEPENDABOT_MAKER = ("49699333+dependabot[bot]@users.noreply.github.com", "noreply@github.com")
 HUMAN = "someone@example.com"
 STANDS_DOWN = "steps.dependabot.outputs.own != 'true'"
+# The suites' job reads the decision through the judging job's output.
+SUITE_STANDS_DOWN = "needs.gates.outputs.dependabot != 'true'"
 # The take, the judge and the suite: a step of this gate by its id or the directory it runs in.
 OWN_STEP = re.compile(r"(?m)^        (?:id: commit(?:_take)?|working-directory: \.github/commit-gate)$")
 
@@ -275,7 +277,8 @@ def run_block(step: str) -> str:
     return "\n".join(line[10:] for line in lines[at + 1:]) + "\n"
 
 
-# Each gate directory gates.yml runs a suite in, after the verdicts.
+# Each gate directory gates.yml runs a suite in, in a job of their own after the judging job.
+SUITES_JOB = "gate-suites"
 SUITES = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
 # A judge sits outside the checkout; the comment gate holds its path in `$judge`, assigned under the same root.
 JUDGE = re.compile(r'(?<![-\w])python(?: -I)? "\$(?:RUNNER_TEMP/([\w./-]+\.py)|judge)"')
@@ -954,17 +957,60 @@ def name_of(step: str) -> str:
     return found.group(1) if found else step.splitlines()[0].strip()
 
 
-def head_code_before_the_verdicts(text: str, job: str = "gates") -> list[str]:
-    steps = steps_of(text, job)
+def head_code_among(text: str, job: str, steps: list[str]) -> list[str]:
+    """Which of one job's steps run code the pull request wrote, judged with what the job's judges among them run."""
     # The workflow's and the job's own keys reach every step, so a hook or a default shell there is named too.
     above = text.split("\njobs:\n", 1)[0] + "\n" + job_of(text, job).split("\n    steps:\n", 1)[0]
     hooked = ["the workflow or job env"] if ENV_HOOKS.search(above) or re.search(r"(?m)^ *defaults:", above) else []
     # The env keys above reach every step too, and a step's own override theirs.
     workflow_head, job_head = text.split("\njobs:\n", 1)[0], job_of(text, job).split("\n    steps:\n", 1)[0]
     outer = {**env_of(workflow_head, 0), **env_of(job_head, 4)}
-    ahead = steps[:verdicts_at(steps) + 1]
-    judged, inputs = frozenset(judged_paths(ahead)), frozenset(judge_inputs(ahead))
-    return hooked + [name_of(step) for step in ahead if runs_head_code(step, outer, judged, inputs)]
+    judged, inputs = frozenset(judged_paths(steps)), frozenset(judge_inputs(steps))
+    return hooked + [name_of(step) for step in steps if runs_head_code(step, outer, judged, inputs)]
+
+
+def head_code_before_the_verdicts(text: str, job: str = "gates") -> list[str]:
+    steps = steps_of(text, job)
+    return head_code_among(text, job, steps[:verdicts_at(steps) + 1])
+
+
+def jobs_of(text: str) -> list[str]:
+    return re.findall(r"(?m)^  ([\w-]+):$", text.split("\njobs:\n", 1)[1])
+
+
+# A write grant, by scope or all at once.
+WRITE = re.compile(r"([a-z-]+):\s*['\"]?write\b|\bwrite-all\b")
+
+
+def grants_at(block: str, indent: int) -> str | None:
+    """What the `permissions:` key at one column grants: its inline value and the deeper lines under it, comments
+    dropped; None where the key is absent."""
+    lines = block.split("\n")
+    key = next((at for at, line in enumerate(lines)
+                if not line[:indent].strip() and line[indent:].startswith("permissions:")), None)
+    if key is None:
+        return None
+    granted = [lines[key][indent + len("permissions:"):]]
+    for line in lines[key + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= indent:
+            break
+        if not line.lstrip().startswith("#"):
+            granted.append(line)
+    return "\n".join(granted)
+
+
+def holds_a_write_grant(text: str, job: str) -> bool:
+    """Whether a job's token may write: its own block, else the workflow's, else the repository's default, which may."""
+    own, inherited = grants_at(job_of(text, job), 4), grants_at(text.split("\njobs:\n", 1)[0], 0)
+    return bool(WRITE.findall(own if own is not None else inherited if inherited is not None else "write-all"))
+
+
+def head_code_in_a_writing_job(text: str) -> list[str]:
+    """Each step running code the pull request wrote in a job whose token may write, as `job: step`. Any step of a
+    job can read that job's token out of the runner, whatever its env, so a suite there can post a status over a
+    judge's verdict without editing the workflow."""
+    return [f"{job}: {step}" for job in jobs_of(text) if holds_a_write_grant(text, job)
+            for step in head_code_among(text, job, steps_of(text, job))]
 
 
 def workflow(*steps: str) -> str:
@@ -1058,16 +1104,23 @@ class WorkflowShape(unittest.TestCase):
         self.assertNotIn("if:", first)
 
     def test_every_step_of_the_gate_after_the_decision_stands_down_with_it(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
         steps = workflow_steps()
         at = steps.index(deciding_step())
-        own = [step for step in steps if OWN_STEP.search(step)]
-        self.assertEqual(3, len(own))
-        for step in own:
+        # The take and the judge in the judging job, and the suite in the suites' job, on the judging job's output.
+        own = [(step, STANDS_DOWN) for step in steps if OWN_STEP.search(step)]
+        self.assertEqual(2, len(own))
+        for step, _ in own:
             self.assertGreater(steps.index(step), at)
-            # On the `if:` line, or on the lines a folded `>-` condition continues on.
-            condition = re.search(r"(?m)^        if: (?:>-\n((?:          .+\n?)+)|(.+)$)", step)
-            self.assertIsNotNone(condition)
-            self.assertIn(STANDS_DOWN, condition.group(1) or condition.group(2))
+        suite = [(step, SUITE_STANDS_DOWN) for step in steps_of(text, SUITES_JOB) if OWN_STEP.search(step)]
+        self.assertEqual(1, len(suite))
+        self.assertRegex(gates_job(text), r"(?m)^    outputs:\n      dependabot: \$\{\{ steps\.dependabot\.outputs\.own \}\}$")
+        for step, stands_down in own + suite:
+            with self.subTest(step=name_of(step)):
+                # On the `if:` line, or on the lines a folded `>-` condition continues on.
+                condition = re.search(r"(?m)^        if: (?:>-\n((?:          .+\n?)+)|(.+)$)", step)
+                self.assertIsNotNone(condition)
+                self.assertIn(stands_down, condition.group(1) or condition.group(2))
 
     def test_the_stand_down_is_posted_as_a_pass(self) -> None:
         # The steps skip, so the check a ruleset requires has to be posted as passing or it never reports.
@@ -1083,17 +1136,66 @@ class TheOrder(unittest.TestCase):
     def test_nothing_the_head_wrote_runs_before_the_verdicts(self) -> None:
         self.assertEqual([], head_code_before_the_verdicts(WORKFLOW.read_text(encoding="utf-8")))
 
-    def test_each_gate_still_runs_its_suite_after_the_verdicts(self) -> None:
-        # Moving a suite past the verdicts is the fix; deleting it would pass the case above.
-        steps = workflow_steps()
-        suites = [step for step in steps[verdicts_at(steps) + 1:] if "python -m unittest" in step]
+    def test_no_step_running_head_code_sits_in_a_job_holding_a_write_grant(self) -> None:
+        # A suite in the judging job could read its token and post a passing status over a base judge's verdict,
+        # from a pull request that edits only the suite.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual([], head_code_in_a_writing_job(text))
+        # A reader that found no writing job would pass the case above vacuously.
+        self.assertEqual(["gates"], [job for job in jobs_of(text) if holds_a_write_grant(text, job)])
+
+    def test_each_gate_still_runs_its_suite_once_the_verdicts_are_posted(self) -> None:
+        # Moving a suite into a job holding no write grant is the fix; deleting it would pass the cases above.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        suites = [step for step in steps_of(text, SUITES_JOB) if "python -m unittest" in step]
         found = [re.search(r"working-directory: \.github/(\S+)", step) for step in suites]
         self.assertNotIn(None, found)
         self.assertEqual(sorted(SUITES), sorted(match.group(1) for match in found))
+        self.assertFalse(holds_a_write_grant(text, SUITES_JOB))
+        # After the judging job, whatever it concluded, so on a fresh runner no suite runs beside a judge.
+        head = job_of(text, SUITES_JOB).split("\n    steps:\n", 1)[0]
+        self.assertRegex(head, r"(?m)^    needs: gates$")
+        self.assertRegex(head, r"(?m)^    if: \$\{\{ !cancelled\(\) \}\}$")
+
+
+def granted(workflow_permissions: str | None, job_permissions: str | None, *steps: str) -> str:
+    """A workflow of one job, `gate`, with the permissions blocks given, each a block's lines or None for none."""
+    head = f"permissions:\n{workflow_permissions}\n" if workflow_permissions is not None else ""
+    own = f"    permissions:\n{job_permissions}\n" if job_permissions is not None else ""
+    body = "\n".join(f"      - name: step {i}\n{step}" for i, step in enumerate(steps))
+    return f"name: Gate\n{head}jobs:\n  gate:\n    runs-on: ubuntu-latest\n{own}    steps:\n{body}\n"
 
 
 class TheReader(unittest.TestCase):
     """What the order cases lean on, against workflows that are wrong on purpose."""
+
+    SUITE = "        working-directory: .github/commit-gate\n        run: python -m unittest"
+
+    def test_a_suite_in_a_job_whose_token_may_write_is_named(self) -> None:
+        for workflow_permissions, job_permissions in (
+                (None, "      contents: read\n      statuses: write"),
+                ("  statuses: write", None),
+                (None, "      # a note\n      checks: write"),
+                ("  {}", "      pull-requests: write"),
+                # No block anywhere: the repository's default token, which may write.
+                (None, None)):
+            with self.subTest(workflow=workflow_permissions, job=job_permissions):
+                text = granted(workflow_permissions, job_permissions, JUDGES, self.SUITE)
+                self.assertEqual(["gate: step 1"], head_code_in_a_writing_job(text))
+        inline = granted(None, None, self.SUITE).replace("    steps:", "    permissions: write-all\n    steps:")
+        self.assertEqual(["gate: step 0"], head_code_in_a_writing_job(inline))
+
+    def test_a_suite_in_a_job_whose_token_only_reads_is_not_named(self) -> None:
+        for workflow_permissions, job_permissions in ((None, "      contents: read"), ("  {}", None),
+                                                      ("  statuses: write", "      contents: read"),
+                                                      (None, "      # statuses: write\n      contents: read")):
+            with self.subTest(workflow=workflow_permissions, job=job_permissions):
+                text = granted(workflow_permissions, job_permissions, JUDGES, self.SUITE)
+                self.assertEqual([], head_code_in_a_writing_job(text))
+
+    def test_a_writing_job_running_only_judges_is_not_named(self) -> None:
+        text = granted(None, "      statuses: write", JUDGES, REPORTS)
+        self.assertEqual([], head_code_in_a_writing_job(text))
 
     def test_a_suite_moved_ahead_of_the_verdicts_is_named(self) -> None:
         suite = "        working-directory: .github/commit-gate\n        run: python -m unittest"

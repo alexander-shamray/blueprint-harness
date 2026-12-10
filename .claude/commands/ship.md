@@ -522,15 +522,16 @@ target*)
       git merge-base origin/main HEAD       # a full pass, for the next line
       bash .claude/skills/codebase-index/scripts/cbx diff-impact --base <that sha> --json   # a full pass
       bash .claude/scripts/pr-locality.sh <n>   # only with a change contract
-      git show "origin/main:./docs/harness/working-rules.md"   # the bar
+      py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md   # the bar
       git rev-parse HEAD                    # the round's reviewed head
       ```
 
-      Write each output with `Write` to `artifacts/review/<slug>-r<N>.diff`,
-      `artifacts/review/<slug>-r<N>.impact`,
-      `artifacts/review/<slug>-r<N>.locality` and
-      `artifacts/review/<slug>-bar.md`, then check the paths, the last two
-      only where this round wrote the file:
+      Write each other output with `Write` to
+      `artifacts/review/<slug>-r<N>.diff`,
+      `artifacts/review/<slug>-r<N>.impact` and
+      `artifacts/review/<slug>-r<N>.locality`; the bar line writes
+      `origin/main`'s `docs/harness/working-rules.md` itself. Then check the
+      paths, the last two only where this round wrote the file:
 
       ```bash
       py -3.12 .claude/scripts/review_brief.py <diff> <bar> [<impact>] [<locality>]
@@ -551,9 +552,9 @@ target*)
       answer writes none either: report it, say so to the reviewer and go on,
       since a merge does not wait on an index.
 
-      **The bar comes from `origin/main`, never the branch**; keep the `./`
-      quoted. **A diff touching `.claude/agents/branch-reviewer.md`** runs
-      under the profile registered at launch: write the inputs for `git show
+      **The bar comes from `origin/main`, never the branch.** **A diff
+      touching `.claude/agents/branch-reviewer.md`** runs under the profile
+      registered at launch: write the inputs for `git show
       "origin/main:./.claude/agents/branch-reviewer.md"` and say in the
       report that the round ran under `main`'s profile.
 

@@ -417,22 +417,31 @@ ordinary night step 1.4 rebuilds the list after each answer, and that is what
 takes `OWNER` off the row. A conducted night has no step 1, and `tasks
 reconcile` leaves a row already in *Remaining* exactly as it is, so an answered
 row would wait on a human for good (blueprint-harness#936). Step 0.5 therefore
-reads each issue the interview would have asked about and frees the row its
-`## Owner decisions` answer. It mends every cell the ready test reads: *Labels*
-still says `question` after the label is lifted on GitHub, and that or an
-`OWNER` in *Task* holds the row by itself.
+runs `tasks lift`, which frees each row its issue's `## Owner decisions`
+answer. It is a helper and not a read the dispatcher makes, because a step left
+to prose was skipped: one night read both answers, printed no `unanswered`
+line, and still ended with both rows held (blueprint-harness#1064). It mends
+every cell the ready test reads: *Labels* still says `question` after the label
+is lifted on GitHub, and that or an `OWNER` in *Task* holds the row by itself.
 
-An entry counts only for what the row waits on now, and its recorded question
-says what it answered. A row a run gave back waits on that hand-back, so a
+An entry is one line of the issue's one `## Owner decisions` section, outside a
+fence; an entry-shaped line anywhere else is the author's text. The helper reads
+no entry's question, so on a row no run gave back any entry frees it: a
+conductor that leaves a row waiting on a further question keeps `question` on
+its issue. A row a run gave back waits on that hand-back, so a
 decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. Nor does an entry that answers a part free a row, or one
-beside a `question` label still on the issue: the conductor lifts the label
-where the answer settles it. Such a row keeps its `OWNER`, and `result.json`
-gives it to the conductor as a question. A stranger's row stays held whatever
-its text says, by the authorship gate (*Ready and free*), which reads no cell.
+that has none since. `tasks lift` leaves that row held, and with it one behind
+a run whose `state.json` it cannot read, or one a run gave back before it kept
+that record, unless a decision is dated after the run's day. Nor does an entry
+free a row beside a `question` or `paused` label still on the issue: the helper
+cannot read which part an answer settles, so the conductor lifts the label only
+where its answer settles the whole wait. Such a row keeps its `OWNER`, and
+`result.json` gives it to the conductor as a question. A stranger's row stays
+held whatever its text says, by the authorship gate (*Ready and free*), which
+reads no cell.
 
 `start` stores it in `state.json` and a resume reads it from there, as it does
 `--berserk`. So a conducted call can meet an open run that started with neither
@@ -578,6 +587,19 @@ executor to an API account. On run 20261114-081919 that account had no
 credit, and both launches of a sync failed in seconds with API 400 *Credit
 balance is too low*.
 
+`run` adds `--settings ~/.claude/headless-settings.json` to an executor's
+launch where that file exists, and nothing where it does not; a conductor
+starts a night the same way (*The conducted token*). A headless session
+reads the owner's user settings, so it loaded every plugin enabled there,
+including ones drawn only for the person at the terminal: a mod that asked,
+after a turn, for a line only a reader of the terminal needs cost each
+executor an extra turn (blueprint-harness#1034). The file turns such plugins
+off, as `{"enabledPlugins": {"<plugin>@<marketplace>": false}}`, and
+`--settings` lays it over the user settings for that session alone. It is
+read from the home directory and never from a checkout, so no branch can
+supply it, and which plugins a headless run drops is the owner's and named in
+no target.
+
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
 §6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
@@ -684,21 +706,29 @@ last message: `NOTHING TO APPLY`, or a command the session was never
 refused, relaunches once, as a crash does; for a command, `run`'s relaunch
 clause says to take that step itself and to write no table or verdict line
 before the result, never naming the command, which is executor text. A
-command it was refused, by a `Bash` denial whose command holds it or that
-it holds, or any command once the group has had its one relaunch, hands
-back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in the
-worktree, a script that runs each command in its own subshell, in turn,
-and writes its receipt, with `resume.json` naming no path, since what a
-command edits nobody can name. `tasks back` records it as any hand-back
-script, so the conductor asks it as a `script` question the owner approves
-in Telegram, and a later `/dispatch` resumes the group once the receipt
-reads `applied`, taking whatever the tree then holds for the session to
-commit, since `tasks back` saw it clean. A command that commits moves the
-head, and the resume stays held for a person. A token's refusal is no
-denial, so it takes the relaunch and is asked on the second ending. An
-executor's own `resume.json`, a tree not clean, or text the record refuses
-leaves the hand-back without a script, its reason saying why; the
-dispatcher's own earlier record of the same script is replaced.
+command it was refused, by a `Bash` denial whose command, single-spaced,
+is that command, or any command once the group has had its one relaunch,
+hands back: `result` writes it to `artifacts/handoff/verdict-<group>.sh` in
+the worktree, a script that runs each command, quoted as data, in a child
+`bash -c` of its own, in turn, and writes its receipt, with `resume.json`
+naming no path, since what a command edits nobody can name. The reason
+names the commands whole, and the report and the conductor's `why` read
+that reason uncut, so the script runs only commands that are each a single
+line of printable, single-spaced text and together no longer than the
+reason shows them: the owner approves no text they were not shown
+(blueprint-harness#1059).
+`tasks back` records it as any hand-back script, but a record naming no
+path only for this script at the digest `result` kept in `state.json`,
+since it resumes on whatever the tree then holds (blueprint-harness#1060);
+the conductor asks it as a `script` question the owner approves in
+Telegram, and a later `/dispatch` resumes the group once the receipt reads
+`applied`, taking whatever the tree then holds for the session to commit,
+since `tasks back` saw it clean. A command that commits moves the head,
+and the resume stays held for a person. A token's refusal is no denial, so
+it takes the relaunch and is asked on the second ending. An executor's own
+`resume.json`, a tree not clean, a command the script refuses or text the
+record refuses leaves the hand-back without a script, its reason saying
+why; the dispatcher's own earlier record of the same script is replaced.
 
 A `Model` cell `launch` would refuse holds its group at `board` and `wake`,
 since `launch` comes after the fork and `tasks move`, and a refusal there
@@ -819,6 +849,25 @@ An executor that writes nothing for ten minutes after its command was ended,
 or whose commands hang three times, is ended whole. Its session record then
 carries `ended_hung`, and `result` reads it as a crash, relaunched once in its
 worktree and then handed back, with the reason saying `run ended it`.
+
+**An executor alive past its final turn is ended too.** Once its
+transcript's last message is the assistant's, with no tool call, its Stop
+hook summary follows it, its result is written in its worktree, and nothing
+in the session has moved for a minute, `run` ends the executor's tree. A2 of
+run 20261210-062754 stayed alive, idle, ten minutes so, while two pairs sat
+idle beside four ready groups, and only its ending released them (#1030).
+The result is what makes the turn the last: an executor may end a turn while
+a background wait runs and be woken when it exits, but `/ship` writes the
+result as its turn's one end. One that ended its turn with no result is left
+alone. Its session record carries `lingered`, and `result` reads the session
+as it reads one that exited with no envelope, its result deciding: what it
+spent is uncounted, and no session id names its transcript, so a first
+session's merge whose result lists no rounds is taken as unreviewed even
+where its transcript shows a round. That is the cautious side: the newest
+transcript in the worktree's folder may be another session's, one the
+executor started itself. The group's `decisions` gain `run ended the
+executor past its final turn`, which its line in the report carries, so a
+recurrence shows.
 
 Each hang is kept in the session record's `hangs`, then in the group's
 state, and listed: the report gains a *Hung commands* section on a night
@@ -997,12 +1046,16 @@ done` and `back`, and empty `keys`, so it never holds a reported run open.
 confirmed sync as not confirmed in main. One left `verified`, by a failed pull
 or containment read, is named as merged and not confirmed, and claims no rows.
 A closed sync a human owes, each hand-back kind, is under *Needs a human* as
-well as *Syncs*, since its worktree waits for the owner. Two are left out: one
-stopped by a closed pull request, which the next sync supersedes, and one its
-result says an issue holds, which waits on that fix and not on the owner, unless
-the list keeps the issue from every session: it waits on a human, or is paused
-or tracked. `result.json` leaves out only the first: the conductor finds there
-which issue, perhaps another repository's, a held sync waits for.
+well as *Syncs*, since its worktree waits for the owner. Two are left out. The
+first is one stopped by a closed pull request, which the next sync supersedes,
+or stopped short of a merge once a later sync of the night has begun, whose
+opening closed this one's pull request as stale; a stop whose reason begins
+`merge not verified: ` is not, since that pull request may have merged rather
+than closed. The second is one its result says an issue holds, which waits on
+that fix and not on the owner, unless the list keeps the issue from every
+session: it waits on a human, or is paused or tracked. `result.json` leaves out
+only the first: the conductor finds there which issue, perhaps another
+repository's, a held sync waits for.
 *Resume* has lines of its own for a sync, because `done`, `back` and the
 window's `wait` lead to `tasks`. A sync whose worktree is gone has no other
 way out, so `sync-close` takes it once no executor is alive and no exit is

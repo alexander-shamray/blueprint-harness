@@ -221,6 +221,17 @@ class Shapes(unittest.TestCase):
         with self.assertRaises(ID.Refusal):
             ID.append_decision("## Owner decisions\n\ntext\n\n## Owner decisions\n", "- 2026-11-01: Q: q A: a")
 
+    def test_only_the_sections_unfenced_entries_are_decisions(self):
+        entry, other = "- 2026-11-01: Q: q A: a", "- 2026-11-02: Q: r A: b"
+        body = (f"Quoting another issue:\n{other}\n\n## Owner decisions\n\n{entry}\n```\n{other}\n```\n"
+                f"\n## Next\n\n{other}\n")
+        self.assertEqual([entry], ID.entries(body))
+        self.assertEqual([entry], ID.entries(body.replace("\n", "\r\n")))
+        for held in (f"text\n{other}\n", f"## Owner decisions\n\n{entry}\n\n## Owner decisions\n\n{other}\n",
+                     f"```\n## Owner decisions\n\n{entry}\n```\n"):
+            with self.subTest(held=held):
+                self.assertEqual([], ID.entries(held))
+
     def test_a_label_other_than_question_or_paused_is_refused(self):
         self.assertEqual(ID.unblock_label("question"), "question")
         self.assertEqual(ID.unblock_label("paused"), "paused")

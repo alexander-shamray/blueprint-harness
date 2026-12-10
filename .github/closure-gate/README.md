@@ -105,9 +105,11 @@ the old description does not stand meanwhile. **The gate that judges is read
 out of the base commit**, while the suite runs the branch's copy, so a pull
 request cannot supply its own judge; a base carrying no gate fails rather
 than falling back.
-The suite runs only after every verdict is fixed, so head test code cannot
-alter the run ahead of it; a red suite fails the `gates` job rather than the
-`closure-gate` check. The workflow file itself is still the
-branch's copy, because `pull_request` runs the head definition, so a required
-check holds against accident only and the owner's review bounds an edit made
-on purpose (`docs/harness-boundaries.md`, *Managed files*).
+The suite runs in the `gate-suites` job, which holds no write grant and
+starts only once the `gates` job has ended, whatever it concluded, so head
+test code can neither alter the run ahead of it nor post a status of its
+own; a red suite fails the `gate-suites` job rather than the `closure-gate`
+check. The workflow file itself is still the branch's copy, because
+`pull_request` runs the head definition, so a required check holds against
+accident only and the owner's review bounds an edit made on purpose
+(`docs/harness-boundaries.md`, *Managed files*).

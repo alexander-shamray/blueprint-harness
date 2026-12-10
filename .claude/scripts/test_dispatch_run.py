@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -204,6 +205,10 @@ class InRoot(unittest.TestCase):
         temp = mock.patch.object(dr, "TEMP_ROOT", str(self.root / "system-temp"))
         temp.start()
         self.addCleanup(temp.stop)
+        # The owner's own headless settings file is no case's: one names it where it means to.
+        settings = mock.patch.object(dr, "HEADLESS_SETTINGS", self.root / "home" / "headless-settings.json")
+        settings.start()
+        self.addCleanup(settings.stop)
 
 
 class PathWhichTests(InRoot):
@@ -651,6 +656,14 @@ class LaunchTests(InRoot):
                 self.assertIn("refused S1: its pid file holds no pid", out)
                 self.assertNotIn("relaunch S1", out)
 
+    def test_run_passes_the_owners_headless_settings_file_only_where_it_exists(self):
+        settings = self.root / "home" / "headless-settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"enabledPlugins": {}}', encoding="utf-8")
+        run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual(["-p", "--output-format", "json", "--model", "opus", "--settings", str(settings)], seen["argv"])
+
     def test_run_passes_the_prompt_on_stdin_and_no_skip_permissions_flag(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         stale = Path(WORKTREE) / "artifacts" / "dispatch" / RUN / "S1.json"
@@ -827,6 +840,26 @@ class LaunchTests(InRoot):
         self.assertEqual({"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "7200000"}, seen["limits"])
         self.assertTrue(Path(seen["notice"]).is_absolute())
         self.assertTrue(Path(seen["notice"]).parent.samefile(state_dir()), seen["notice"])
+
+    def test_run_ends_an_executor_past_its_final_turn_only_once_its_result_is_written(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        given = {}
+
+        class Lingered(dr.hang_watch.Watch):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                given["done"] = self.done
+                self.lingered = "it stayed alive 61 s after its final turn"
+
+        with mock.patch.object(dr.hang_watch, "Watch", Lingered):
+            session = run_fake_claude(stdout=b"", code=1)
+        self.assertEqual("it stayed alive 61 s after its final turn", session["lingered"])
+        self.assertNotIn("ended_hung", session)
+        result = Path(WORKTREE) / "artifacts" / "dispatch" / RUN / "S1.json"
+        self.assertFalse(given["done"]())
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("{}", encoding="utf-8")
+        self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
 
     def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
@@ -1303,6 +1336,15 @@ class ResultCommandTests(InRoot):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
 
+    def test_an_executor_run_ended_past_its_final_turn_is_read_as_its_result_with_the_linger_decided(self):
+        # A2 of run 20261210-062754 merged, wrote its result and stayed alive with nothing on stdout.
+        lingered = {"lingered": "it stayed alive 61 s after its final turn's Stop hooks ran and its result was written"}
+        self.assertEqual("S1: merged-claimed pr #1690",
+                         self.absorb(MERGED_S1, envelope="", code=1, session=lingered)[0])
+        decided = group_state(RUN, "S1")["decisions"]
+        self.assertEqual(MERGED_S1["decisions"], decided[:-1])
+        self.assertEqual(f"{dr.LINGERED}: {lingered['lingered']}", decided[-1])
+
     def test_an_executor_run_ended_for_its_hangs_is_a_crash_that_says_so(self):
         hang = {"tool": "Bash", "command": "pytest", "seconds": 2400, "processes": 2, "ended": NOW.isoformat(),
                 "told": False, "followed": "the executor was ended: its commands hung 3 times"}
@@ -1603,6 +1645,9 @@ class ResultCommandTests(InRoot):
         # With no session id the transcript is only the newest in the folder, which may be another session's.
         transcript.write_text(spawn("branch-reviewer"), encoding="utf-8")
         self.absorb(bare, {k: v for k, v in SUCCESS.items() if k != "session_id"})
+        self.assertTrue(group_state(RUN, "S1")["unreviewed"])
+        # So too for a session run ended past its final turn, which printed no envelope at all.
+        self.absorb(bare, envelope="", code=1, session={"lingered": "it stayed alive 61 s"})
         self.assertTrue(group_state(RUN, "S1")["unreviewed"])
 
     def test_a_refusal_older_than_the_launch_is_not_this_launchs(self):
@@ -2068,6 +2113,64 @@ class ConductedTests(InRoot):
                 text[1700] = f"Title\nBody\n\n## Owner decisions\n\n{first}\n{added}\n"
                 self.assertEqual(shown, held in board(later).splitlines())
 
+    def test_tasks_lift_frees_a_row_a_new_decision_answers_and_holds_one_listed_unanswered(self):
+        first = "- 2026-11-01: Q: Which side? A: The left one"
+        decided = f"Title\nBody\n\n## Owner decisions\n\n{first}\n"
+        # An entry-shaped line outside the section is the author's text, which answers nothing.
+        text = {1700: decided, 1701: decided, 1702: decided, 1703: f"Title\nQuoted:\n{first}\n", 1704: decided}
+        labels = {1700: {"bug"}, 1701: {"bug"}, 1702: {"bug", "question"}, 1703: {"bug"}, 1704: {"bug", "paused"}}
+        later = "20261102-220000"
+
+        def listed():
+            return db.OpenIssues(text, labels=labels)
+
+        def cli(*argv, run=later):
+            return run_cli(["tasks", *argv, "--tasks", "todo.md", "--run", run], body_source=text.get,
+                           open_source=listed, branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line(), line(depends=f"{db.SENT_BACK}; OWNER; after #1690", labels="bug, question",
+                                               task="OWNER: which side", number=1701, gid="Z2"),
+                                  *(line(depends="OWNER", number=n, gid=f"Z{n - 1698}") for n in (1702, 1703, 1704))))
+        run_cli(["board", "--tasks", "todo.md", "--run", RUN], body_source=text.get, open_source=listed,
+                branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+        cli("move", "Z1", "--branch", BRANCH, "--worktree", WORKTREE, run=RUN)
+        state = dr.load_state(state_dir())
+        state["groups"]["Z1"].update(status="handed-back", reason="the left one is denied")
+        dr.save_state(state_dir(), state)
+        cli("back", "Z1", run=RUN)
+        before = Path("todo.md").read_text(encoding="utf-8")
+        dr.save_state(state_dir(later), {"run": later, "conducted": False, "groups": {}})
+        self.assertIn("refused: tasks lift frees what a conductor's answers settle", cli("lift"))
+        self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
+        dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
+        # The first row is listed unanswered: its one decision is the one its executor gave it back with.
+        held = f"unanswered #1700: given back by run {RUN}, with no owner's decision since: the left one is denied"
+        self.assertEqual(["freed #1701: depends on after #1690", held], cli("lift").splitlines())
+        rows = {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}
+        self.assertEqual(("which side", "bug", "after #1690"),
+                         (rows[1701].cells[db.TASK], rows[1701].cells[db.LABELS], rows[1701].cells[db.DEPENDS]))
+        for held in (1700, 1702, 1703, 1704):
+            with self.subTest(held=held):
+                self.assertIn("OWNER", rows[held].cells[db.DEPENDS])
+        # A hand-back from before `decided` was kept, or a run it cannot read, holds the row rather than free it.
+        state = dr.load_state(state_dir())
+        del state["groups"]["Z1"]["decided"]
+        dr.save_state(state_dir(), state)
+        self.assertEqual([f"held #1700: given back by run {RUN}, which kept no record of its decisions, and no "
+                          "decision is dated after it"], cli("lift").splitlines())
+        unread = state_dir("20261101-230000")
+        unread.mkdir()
+        (unread / "state.json").write_text("not json", encoding="utf-8")
+        self.assertTrue(cli("lift").startswith("held #1700: run 20261101-230000's state.json cannot be read"))
+        unread.joinpath("state.json").unlink()
+        unread.rmdir()
+        # A decision since the hand-back answers it, dated after that run's day where no record says what it had.
+        shutil.rmtree(state_dir(later) / "bodies")
+        text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
+        self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
+
     def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
         # `reconcile` leaves a row already in Remaining as it was, so any one of these cells still holds it.
         freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}
@@ -2079,7 +2182,9 @@ class ConductedTests(InRoot):
         runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
             encoding="utf-8").split())
         rebuild = runbook[runbook.index("tasks reconcile` applies"):runbook.index("tasks rewrite --tasks")]
-        for said in ("--conducted", "gh-issue-text.sh", "`## Owner decisions`", "*Labels*", "*Task*", "`none`", "`unanswered`"):
+        # The release is the helper's, so a dispatcher that skips reading an answer cannot leave its row held.
+        for said in ("--conducted", "dispatch_board.py tasks lift --tasks <list> --run <run>", "`question`",
+                     "`unanswered`"):
             with self.subTest(said=said):
                 self.assertIn(said, rebuild)
 
@@ -3264,8 +3369,9 @@ class ResumeTests(InRoot):
     def row(self, depends="none", **cells):
         return line(depends=depends, task=f"Add `{EDITED}`", **cells)
 
-    def back(self, depends="none", flag=True, **cells):
-        """Launch Z1 as a night would, then send it back the way the dispatcher does; returns what `back` printed."""
+    def back(self, depends="none", flag=True, verdict=None, **cells):
+        """Launch Z1 as a night would, then send it back the way the dispatcher does; returns what `back` printed.
+        `verdict` is the digest `result` records for a verdict script it wrote."""
         dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "berserk": flag, "groups": {}})
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(self.row(depends, **cells)))
@@ -3274,6 +3380,10 @@ class ResumeTests(InRoot):
         with mock.patch.object(dr, "git", self.git):
             self.assertEqual("", run_cli(["launch", RUN, "Z1", "--tasks", "todo.md", "--branch", RESUMED_BRANCH,
                                           "--worktree", RESUMED_TREE]))
+            if verdict is not None:
+                state = dr.load_state(state_dir())
+                state["groups"]["Z1"]["verdict_sha256"] = verdict
+                dr.save_state(state_dir(), state)
             out = run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, "Z1"])
         return out
 
@@ -3602,21 +3712,42 @@ class ResumeTests(InRoot):
         self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
         self.assertNotIn("uncommitted", prompt)
 
+    def verdict_record(self):
+        """Z1's record naming no path, for a verdict script in its worktree; returns the script and its digest."""
+        script = dr.verdict_name("Z1")
+        (self.root / RESUMED_TREE / script).write_text("#!/usr/bin/env bash\ntrue\n", encoding="utf-8")
+        self.write_record(script=script, receipt=f"{script}.receipt", paths=[])
+        return script, dr._sha256(self.root / RESUMED_TREE / script)
+
     def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
         # The verdict script `result` writes for a command the owner runs names no path at all.
-        self.write_record(paths=[])
-        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        script, digest = self.verdict_record()
+        self.assertEqual(f"resume recorded Z1: {script} in {RESUMED_TREE}\n", self.back(verdict=digest))
         self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
-        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        self.assertIn(f"no {script}.receipt", self.held())
         # What a command edits nobody named, so the resume takes whatever the tree holds then, for the session to
         # commit; the tree was clean at the back.
-        self.receipt(f"head {HEAD}\napplied\n")
+        (self.root / RESUMED_TREE / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
         self.status = f" M {EDITED}\0"
         self.assertEqual("launch: Z1", self.wake()[-1])
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree and its edits are uncommitted here", prompt)
+        self.assertIn(f"(resumed: the owner ran {script} in this worktree and its edits are uncommitted here", prompt)
+
+    def test_a_record_naming_no_path_is_recorded_only_for_the_verdict_script_result_wrote(self):
+        # An executor's hand-written record with no path would resume on whatever the tree
+        # held, so it is refused unless it names this group's verdict script at the digest state.json records.
+        refused = f"resume not recorded Z1: {dr.RESUME_RECORD} names no path, which only the "
+        self.write_record(paths=[])
+        self.assertIn(refused, self.back(verdict=dr._sha256(self.root / RESUMED_TREE / SCRIPT)))
+        script, digest = self.verdict_record()
+        for verdict in (None, "0" * 64):
+            with self.subTest(verdict=verdict):
+                self.assertIn(refused, self.back(verdict=verdict))
+                kept = self.store() if (self.root / dr.HANDBACKS).exists() else {}
+                self.assertNotIn(RESUMED_TREE, kept)
+        self.assertIn("resume recorded Z1", self.back(verdict=digest))
 
     def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
         # An absolute path inside the worktree is the worktree's, however the executor spelled it.
@@ -4351,7 +4482,8 @@ class VerdictLineTests(InRoot):
         self.assertEqual({"group": "S1", "issues": [1682, 1683], "branch": BRANCH, "head": HEAD, "script": script,
                           "receipt": f"{script}.receipt", "paths": []}, record_)
         text = (tree / script).read_text(encoding="utf-8")
-        self.assertIn(f"\n{self.SED}\n", text)
+        self.assertIn(f'\n  "$BASH" -c {shlex.quote(self.SED)} || {{ verdict=failed; break; }}\n', text)
+        self.assertEqual(dr._sha256(tree / script), group_state(RUN, "S1")["verdict_sha256"])
         self.assertIn(f"> {script}.receipt || exit 1\n", text)
         # The dispatcher's own earlier record of it is replaced, with the receipt its run left.
         (tree / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
@@ -4375,9 +4507,11 @@ class VerdictLineTests(InRoot):
                         "--allow-empty", "-m", "x"], **quiet)
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
                               **quiet).stdout.strip()
-        # A command's `cd` moves neither the next command nor the receipt.
+        # A command's `cd` moves neither the next command nor the receipt, and a `)` in one is its own text, never
+        # the framing's: run raw, this one closed the subshell and ran `touch` outside it.
+        escape = "true ) ; touch escaped ; ( false"
         for commands, verdict, code in (((f"cd {self.root.as_posix()}", "test -d artifacts/handoff"), "applied", 0),
-                                        (("false", "true"), "failed", 1)):
+                                        (("false", "true"), "failed", 1), ((escape, "true"), "failed", 1)):
             with self.subTest(commands=commands):
                 # An applied receipt left from before is refused, since this script's receipt is its only sign.
                 for left in (dr.RESUME_RECORD, "artifacts/handoff/verdict-s1.sh.receipt"):
@@ -4387,12 +4521,44 @@ class VerdictLineTests(InRoot):
                 self.assertEqual(code, ran.returncode, ran.stderr)
                 receipt = (tree / f"{script}.receipt").read_text(encoding="utf-8").splitlines()
                 self.assertEqual([f"head {head}", verdict], receipt)
+                self.assertFalse((tree / "escaped").exists())
+
+    def test_the_script_runs_only_a_command_the_reason_names_whole(self):
+        # The reason named each command cut to 200 characters while the script ran up to
+        # 2000, and a line break let a command's own text out of its framing.
+        whole = "echo " + "x" * (dr.VERDICT_COMMAND_CAP - 5)
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(whole, refused=whole))[0]
+        self.assertIn(f"ended asking the owner to run {whole}, which it was refused: artifacts/handoff/verdict-s1.sh "
+                      "runs it", line_)
+        half = "echo " + "x" * (dr.VERDICT_COMMAND_CAP // 2)
+        for commands in ((whole + "x",), ("true\n) ; touch escaped",), ("echo a  b",), ("echo \x1b[8mhidden",),
+                         (half, half)):
+            with self.subTest(commands=commands), self.assertRaises(dr.Refusal) as caught:
+                dr.verdict_script(WORKTREE, "S1", [], commands)
+            self.assertIn("is not one line of printable text", str(caught.exception))
+        # The report and the conductor's `why` read the reason, so a written script's is never cut there.
+        entry = group_state(RUN, "S1")
+        self.assertGreater(len(entry["reason"]), 300)
+        self.assertEqual(entry["reason"], dr.reason_text(entry))
+        self.assertTrue(dr.reason_text({**entry, "verdict_sha256": None}).endswith("…"))
+
+    def test_a_command_counts_as_refused_only_where_a_refused_call_is_that_command(self):
+        # Containment either way counted a command refused for a refused call it held, or
+        # that held it.
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(self.envelope(self.ASKED, refused="git  status")),
+                              "stderr": ""})
+        self.assertTrue(dr._refused_to_run("git status", end))
+        for command in ("git", "git status --short", "echo git status"):
+            with self.subTest(command=command):
+                self.assertFalse(dr._refused_to_run(command, end))
 
     def test_a_refused_replacement_leaves_no_record_of_an_earlier_ending(self):
         with mock.patch.object(dr, "git", self.git):
             self.absorb(None, self.envelope(self.SED))
-            line_ = self.absorb(None, self.envelope(self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP))[0]
-        self.assertIn("no script was written: a command is longer than", line_)
+            long = self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP
+            line_ = self.absorb(None, self.envelope(long, refused=long))[0]
+        self.assertIn("no script was written: a command is not one line of printable text", line_)
         self.assertTrue((Path(WORKTREE) / dr.RESUME_RECORD).exists())
         # One the record refuses after the earlier was replaced removes both, so `tasks back` records neither.
         with mock.patch.object(dr, "git", self.git):

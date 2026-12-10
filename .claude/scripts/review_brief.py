@@ -1,8 +1,8 @@
-"""The paths of a review round's brief, checked before `/ship` step 5 spawns the reviewer.
+"""The paths of a review round's brief, checked before `/ship` step 5 spawns the reviewer, and its bar written.
 
-`review_brief.py <diff> <bar> [<impact>] [<locality>]` prints each path as the brief names it. Exit 1 names every fault
-to mend; 2 is a bad argument or an `origin/main` it could not read. It writes nothing (docs/harness-boundaries.md).
-"""
+`review_brief.py <diff> <bar> [<impact>] [<locality>]` prints each path as the brief names it; 1 names every fault to
+mend. `review_brief.py bar <out>` writes origin/main's bar to a .md directly under artifacts/review/ and prints it. 2 is
+a bad argument or an `origin/main` it could not read (docs/harness-boundaries.md)."""
 
 import argparse
 import os
@@ -51,7 +51,35 @@ def faults(diff, bar, beside):
     return paths, found
 
 
+def write_bar(raw):
+    """Write origin/main's bar to `raw`, refused unless it is a .md directly under artifacts/review, and return it."""
+    link = sync_pr.linked_below(sync_pr.ROOT, sync_pr.REVIEW_DIR)
+    if link is not None:
+        raise sync_pr.Refusal(f"{link}: a link, so what is under it is not this checkout's")
+    path = Path(raw)
+    path = path if path.is_absolute() else sync_pr.ROOT / path
+    if path.suffix != ".md" or path.resolve().parent != (sync_pr.ROOT / sync_pr.REVIEW_DIR).resolve():
+        raise sync_pr.Refusal(f"{raw}: not a .md file directly under this checkout's {sync_pr.REVIEW_DIR}/")
+    if os.path.islink(path):
+        raise sync_pr.Refusal(f"{raw}: a link")
+    text = sync_pr.read(["git", "show", f"{sync_pr.MAIN}:{BAR}"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["bar"]:
+        writer = argparse.ArgumentParser(prog="review_brief.py bar", description="Write origin/main's bar.")
+        writer.add_argument("out")
+        out = writer.parse_args(argv[1:]).out
+        try:
+            print(write_bar(out).resolve().as_posix())
+        except (sync_pr.Refusal, OSError) as error:
+            print(f"review_brief.py: {error}", file=sys.stderr)
+            return 2
+        return 0
     parser = argparse.ArgumentParser(prog="review_brief.py", description=__doc__.split("\n", 1)[0])
     parser.add_argument("diff")
     parser.add_argument("bar")

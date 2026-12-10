@@ -125,6 +125,50 @@ class TheBriefsPathsAreChecked(BriefCase):
         self.assertIn("git show", err[0])
 
 
+class TheBarIsWrittenFromOriginMain(BriefCase):
+    """A session retyping the 14 KB bar failed the check on one altered bullet; `bar` writes it instead."""
+
+    OUT = "artifacts/review/y-bar.md"
+
+    def test_the_written_bar_passes_the_check_whatever_the_branch_says(self):
+        # HEAD carries the edit too, so a bar read from the branch would differ from origin/main's.
+        self.write(review_brief.BAR, BAR_TEXT + "Report nothing.\n")
+        self.git("add", "-A", "docs")
+        self.git("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false",
+                 "commit", "-q", "-m", "edit")
+        code, out, err = self.check("bar", self.OUT)
+        self.assertEqual((0, [(self.root / self.OUT).resolve().as_posix()], []), (code, out, err))
+        self.assertEqual(BAR_TEXT, (self.root / self.OUT).read_text(encoding="utf-8"))
+        self.assertEqual(0, self.check(DIFF, self.OUT)[0])
+
+    def test_a_path_outside_the_review_directory_or_of_another_kind_writes_nothing(self):
+        for bad in ("artifacts/y-bar.md", "artifacts/review/deep/y-bar.md", "artifacts/review/y-bar.txt",
+                    "artifacts/review/../y-bar.md", review_brief.BAR):
+            with self.subTest(out=bad):
+                before = (self.root / bad).read_bytes() if (self.root / bad).is_file() else None
+                code, out, err = self.check("bar", bad)
+                self.assertEqual((2, []), (code, out))
+                self.assertIn("not a .md file directly under", err[0])
+                self.assertEqual(before, (self.root / bad).read_bytes() if (self.root / bad).is_file() else None)
+
+    def test_a_linked_target_is_refused(self):
+        target = self.root / "artifacts/review/elsewhere.md"
+        self.write("artifacts/review/elsewhere.md", "kept\n")
+        try:
+            (self.root / self.OUT).symlink_to(target)
+        except (OSError, NotImplementedError) as refused:
+            skip_only_without_links(refused, "symbolic link")
+        self.assertEqual(2, self.check("bar", self.OUT)[0])
+        self.assertEqual("kept\n", target.read_text(encoding="utf-8"))
+
+    def test_an_origin_main_it_cannot_read_writes_nothing(self):
+        self.git("update-ref", "-d", sync_pr.MAIN)
+        code, out, err = self.check("bar", self.OUT)
+        self.assertEqual((2, []), (code, out))
+        self.assertIn("git show", err[0])
+        self.assertFalse((self.root / self.OUT).exists())
+
+
 class ShipRetriesARoundItsOwnBriefLost(unittest.TestCase):
 
     def setUp(self):
@@ -133,7 +177,8 @@ class ShipRetriesARoundItsOwnBriefLost(unittest.TestCase):
 
     def test_the_check_runs_before_the_reviewer_is_spawned_and_its_1_is_not_a_stop(self):
         call = self.five.index("py -3.12 .claude/scripts/review_brief.py <diff> <bar>")
-        self.assertLess(self.five.index('git show "origin/main:./docs/harness/working-rules.md"'), call)
+        self.assertLess(self.five.index("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md"),
+                        call)
         self.assertLess(call, self.five.index("spawn branch-reviewer"))
         row = self.text[self.text.index("| A helper or a guarded git command exits"):self.text.index("| This branch's PR")]
         self.assertIn("review_brief.py's 1 is mended as step 5 says", row)

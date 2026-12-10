@@ -666,6 +666,24 @@ def return_to_remaining(text, rows, keys, sent_back=False):
     return "\n".join(lines)
 
 
+def lift(text, numbers):
+    """`text` with each Remaining row of `numbers` freed of its human wait: OWNER and a --berserk send-back gone from
+    *Depends on*, `question` from *Labels* and OWNER from *Task*, since any one of them holds the row by itself."""
+    lines = _lines(text)
+    for i in _table(lines, _scan(lines), "Remaining")[2]:
+        row = _row("Remaining", lines[i])
+        if row.number not in numbers:
+            continue
+        cells = list(row.cells)
+        rest = OWNER.sub(" ", cells[DEPENDS].replace(SENT_BACK, " ")).split(";")
+        cells[DEPENDS] = "; ".join(p.strip(" ,:.—–-") for p in rest if p.strip(" ,:.—–-")) or "none"
+        kept = [label.strip() for label in cells[LABELS].split(",") if label.strip().casefold() != "question"]
+        cells[LABELS] = ", ".join(label for label in kept if label) or "code"
+        cells[TASK] = " ".join(OWNER.sub(" ", cells[TASK]).split()).strip(" :;,—–-") or "Read the issue"
+        lines[i] = _line(cells, _cr([lines[i]]))
+    return "\n".join(lines)
+
+
 def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
@@ -873,7 +891,7 @@ CALLER_CELLS = ("wave", "group", "task", "depends", "model", "conflicts", "why",
 # Set in a /dispatch executor's environment: the dispatcher is the list's one writer while it runs.
 DISPATCHED = "HARNESS_DISPATCHED"
 # The `tasks` actions that take --run, every one refused under DISPATCHED.
-RUN_ACTIONS = ("move", "done", "back", "place", "rewrite")
+RUN_ACTIONS = ("move", "done", "back", "place", "rewrite", "lift")
 
 
 def issues_from(data):
@@ -1481,10 +1499,10 @@ def _placement(directory, issue):
     return cells
 
 
-def _tasks_command(args, today):
+def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, berserk, left_open, load_state,
-                              part_lines, record_handback, rest_held, reused, run_dir)
+    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, answered, berserk, left_open,
+                              load_state, part_lines, record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1499,6 +1517,17 @@ def _tasks_command(args, today):
                 raise Refusal(f"could not read {args.source}: {error}") from None
             return rewrite(text, _read(copy) if copy.is_file() else None, source)
         tasks = parse_tasks(text)
+        if args.action == "lift":
+            # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
+            if state.get("conducted") is not True:
+                raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
+            listed = OpenIssues.of(open_from())
+            freed, kept = answered(args.root, tasks, _bodies(tasks, directory, bodies_from, listed.updated), listed)
+            result = _checked(lift(text, set(freed)), text)
+            shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
+            after.extend(functools.partial(print, said) for said in
+                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept)
+            return result
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
             reason = reused(state, args.group, [f"#{args.issue}"])
@@ -1955,7 +1984,7 @@ def _parser():
             s.add_argument("--from", dest="source", required=True)
         elif action == "place":
             s.add_argument("spec", nargs="+")
-        else:
+        elif action != "lift":
             s.add_argument("group")
         if action in ("place", "back"):
             for name in CALLER_CELLS:
@@ -2049,7 +2078,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                               "handbacks.json")
             if not args.tasks:
                 raise Refusal(f"tasks {args.action} --run takes --tasks")
-            _tasks_command(args, today)
+            _tasks_command(args, today, open_from, bodies_from)
         else:
             return dispatch_run.command(args, today, bodies_from, open_from, branch_from, weekly_source, owned_from,
                                         red_from)
