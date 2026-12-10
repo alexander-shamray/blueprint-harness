@@ -1,0 +1,122 @@
+"""Tests for the line counter, on single files and on scratch repositories with dated commits."""
+
+import datetime
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+from measure import lines
+
+NOW = datetime.datetime(2026, 12, 10, 12, tzinfo=datetime.timezone.utc)
+
+
+def kinds(path, text):
+    return {k: v for k, v in lines.count(path, text).items() if v}
+
+
+class CountTest(unittest.TestCase):
+    def test_a_source_file_splits_into_code_and_comments_and_skips_blanks(self):
+        text = "// one\nint a = 1;\n\n/* two\n   three */\nint b = 2; // trailing\n/** four */\n"
+        self.assertEqual(kinds("src/A.cs", text), {"code": 2, "comments": 4})
+
+    def test_a_block_comment_counts_only_where_a_line_opens_with_it(self):
+        self.assertEqual(kinds("a.ts", 'const glob = "src/**/*.ts"; /* open\nstill code\n'), {"code": 2})
+
+    def test_python_hash_lines_and_docstrings_are_comments_and_an_assigned_string_is_code(self):
+        text = '"""Doc."""\n# why\nx = 1\ndef f():\n    """Two\n    lines."""\ny = """not\na docstring\n"""\nz = 2\n'
+        self.assertEqual(kinds("tool.py", text), {"code": 6, "comments": 4})
+
+    def test_a_test_file_counts_as_tests_by_its_path(self):
+        for path in ("tests/Api.Tests/OrderTests.cs", "src/a.spec.ts", "measure/test_lines.py", "e2e/flow.ts"):
+            with self.subTest(path=path):
+                self.assertEqual(kinds(path, "x\n# c\n// c\n"), {"tests": 2, "comments": 1})
+
+    def test_docs_and_config_count_every_line_that_is_not_blank(self):
+        self.assertEqual(kinds("docs/a.md", "# Title\n\ntext <!-- note -->\n"), {"docs": 2})
+        self.assertEqual(kinds("app.json", '{\n\n  "a": 1\n}\n'), {"config": 3})
+        self.assertEqual(kinds(".editorconfig", "root = true\n"), {"config": 1})
+
+    def test_a_script_with_no_suffix_is_source_by_its_shebang_and_other_text_is_nothing(self):
+        self.assertEqual(kinds("bin/run", "#!/bin/sh\necho hi\n"), {"code": 1, "comments": 1})
+        self.assertEqual(kinds("NOTICE", "Copyright\n"), {})
+        self.assertEqual(kinds("data.csv", "a,b\n"), {})
+
+    def test_a_powershell_block_comment_and_sql_line_comment(self):
+        self.assertEqual(kinds("a.ps1", "<#\nhelp\n#>\nWrite-Host 1\n"), {"code": 1, "comments": 3})
+        self.assertEqual(kinds("a.sql", "-- why\nselect 1;\n"), {"code": 1, "comments": 1})
+
+
+def git(repo, *args, when=None):
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}
+    if when:
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = when.isoformat()
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "-c", "core.autocrlf=false", *args], check=True, capture_output=True, env=env)
+
+
+def commit(repo, files, when):
+    for path, data in files.items():
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data if isinstance(data, bytes) else data.encode())
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "c", when=when)
+
+
+class SurveyTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def repo(self, name):
+        path = self.folder / name
+        path.mkdir()
+        git(path, "init", "-q", "-b", "main")
+        return path
+
+    def test_the_count_now_and_the_count_before_the_cutoff_come_from_their_commits(self):
+        old = self.repo("old")
+        commit(old, {"a.py": "x = 1\n", "README.md": "# A\n"}, NOW - datetime.timedelta(days=40))
+        commit(old, {"a.py": "x = 1\n# why\ny = 2\n", "tests/test_a.py": "assert 1\n"},
+               NOW - datetime.timedelta(days=2))
+        fresh = self.repo("fresh")
+        commit(fresh, {"b.ts": "let b = 1;\n"}, NOW - datetime.timedelta(days=3))
+        result = lines.survey([("old", old), ("fresh", fresh), ("gone", self.folder / "gone")], "main", 30, now=NOW)
+        old_row, fresh_row, gone_row = result["repos"]
+        self.assertEqual(old_row["now"]["lines"], {"code": 2, "tests": 1, "comments": 1, "docs": 1, "config": 0})
+        self.assertEqual(old_row["then"]["lines"], {"code": 1, "tests": 0, "comments": 0, "docs": 1, "config": 0})
+        self.assertEqual(old_row["then"]["date"], (NOW - datetime.timedelta(days=40)).date().isoformat())
+        self.assertIsNone(fresh_row["then"])
+        self.assertIn("no checkout", gone_row["error"])
+        text = lines.report(result)
+        self.assertRegex(text, r"old +2 +\+1 +1 +\+1 +1 +\+1 +1 +\+0")
+        self.assertRegex(text, r"fresh +1 +new")
+        self.assertRegex(text, r"total +3 +\+2")
+        self.assertIn("gone: no checkout", text)
+
+    def test_the_committed_tree_is_counted_not_the_working_tree(self):
+        repo = self.repo("r")
+        commit(repo, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=1))
+        (repo / "a.py").write_text("x = 1\ny = 2\nz = 3\n")
+        (repo / "b.py").write_text("w = 0\n")
+        self.assertEqual(lines.measure(repo, "main")["code"], 1)
+
+    def test_lock_binary_and_oversized_files_count_as_nothing(self):
+        repo = self.repo("r")
+        commit(repo, {"package-lock.json": "{\n}\n", "blob.js": b"a;\0\n", "big.js": "a;\n" * 400_000,
+                      "a.js": "a;\n"}, NOW - datetime.timedelta(days=1))
+        self.assertEqual(lines.measure(repo, "main"), {"code": 1, "tests": 0, "comments": 0, "docs": 0, "config": 0})
+
+    def test_targets_sit_beside_the_main_checkout_even_from_a_worktree(self):
+        main = self.repo("blueprint-harness")
+        (main / "targets.json").write_text('[{"repo": "o/blueprint-harness"}, {"repo": "o/other"}]')
+        commit(main, {}, NOW)
+        git(main, "worktree", "add", "-q", str(main / "wt"), "-b", "wt")
+        found = lines.targets(main / "wt")
+        self.assertEqual([(n, p.resolve()) for n, p in found],
+                         [("blueprint-harness", main.resolve()), ("other", (self.folder / "other").resolve())])
+
+
+if __name__ == "__main__":
+    unittest.main()
