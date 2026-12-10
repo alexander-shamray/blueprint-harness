@@ -11,8 +11,11 @@ otherwise show only on the first real run.
 ## What it reads
 
 - Every workflow under `.github/workflows/`, by `actionlint`, in the
-  `workflow-lint` job of the target's CI workflow. The runner carries
-  `shellcheck`, which `actionlint` runs over each `run:` block it finds.
+  `workflow-lint` job of the target's CI workflow. `actionlint` runs the
+  `shellcheck` it finds on `PATH` over each `run:` block, and with none it
+  lints no shell and still passes. GitHub's `ubuntu-latest` carries one, and
+  so does the self-hosted runner's image, `blueprint-harness`'s
+  `tools/ci-runner/Dockerfile`.
 - The binary is pinned to a version and checked against the digest its
   release publishes, so a re-uploaded asset fails the download rather than
   running.
