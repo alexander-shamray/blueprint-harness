@@ -1493,13 +1493,25 @@ def idle_line(directory, steps, entries, questions):
             parts.append(f"{spare} held by {night.sid} {night.repo} on the critical path, for the rows its merges free")
         if kept > 0:
             why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit or "
-                   "its watch's" if night.repo in ready else "which has not reached its board and keeps what it was "
+                   f"its watch's{_held_back(night)}" if night.repo in ready else "which has not reached its board and keeps what it was "
                    "launched with" if not night.boarded else "which runs none and keeps one until its next wake ends it"
                    if not night.live else "until the next pool move gives it back")
             parts.append(f"{kept} held by {night.sid} {night.repo} {why}")
     if left:
         parts.append(f"{left} free: {_free_why(directory, steps, entries, questions, held, ready)}")
     return one_line(f"idle {idle}: {'; '.join(parts)}")
+
+
+def _held_back(night):
+    """`, its last wake holding <g> (<why>), …` from what the night's `wake` recorded of the ready groups it left
+    waiting, or nothing: a ready row a free pair does not start says why."""
+    try:
+        held = load_state(night.path).get("held_back") if night.path else None
+    except Refusal:
+        held = None
+    if not isinstance(held, dict) or not held:
+        return ""
+    return ", its last wake holding " + ", ".join(f"{gid} ({why})" for gid, why in sorted(held.items()))
 
 
 def _free_why(directory, steps, entries, questions, held, ready):
