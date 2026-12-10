@@ -1,7 +1,7 @@
 """Turn a private target's CI onto the runner on this machine, or back onto GitHub's: `on|off|status <repo>...`.
 
-`on` sets `CI_RUNS_ON` only once GitHub lists the started runner online; `off` deletes it before stopping the runner,
-so no job waits for a runner that is not there. The token comes from `CI_RUNNER_TOKEN` alone, printed nowhere.
+`on` sets `CI_RUNS_ON` only once GitHub lists the started runner online; `off` reads the jobs and deletes it
+before stopping the runner, so no job waits for one not there. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
 """
 
 import argparse
@@ -163,10 +163,23 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
 
 
 def turn_off(github, repo: str, name: str, run_docker, sleep, clock) -> None:
+    # The drain reads the jobs, so a token that cannot is turned down here, before the delete, with nothing changed.
+    try:
+        github.label_jobs(repo)
+    except Failed as failure:
+        raise Failed(f"{repo}: {failure}; nothing changed, {VARIABLE} and the runner are as they were. "
+                     f"`off` reads the queued jobs, which needs the token's Actions: read") from None
     github.delete_variable(repo)
+
+    def wanted() -> int:
+        try:
+            return github.label_jobs(repo) if container_state(name, run_docker) == "running" else 0
+        except Failed as failure:
+            raise Failed(f"{repo}: {failure}; {VARIABLE} is unset, and the runner is left as it was") from None
+
     # A job queued before the delete still asks for this runner, so a running one stays up until none is left.
     deadline = clock() + DRAIN_WAIT
-    while container_state(name, run_docker) == "running" and (jobs := github.label_jobs(repo)):
+    while jobs := wanted():
         if clock() >= deadline:
             raise Failed(f"{repo}: {VARIABLE} is unset, but {jobs} job(s) still want the runner after {DRAIN_WAIT} s; "
                          f"it is left running, and `off` again stops it once they end")

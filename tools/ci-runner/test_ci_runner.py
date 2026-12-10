@@ -25,13 +25,15 @@ class FakeGitHub:
 
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
-                 started: bool = False, jobs: tuple[int, ...] = ()) -> None:
+                 started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
         self.started = started
         # What each drain pass reads as the jobs still wanting the runner, then none.
         self.jobs = list(jobs)
+        # How many jobs reads succeed before GitHub answers 403, as for a token without Actions: read; None for all.
+        self.readable = readable
         # The state `docker compose ps` reports, which `up` makes running, or exited where the runner dies at once.
         self.container, self.dies = container, dies
 
@@ -48,6 +50,10 @@ class FakeGitHub:
 
     def label_jobs(self, repo):
         self.log.append(("label_jobs", repo))
+        if self.readable is not None:
+            if not self.readable:
+                raise ci_runner.Failed(f"GET /repos/{repo}/actions/runs?status=queued&per_page=100: GitHub answered 403")
+            self.readable -= 1
         return self.jobs.pop(0) if self.jobs else 0
 
     def registration_token(self, repo):
@@ -170,17 +176,32 @@ class OrderTest(unittest.TestCase):
         self.assertNotIn("docker volume", kinds(log))
         self.assertNotIn("docker rm", kinds(log))
 
-    def test_off_deletes_the_variable_before_it_stops_the_runner(self):
+    def test_off_reads_the_jobs_then_deletes_the_variable_before_it_stops_the_runner(self):
         code, log, _ = run(["off", BACKEND, FRONTEND])
         self.assertEqual(0, code)
-        self.assertEqual(["delete_variable", "docker stop", "delete_variable", "docker stop"],
+        self.assertEqual(["label_jobs", "delete_variable", "docker stop", "label_jobs", "delete_variable", "docker stop"],
                          [kind for kind in kinds(log) if kind != "docker ps"])
 
     def test_off_stops_a_running_runner_only_once_no_job_wants_it(self):
-        code, log, _ = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", jobs=(2, 1)))
+        code, log, _ = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", jobs=(2, 2, 1)))
         self.assertEqual(0, code)
         order = [kind for kind in kinds(log) if kind != "docker ps"]
-        self.assertEqual(["delete_variable", "label_jobs", "label_jobs", "label_jobs", "docker stop"], order)
+        self.assertEqual(["label_jobs", "delete_variable", "label_jobs", "label_jobs", "label_jobs", "docker stop"],
+                         order)
+
+    def test_off_with_a_token_that_cannot_read_the_jobs_changes_nothing(self):
+        code, log, text = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", readable=0))
+        self.assertEqual(1, code)
+        self.assertEqual(["label_jobs"], kinds(log))
+        self.assertIn("nothing changed", text)
+        self.assertIn("Actions: read", text)
+
+    def test_a_jobs_read_failing_in_the_drain_says_the_variable_is_unset(self):
+        code, log, text = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", readable=1))
+        self.assertEqual(1, code)
+        self.assertIn("delete_variable", kinds(log))
+        self.assertNotIn("docker stop", kinds(log))
+        self.assertIn("CI_RUNS_ON is unset", text)
 
     def test_off_leaves_a_runner_running_while_jobs_still_want_it_at_the_bound(self):
         code, log, text = run(["off", BACKEND],
@@ -214,6 +235,22 @@ class TokenTest(unittest.TestCase):
 
 
 class GitHubTest(unittest.TestCase):
+    def test_a_403_on_the_jobs_read_leaves_the_variable_set(self):
+        # The real client, with a token holding Administration and Variables but not Actions: read.
+        calls = []
+        github = ci_runner.GitHub(TOKEN)
+
+        def call(method, path, body=None):
+            calls.append((method, path))
+            return (403, None) if "/actions/runs" in path else (204, None)
+
+        with mock.patch.object(github, "_call", side_effect=call):
+            code, log, text = run(["off", BACKEND], github=lambda log: github)
+        self.assertEqual(1, code)
+        self.assertEqual([("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")], calls)
+        self.assertEqual([], log)
+        self.assertIn("403", text)
+
     def test_label_jobs_counts_the_jobs_queued_for_or_running_on_this_runner_alone(self):
         runs, jobs = "/repos/r/actions/runs", lambda run: f"/repos/r/actions/runs/{run}/jobs?per_page=100"
         ours, hosted = ["self-hosted", "ci-runner"], ["ubuntu-latest"]
