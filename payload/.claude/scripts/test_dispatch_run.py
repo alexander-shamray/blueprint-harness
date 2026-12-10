@@ -3021,6 +3021,19 @@ class WatchTests(InRoot):
         self.assertEqual([0, 1, 2], reads, "one read of the list a step")
         self.assertFalse((state_dir() / dr.WATCH_PID).exists())
 
+    def test_a_failed_read_of_the_list_is_a_step_unread(self):
+        # GitHub's hiccup must not end the watch with a refusal no exit of the runbook names.
+        self.list(line(number=1701, gid="A5", depends="after #1440"))
+        listed, reads = self.closing(3)
+
+        def flaky():
+            if len(self.slept) == 1:
+                reads.append("refused")
+                raise db.Refusal("gh-issue-list.sh exited 1: timed out")
+            return listed()
+        self.assertEqual("ready: #1701", self.watch(listed=flaky))
+        self.assertEqual([0, "refused", 2, 3], reads)
+
     def test_a_row_already_free_when_it_began_is_no_news(self):
         # The wake that started it held that row for another reason, and would hold it again a minute later.
         self.list(line(number=1701, gid="A5", depends="after #1440"))
