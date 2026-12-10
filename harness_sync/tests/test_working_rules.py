@@ -112,7 +112,8 @@ class WorkingRulesTests(unittest.TestCase):
 
     def test_the_gates_that_rule_names_have_no_run_on_main_to_go_red(self):
         rule = _bullet(self.rules, "A check red on a pull request that touched none of it")
-        named = re.search(r"((?:`[\w-]+`(?:, | and ))+`[\w-]+`) run on `pull_request` alone", rule)
+        named = re.search(r"((?:`[\w-]+`(?:, | and |, which\s+holds the duplication gate, and ))+`[\w-]+`) run on\s+"
+                          r"`pull_request`\s+alone", rule)
         gates = re.findall(r"`([\w-]+)`", named.group(1))
         self.assertTrue(gates, "the rule should name the gates that run on pull_request alone")
         # Each is a check the gates workflow posts, so the triggers that matter are that workflow's.
@@ -120,8 +121,9 @@ class WorkingRulesTests(unittest.TestCase):
         block = re.search(r"^on:\n(.*?)(?=^\S)", workflow, re.MULTILINE | re.DOTALL)
         self.assertEqual(re.findall(r"^  (\w+):", block.group(1), re.MULTILINE), ["pull_request"])
         for gate in gates:
-            # A leg of the report job, or the job of its own the duplication gate has.
-            self.assertRegex(workflow, rf"(?m)^(?: +- gate: {re.escape(gate)}|  {re.escape(gate)}:)$", gate)
+            # A status the gates job posts, or that job's own check, which the duplication gate's steps fail.
+            self.assertRegex(workflow, rf"(?m)(?:\b{re.escape(gate)}=[A-Z_]+\b|^  {re.escape(gate)}:$)", gate)
+        self.assertEqual(["closure-gate", "comment-gate", "commit-gate", "gates", "harness-drift"], gates)
 
     def test_one_owner_per_fact_leaves_an_untouched_restatement_to_the_finding_bar(self):
         rule = _bullet(self.rules, "One owner per fact")
