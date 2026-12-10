@@ -69,7 +69,7 @@ count=$(printf '%s\n' "$rows" | jq 'if type == "array" then length else error("s
 # a caller sorts by these words, and a check it cannot place must not read as one that passed. A fork's row is kept
 # and flagged, by the head repository as well as GitHub's own flag, so the caller can report it and touch nothing.
 # Each row is `{number, title, headRefName, headRefOid, isCrossRepository, mergeable, mergeStateStatus, checks}`.
-printf '%s\n' "$rows" | jq --arg repo "$repo" --arg author "$AUTHOR" '
+printf '%s\n' "$rows" | jq --arg repo "$repo" --arg author "$AUTHOR" "$ROLLUP_NEWEST"'
   def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
                 or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale"
                 or . == "error" or . == "pending" then . else error("state") end;
@@ -85,5 +85,6 @@ printf '%s\n' "$rows" | jq --arg repo "$repo" --arg author "$AUTHOR" '
     | { number, title, headRefName, headRefOid,
         isCrossRepository: (.isCrossRepository != false or (.headRepository.nameWithOwner // "") != $repo),
         mergeable, mergeStateStatus,
-        checks: [ (.statusCheckRollup // [])[] | {name: (.name // .context), state: state} ] } ]' 2> /dev/null ||
+        checks: [ (.statusCheckRollup // [] | if type == "array" then newest else . end)[]
+                  | {name: (.name // .context), state: state} ] } ]' 2> /dev/null ||
   { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }

@@ -15,6 +15,17 @@ ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" 
   or . == "pending" then . else error("state") end;
   def settled: if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end | known;'
 
+# A rollup holds every run's check runs on the head, so a run that a newer one superseded and cancelled, as Gates'
+# concurrency group does on a label or a description edit, leaves its cancelled check beside the newer one's. A
+# judge of a rollup reads each check's newest, by workflow and name: one still going if any is, else the one
+# started last. Only a rollup check run carries `startedAt`; `actions_rollup`'s are each workflow's newest already,
+# and two of its jobs of one name in two workflows are two checks.
+ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" and has("startedAt");
+  def newest: . as $all
+    | ([ $all[] | select(rollup_run) ] | group_by([.name, (.workflowName // "")])
+       | map(max_by([(.status != "COMPLETED"), (.startedAt // "")])))
+      + [ $all[] | select(rollup_run | not) ];'
+
 # `actions_checks <repo> <oid>`: every check of the commit as `[{name, state}]` on stdout, sorted by name, in
 # pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not arrive
 # as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count.

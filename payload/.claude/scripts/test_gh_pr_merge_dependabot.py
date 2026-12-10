@@ -102,6 +102,35 @@ class TheDependabotMerge(StubbedGh, unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(1, len(self.writes()))
 
+    # Gates' concurrency group cancels the run on `opened` once `labeled` starts another, and the rollup keeps both
+    # runs' check runs; read raw, the cancelled one held every Dependabot bump short of green.
+    OLDER, NEWER = "2026-12-10T01:00:00Z", "2026-12-10T01:00:05Z"
+
+    @staticmethod
+    def started(at, workflow="Gates", **kw):
+        return {**run("gates", **kw), "workflowName": workflow, "startedAt": at}
+
+    def test_a_check_superseded_on_the_same_head_is_read_at_its_newest_run(self):
+        result = self.merge(checks=rollup(run(), self.started(self.OLDER, conclusion="CANCELLED"),
+                                          self.started(self.NEWER)))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(self.writes()))
+
+    def test_a_newest_run_that_failed_refuses_over_an_older_pass(self):
+        checks = rollup(run(), self.started(self.OLDER), self.started(self.NEWER, conclusion="FAILURE"))
+        self.assert_refused(self.merge(checks=checks), "check gates ended FAILURE")
+
+    def test_a_newer_run_not_yet_started_is_unsettled(self):
+        # Before GitHub has started it, it is not settled, rather than the older run's verdict.
+        queued = {**run("gates", status="QUEUED", conclusion=None), "workflowName": "Gates", "startedAt": None}
+        self.assert_refused(self.merge(checks=rollup(run(), self.started(self.OLDER), queued)),
+                            "check gates is not settled")
+
+    def test_a_check_of_that_name_in_another_workflow_is_another_check(self):
+        other = self.started(self.NEWER, workflow="ci", conclusion="FAILURE")
+        self.assert_refused(self.merge(checks=rollup(run(), self.started(self.OLDER), other)),
+                            "check gates ended FAILURE")
+
     def test_no_checks_at_all_refuses(self):
         self.assert_refused(self.merge(checks=rollup()), "no check has run on this head")
 
