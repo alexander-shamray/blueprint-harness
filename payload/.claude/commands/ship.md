@@ -83,8 +83,14 @@ checkout and removes the worktree, however the review ended.
   says `#<n> part landed: <what landed>; left: <what is left, and any issue
   or date it waits on>`, from which the dispatcher places the rest and
   comments it on the issue. A rest that needs a human is `#<n> left open:
-  <why>` instead. (why: docs/commands/dispatch.md, *An issue landed in
+  <why>` instead. An issue left open for the group's own next PR is such a
+  part, not left open. (why: docs/commands/dispatch.md, *An issue landed in
   parts*)
+- **A dispatched group that merges a follow-up PR**, as its task cell asks,
+  from a new branch whose body names every issue of the group, puts in
+  `decisions` one `merged #<n> from <branch>` line for each PR it merged;
+  `pr` and `merge_oid` are the last one's. (why: docs/commands/dispatch.md,
+  *A group merged in two pull requests*)
 - **Under `--dispatched`, a command ended as hung proves nothing**: `run`
   ended it, and a hook says so beside its result. It is no pass and no
   failure: find why it hung, then fix the defect or file it. (why:

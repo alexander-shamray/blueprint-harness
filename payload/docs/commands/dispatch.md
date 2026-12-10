@@ -244,6 +244,34 @@ another decision is cut at 200 characters, up to 600 for each. An issue at the
 limit is under *Needs a human* with that reason, which its entry in
 `result.json`'s `questions` opens with.
 
+## A group merged in two pull requests
+
+A task cell may ask for a follow-up pull request once the first is green, and
+`/ship` allows one, but `verify` read the result's one `pr` against the one
+branch the group recorded. Backend's group K2 merged its first pull request
+from that branch and its follow-up from a new one, both green, and ended
+`stopped` with `merge not verified`; the issue meant for its own next pull
+request then waited on the owner (blueprint-harness#1089).
+
+So the result names each pull request the group merged, as a
+`merged #<n> from <branch>` line of `decisions`, a line and not a key for the
+reason a part is one; `pr` and `merge_oid` stay the last merge's. `verify`
+reads every one as it read the one: merged into `main`, from that branch, with
+`pr`'s merge at `merge_oid`. `pr` takes the branch its line names, or the
+recorded one where none does. A branch the group did not record is taken only
+where the pull request's body names every issue of the group, which the helpers
+that publish a dispatched description already ask of it (*An issue landed in
+parts*); a body that names none is another change, and the group stops as an
+unmerged one does. A merge named from two branches, or from a name that is not
+a branch, stops it too, and so do lines that name no merge from the recorded
+branch: a follow-up adds to the group's own merge and never stands for it.
+`verify` cannot tell whether the new branch was forked during the run: the
+body is the claim it can check.
+
+An issue the group leaves open for its next pull request is a part of it, so
+the result says `#<n> part landed` and `tasks done` places its rest as any
+part's.
+
 ## The interview
 
 Every issue waiting on a human is asked about before the night, because
