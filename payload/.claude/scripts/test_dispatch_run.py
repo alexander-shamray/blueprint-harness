@@ -2737,6 +2737,10 @@ class WakeTests(InRoot):
         record(RUN, "S1", status="returned")
         self.assertIn("refused: S1 is returned, so no executor of it is left to stop",
                       run_cli(["stop-group", RUN, "S1", "--reason", "late"]))
+        # A moved group's launch clears the mark with its other files, so one not yet launched is refused too.
+        record(RUN, "S1")
+        self.assertIn("refused: S1 is not launched, so no executor of it is left to stop",
+                      run_cli(["stop-group", RUN, "S1", "--reason", "early"]))
 
     def test_a_relaunch_removes_the_earlier_sessions_pid_before_anything_can_refuse(self):
         # `result --refused` reads a pid file as an executor this run started, so an earlier one must not survive.

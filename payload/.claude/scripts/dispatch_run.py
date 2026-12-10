@@ -1956,8 +1956,8 @@ def stop_group(root, run, gid, reason):
     relaunched; the mark is set before the executor is ended, or a `result` between the two reads a crash."""
     directory = run_dir(root, run)
     status = _entry(load_state(directory), gid).get("status")
-    if status is not None and status not in ACTIVE:
-        raise Refusal(f"{gid} is {status}, so no executor of it is left to stop")
+    if status not in ACTIVE:
+        raise Refusal(f"{gid} is {status or 'not launched'}, so no executor of it is left to stop")
     if not reason.strip():
         raise Refusal("stop-group takes a --reason the report names")
     _write(directory / f"{gid}{STOPPED_MARK}",
