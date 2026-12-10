@@ -203,6 +203,12 @@ WEIGHT = {
 # here costs a later turn in the queue and nothing else.
 UNMEASURED = 1.0
 
+# How often the parent looks at the queue while its workers run, and how long it lets pass with no unit finished
+# before naming the units claimed and not finished. A stalled worker then names its classes while it stalls, rather
+# than the run printing nothing until it ends, which is how a hang a watchdog ended went undiagnosed.
+POLL = 5.0
+QUIET = 300.0
+
 # Eight workers was the knee: sixteen bought twenty-five seconds and produced
 # failures. The host's own core count caps it below that.
 CAP = 8
@@ -422,13 +428,70 @@ def run_queue(work):
 
 
 def spawn(args, log):
-    """One worker process, writing everything to one log.
+    """One worker process, writing everything to one log, reading nothing.
 
     The environment is this process's, unchanged, since anything set here would reach every process the tests spawn.
+    Its input is empty, not this process's console: a child that reads stdin for an answer reads end of file.
     """
     return subprocess.Popen([sys.executable, str(HERE), *args],
-                            cwd=str(ROOT), stdout=log,
+                            cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
                             stderr=subprocess.STDOUT)
+
+
+def classes_of(work, name):
+    """The classes unit <name> holds, in its order."""
+    try:
+        ids = (work / "units" / name).read_text(encoding="utf-8").split()
+    except OSError:
+        return []
+    return list(dict.fromkeys(owner(test_id) for test_id in ids))
+
+
+def announce(work, names, seen, began):
+    """Print each unit that reached `done/` since the last call, with its classes' seconds; whether any did.
+
+    The worker writes a unit's times before its marker, so a marker read here has its times beside it.
+    """
+    fresh = [name for name in names if name not in seen and (work / "done" / name).exists()]
+    for name in fresh:
+        seen.add(name)
+        try:
+            rows = (work / "done" / f"{name}.times").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            rows = []
+        times = ", ".join(f"{cls} {float(seconds):.1f}s" for seconds, cls in (row.split("\t") for row in rows))
+        print(f"shard-harness-suite.py: [{len(seen)}/{len(names)}] unit {name} finished at "
+              f"{time.monotonic() - began:.0f}s: {times or ', '.join(classes_of(work, name))}", flush=True)
+    return bool(fresh)
+
+
+def still_running(work, names, quiet):
+    """Name every unit a worker claimed and has not finished, with its classes, after <quiet> seconds with none."""
+    held = [name for name in names
+            if (work / "taken" / name).exists() and not (work / "done" / name).exists()]
+    print(f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; claimed and not finished: "
+          + ("; ".join(f"unit {name} ({', '.join(classes_of(work, name))})" for name in held) or "none claimed"),
+          flush=True)
+
+
+def drain(work, names, running, began, poll=None, quiet=None):
+    """Wait for every worker, printing each unit as it finishes and naming the running ones through a quiet spell.
+
+    Each worker's exit code, in spawn order.
+    """
+    poll = POLL if poll is None else poll
+    quiet = QUIET if quiet is None else quiet
+    seen, last = set(), time.monotonic()
+    while any(proc.poll() is None for proc in running):
+        if announce(work, names, seen, began):
+            last = time.monotonic()
+        elif time.monotonic() - last >= quiet:
+            still_running(work, names, quiet)
+            last = time.monotonic()
+        time.sleep(poll)
+    codes = [proc.wait() for proc in running]
+    announce(work, names, seen, began)
+    return codes
 
 
 def report(logs):
@@ -714,15 +777,18 @@ def run_all(units, tail, count, facts=None):
             for _, path in logs[:count]:
                 log = open_logs.enter_context(path.open("wb"))
                 running.append(spawn(["--queue", str(work)], log))
-            for proc in running:
-                codes.append(proc.wait())
+            codes.extend(drain(work, names, running, began))
 
         # The tail goes last and alone, which is what "serial" means here.
         if tail:
             listing = work / "serial.ids"
             listing.write_text("\n".join(tail), encoding="utf-8")
+            print(f"shard-harness-suite.py: serial: {len(tail)} tests of "
+                  f"{', '.join(dict.fromkeys(owner(test_id) for test_id in tail))}", flush=True)
             with logs[-1][1].open("wb") as log:
                 codes.append(spawn(["--ids", str(listing)], log).wait())
+            print(f"shard-harness-suite.py: serial finished at {time.monotonic() - began:.0f}s, "
+                  f"exit {codes[-1]}", flush=True)
         left = unfinished(work, names)
         times = slowest(work)
         facts["classes"] = {cls: seconds for seconds, cls in times}

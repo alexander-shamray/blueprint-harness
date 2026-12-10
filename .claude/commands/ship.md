@@ -83,8 +83,12 @@ checkout and removes the worktree, however the review ended.
   says `#<n> part landed: <what landed>; left: <what is left, and any issue
   or date it waits on>`, from which the dispatcher places the rest and
   comments it on the issue. A rest that needs a human is `#<n> left open:
-  <why>` instead. (why: docs/commands/dispatch.md, *An issue landed in
-  parts*)
+  <why>` instead; one left for the group's next PR is a part. (why:
+  docs/commands/dispatch.md, *An issue landed in parts*)
+- **A dispatched group merging two PRs** puts a `merged #<n> from <branch>`
+  line each in `decisions`, `pr` the last; a new branch's body names each
+  issue of the group as `#<n>`. (why:
+  docs/commands/dispatch.md, *A group merged in two pull requests*)
 - **Under `--dispatched`, a command ended as hung proves nothing**: `run`
   ended it, and a hook says so beside its result. It is no pass and no
   failure: find why it hung, then fix the defect or file it. (why:
@@ -639,15 +643,15 @@ target*)
    review is unconverged; report findings per round and whether the rate was
    still flat when the budget ran out.
 
-   Four things genuinely gate it, and none is a judgement:
+   Four things gate it, and none is a judgement:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
    gh pr checks <n> --watch --fail-fast --interval 60
-   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused
+   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
-   git log <headRefOid>..HEAD      # empty: this workspace holds nothing extra
+   git log <headRefOid>..HEAD      # empty: nothing extra here
    ```
 
    Fetch the branch first, so the oid exists here:

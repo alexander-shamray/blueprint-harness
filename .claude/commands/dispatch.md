@@ -208,9 +208,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running
-   group, `free slots`, `watch: running` while a watch is alive, a `weekly`
-   line once the stop file is read as absent, `unplaced: <k>, #<n> …` while
-   rows wait for the placement below, and last one of:
+   group, `free slots`, `watch: running` while one lives, a `weekly`
+   line once the stop file reads absent, `unplaced: <k>, #<n> …` while
+   rows wait for the placement below, step 0.5's `freed` lines, and last
+   one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, and a `resumed <g>:` or
@@ -271,8 +272,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …` or `pairs: <k> to <m>`, the loop again; `running: none` or
-   `stop file: yes`, nothing.
+   <s> s: …`, `pairs: <k> to <m>` or `ready: #<n> …`, the loop again;
+   `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which
@@ -320,13 +321,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
    a `/deps` night's for this run, `depends` `none`. One that needs a human,
-   or that a low batch left open, keeps `depends` at `OWNER`, and goes in the
-   report.
+   or that a low batch left open, keeps `depends` at `OWNER`; it, a `heavy:`
+   one, to split, and `waits on the owner` from `place` go in the report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
-   own, or `none`, and `task` names what is left, which you write to
+   own, or `none`, and `task` names what is left: write it to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
-   A `place` refused for a row already there: leave it.
-   `waits on the owner` from `place` goes in the report. (why:
+   A `place` refused for a row already there: leave it. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)

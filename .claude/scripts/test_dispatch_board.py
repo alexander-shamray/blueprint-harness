@@ -336,8 +336,14 @@ class ReadyTests(unittest.TestCase):
                 self.assertEqual((True, ""), self.ready(row))
                 first = db.board(tasks_of(row), TODAY, {1700: body}, set(), owned=frozenset({1700}))[0]
                 self.assertTrue(first.startswith("Z1 | wave 1 | ready | free | "), first)
-        self.assertEqual((False, "waits on a human"), self.ready(line(task="OWNER picks `.claude/hooks/x.py`")),
-                         "the reach lifts no other hold")
+        held = line(task="Pick `.claude/hooks/x.py`", depends="OWNER")
+        self.assertEqual((False, "waits on a human"), self.ready(held), "the reach lifts no other hold")
+
+    def test_the_word_owner_in_the_task_cell_holds_nothing(self):
+        # A Task cell is often the issue's title, which may name the mark word while *Depends on* reads none.
+        title = "A conducted night parks the root of a long chain on OWNER after three parts"
+        self.assertEqual((True, ""), self.ready(line(task=title)))
+        self.assertEqual((False, "waits on a human"), self.ready(line(task=title, depends="OWNER")))
 
     def test_a_bare_number_in_depends_on_is_not_an_issue(self):
         self.assertFalse(self.ready(line(depends="14 days after 1440 closes"), {1440})[0])
@@ -360,7 +366,8 @@ class BerserkTests(unittest.TestCase):
         self.assertEqual((True, ""), self.ready(line(labels="question, code")))
 
     def test_berserk_releases_an_owner_row(self):
-        for row in (line(depends="OWNER"), line(depends="OWNER;"), line(task="OWNER decides `x/y.cs`")):
+        asked = line(task="OWNER decides `x/y.cs`", depends="OWNER")
+        for row in (line(depends="OWNER"), line(depends="OWNER;"), asked):
             with self.subTest(row=row):
                 self.assertEqual((False, "waits on a human"), self.ready(row, berserk=False))
                 self.assertEqual((True, ""), self.ready(row))
@@ -769,6 +776,100 @@ class PathTests(unittest.TestCase):
         self.assertEqual([], db.pick(groups, ok, claims, ["A1"], [], 2))
 
 
+HARNESS, BACKEND, FRONTEND = "o/blueprint-harness", "o/blueprint-backend", "o/blueprint-frontend"
+
+
+def three_lists():
+    """The harness's list, with a light wave 1 group and a wave 2 one that the backend's and the frontend's rows wait
+    on, through each other."""
+    return {
+        HARNESS: db.parse_tasks(tasks_of(line(number=10, gid="A1", wave=1), line(number=20, gid="B1", wave=2))),
+        BACKEND: db.parse_tasks(tasks_of(line(number=30, gid="A1", depends=f"after {HARNESS}#20"),
+                                         line(number=31, gid="A2", depends="#30"))),
+        FRONTEND: db.parse_tasks(tasks_of(line(number=40, gid="A1", depends=f"{BACKEND}#30 and #41"),
+                                          line(number=41, gid="A2", depends="2026-12-01"))),
+    }
+
+
+class WeightTests(unittest.TestCase):
+    """How much a row's merge unblocks, counted across the task lists of every repository in scope."""
+
+    def claims(self, groups):
+        return {g.id: db.Claim(frozenset({g.id.lower() + ".cs"}), frozenset(), frozenset(), False) for g in groups}
+
+    def test_a_later_wave_with_dependents_in_other_repositories_goes_before_an_earlier_one_with_none(self):
+        lists = three_lists()
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(cross=3, same=0, chain=2), weights.of(HARNESS, [20]))
+        self.assertEqual(db.Weight(), weights.of(HARNESS, [10]))
+        groups = db.groups(lists[HARNESS])
+        ok = {g.id: (True, "") for g in groups}
+        weighed = {g.id: weights.of(HARNESS, db._own_issues(g)) for g in groups}
+        self.assertEqual(["B1"], db.pick(groups, ok, self.claims(groups), [], [], 1, weights=weighed))
+        self.assertEqual(["B1", "A1"], db.pick(groups, ok, self.claims(groups), [], [], 2, weights=weighed))
+        # Unweighed, the wave orders them as it always has.
+        self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1))
+        # A group the owner resumed still goes first, whatever it weighs.
+        self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("A1",), weights=weighed))
+
+    def test_a_dependent_in_another_repository_counts_above_any_number_in_the_rows_own(self):
+        lists = three_lists()
+        weights = db.Weights(lists)
+        # One frontend row waits on it, and one backend row; the other frontend row waits on a date alone.
+        self.assertEqual(db.Weight(cross=1, same=1, chain=1), weights.of(BACKEND, [30]))
+        lists[HARNESS] = db.parse_tasks(tasks_of(line(number=10, gid="A1"), line(number=11, gid="A2", depends="#10"),
+                                                 line(number=12, gid="A3", depends="#11 and #10"),
+                                                 line(number=50, gid="A4", depends=f"{BACKEND}#31")))
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(cross=0, same=2, chain=2), weights.of(HARNESS, [10]))
+        self.assertLess(db.Weight(cross=1).rank, weights.of(HARNESS, [10]).rank)
+        # The heaviest first: the backend's first row has a frontend row, its second, and through that a harness
+        # row behind it. A row waiting on two frees only the one it alone waits on.
+        self.assertEqual([((BACKEND, 30), db.Weight(2, 1, 2)), ((BACKEND, 31), db.Weight(1, 0, 1))],
+                         weights.top(2))
+        self.assertEqual([(HARNESS.casefold(), 11)], weights.freed((HARNESS, 10)))
+        self.assertTrue(weights.critical(BACKEND, [30, 31]))
+        self.assertFalse(weights.critical(BACKEND, [31]))
+
+    def test_a_closed_issue_holds_no_weight_and_a_ring_counts_finitely(self):
+        lists = {HARNESS: db.parse_tasks(tasks_of(line(number=1, gid="A1", depends="#2"),
+                                                  line(number=2, gid="A2", depends="#1"),
+                                                  line(number=3, gid="A3", depends="#99")))}
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(same=1, chain=1), weights.of(HARNESS, [1]))
+        self.assertEqual(db.Weight(), weights.of(HARNESS, [99]))
+
+    def test_to_place_flags_an_issue_many_rows_wait_on_for_splitting(self):
+        lists = three_lists()
+        text = tasks_of(*(line(number=n, gid=f"A{n}", depends="#60") for n in (61, 62)))
+        lists[BACKEND] = db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}", depends=f"{HARNESS}#60")
+                                                   for n in (71, 72, 73))))
+        self.assertEqual(["#60: no row; heavy: 5 open wait on it, 3 in other repositories, chain 1: split it where "
+                          "its parts stand alone"], db.to_place(text, {60, 61, 62}, scope=(HARNESS, lists)))
+        # With no scope only this list's two count, and two is not many.
+        self.assertEqual(["#60: no row"], db.to_place(text, {60, 61, 62}))
+
+    def test_the_scope_is_every_sibling_checkouts_list_and_this_one_as_read(self):
+        with tempfile.TemporaryDirectory() as held:
+            parent = Path(held)
+            for name in ("blueprint-harness", "blueprint-backend", "notes"):
+                (parent / name).mkdir()
+            for name, text in (("blueprint-harness", "old"), ("blueprint-backend", tasks_of(line(number=30)))):
+                config = {"repo": f"O/{name}", "task_list": f".todo/{name}.md"}
+                (parent / name / ".harness").mkdir()
+                (parent / name / ".harness" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+                (parent / ".todo").mkdir(exist_ok=True)
+                (parent / ".todo" / f"{name}.md").write_text(text, encoding="utf-8")
+            own = db.parse_tasks(tasks_of(line(number=10)))
+            with mock.patch.object(db, "main_checkout", lambda _root: parent / "blueprint-harness"):
+                slug, lists = db.scope_lists(".", own)
+            self.assertEqual(("o/blueprint-harness", {"o/blueprint-harness", "o/blueprint-backend"}),
+                             (slug, set(lists)))
+            self.assertIs(own, lists[slug])
+            with mock.patch.object(db, "main_checkout", side_effect=db.Refusal("not a checkout")):
+                self.assertEqual(("", {"": own}), db.scope_lists(".", own))
+
+
 class WriteTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1007,6 +1108,13 @@ class WriteTests(unittest.TestCase):
             self.assertEqual(2, self.cli("move", "S1")[0])
         self.assertEqual(started, (self.run_dir / "state.json").read_text(encoding="utf-8"))
         dr.save_state(self.run_dir, {"run": "x", "groups": {"S3": {"keys": ["#1681"]}}})
+        before = (self.run_dir / "state.json").read_text(encoding="utf-8")
+        with mock.patch.object(db, "_write", refuse_the_list):
+            self.assertEqual(2, self.cli("move", "S1")[0])
+        self.assertEqual(before, (self.run_dir / "state.json").read_text(encoding="utf-8"))
+        # A rest a conducted night held stays held, its reason with it, while the move did not happen.
+        keys = next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "S1").rows
+        dr.save_state(self.run_dir, {"run": "x", "held": {str(row.number): "the part limit" for row in keys}})
         before = (self.run_dir / "state.json").read_text(encoding="utf-8")
         with mock.patch.object(db, "_write", refuse_the_list):
             self.assertEqual(2, self.cli("move", "S1")[0])
@@ -1609,16 +1717,63 @@ class WriteTests(unittest.TestCase):
                 self.assertEqual(("OWNER", "#1683 waits on the owner: S1 merged without saying that a part of it "
                                            "landed\n"), self.placed("S9"))
 
+    def left(self, words):
+        return f"#1683 part landed: the address; left: {' '.join(['step'] * words)}"
+
     def test_an_issue_landed_in_parts_goes_to_the_owner_at_the_nights_limit(self):
+        # Each part leaves less to do, and the ceiling stops it all the same.
         self.start()
         self.write(FIXTURE)
-        self.merge("S1", [self.PART])
+        self.merge("S1", [self.left(dr.PARTS_A_NIGHT + 1)])
         for n in range(1, dr.PARTS_A_NIGHT):
             self.assertEqual(("none", ""), self.placed(f"P{n}"))
-            self.merge(f"P{n}", [self.PART])
+            self.merge(f"P{n}", [self.left(dr.PARTS_A_NIGHT + 1 - n)])
         depends, said = self.placed("P9")
         self.assertEqual("OWNER", depends)
         self.assertIn(f"#1683 waits on the owner: {dr.PARTS_A_NIGHT} merges of this run left it open", said)
+
+    def test_a_part_that_leaves_no_less_to_do_than_the_one_before_it_holds_the_rest(self):
+        # On 2026-12-10 a fourth part that waited on nothing went to the owner after three that each left less.
+        # Rests past the 600 characters the report shows are counted whole.
+        for rests, depends in (((5, 3, 2), "none"), ((200, 150), "none"), ((3, 3), "OWNER"), ((3, 4), "OWNER"),
+                               ((5, 3, 3), "OWNER")):
+            with self.subTest(rests=rests):
+                self.start()
+                self.write(FIXTURE)
+                for n, words in enumerate(rests):
+                    if n:
+                        self.assertEqual(("none", ""), self.placed(f"P{n}"))
+                    self.merge(f"P{n}" if n else "S1", [self.left(words)])
+                said = "" if depends == "none" else (f"#1683 waits on the owner: {len(rests)} parts of this run landed "
+                                                     "and the last left no less to do than the one before it\n")
+                self.assertEqual((depends, said), self.placed("P9"))
+
+    def test_a_conducted_night_keeps_a_held_rest_where_its_conductor_reads_it(self):
+        # The conductor's wake reads the night's state while it runs; the task list reaches it only after.
+        for conducted in (False, True):
+            with self.subTest(conducted=conducted):
+                self.start()
+                self.write(FIXTURE)
+                dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "conducted": conducted})
+                self.merge("S1", [self.left(3)])
+                self.placed("P1")
+                self.assertNotIn("held", dr.load_state(self.run_dir))
+                self.merge("P1", [self.left(3)])
+                self.assertEqual("OWNER", self.placed("P9")[0])
+                held = {"1683": "2 parts of this run landed and the last left no less to do than the one before it"}
+                self.assertEqual(held if conducted else None, dr.load_state(self.run_dir).get("held"))
+                # Once it launches it is held no more, and a later mark on its row is not this one.
+                self.assertEqual((0, ""), self.cli("move", "P9"))
+                self.assertIn(dr.load_state(self.run_dir).get("held"), ({}, None))
+
+    def test_a_conducted_night_keeps_no_held_rest_for_a_merge_that_named_no_part(self):
+        # Nothing tells the conductor what is left there, so its row is an ordinary owner's one.
+        self.start()
+        self.write(FIXTURE)
+        dr.save_state(self.run_dir, {**dr.load_state(self.run_dir), "conducted": True})
+        self.merge("S1", ["kept the name"])
+        self.assertEqual("OWNER", self.placed("S9")[0])
+        self.assertNotIn("held", dr.load_state(self.run_dir))
 
     def test_back_keeps_how_the_group_ended(self):
         self.start()
