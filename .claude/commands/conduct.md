@@ -85,8 +85,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      answers: beside a wait, the step or issue behind it too. (why:
      docs/commands/conduct.md, *No idle relaunch*)
    - A step whose repository holds a row `status` prints a `weight` line for
-     names that row in its `why`: the heaviest row is what the pool serves
-     first. (why: docs/commands/conduct.md, *Budget*)
+     names that row in its `why`: the pool serves first the repository whose
+     ready rows weigh most. (why: docs/commands/conduct.md, *Budget*)
 
 3. **The opening interview**, in the terminal: each issue the survey classes
    `owner` or `paused`, the set `/dispatch` step 1 asks about, and none in a
