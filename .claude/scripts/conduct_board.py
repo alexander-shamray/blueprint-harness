@@ -1282,12 +1282,12 @@ def ready_now(directory, name):
 
 
 def weighed(directory):
-    """(Weights over the task lists of the run's scope, {repository: its slug}), or (None, {}) where this root's
-    dispatch_board.py predates them, as it does until the sync after the payload's lands. A list that does not read
-    adds no rows, since a weight orders work and holds none."""
+    """(Weights over the task lists of the run's scope, {repository: its slug}, {slug: its list}), or None and two
+    empty maps where this root's dispatch_board.py predates them, until the sync after the payload's lands. A list that
+    does not read adds no rows, since a weight orders work and holds none."""
     counter = getattr(dispatch_board, "Weights", None)
     if counter is None:
-        return None, {}
+        return None, {}, {}
     lists, slugs = {}, {}
     for repo in scope(directory).values():
         if repo.held or not repo.slug:
@@ -1297,19 +1297,23 @@ def weighed(directory):
             lists[repo.slug] = parse_tasks(_read(repo.tasks))
         except (OSError, TypeError, ValueError, Refusal):
             continue
-    return counter(lists), slugs
+    return counter(lists), slugs, lists
 
 
 def heft(directory):
     """A function from a repository's name to the sort key of the weight of the rows the last survey shows ready
-    there now, the heaviest least, and whether one of them heads the critical path, each read once."""
-    weights, slugs = weighed(directory)
+    there now, the heaviest least, and whether one of those or of its In progress rows heads the critical path: a head
+    its night runs keeps the raise, for the rows its merge frees. Each is read once."""
+    weights, slugs, lists = weighed(directory)
     found = {}
 
     def of(name):
         if name not in found:
-            ready = ready_now(directory, name) if name in slugs else set()
-            found[name] = ((weights.of(slugs[name], ready).rank, weights.critical(slugs[name], ready)) if ready
+            slug = slugs.get(name)
+            ready = ready_now(directory, name) if slug else set()
+            running = {row.number for row in lists[slug].in_progress} if slug in lists else set()
+            found[name] = ((weights.of(slug, ready).rank if ready else (0, 0, 0),
+                            bool(ready | running) and weights.critical(slug, ready | running)) if slug
                            else ((0, 0, 0), False))
         return found[name]
     return of
@@ -1317,7 +1321,7 @@ def heft(directory):
 
 def weight_lines(directory, count=3):
     """A line for each of the `count` heaviest rows of the scope's lists: what waits on it, and what its close frees."""
-    weights, slugs = weighed(directory)
+    weights, slugs, _ = weighed(directory)
     if weights is None:
         return []
     names = {slug.casefold(): name for name, slug in slugs.items()}
@@ -1451,11 +1455,16 @@ def idle_line(directory, steps, entries, questions):
     idle, _, ready = idle_counts(directory, held)
     if not idle:
         return "idle: none"
-    parts, left = [], idle
+    parts, left, weight = [], idle, heft(directory)
     for night in sorted(held, key=lambda each: _rank(each.repo)):
         kept = min(left, night.held - night.live)
+        left -= max(0, kept)
+        # What the pool gave beyond its ready rows to a night on the critical path.
+        spare = kept - len(ready.get(night.repo, ())) if night.path and weight(night.repo)[1] else 0
+        if spare > 0:
+            kept -= spare
+            parts.append(f"{spare} held by {night.sid} {night.repo} on the critical path, for the rows its merges free")
         if kept > 0:
-            left -= kept
             why = (f"for {len(ready[night.repo])} ready there, launched at its next wake, an executor's exit or "
                    "its watch's" if night.repo in ready else "which has not reached its board and keeps what it was "
                    "launched with" if not night.boarded else "which runs none and keeps one until its next wake ends it"
