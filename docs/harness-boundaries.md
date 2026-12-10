@@ -2290,12 +2290,14 @@ proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
 
-**The check of a review round's brief only reads.** `Bash(py -3.12
+**The check of a review round's brief writes only the bar.** `Bash(py -3.12
 .claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
-will name and prints them or their faults. It opens a file only directly under
-this checkout's `artifacts/review/`, where no part of the path is a link, and
-its one child is `git show` of `origin/main`'s `docs/harness/working-rules.md`,
-so no argument chooses a revision or reaches git.
+will name and prints them or their faults; its `bar <out>` form writes the bar.
+It opens a file only directly under this checkout's `artifacts/review/`, where
+no part of the path is a link, and writes one only there, a `.md` that is not a
+link; its one child is `git show` of `origin/main`'s
+`docs/harness/working-rules.md`, so no argument chooses a revision or reaches
+git, or a text to write.
 
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
@@ -3883,11 +3885,17 @@ classes; a check script records itself with `harness_timings.py record
 the test steps of its Windows and macOS legs on. It takes no arguments: it
 reads `GITHUB_EVENT_NAME` from the run, and the merge commit's two parents
 from the checkout, so the checkout takes `fetch-depth: 2`.
-The Linux leg runs every pull request whatever it prints. A product pull
-request still reaches the cases that read the whole tracked tree (the
+By default the Linux leg runs every pull request whatever it prints. A product
+pull request still reaches the cases that read the whole tracked tree (the
 tracked-link and root-name cases, and the sweep slices' run over every tracked
 path), and a skip loses their Git Bash and bash 3.2 runs: that is the cost the
-decision accepts, and Linux still judges them on every pull request.
+decision accepts, and by default Linux still judges them on every pull request.
+A target whose Actions minutes are billed may instead gate its Linux leg on the
+same output, both steps below losing their `runner.os` condition, provided an
+event the script never skips, a push to `main` or a schedule, still runs the
+whole suite on Linux. The whole-tree cases are then judged by that run, after
+the merge rather than on the pull request: a product change that fails one is
+seen by the next push to `main` or the next scheduled run.
 
 ```yaml
 - name: Decide whether this leg tests
@@ -4003,9 +4011,15 @@ for a review GitHub never lets an author give; and verdicts posted from a
 judges beside a token and a pull request's refs. What
 bounds a branch that sets out to rewrite a gate is the owner's review of
 every merged pull request, which sees the edit to `gates.yml`, as *The
-guards' threat model* bounds the guards. A target's own workflow that takes
-a check from the head, as blueprint-frontend's `ci.yml` did with its
-lockfile check, is that target's to move to a base-commit copy.
+guards' threat model* bounds the guards. A branch that leaves `gates.yml`
+alone has no such route: the head's gate suites run in the `gate-suites`
+job, which holds `contents: read` alone, and the commit gate's suite pins
+that no step of the job holding `statuses: write` runs head code but a
+bootstrap judge, which it admits without proving it runs only for a base
+carrying no copy of its gate; so editing only a gate's test file posts no
+status. A target's own workflow
+that takes a check from the head, as blueprint-frontend's `ci.yml` did with
+its lockfile check, is that target's to move to a base-commit copy.
 
 **`docs/harness-local.md` is the one document every target writes for the
 payload**, and the payload cites it rather than any target document by path:

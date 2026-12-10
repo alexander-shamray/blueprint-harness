@@ -26,13 +26,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
-                            Group, OpenIssues, TASK,
+                            Group, LABELS, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
                             model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
                             strangers, task_list, to_place, unplaced)
 import hang_watch
-from issue_decisions import ENTRY_RE
+from issue_decisions import entries
 from sync_pr import SYNC_HEAD
 
 try:
@@ -106,7 +106,15 @@ PART_SHOWN = 600
 # What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
 SPENT_KEYS = ("usage", "usage_sources", "usage_models", "cost_usd", "usage_uncounted")
 PROJECTS = Path.home() / ".claude" / "projects"
+# The owner's settings for a headless session, from the home directory and never a checkout, so no branch supplies
+# them: a plugin drawn only for the person at the terminal is turned off there and named in no target.
+HEADLESS_SETTINGS = Path.home() / ".claude" / "headless-settings.json"
 SLEEP = time.sleep
+
+
+def headless_settings():
+    """The `--settings` a `claude -p` this harness starts takes: the owner's headless file, or nothing without one."""
+    return ["--settings", str(HEADLESS_SETTINGS)] if HEADLESS_SETTINGS.is_file() else []
 
 
 def reused(state, gid, keys=None):
@@ -262,7 +270,7 @@ def _close(directory, gid, status):
 
 
 def _decisions(text):
-    return [line.strip() for line in text.splitlines() if ENTRY_RE.fullmatch(line.strip())]
+    return entries(text)
 
 
 def _decided(directory, entry):
@@ -278,11 +286,41 @@ def unanswered(root, tasks, bodies):
     executor already worked from would read as one to the hand-back. A run from before `decided` was kept says nothing.
     """
     waiting = {row.number for row in tasks.remaining if row.number in bodies and OWNER.search(row.cells[DEPENDS])}
-    base, out = Path(root) / "artifacts" / "dispatch", []
+    return sorted(_given_back(root, waiting, bodies).values())
+
+
+def answered(root, tasks, bodies, listed):
+    """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
+    and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
+    `paused` on GitHub, and holds a decision its last hand-back did not: a row `unanswered` names stays held."""
+    def labels(row):
+        return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
+
+    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
+            and ("question" in labels(row) or OWNER.search(f"{row.cells[TASK]} {row.cells[DEPENDS]}"))]
+    answers = [row.number for row in held
+               if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
+               and "paused" not in labels(row) and _decisions(bodies[row.number])]
+    given_back = _given_back(root, answers, bodies, strict=True)
+    return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
+
+
+def _given_back(root, waiting, bodies, strict=False):
+    """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since.
+
+    `strict`, as `tasks lift` reads it, holds what the plain read lets pass: an issue behind a run whose state.json
+    cannot be read, and one a run from before `decided` gave back, unless a decision is dated after that run's day.
+    """
+    waiting = set(waiting)
+    base, out = Path(root) / "artifacts" / "dispatch", {}
     for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
         try:
             entries = load_state(path).get("groups", {}).values()
-        except (OSError, Refusal):
+        except (OSError, Refusal) as error:
+            if strict:
+                out.update((n, f"held #{n}: run {path.name}'s state.json cannot be read: {one_line(error)}")
+                           for n in waiting)
+                waiting.clear()
             continue
         for entry in reversed([e for e in entries if isinstance(e, dict) and e.get("kind") != "sync"]):
             for number in waiting & set(_entry_issues(entry)):
@@ -290,11 +328,15 @@ def unanswered(root, tasks, bodies):
                 decided = entry.get("decided")
                 known = decided.get(str(number)) if isinstance(decided, dict) else None
                 if known is None:
+                    day = f"{path.name[:4]}-{path.name[4:6]}-{path.name[6:8]}"
+                    if strict and not any(line[2:12] > day for line in _decisions(bodies[number])):
+                        out[number] = (f"held #{number}: given back by run {path.name}, which kept no record of its "
+                                       f"decisions, and no decision is dated after it")
                     continue
                 if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
-                    out.append(f"unanswered #{number}: given back by run {path.name}, with no owner's decision since: "
-                               f"{one_line(entry.get('reason') or 'no reason recorded')}")
-    return sorted(out)
+                    out[number] = (f"unanswered #{number}: given back by run {path.name}, with no owner's decision "
+                                   f"since: {reason_text(entry)}")
+    return out
 
 
 def left_open(entries, issue):
@@ -982,19 +1024,32 @@ def replace_handback(root, worktree, script, paths):
     return f"resume replaced {data['group']}: {script} for {old} in {worktree}"
 
 
-# A command longer than this is no line the owner pastes, and is handed back without a script.
-VERDICT_COMMAND_CAP = 2000
+# The width the hand-back's reason names the commands at, together, and so the most the script runs: more would run
+# text the owner was never shown, and is handed back without a script.
+VERDICT_COMMAND_CAP = 200
+
+
+def reason_text(entry):
+    """A group's reason on one line: whole where it names a verdict script's commands, cut at the usual width else."""
+    reason = entry.get("reason") or "no reason recorded"
+    return one_line(reason, len(str(reason))) if entry.get("verdict_sha256") else one_line(reason)
+
+
+def verdict_name(gid):
+    return f"{HANDOFF}/verdict-{gid.lower()}.sh"
 
 
 def verdict_script(tree, gid, issues, commands):
     """The script `result` writes for the commands an executor ended asking the owner to run, with its resume record,
     so `tasks back` records the hand-back and the conductor asks the owner it as a script question.
 
-    What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one.
-    """
-    if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
-        raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
-    script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
+    What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one."""
+    # Each command runs as exactly the text the reason shows: one printable line, the lot no longer than it is shown at.
+    if any(not command.isprintable() or one_line(command) != command for command in commands) or len(
+            "; ".join(commands)) > VERDICT_COMMAND_CAP:
+        raise Refusal(f"a command is not one line of printable text, single-spaced, or the commands run over "
+                      f"{VERDICT_COMMAND_CAP} characters together, the reason's whole naming of them")
+    script = verdict_name(gid)
     record = Path(tree) / RESUME_RECORD
     if os.path.lexists(record):
         try:
@@ -1005,8 +1060,9 @@ def verdict_script(tree, gid, issues, commands):
         if earlier != script:
             raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
         (Path(tree) / f"{script}.receipt").unlink(missing_ok=True)
-    # A subshell each, so a command's `cd` moves neither the next one nor the receipt.
-    steps = "".join(f"  (\n{command}\n  ) || {{ verdict=failed; break; }}\n" for command in commands)
+    # A child bash each, so a command's `cd` moves neither the next one nor the receipt; quoted, so its text is data
+    # that no `)` or `;` in it can carry out of the `|| failed` framing.
+    steps = "".join(f'  "$BASH" -c {shlex.quote(command)} || {{ verdict=failed; break; }}\n' for command in commands)
     text = ("#!/usr/bin/env bash\n"
             f"# Group {gid}'s executor wrote no result and ended its turn asking the owner to run what follows, in\n"
             "# order, each only after the one before it passed; the dispatcher wrote it from that last message.\n"
@@ -1121,6 +1177,11 @@ def record_handback(root, run, gid, entry, text):
         if data["branch"] != branch or sorted(set(data["issues"])) != issues:
             raise Refusal(f"{RESUME_RECORD} names {data['branch']} for {data['issues']}, not this run's {branch} "
                           f"for {issues}")
+        # A record naming no path resumes on whatever the tree then holds, so only the script `result` wrote for this
+        # group may make one, as state.json, the dispatcher's alone, records its digest; never a record by hand.
+        if not data["paths"] and (data["script"] != verdict_name(gid)
+                                  or entry.get("verdict_sha256") != _sha256(tree / data["script"])):
+            raise Refusal(f"{RESUME_RECORD} names no path, which only the {verdict_name(gid)} this run wrote may")
         _worktree_on(root, worktree, branch)
         at = git(tree, "rev-parse", "HEAD").strip()
         if at != data["head"]:
@@ -1201,7 +1262,8 @@ def read_resume(root, worktree, record):
     if at != head:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {head}")
     changed, paths = _changed_paths(tree), _tree_paths(tree, data["paths"])
-    # No path at all is a command's script, whose edits nobody could name: `tasks back` saw the tree clean, so
+    # No path at all is a command's script, whose edits nobody could name: `tasks back` records one only for the
+    # dispatcher's own verdict script, and `replace` only as the owner runs it. `tasks back` saw the tree clean, so
     # whatever it holds now came after the executor exited, and the resumed session commits it.
     if not data["paths"]:
         return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not changed)
@@ -1714,8 +1776,10 @@ def run_session(root, run, gid):
             raise Refusal(f"{refusal}; {unwritten}") from None
         raise
     worktree = Path(root) / entry["worktree"]
+    # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
+    result = worktree / "artifacts" / "dispatch" / run / f"{gid}.json"
     watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
-                             _notice(directory, gid))
+                             _notice(directory, gid), done=result.is_file)
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
@@ -1730,6 +1794,8 @@ def run_session(root, run, gid):
         record["hangs"] = watch.report()
     if watch.ended:
         record["ended_hung"] = watch.ended
+    if watch.lingered:
+        record["lingered"] = watch.lingered
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -1824,8 +1890,9 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     started = now()
     # The permission mode is the settings' own, never a flag here (spec section 6.2); the prompt goes on stdin.
     try:
-        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag], cwd=worktree, env=env,
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag, *headless_settings()],
+                                 cwd=worktree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
     except OSError as error:
         _remove_temp(scratch)
         raise Refusal(f"could not start claude: {error}") from None
@@ -2197,9 +2264,9 @@ def verdict(last):
 
 
 def _refused_to_run(command, end):
-    """Whether the session was refused `command`: a refused Bash call that holds it, or that it holds."""
-    said = " ".join(command.split())
-    return any(said in refused or refused in said for refused in end.refused_commands)
+    """Whether the session was refused `command`: a refused Bash call whose text, single-spaced, is its own. Containment
+    either way would count a long command refused for a short refused one it holds, or for a longer one holding it."""
+    return " ".join(command.split()) in end.refused_commands
 
 
 def _account_refused(envelope):
@@ -2423,7 +2490,8 @@ def _reason(decision, end, result):
     if decision == "account":
         return f"the API refused the account: {end.account_refused}"
     if end.verdict is not None and decision in ("relaunch", "crash-hand-back", "handed-back"):
-        named = "; ".join(one_line(command, 200) for command in end.verdict) or "no command"
+        # At the width `verdict_script` holds the commands to, so the commands it writes are named whole.
+        named = one_line("; ".join(end.verdict), VERDICT_COMMAND_CAP) or "no command"
         wrote = "no result" if result is None else f"an invalid result ({one_line(result.why, 200)})"
         if decision == "handed-back":
             why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
@@ -2488,6 +2556,7 @@ def _unrecorded(directory, state, gid, entry, line):
 
 
 NO_RESULT_MERGED = "the executor left no valid result: its merge was read from GitHub"
+LINGERED = "run ended the executor past its final turn"
 
 
 def _merged_unreported(root, gid, entry, worktree, issues):
@@ -2588,9 +2657,11 @@ def absorb(root, run, gid, run_refused=None):
     reason = _reason(decision, end, result)
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
         reason = f"{'' if decision == 'relaunch' else 'a second crash: '}run ended it: {one_line(raw['ended_hung'])}"
+    written = None
     if decision == "handed-back" and not isinstance(result, Result) and end.verdict:
         try:
             script = verdict_script(Path(root) / worktree, gid, issues, end.verdict)
+            written = _sha256(Path(root) / worktree / script)
             reason = f"{reason}: {script} runs it once the owner approves"
         except (Refusal, OSError) as why:
             reason = f"{reason}; no script was written: {one_line(why, 200)}"
@@ -2616,7 +2687,7 @@ def absorb(root, run, gid, run_refused=None):
                  usage=_add_counts(spent, end.usage), usage_sources=sources, usage_models=models,
                  cost_usd=sum(costs) if costs else None, usage_uncounted=uncounted, denials=end.denials,
                  reason=reason, unreviewed=unreviewed, review_seen="transcript" if seen else None,
-                 verdict_relaunch=decision == "relaunch" and bool(end.verdict))
+                 verdict_relaunch=decision == "relaunch" and bool(end.verdict), verdict_sha256=written)
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
     if end.resets_at is not None:
@@ -2629,6 +2700,10 @@ def absorb(root, run, gid, run_refused=None):
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if hold:
             entry["held"] = {**hold, "at": raw.get("ended")}
+    if isinstance(raw.get("lingered"), str):
+        # Among the decisions, so a recurrence shows on the group's lines in the report.
+        earlier = entry.get("decisions") if isinstance(entry.get("decisions"), list) else []
+        entry["decisions"] = [*earlier, f"{LINGERED}: {one_line(raw['lingered'], 200)}"]
     hangs = [hang for hang in raw.get("hangs") if isinstance(hang, dict)] if isinstance(raw.get("hangs"), list) else []
     if hangs:
         entry["hangs"] = (entry.get("hangs") if isinstance(entry.get("hangs"), list) else []) + hangs
@@ -2678,6 +2753,10 @@ def _merge_problem(root, pr, oid, branch):
     return None
 
 
+# How `verify` begins the reason of a group that claimed a merge it could not confirm, merged or not.
+UNVERIFIED = "merge not verified: "
+
+
 @_holding_state
 def verify(root, run, gid):
     directory = run_dir(root, run)
@@ -2688,7 +2767,7 @@ def verify(root, run, gid):
     why = _merge_problem(root, entry.get("pr"), entry.get("merge_oid"), entry.get("branch"))
     if why:
         why = one_line(why)
-        entry.update(status="stopped", reason=f"merge not verified: {why}")
+        entry.update(status="stopped", reason=f"{UNVERIFIED}{why}")
         save_state(directory, state)
         return 3, f"not verified: {why}"
     entry["status"] = "verified"
@@ -3197,9 +3276,19 @@ def _hang_line(gid, hang):
             f'{one_line(str(hang.get("followed") or "nothing recorded after it"), 200)}')
 
 
-def _superseded(entry):
-    # Somebody closed the pull request, and the next sync replaces it: the one ending that asks nothing of a human.
-    return entry.get("closed_from") == "stopped" and entry.get("reason") == "closed unmerged"
+def _superseded(entry, later=False):
+    """A stopped sync that asks nothing of a human: somebody closed its pull request, which the next sync replaces, or
+    a later sync of the night has begun, whose opening closed it as stale. A claimed merge `verify` could not confirm
+    may have landed, so that stop stays a human's."""
+    if entry.get("closed_from") != "stopped":
+        return False
+    return entry.get("reason") == "closed unmerged" or later and not str(entry.get("reason")).startswith(UNVERIFIED)
+
+
+def _later_syncs(entries):
+    """Each sync of the night that a later one follows, in the order the night launched them."""
+    syncs = [gid for gid, entry in entries.items() if entry.get("kind") == "sync"]
+    return set(syncs[:-1])
 
 
 def _unfixable(root, tasks, open_set, today):
@@ -3234,7 +3323,7 @@ def _sync_line(root, gid, entry, waits=None):
         line = (f"{gid} {_pr_text(entry)} merged as {entry.get('merge_oid')}: {unreviewed}{_review_text(entry)}; "
                 f"filed {_issues_text(entry.get('filed'))}")
     else:
-        line = (f"{gid} {_pr_text(entry)} {ended}: {one_line(entry.get('reason') or 'no reason recorded')}; "
+        line = (f"{gid} {_pr_text(entry)} {ended}: {reason_text(entry)}; "
                 f"worktree {entry.get('worktree')} {'left in place' if _worktree_kept(root, entry) else 'removed'}")
     line += f"; taken again in this run, {_retakes(entry)} of at most {SYNC_RETAKES}" if _retakes(entry) else ""
     return line + _decisions_text(entry.get("decisions"))
@@ -3332,6 +3421,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     listed = {row.key for row in tasks.in_progress}
     # The same test `start` reopens by, so the line appears exactly when the next /dispatch resumes this run.
     held = _holds_rows(directory, lambda: (listed, None))[0]
+    followed = _later_syncs(entries)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in ("done", "returned") else status
@@ -3343,7 +3433,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
             syncs.append(_sync_line(root, gid, entry, waits))
             if entry.get("closed_from") == "verified" and entry.get("unreviewed"):
                 needs.append(f"{gid} {_pr_text(entry)} {UNREVIEWED}, as {entry.get('merge_oid')}")
-            elif entry.get("closed_from") in HANDED and not _superseded(entry) and not waits:
+            elif entry.get("closed_from") in HANDED and not _superseded(entry, gid in followed) and not waits:
                 needs.append(syncs[-1])
         elif ended == "verified" and status == "done" and entry.get("unreviewed"):
             # It landed, but nobody reviewed it: the one kind of merge that is not a merge needing nothing.
@@ -3368,7 +3458,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
             kept = _path_text(worktree) and (Path(root) / worktree).is_dir()
             failure = f", point of failure on {_issues_text(entry.get('issues'))}" if gid in lifted else ""
             needs.append(f"{gid} {ended or 'returned'}{failure}: "
-                         f"{one_line(entry.get('reason') or 'no reason recorded')}; "
+                         f"{reason_text(entry)}; "
                          f"worktree {worktree} {'left in place' if kept else 'removed'}"
                          + _decisions_text(entry.get("decisions")))
         elif status in ACTIVE and not (_path_text(entry.get("worktree"))
@@ -3458,7 +3548,7 @@ def _handed_back(root, run, gid, entry, store, waits=None):
         _resume_fields(record, HANDBACK_KEYS, f"{HANDBACKS}'s {worktree}")
         script, digest = (Path(root).resolve() / worktree / record["script"]).as_posix(), record["sha256"]
     return {"group": gid, "issues": _entry_issues(entry), "script": script, "sha256": digest,
-            "why": (f"{waits}: " if waits else "") + one_line(entry.get("reason") or "no reason recorded")}
+            "why": (f"{waits}: " if waits else "") + reason_text(entry)}
 
 
 def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):
@@ -3470,12 +3560,14 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     tasks = parse_tasks(_read(tasks_path))
     open_set, owned = OpenIssues.of(open_source()), owned_source()
     unfixable = _unfixable(root, tasks, open_set, today)
+    followed = _later_syncs(entries)
     for gid, entry in entries.items():
         status = entry.get("status")
         ended = entry.get("closed_from") if status in CLOSED else status
         if ended == "verified":
             merged.append({"group": gid, "issues": _entry_issues(entry), "pr": entry.get("pr")})
-        elif (ended in HANDED or status == "returned") and not (status == "closed" and _superseded(entry)):
+        elif (ended in HANDED or status == "returned") and not (status == "closed"
+                                                                and _superseded(entry, gid in followed)):
             handbacks.append(_handed_back(root, run, gid, entry, store, _waits(entry, unfixable)))
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     flag, unlifted = berserk(state)

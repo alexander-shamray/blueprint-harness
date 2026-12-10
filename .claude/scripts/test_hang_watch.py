@@ -73,8 +73,8 @@ class WatchCase(unittest.TestCase):
         self.transcript.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
         os.utime(self.transcript, (wrote, wrote))
 
-    def watch(self, table):
-        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table)
+    def watch(self, table, done=None):
+        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table, done=done)
         patch = mock.patch.object(hw, "end_tree", table.end)
         patch.start()
         self.addCleanup(patch.stop)
@@ -327,6 +327,95 @@ class HungCommandTests(WatchCase):
         self.assertEqual(hw.EXECUTOR_HANGS, len(watch.hangs))
         self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
         self.assertIn("hung 3 times", watch.ended)
+
+
+def final_turn(at):
+    """How run 20261210-062754's A2 ended its turn: a thinking block, the final message, an attachment, the summary."""
+    return [{"type": "assistant", "timestamp": stamp(at - 8),
+             "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "thinking"}]}},
+            {"type": "assistant", "timestamp": stamp(at - 4),
+             "message": {"role": "assistant", "stop_reason": "end_turn",
+                         "content": [{"type": "text", "text": "Done"}]}},
+            {"type": "attachment", "timestamp": stamp(at - 1)},
+            {"type": "system", "subtype": "stop_hook_summary", "timestamp": stamp(at), "hookCount": 1,
+             "preventedContinuation": False}]
+
+
+def woken(at):
+    """A background command's notification, which starts a turn after the summary."""
+    return {"type": "user", "timestamp": stamp(at), "origin": {"kind": "task-notification"},
+            "message": {"role": "user", "content": "<task-notification> <tool-use-id>toolu_ci</tool-use-id>"}}
+
+
+class LingerTests(WatchCase):
+    """A2 of run 20261210-062754 stayed alive ten idle minutes past its final turn, holding its pair."""
+
+    def test_an_executor_alive_past_its_final_turn_and_its_result_is_ended_and_recorded(self):
+        ended = NOW - hw.LINGER_GRACE - 1
+        self.write(*final_turn(ended), wrote=ended)
+        table = Table(session(NOW - 3600))
+        watch = self.watch(table, done=lambda: True)
+        watch.step(NOW)
+        self.assertEqual({EXECUTOR, MCP}, {proc.pid for proc in table.ended})
+        self.assertIn("after its final turn", watch.lingered)
+        self.assertIsNone(watch.ended, "a linger is no crash")
+        self.assertEqual([], watch.hangs)
+
+    def test_an_executor_inside_the_grace_is_left_alone(self):
+        ended = NOW - hw.LINGER_GRACE + 10
+        self.write(*final_turn(ended), wrote=ended)
+        table = Table(session(NOW - 3600))
+        watch = self.watch(table, done=lambda: True)
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+        self.assertIsNone(watch.lingered)
+
+    def test_a_turn_that_ended_on_a_background_wait_with_no_result_is_left_alone(self):
+        # A dispatched executor may end a turn while its CI wait runs in the background, and is woken when it exits.
+        ended = NOW - 20 * 60
+        self.write(call("toolu_ci", "gh pr checks 1 --watch", ended - 30, background=True),
+                   answer("toolu_ci", ended - 29), *final_turn(ended), wrote=ended)
+        table = Table(session(NOW - 3600))
+        watch = self.watch(table, done=lambda: False)
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+        self.assertIsNone(watch.lingered)
+
+    def test_a_watch_given_no_result_check_never_ends_a_linger(self):
+        ended = NOW - 20 * 60
+        self.write(*final_turn(ended), wrote=ended)
+        table = Table(session(NOW - 3600))
+        watch = self.watch(table)
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+
+    def test_a_session_woken_after_its_summary_has_not_ended_its_turn(self):
+        ended = NOW - 20 * 60
+        self.write(*final_turn(ended), woken(ended + 5), wrote=ended + 5)
+        self.assertFalse(hw.turn_ended(self.transcript))
+        table = Table(session(NOW - 3600))
+        watch = self.watch(table, done=lambda: True)
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+
+    def test_a_summary_after_a_tool_call_is_no_final_turn(self):
+        self.write(call("toolu_x", "ls", NOW - 9), {"type": "system", "subtype": "stop_hook_summary",
+                                                     "timestamp": stamp(NOW - 8)}, wrote=NOW - 8)
+        self.assertFalse(hw.turn_ended(self.transcript))
+
+    def test_a_final_message_with_no_summary_yet_is_no_ended_turn(self):
+        self.write(*final_turn(NOW)[:2], wrote=NOW)
+        self.assertFalse(hw.turn_ended(self.transcript))
+
+    def test_the_turn_a2_ended_reads_as_ended(self):
+        self.write(*final_turn(NOW), wrote=NOW)
+        self.assertTrue(hw.turn_ended(self.transcript))
+
+    def test_an_unreadable_transcript_is_no_ended_turn(self):
+        self.assertFalse(hw.turn_ended(self.tmp / "missing.jsonl"))
+        self.transcript.write_text('not json\n["a list"]\n{"type": "system", "subtype": "stop_hook_summary"}\n',
+                                   encoding="utf-8")
+        self.assertFalse(hw.turn_ended(self.transcript))
 
 
 class TreeTests(unittest.TestCase):

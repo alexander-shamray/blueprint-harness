@@ -11,8 +11,11 @@ otherwise show only on the first real run.
 ## What it reads
 
 - Every workflow under `.github/workflows/`, by `actionlint`, in the
-  `workflow-lint` job of the target's CI workflow. The runner carries
-  `shellcheck`, which `actionlint` runs over each `run:` block it finds.
+  `workflow-lint` job of the target's CI workflow. `actionlint` runs the
+  `shellcheck` it finds on `PATH` over each `run:` block, and with none it
+  lints no shell and still passes. GitHub's `ubuntu-latest` carries one, and
+  so does the self-hosted runner's image, `blueprint-harness`'s
+  `tools/ci-runner/Dockerfile`.
 - The binary is pinned to a version and checked against the digest its
   release publishes, so a re-uploaded asset fails the download rather than
   running.
@@ -29,8 +32,12 @@ so GitHub never runs it and the lint of the real workflows never meets it.
 
 - It cannot know a repository variable, secret or environment exists, or that
   a third-party action's version does what its name says.
-- It runs on every pull request with no path filter, because a workflow can
-  change in any commit.
+- It does not run on every pull request everywhere: the target's CI workflow
+  decides when the job runs. A target that filters nothing lints every pull
+  request. One that filters it runs the job only for a change reaching a
+  workflow, a local action or this directory, and on any change its deciding
+  step cannot read, and a skipped job still reports the check a ruleset
+  requires.
 
 ## Moving the pin
 
