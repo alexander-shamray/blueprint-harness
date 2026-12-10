@@ -417,10 +417,12 @@ ordinary night step 1.4 rebuilds the list after each answer, and that is what
 takes `OWNER` off the row. A conducted night has no step 1, and `tasks
 reconcile` leaves a row already in *Remaining* exactly as it is, so an answered
 row would wait on a human for good (blueprint-harness#936). Step 0.5 therefore
-reads each issue the interview would have asked about and frees the row its
-`## Owner decisions` answer. It mends every cell the ready test reads: *Labels*
-still says `question` after the label is lifted on GitHub, and that or an
-`OWNER` in *Task* holds the row by itself.
+runs `tasks lift`, which frees each row its issue's `## Owner decisions`
+answer. It is a helper and not a read the dispatcher makes, because a step left
+to prose was skipped: one night read both answers, printed no `unanswered`
+line, and still ended with both rows held (blueprint-harness#1064). It mends
+every cell the ready test reads: *Labels* still says `question` after the label
+is lifted on GitHub, and that or an `OWNER` in *Task* holds the row by itself.
 
 An entry counts only for what the row waits on now, and its recorded question
 says what it answered. A row a run gave back waits on that hand-back, so a
@@ -428,9 +430,10 @@ decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. Nor does an entry that answers a part free a row, or one
-beside a `question` label still on the issue: the conductor lifts the label
-where the answer settles it. Such a row keeps its `OWNER`, and `result.json`
+that has none since, which `tasks lift` leaves held. Nor does an entry free a
+row beside a `question` or `paused` label still on the issue: the helper cannot
+read which part an answer settles, so the conductor lifts the label only where
+its answer settles the whole wait. Such a row keeps its `OWNER`, and `result.json`
 gives it to the conductor as a question. A stranger's row stays held whatever
 its text says, by the authorship gate (*Ready and free*), which reads no cell.
 
