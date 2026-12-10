@@ -16,15 +16,17 @@ included minutes reset on 2027-01-01, and off otherwise.
   `actions/setup-python` installs, cannot run there, and a build's output
   would fill the VM's memory. The VM's `/var/lib` is on its disk and runs
   what is put there (#1038).
-- A runner `docker compose up` recreates, after a change to `compose.yml` or
-  `Dockerfile`, keeps its registration volume, its work directory and two
-  directories under it on the host: `_hostedtoolcache`, mounted at
-  `/opt/hostedtoolcache`, where the `setup-*` actions keep the Node, Java
-  and Python they download, and `_android-sdk`, mounted at
-  `/opt/android-sdk`, which `ANDROID_SDK_ROOT` names, so `setup-android`
-  finds its `sdkmanager` and packages there. Everything else in the
-  container's layer, its home directory with Gradle's and npm's caches
-  included, starts empty, and the next job fills it again (#1094).
+- A runner is recreated by each `on` that starts it, whose fresh
+  registration token changes its environment, and after a change to
+  `compose.yml` or `Dockerfile`. It keeps its registration volume, its work
+  directory and two directories under it on the host: `_hostedtoolcache`,
+  mounted at `/opt/hostedtoolcache`, which `AGENT_TOOLSDIRECTORY` names and
+  where the `setup-*` actions keep the Node, Java and Python they download,
+  and `_android-sdk`, mounted at `/opt/android-sdk`, which
+  `ANDROID_SDK_ROOT` names, so `setup-android` finds its `sdkmanager` and
+  packages there. Everything else in the container's layer, its home
+  directory with Gradle's and npm's caches included, starts empty, and the
+  next job fills it again (#1094).
 - `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
   GitHub lists it online, and only then sets the repository variable
   `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` first reads the
