@@ -63,8 +63,8 @@ after a reboot and leaves a stopped one stopped.
 GitHub removes a self-hosted runner that has been offline for two weeks. `on`
 finds a registration GitHub no longer lists and clears its volume, so the
 runner registers again. If a runner is not online within five minutes, `on`
-leaves `CI_RUNS_ON` unset, exits 1, and names the Compose service whose log
-says why.
+deletes `CI_RUNS_ON`, should an earlier `on` have set it, exits 1, and names
+the Compose service whose log says why.
 
 Turn it off on 2027-01-01, once GitHub's own runners are paid for again.
 

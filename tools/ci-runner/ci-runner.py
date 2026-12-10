@@ -122,8 +122,10 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     deadline = clock() + ONLINE_WAIT
     while github.runner_status(repo, runner_name(name)) != "online":
         if clock() >= deadline:
+            # An earlier `on` may have set it, and no job is to queue for a runner that is not online.
+            github.delete_variable(repo)
             raise Failed(f"{repo}: the runner started but GitHub did not list it online within {ONLINE_WAIT} s; "
-                         f"{VARIABLE} is left unset. `docker compose logs {name}` in {HERE} says why")
+                         f"{VARIABLE} is unset. `docker compose logs {name}` in {HERE} says why")
         sleep(POLL)
     github.set_variable(repo)
     print(f"{repo}: on, {VARIABLE}={VALUE}")
