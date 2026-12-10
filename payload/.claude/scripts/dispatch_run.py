@@ -29,8 +29,8 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             Group, LABELS, OpenIssues, TASK,
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
-                            lift, model_problem, one_line, parse_tasks, path_which, pick, released, row_branch,
-                            runnable, strangers, task_list, to_place, unplaced)
+                            lift, model_problem, one_line, open_issues, parse_tasks, path_which, pick, released,
+                            row_branch, runnable, strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -66,6 +66,13 @@ FILING = ("running", "relaunch", "window")
 PRE_LAUNCH = "crashed-before-launch"
 # Each ends in `tasks back`, its worktree left for the owner, and the report's Needs a human.
 HANDED = ("handed-back", "stopped", "crash-hand-back", PRE_LAUNCH)
+# The mark `stop-group` leaves for a group a conductor or the owner stopped mid-run: its dead executor reads as stopped,
+# not as a crash, and nothing launches it again this run.
+STOPPED_MARK = ".stopped"
+# What holds a launch on an issue's labels, read again before a relaunch; `question` is the human wait --berserk lifts.
+HOLDING_LABELS = ("paused", "tracking")
+# What a launch leaves under the run beside state.json, which a fresh launch of the group clears.
+LAUNCH_FILES = (".refused.json", ".json", ".session.json", ".pid", STOPPED_MARK)
 WINDOW = timedelta(hours=5, minutes=10)
 # A limit is read from fields the CLI writes, never from text the executor writes: a limit with a reset is a window
 # or a week, which the crash cap never counts, so a forged one would relaunch a session all night.
@@ -1568,7 +1575,7 @@ def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_sourc
     # A group sent back and launched again starts afresh, as its move did: its state no longer names the earlier
     # launch's session as read, so that launch's marker, result copy, record and pid go now, or this launch is
     # refused, rather than a later run meeting them beside its own and _refused holding the slot all night.
-    _remove_stale(*(directory / f"{gid}{suffix}" for suffix in (".refused.json", ".json", ".session.json", ".pid")))
+    _remove_stale(*(directory / f"{gid}{suffix}" for suffix in LAUNCH_FILES))
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
                  worktree=worktree, launched=now().isoformat(), crashes=0)
     # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
@@ -1730,14 +1737,14 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
                     "crashes": 0}
     if old is not None:
         # As `launch` clears them: each is the earlier launch's, and read beside this one's would hold the slot.
-        _remove_stale(*(directory / f"{gid}{suffix}" for suffix in (".refused.json", ".json", ".session.json", ".pid")))
+        _remove_stale(*(directory / f"{gid}{suffix}" for suffix in LAUNCH_FILES))
         entries[gid].update({key: old[key] for key in SPENT_KEYS if key in old}, retakes=_retakes(old) + 1)
         state["placed"] = list(dict.fromkeys((state.get("placed") or []) + (old.get("filed") or [])))
     save_state(directory, state)
 
 
-def run_session(root, run, gid):
-    """The dispatcher's background task for one executor, returning when the session ends.
+def run_session(root, run, gid, open_source=None):
+    """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
     It writes only its own <group>.pid and <group>.session.json, its <group>.hang-notice when it ends a hung command,
     or <group>.refused.json when it launches nothing, never state.json, which only the dispatcher writes, so parallel executors never race one record.
@@ -1767,7 +1774,8 @@ def run_session(root, run, gid):
     except OSError as error:
         raise Refusal(f"could not remove the stale {marker}: {error}") from None
     try:
-        child, text, started, scratch = _launch(root, directory, run, gid, entry, berserk(state)[0])
+        child, text, started, scratch = _launch(root, directory, run, gid, entry, berserk(state)[0],
+                                                open_source or (lambda: open_issues(root)))
     except Refusal as refusal:
         # The group holds a slot until `result` reads why nothing launched; state.json stays the dispatcher's.
         try:
@@ -1826,7 +1834,7 @@ def _wait_watching(child, given, watch):
     return done[0]
 
 
-def _launch(root, directory, run, gid, entry, flag=False):
+def _launch(root, directory, run, gid, entry, flag=False, open_source=None):
     """Everything up to a started executor, which is returned with its prompt, start time and temp directory; a
     refusal starts none and leaves no temp directory."""
     # `launch` removed an earlier launch's pid file, so one here is an earlier `run`'s.
@@ -1843,7 +1851,7 @@ def _launch(root, directory, run, gid, entry, flag=False):
     pid_file = directory / f"{gid}.pid"
     _write(pid_file, f"{os.getpid()}\n")
     try:
-        return _start(root, directory, run, gid, entry, flag, pid_file, earlier)
+        return _start(root, directory, run, gid, entry, flag, pid_file, earlier, open_source)
     except BaseException:
         try:
             if pid_file.read_text(encoding="utf-8").strip() == str(os.getpid()):
@@ -1853,10 +1861,19 @@ def _launch(root, directory, run, gid, entry, flag=False):
         raise
 
 
-def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
+def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open_source=None):
     # The owner's stop file ends relaunches too, not only the next wake's launches.
     if (directory / "STOP").exists():
         raise Refusal("stop file: the owner ended the night, so nothing more launches")
+    stopped = _stop_mark(directory, gid)
+    if stopped is not None:
+        raise Refusal(f"{gid} was stopped mid-run, so nothing launches it again: {stopped}")
+    # A relaunch takes the group's saved launch again, so what holds a launch is read again first: an issue paused or
+    # closed since the launch is not taken again. A first launch was read by `wake` and `launch` just now.
+    if (earlier or entry.get("status") in RELAUNCHED) and entry.get("kind") != "sync" and open_source is not None:
+        held = _relaunch_hold(entry, gid, OpenIssues.of(open_source()), flag)
+        if held:
+            raise Refusal(f"{gid} is not relaunched: {held}")
     text = _prompt_for(directory, gid, entry, run, flag, _left_behind(root, entry, earlier))
     flag = model_flag(entry.get("model"))
     worktree = Path(root) / _field(entry, gid, "worktree", _path_text)
@@ -1905,6 +1922,49 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
         _remove_temp(scratch)
         raise
     return child, text, started, scratch
+
+
+def _stop_mark(directory, gid):
+    """Why `stop-group` stopped the group, or None where it left no mark."""
+    path = Path(directory) / f"{gid}{STOPPED_MARK}"
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(_read(path))
+    except (OSError, ValueError):
+        data = None
+    said = data.get("reason") if isinstance(data, dict) else None
+    # A mark that cannot be read is still a stop: its presence is the conductor's word, its text only the why.
+    return one_line(said) if isinstance(said, str) and said.strip() else "no reason given"
+
+
+def _relaunch_hold(entry, gid, listed, flag):
+    """Why a relaunch may not start, as a launch reads its issues: one no longer open, or labelled to hold a launch;
+    `flag` is --berserk, which lifts `question` as it does for a launch."""
+    held = []
+    for number in _field(entry, gid, "issues", _numbers_list, []):
+        labels = listed.labels.get(number, frozenset())
+        if number not in listed:
+            held.append(f"#{number} is no longer open")
+        elif not flag and "question" in labels:
+            held.append(f"#{number} is labelled question")
+        else:
+            held += [f"#{number} is labelled {label}" for label in HOLDING_LABELS if label in labels][:1]
+    return "; ".join(held)
+
+
+def stop_group(root, run, gid, reason):
+    """Mark a group a conductor or the owner stopped mid-run, so its ended executor is read as stopped, never
+    relaunched; the mark is set before the executor is ended, or a `result` between the two reads a crash."""
+    directory = run_dir(root, run)
+    status = _entry(load_state(directory), gid).get("status")
+    if status is not None and status not in ACTIVE:
+        raise Refusal(f"{gid} is {status}, so no executor of it is left to stop")
+    if not reason.strip():
+        raise Refusal("stop-group takes a --reason the report names")
+    _write(directory / f"{gid}{STOPPED_MARK}",
+           json.dumps({"reason": one_line(reason), "at": now().isoformat()}, ensure_ascii=False) + "\n")
+    return f"stopped {gid}: its executor's end reads as stopped, and nothing launches it again this run"
 
 
 def executor_temp(root, run, gid):
@@ -2655,6 +2715,10 @@ def absorb(root, run, gid, run_refused=None):
     named = transcript if end.session_id is not None else None
     decision = classify(end, result, crashes, now())
     reason = _reason(decision, end, result)
+    # A session a conductor or the owner stopped ends as a crash does; its mark says it was not one.
+    stopped = _stop_mark(directory, gid) if decision in ("relaunch", "crash-hand-back") else None
+    if stopped is not None:
+        decision, reason = "stopped", f"stopped mid-run: {stopped}"
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
         reason = f"{'' if decision == 'relaunch' else 'a second crash: '}run ended it: {one_line(raw['ended_hung'])}"
     written = None
@@ -3631,10 +3695,12 @@ def add_commands(sub):
     s.add_argument("--tasks", required=True)
     for flag in RUN_FLAGS:
         s.add_argument(f"--{flag}", action="store_true")
-    for name in ("launch", "run", "verify", "wait", "sync-close"):
+    for name in ("launch", "run", "verify", "wait", "sync-close", "stop-group"):
         s = sub.add_parser(name)
         s.add_argument("run")
         s.add_argument("group")
+        if name == "stop-group":
+            s.add_argument("--reason", required=True)
         if name == "launch":
             for option in ("tasks", "branch", "worktree"):
                 s.add_argument(f"--{option}", required=True)
@@ -3729,7 +3795,11 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "sync-close":
         sync_close(root, args.run, args.group)
     elif args.command == "run":
-        run_session(root, args.run, args.group)
+        run_session(root, args.run, args.group, open_from)
+    elif args.command == "stop-group":
+        if DISPATCHED in os.environ:
+            raise Refusal("a /dispatch executor writes no run: the dispatcher alone writes its state.json")
+        print(stop_group(root, args.run, args.group, args.reason))
     elif args.command == "result" and args.night is not None:
         if args.run is not None or args.refused is not None:
             raise Refusal("result --run writes the whole night's result, so it takes no group and no --refused")
