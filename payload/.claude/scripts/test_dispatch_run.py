@@ -2274,7 +2274,6 @@ class WakeTests(InRoot):
         for conducted, said, ending in ((False, [], "end: drained"),
                                         (True, ["freed #1711: depends on after #1690"], "launch: A1")):
             with self.subTest(conducted=conducted):
-                shutil.rmtree(state_dir(), ignore_errors=True)
                 dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": conducted,
                                             "groups": {}})
                 lines = wake()
