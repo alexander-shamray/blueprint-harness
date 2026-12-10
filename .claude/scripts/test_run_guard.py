@@ -81,9 +81,9 @@ class LauncherMarkCases:
                 if not line.lstrip().startswith("#")]
 
     def admitted(self):
-        """The guard names the launcher's closed set admits, read from its one `case "$1"` arm."""
+        """The guard names the launcher's closed set admits, read from its one `case "$guard"` arm."""
         code = self.code()
-        opens = [index for index, line in enumerate(code) if line.strip() == 'case "$1" in']
+        opens = [index for index, line in enumerate(code) if line.strip() == 'case "$guard" in']
         self.assertEqual(1, len(opens), opens)
         arm = code[opens[0] + 1].strip()
         self.assertTrue(arm.endswith(") ;;"), arm)
@@ -284,7 +284,10 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                 self.assertIn("${CLAUDE_PROJECT_DIR}", command)
                 words = shlex.split(command)
                 self.assertEqual(["sh", LAUNCHER_PATH], words[:2])
-                self.assertEqual(1, len(words[2:]), words)
+                # One guard or the guards of one event, and nothing else: a name alone, never a path or an option.
+                self.assertTrue(words[2:], words)
+                for word in words[2:]:
+                    self.assertRegex(word, rf"\A{GUARD.pattern}\Z")
 
     def test_the_launcher_probes_py_before_python3(self):
         # On Windows `python3` is the Store alias, so a launcher probing it first finds the wrong thing there. The
@@ -500,12 +503,13 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                     self.assertEqual(2, out.returncode, out.stderr)
                     self.assertEqual("", out.stdout)
                     self.assertIn("not a guard this launcher runs", out.stderr)
-            for arguments in ((), ("guard-git-argv.py", "extra")):
+            for arguments, said in (((), "usage: run-guard.sh"),
+                                    (("guard-git-argv.py", "extra"), "not a guard this launcher runs: extra")):
                 with self.subTest(shell=shell, arguments=arguments):
                     out = subprocess.run([shell, str(box.launcher), *arguments], input="{}", capture_output=True,
                                          encoding="utf-8", errors="replace", env=box.env)
                     self.assertEqual(2, out.returncode, out.stderr)
-                    self.assertIn("usage: run-guard.sh", out.stderr)
+                    self.assertIn(said, out.stderr)
             self.assertEqual([], box.ran())
             self.assertEqual([], box.marks())
             # The control: the same checkout runs a guard it admits, so the silence above is the refusal's.
@@ -900,14 +904,15 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         self.assertRegex(code, r'\[ -d "\$mark" \]')
 
     def test_the_remembered_interpreter_is_never_execed(self):
-        # An `exec` cannot fail closed, which is why the remembered path is a child and a status.
+        # An `exec` cannot fail closed, which is why the remembered path is a child and a status, and so is the
+        # probed path's one line for several guards.
         proving = [line for line in self.code() if "run-guard.py" in line and "[" not in line]
-        self.assertEqual(3, len(proving), proving)
+        self.assertEqual(4, len(proving), proving)
         for line in proving:
             with self.subTest(line=line):
                 self.assertNotIn("exec", line)
                 self.assertNotIn("&&", line)
-                self.assertRegex(line, r'"\$1" \|\| status=\$\? ;;$')
+                self.assertRegex(line, r'("\$@" \|\| status=\$\? ;;|\$guards \|\| status=\$\?)$')
 
 
 class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
@@ -1150,6 +1155,165 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
     def test_the_launcher_and_the_prover_state_one_floor(self):
         floors = set(re.findall(r"sys\.version_info < \((\d+), (\d+)\)", "\n".join(self.code())))
         self.assertEqual({tuple(str(n) for n in self.prover().FLOOR)}, floors)
+
+
+class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
+    """One hook command names every guard of its event, and `run-guard.py` runs them in one interpreter.
+
+    Each still decides alone: every guard runs on the whole event whatever another said, and the call is admitted
+    only where each left 0 and at most one wrote a verdict. The guards here are stand-ins under the set's names.
+    """
+
+    NAMES = ("guard-git-argv.py", "rescue-snapshot.py", "guard-sed-crlf.py")
+    DENY = 'print(\'{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "%s"}}\')\n'
+
+    def box_of(self, **bodies):
+        """A checkout whose three guards each append what they read to `<name>.saw`, then run their own body."""
+        box = self.checkout()
+        box.stand_in("python3", real=sys.executable)
+        for name in self.NAMES:
+            body = bodies.get(name.replace("-", "_").removesuffix(".py"), "")
+            (box.hooks / name).write_text(
+                "import os, sys\n"
+                "with open(__file__ + '.saw', 'a', encoding='utf-8') as saw:\n"
+                "    saw.write(sys.stdin.buffer.read().decode('utf-8') + '\\n')\n" + body,
+                encoding="utf-8", newline="\n")
+        return box
+
+    def launch(self, box, *guards, event='{"n": 1}'):
+        return subprocess.run([box.shell, str(box.launcher), *(guards or self.NAMES)], input=event,
+                              capture_output=True, encoding="utf-8", errors="replace", env=box.env, timeout=120)
+
+    def saw(self, box):
+        return {name: (box.hooks / (name + ".saw")).read_text(encoding="utf-8").splitlines()
+                for name in self.NAMES if (box.hooks / (name + ".saw")).exists()}
+
+    def both(self, box, **options):
+        """One probed call and one remembered one, each of which must start the guards in one interpreter."""
+        if box.mark().is_dir():
+            box.mark().rmdir()
+        before = box.ran()
+        probed = self.launch(box, **options)
+        self.assertEqual(["python3 probe", "python3 proves guard-git-argv.py"], box.since(before))
+        before = box.ran()
+        remembered = self.launch(box, **options)
+        self.assertEqual(["python3 proves guard-git-argv.py"], box.since(before))
+        self.assertEqual((probed.returncode, probed.stdout), (remembered.returncode, remembered.stdout))
+        return remembered
+
+    def test_the_settings_name_every_bash_guard_in_one_command(self):
+        # The wiring this class is about: three commands would start three interpreters for one call.
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        commands = [hook["command"] for entry in settings["hooks"]["PreToolUse"] if entry.get("matcher") == "Bash"
+                    for hook in entry["hooks"] if "run-guard.sh" in hook["command"]]
+        self.assertEqual(1, len(commands), commands)
+        self.assertEqual(sorted(self.NAMES), sorted(shlex.split(commands[0])[2:]))
+
+    def test_each_guard_reads_the_whole_event_once_and_the_call_is_admitted(self):
+        box = self.box_of()
+        out = self.both(box, event='{"n": "событие"}')
+        self.assertEqual((0, "", ""), (out.returncode, out.stdout, out.stderr))
+        self.assertEqual({name: ['{"n": "событие"}'] * 2 for name in self.NAMES}, self.saw(box))
+
+    def test_one_verdict_is_written_as_the_guard_wrote_it_and_the_others_still_run(self):
+        for denier in ("guard_git_argv", "rescue_snapshot", "guard_sed_crlf"):
+            with self.subTest(denier=denier):
+                box = self.box_of(**{denier: self.DENY % denier})
+                out = self.both(box)
+                self.assertEqual(0, out.returncode, out.stderr)
+                self.assertEqual(denier, json.loads(out.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+                self.assertEqual(set(self.NAMES), set(self.saw(box)))
+
+    def test_a_guard_that_fails_refuses_the_call_whatever_the_others_said(self):
+        bodies = {"exits 2": "sys.exit(2)\n", "exits 3": "sys.exit(3)\n", "raises": "raise RuntimeError('boom')\n",
+                  "does not compile": "def (:\n"}
+        for failing in ("guard_git_argv", "guard_sed_crlf"):
+            for name, body in bodies.items():
+                with self.subTest(failing=failing, how=name):
+                    box = self.box_of(**{failing: body, "rescue_snapshot": self.DENY % "rescue"})
+                    out = self.both(box)
+                    self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+                    # The verdict another guard wrote is still said, on the stream exit 2 is read from.
+                    self.assertIn("rescue-snapshot.py: ", out.stderr)
+                    self.assertEqual(["run-guard.python3"], box.marks())
+                    if name != "does not compile":
+                        self.assertEqual(set(self.NAMES), set(self.saw(box)))
+
+    def test_two_verdicts_refuse_rather_than_print_what_would_parse_as_none(self):
+        box = self.box_of(guard_git_argv=self.DENY % "first", guard_sed_crlf=self.DENY % "second")
+        out = self.both(box)
+        self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+        self.assertIn("first", out.stderr)
+        self.assertIn("second", out.stderr)
+
+    def test_what_one_guard_changes_is_not_the_next_ones_start(self):
+        spoil = ("os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\n"
+                 "os.environ['SPOILED'] = '1'\nsys.path.insert(0, 'spoiled')\nsys.stdout = None\nsys.stdin = None\n")
+        tell = ("import json\n"
+                "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': "
+                "[os.getcwd(), os.environ.get('SPOILED'), 'spoiled' in sys.path, sys.argv, __name__]}}))\n")
+        box = self.box_of(guard_git_argv=spoil, guard_sed_crlf=tell)
+        out = subprocess.run([box.shell, str(box.launcher), *self.NAMES], input="{}", capture_output=True,
+                             encoding="utf-8", env=box.env, cwd=str(box.root), timeout=120)
+        self.assertEqual(0, out.returncode, out.stderr)
+        cwd, spoiled, on_path, argv, name = json.loads(out.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertTrue(os.path.samefile(cwd, box.root), cwd)
+        self.assertEqual((None, False, "__main__"), (spoiled, on_path, name))
+        self.assertEqual(1, len(argv), argv)
+        self.assertTrue(os.path.samefile(argv[0], box.hooks / "guard-sed-crlf.py"), argv)
+
+    def test_a_guard_that_is_missing_runs_none_and_refuses(self):
+        box = self.box_of()
+        (box.hooks / "guard-sed-crlf.py").unlink()
+        for _ in range(2):
+            out = self.launch(box)
+            self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+        self.assertEqual({}, self.saw(box))
+        self.assertEqual([], box.marks())
+
+    def test_a_name_outside_the_set_refuses_every_guard_named_beside_it(self):
+        box = self.box_of()
+        for guards in (("guard-git-argv.py", "extra"), ("../hooks/guard-git-argv.py", "guard-sed-crlf.py"),
+                       ("guard-git-argv.py", ""), ("guard-git-argv.py", "refresh-index.py")):
+            with self.subTest(guards=guards):
+                out = self.launch(box, *guards)
+                self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+                self.assertIn("not a guard this launcher runs", out.stderr)
+        self.assertEqual(([], {}), (box.ran(), self.saw(box)))
+
+    def test_guards_that_overrun_their_shared_budget_refuse_rather_than_time_out(self):
+        # The harness ends a hook at its timeout and admits the call, so a verdict the first guard held would be
+        # lost while a later one ran on. The copy's budget is cut to a second; the shipped one is held below.
+        box = self.box_of(guard_git_argv=self.DENY % "held", rescue_snapshot="import time\ntime.sleep(60)\n")
+        prover = box.hooks / "run-guard.py"
+        shipped = prover.read_text(encoding="utf-8")
+        self.assertEqual(1, shipped.count("\nBUDGET = 50\n"))
+        prover.write_text(shipped.replace("\nBUDGET = 50\n", "\nBUDGET = 1\n"), encoding="utf-8", newline="\n")
+        for path in ("probed", "remembered"):
+            with self.subTest(path=path):
+                start = time.monotonic()
+                out = self.launch(box)
+                self.assertLess(time.monotonic() - start, 30)
+                self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+                self.assertIn("did not finish within 1 s together", out.stderr)
+        self.assertEqual(["run-guard.python3"], box.marks())
+
+    def test_the_shared_budget_is_below_the_timeout_the_guards_run_under(self):
+        # No guard command sets a timeout, so each runs under the harness's default of sixty seconds.
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        guards = [hook for entries in settings["hooks"].values() for entry in entries for hook in entry["hooks"]
+                  if "run-guard.sh" in hook["command"]]
+        self.assertEqual(3, len(guards), guards)
+        for hook in guards:
+            self.assertNotIn("timeout", hook)
+        self.assertLess(self.prover().BUDGET, 60)
+
+    def test_a_verdict_that_cannot_be_written_refuses(self):
+        box = self.box_of(guard_sed_crlf=self.DENY % "unwritten")
+        self.launch(box)
+        out = subprocess.run([box.shell, "-c", '"$0" "$@" 1>&-', box.shell, str(box.launcher), *self.NAMES],
+                             input="{}", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
+        self.assertEqual(2, out.returncode, out.stderr)
 
 
 if __name__ == "__main__":

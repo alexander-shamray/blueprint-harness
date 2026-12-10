@@ -53,6 +53,12 @@
       "Bash(git *--upload-pack*)",
       "Bash(git *--receive-pack*)",
       "Bash(git *--exec*)"
+    ],
+    "ask": [
+      "Bash(bash artifacts/handoff/*)",
+      "Bash(py -3.12 artifacts/handoff/*)",
+      "Bash(bash .claude/worktrees/*/artifacts/handoff/*)",
+      "Bash(py -3.12 .claude/worktrees/*/artifacts/handoff/*)"
     ]
   },
   "hooks": {
@@ -62,18 +68,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-git-argv.py",
-            "statusMessage": "checking git argv"
-          },
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" rescue-snapshot.py",
-            "statusMessage": "saving what git would discard"
-          },
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-sed-crlf.py",
-            "statusMessage": "checking sed line endings"
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-git-argv.py rescue-snapshot.py guard-sed-crlf.py",
+            "statusMessage": "checking git argv and sed line endings, saving what git would discard"
           }
         ]
       },

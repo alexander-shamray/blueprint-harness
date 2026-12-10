@@ -80,9 +80,12 @@ class PrCreateHelper(unittest.TestCase):
             """), encoding="utf-8")
         gh.chmod(0o755)
 
-    def run_helper(self, *args, cwd=None, helper=HELPER):
-        env = dict(os.environ)
+    def run_helper(self, *args, cwd=None, helper=HELPER, issues=None):
+        # A dispatched executor running this suite exports its group, which no case but the group's own may judge by.
+        env = {name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCH_ISSUES"}
         env["PATH"] = str(self.stub) + os.pathsep + env["PATH"]
+        if issues is not None:
+            env["HARNESS_DISPATCH_ISSUES"] = issues
         return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8",
                               cwd=str(cwd or self.repo), env=env)
 
@@ -216,6 +219,21 @@ class PrCreateHelper(unittest.TestCase):
                 self.assertTrue((self.repo / BODY).is_file(), "the body is kept for the retry")
         self.write(BODY, row + line)
         self.assertEqual(0, self.run_helper(TITLE, BODY).returncode)
+
+    def test_a_dispatched_body_that_passes_over_an_issue_of_its_group_opens_nothing(self):
+        # A night's executor opened a body with no `| Closes |` row, and its issue stayed open after a green merge.
+        for body, words in (("Fixes the gate for #F2-27.\n", "group holds #5"),
+                            ("| Closes | #5 |\n\nCloses #5\n", "group holds #6")):
+            with self.subTest(body=body):
+                self.write(BODY, body)
+                self.calls.unlink(missing_ok=True)
+                out = self.run_helper(TITLE, BODY, issues="5 6")
+                self.assertEqual(4, out.returncode, out.stderr)
+                self.assertIn(words, out.stderr)
+                self.assertEqual(["repo view"], self.gh_calls(), "a refused body was published")
+        self.write(BODY, "| Closes | #5 |\n\nCloses #5\nRefs #6\n")
+        out = self.run_helper(TITLE, BODY, issues="5 6")
+        self.assertEqual(0, out.returncode, out.stderr)
 
     def test_a_gate_that_cannot_start_opens_nothing(self):
         # The helpers copied out of the tree have no gate beside them, which has judged nothing and is no pass.

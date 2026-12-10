@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, interpreter_stand_ins, setUpModule)
+    BASH, SCRIPTS, SETTINGS, assert_starts_no_program_the_shell_replaces, interpreter_stand_ins, setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "index-hook.sh"
 LAUNCHER = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"'
@@ -87,20 +87,22 @@ class TheLauncher(unittest.TestCase):
                               encoding="utf-8", env=env, timeout=60)
 
     def test_each_registered_command_runs_where_there_is_no_windows_launcher(self):
-        # macOS and Linux: no `py`, a `python3`. The stand-in returns its input, so the payload crossing both ways
-        # says the command started an interpreter and handed it the event.
+        # macOS and Linux: no `py`, a `python3`. The stand-in returns its input and proves its start with 91, so the
+        # payload crossing both ways says the command started an interpreter and handed it the event.
         for (event, hook) in WIRED:
             for interpreter in ("python3", "python"):
                 with self.subTest(event=event, hook=hook, interpreter=interpreter):
-                    path, d = self.path_with(**{interpreter: 'echo "$@" > "$(dirname "$0")/argv"; cat\n'})
+                    path, d = self.path_with(**{interpreter: 'echo "$@" > "$(dirname "$0")/argv"; cat; exit 91\n'})
                     r = self.launch(path, event, hook)
                     self.assertEqual((0, '{"cwd":"x"}\n'), (r.returncode, r.stdout), r.stderr)
                     argv = (d / "argv").read_text(encoding="utf-8")
                     self.assertTrue(argv.startswith("-P -c "), argv)
+                    self.assertTrue(argv.endswith(f" {hook}\n"), argv)
 
     def test_py_is_taken_before_python3(self):
         # Windows' `python3` is the Store alias: on PATH and not Python.
-        path, _ = self.path_with(py='[ "$1" = -3.12 ] && echo from-py\n', python3="echo from-python3\n")
+        path, _ = self.path_with(py='[ "$1" = -3.12 ] && echo from-py && exit 91\n',
+                                 python3="echo from-python3; exit 91\n")
         r = self.launch(path, "SessionStart", "refresh-index.py")
         self.assertEqual((0, "from-py\n"), (r.returncode, r.stdout), r.stderr)
 
@@ -108,9 +110,8 @@ class TheLauncher(unittest.TestCase):
         # Exit 2 under PreToolUse refuses every index call; an interpreter too old for `-P` exits 2 on it.
         for (event, hook) in WIRED:
             with self.subTest(event=event, hook=hook):
-                # It passes pick-python.sh's probe, so the exit is the hook's.
-                path, _ = self.path_with(
-                    python3="case \"$*\" in *'sys.version_info < (3, 12)'*) exit 0 ;; esac\necho half; exit 2\n")
+                # It proves its start with 92 and ends its output on the hook's status, so the exit is the hook's.
+                path, _ = self.path_with(python3="echo half; printf '\\n2'; exit 92\n")
                 r = self.launch(path, event, hook)
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertNotIn("half", r.stdout)
@@ -118,6 +119,28 @@ class TheLauncher(unittest.TestCase):
                 self.assertEqual(event, out["hookEventName"])
                 self.assertNotIn("permissionDecision", out)
                 self.assertIn(f"{hook} did not run (exit 2 under python3)", out["additionalContext"])
+
+    def test_a_run_whose_status_was_not_written_is_named_unknown(self):
+        path, _ = self.path_with(python3="echo half; exit 92\n")
+        r = self.launch(path, "PreToolUse", "index-mcp-root.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("did not run (exit unknown under python3)",
+                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+
+    def test_a_status_that_proves_nothing_passes_to_the_next_candidate(self):
+        # A Python below 3.11 refuses `-P` with 2 and the Store alias leaves 49, neither of them the hook's.
+        path, _ = self.path_with(py="exit 49\n", python3="exit 2\n", python="echo from-python; exit 91\n")
+        r = self.launch(path, "SessionStart", "refresh-index.py")
+        self.assertEqual((0, "from-python\n"), (r.returncode, r.stdout), r.stderr)
+
+    def test_a_run_ended_by_a_signal_is_not_run_again(self):
+        # The hook may have run, so the next candidate is not started: the line names the status and the candidate.
+        path, d = self.path_with(py="exit 137\n", python3='touch "$(dirname "$0")/ran"; exit 91\n')
+        r = self.launch(path, "PreToolUse", "index-mcp-root.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("did not run (exit 137 under py -3.12)",
+                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertFalse((d / "ran").exists())
 
     def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
         # A `py` with no 3.12 ran neither hook under a blind `py -3.12`,
@@ -147,6 +170,9 @@ class TheLauncher(unittest.TestCase):
                            env=dict(os.environ, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent)))
         self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
 
+    def test_the_wrapper_starts_no_program_for_what_the_shell_does_itself(self):
+        assert_starts_no_program_the_shell_replaces(self, WRAPPER)
+
     def test_a_hook_outside_the_set_starts_nothing(self):
         path, d = self.path_with(python3='touch "$(dirname "$0")/ran"\n')
         r = self.launch(path, "PreToolUse", "guard-git-argv.py")
@@ -154,6 +180,24 @@ class TheLauncher(unittest.TestCase):
         self.assertIn("not a hook this launcher runs", r.stderr)
         self.assertFalse((d / "ran").exists())
 
+
+
+class TheHeldStatus(unittest.TestCase):
+    """held-output.sh's `held_status`: a failed run's status is the held file's last line, and anything else there,
+    a run that could not write one, is `unknown` rather than a number read from the hook's own output."""
+
+    def test_the_last_line_is_the_status_and_any_other_is_unknown(self):
+        helper = (SCRIPTS.parent / "hooks" / "held-output.sh").as_posix()
+        for held, status in (("half\n\n3", "3"), ("\n1", "1"), ("half\n", "unknown"), ("half 2", "unknown"),
+                             ("\n2x", "unknown"), ("", "unknown")):
+            with self.subTest(held=held):
+                with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="") as file:
+                    file.write(held)
+                self.addCleanup(os.unlink, file.name)
+                r = subprocess.run([BASH, "-c", '. "$1"; out="$2"; held_status; printf %s "$rc"', "held", helper,
+                                    Path(file.name).as_posix()], capture_output=True, text=True, encoding="utf-8",
+                                   timeout=60)
+                self.assertEqual((0, status), (r.returncode, r.stdout), r.stderr)
 
 if __name__ == "__main__":
     unittest.main()

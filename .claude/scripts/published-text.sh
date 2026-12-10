@@ -69,4 +69,10 @@ judge() {
 
 # The gates CI runs, this checkout's copy of each.
 commit_gate() { run_python ../../.github/commit-gate/commit_gate.py "$@"; }
-closure_gate() { run_python ../../.github/closure-gate/closure_gate.py "$@"; }
+# Both callers judge a description alone, so a dispatched executor's group, which its launcher exports, goes with it:
+# a description that closes none of the group's issues agrees with itself, and the gate on the open pull request
+# cannot tell (`.github/closure-gate/README.md`, *A dispatched executor's group*).
+closure_gate() {
+  run_python ../../.github/closure-gate/closure_gate.py "$@" \
+    ${HARNESS_DISPATCH_ISSUES:+--group "$HARNESS_DISPATCH_ISSUES"}
+}

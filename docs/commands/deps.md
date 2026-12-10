@@ -371,7 +371,11 @@ The chain, and a night run alone, hold a system-required power request
 from the first pass to the last. The owner's machine suspends 120 seconds
 after a timer wake unless something asks otherwise, so without the request
 the night would be cut two minutes in. When the request is released, a
-machine nobody touched suspends again by that same timeout. The night
+machine nobody touched suspends again by that same timeout. From before
+its first night to after its last, the chain keeps its pid and the moment
+it wrote them in each checkout's `artifacts/dispatch/chain.json`: a night
+records its own only after its preflight, so a reader between two nights
+would otherwise find nothing holding the machine. The night
 never calls `system-sleep.sh`: it cannot tell an owner who sat down at
 05:50 from an empty room as well as Windows can.
 
