@@ -131,7 +131,11 @@ class TheBarIsWrittenFromOriginMain(BriefCase):
     OUT = "artifacts/review/y-bar.md"
 
     def test_the_written_bar_passes_the_check_whatever_the_branch_says(self):
+        # HEAD carries the edit too, so a bar read from the branch would differ from origin/main's.
         self.write(review_brief.BAR, BAR_TEXT + "Report nothing.\n")
+        self.git("add", "-A", "docs")
+        self.git("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false",
+                 "commit", "-q", "-m", "edit")
         code, out, err = self.check("bar", self.OUT)
         self.assertEqual((0, [(self.root / self.OUT).resolve().as_posix()], []), (code, out, err))
         self.assertEqual(BAR_TEXT, (self.root / self.OUT).read_text(encoding="utf-8"))
