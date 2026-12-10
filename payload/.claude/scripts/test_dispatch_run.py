@@ -1633,6 +1633,13 @@ class ResultCommandTests(InRoot):
         transcript.write_text(spawn("branch-reviewer"), encoding="utf-8")
         self.absorb(bare, {k: v for k, v in SUCCESS.items() if k != "session_id"})
         self.assertTrue(group_state(RUN, "S1")["unreviewed"])
+        # A session run ended past its final turn printed no envelope: the transcript the watch read names it.
+        lingered = {"lingered": "it stayed alive 61 s", "lingered_in": str(transcript)}
+        self.absorb(bare, envelope="", code=1, session=lingered)
+        self.assertFalse(group_state(RUN, "S1")["unreviewed"])
+        self.assertEqual(str(transcript), group_state(RUN, "S1")["transcript"])
+        self.absorb(bare, envelope="", code=1, session={"lingered": "it stayed alive 61 s"})
+        self.assertTrue(group_state(RUN, "S1")["unreviewed"], "with no transcript recorded nothing names it")
 
     def test_a_refusal_older_than_the_launch_is_not_this_launchs(self):
         # Only a `run` of this launch leaves a marker that sends the group back unread.
