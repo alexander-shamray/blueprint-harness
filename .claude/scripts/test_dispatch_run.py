@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -95,7 +96,7 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
         "no_cwd_search": [value for name, value in os.environ.items()
                           if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
         "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
-        "notice": os.environ.get("HARNESS_HANG_NOTICE")}
+        "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
 with open(os.path.join(here, "reply.bin"), "rb") as handle:
@@ -343,7 +344,8 @@ class RunDirectoryTests(InRoot):
                 self.assertEqual((reopened, None), dr.open_run(".", listed))
                 code, out, _ = self.start(listed)
                 self.assertEqual((3, f"{RUN}\n") if reopened else (0, f"{fresh}\n"), (code, out))
-                shutil.rmtree(state_dir(fresh), ignore_errors=True)
+                if state_dir(fresh).exists():
+                    shutil.rmtree(state_dir(fresh))
                 report = run_cli(["report", RUN, "--tasks", listed, "--today", "2026-11-02"],
                                  body_source=lambda n: "", open_source=lambda: {1440}, branch_source=NO_BRANCH)
                 self.assertEqual(bool(reopened), f"it resumes run {RUN}" in report)
@@ -770,8 +772,8 @@ class LaunchTests(InRoot):
         self.assertTrue(own.name.startswith(f"dispatch-{self.root.resolve().name}-{RUN}-S1-"), own.name)
         # Each launch makes a new one, so no path is fixed in advance for someone else to plant.
         first, second = dr.executor_temp(".", RUN, "S1"), dr.executor_temp(".", RUN, "S1")
-        self.addCleanup(shutil.rmtree, first, True)
-        self.addCleanup(shutil.rmtree, second, True)
+        self.addCleanup(shutil.rmtree, first)
+        self.addCleanup(shutil.rmtree, second)
         self.assertNotEqual(first, second)
 
     def test_run_marks_the_executor_so_the_task_list_helper_refuses_its_writes(self):
@@ -779,6 +781,21 @@ class LaunchTests(InRoot):
         run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
         seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
         self.assertEqual("1", seen["dispatched"])
+
+    def test_run_hands_the_executor_its_groups_issues_for_the_closure_gate(self):
+        # A dispatched description that closed nothing merged green and left its issue open.
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE, issues=[1702, 1701, 1702])
+        with mock.patch.dict(os.environ, {"HARNESS_DISPATCH_ISSUES": "9"}):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertEqual("1701 1702", seen["issues"])
+
+    def test_a_group_with_no_issues_hands_none_on_whatever_the_dispatcher_inherited(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE, issues=[])
+        with mock.patch.dict(os.environ, {"HARNESS_DISPATCH_ISSUES": "9"}):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertIsNone(seen["issues"])
 
     def test_run_keeps_the_dispatchers_api_key_from_the_executor(self):
         # Inherited, the key outranked the owner's subscription login, and a drained API balance crashed every launch.
@@ -2093,6 +2110,30 @@ class WakeTests(InRoot):
                                        "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
         self.assertEqual("launch: C1", self.wake(moved)[-1])
 
+    def test_a_conducted_night_lowered_after_its_wake_moves_no_group_past_its_pairs(self):
+        # The conductor lowered the night from 2 to 1 between the `wake` that named A1 and B1 and their moves.
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `src/b/z.cs` | code | none | Opus | none |"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        self.assertEqual("launch: A1 B1", self.wake(tasks_of(a1, b1))[-1])
+
+        def pairs(number):
+            dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": number})
+        pairs(1)
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        listed = Path("todo.md").read_text(encoding="utf-8")
+        refused = run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "B1"])
+        self.assertIn("refused: pool: the conductor lowered this night to 1, all held by the groups it runs or "
+                      "moved; B1 stays in Remaining", refused)
+        # Never moved, so nothing goes `tasks back` and no row is marked for the owner.
+        self.assertEqual(listed, Path("todo.md").read_text(encoding="utf-8"))
+        self.assertNotIn("B1", dr.load_state(state_dir())["groups"])
+        self.assertNotIn("OWNER", next(text for text in listed.splitlines() if "| B1 |" in text))
+        pairs(2)
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "B1"]))
+        # A night the owner started is never lowered, and is never refused by this count either.
+        self.assertIsNone(dr.over_pool({"pairs": 1, "groups": {"A1": {"rows": []}}}, "B1"))
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -2237,12 +2278,14 @@ class WakeTests(InRoot):
         for named in ("`unplaced: <k>", "`watch: running`", "dispatch_board.py watch <run> --tasks <list>",
                       "dispatch_board.py to-place --tasks <list> --run <run>", "but a `held` one",
                       "`to place: ", "`running: none`",
-                      "`stop file: yes`", "`watched "):
+                      "`stop file: yes`", "`watched ", "`pairs: <k> to <m>`", "A `pool:` refusal of `tasks move` marks nothing; a fork refused on the unused worktree it left is made"):
             with self.subTest(named=named):
                 self.assertIn(named, loop)
         # Its own paragraph, never inside *Launch a group*, which a `launch: none` never reaches.
         watched = loop[loop.index("**A free slot is watched**"):loop.index("**Launch a group**")]
         self.assertIn("`launch: none` included", watched)
+        # A conducted night watches with every slot taken, or a raised `pairs` waits for an executor's exit.
+        self.assertIn("or on a conducted night,", watched)
         self.assertIn("dispatch_board.py watch <run> --tasks <list>", watched)
 
     def test_wake_leaves_a_closed_issues_unplaced_row_out_of_its_count(self):
@@ -2667,6 +2710,34 @@ class WatchTests(InRoot):
             record(RUN, "S9", status="handed-back")
         self.assertEqual("running: none", self.watch(exited))
         self.assertEqual(1, len(self.slept))
+
+    def test_a_raised_pairs_ends_it_once_an_executor_more_may_run(self):
+        # A conductor raises a night whose executors all run between their exits, which would wake it hours later.
+        record(RUN, "S8", status="running")
+
+        def raised(step):
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**state, "pairs": 3})
+        self.assertEqual("pairs: 2 to 3", self.watch(raised))
+        self.assertEqual(1, len(self.slept))
+
+    def test_a_raise_made_before_it_starts_counts_from_the_number_the_wake_read(self):
+        # The conductor raised the night while it launched what its wake named, before the watch's first read.
+        record(RUN, "S8", status="running")
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_pairs": 2, "pairs": 3})
+        self.assertEqual("pairs: 2 to 3", self.watch())
+        self.assertEqual([], self.slept)
+
+    def test_a_pairs_lowered_and_raised_counts_from_its_lowest_and_past_what_runs(self):
+        record(RUN, "S8", status="running")
+        moves = {1: 1, 2: 2, 3: 3}
+
+        def moved(step):
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**state, "pairs": moves.get(step, 3)})
+        # Back to 2 beside two running is no free executor; 3 is.
+        self.assertEqual("pairs: 1 to 3", self.watch(moved))
+        self.assertEqual(3, len(self.slept))
 
     def test_a_second_watch_is_refused_while_one_runs(self):
         pid = state_dir() / dr.WATCH_PID
@@ -3144,6 +3215,7 @@ RESUMED_TREE = ".claude/worktrees/game-day"
 RESUMED_BRANCH = "chore/game-day-workflow"
 SCRIPT = "artifacts/handoff/apply-game-day.py"
 EDITED = ".github/workflows/game-day.yml"
+REPLACEMENT = "artifacts/handoff/fix-game-day.py"
 MARKED = f"OWNER; {db.SENT_BACK}"
 # The later night that resumes the group RUN sent back.
 NEXT = "20261102-220000"
@@ -3527,8 +3599,24 @@ class ResumeTests(InRoot):
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits only files outside it", prompt)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
         self.assertNotIn("uncommitted", prompt)
+
+    def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
+        # The verdict script `result` writes for a command the owner runs names no path at all.
+        self.write_record(paths=[])
+        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
+        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        # What a command edits nobody named, so the resume takes whatever the tree holds then, for the session to
+        # commit; the tree was clean at the back.
+        self.receipt(f"head {HEAD}\napplied\n")
+        self.status = f" M {EDITED}\0"
+        self.assertEqual("launch: Z1", self.wake()[-1])
+        self.assertEqual("", self.relaunch("--resumed"))
+        (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
+        prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree and its edits are uncommitted here", prompt)
 
     def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
         # An absolute path inside the worktree is the worktree's, however the executor spelled it.
@@ -3553,6 +3641,142 @@ class ResumeTests(InRoot):
         self.receipt(f"head {HEAD}\ndry-run\n")
         self.assertIn("written", self.run_handoff(paths=(outside,)))
         self.assertIn("resume recorded Z1", self.back())
+
+    def test_handoff_refuses_a_script_that_reads_its_anchors_before_testing_already_done(self):
+        # A script that checked its anchor first wrote failed once another route had made its edit, and the
+        # group stayed held for good. A pull request body written through `gh api` skipped gh-pr-body.sh's grammar.
+        own = f"RECEIPT = '{Path(SCRIPT).name}.receipt'\n"
+        cases = [
+            ("if ANCHOR not in body:\n    fail('anchor missed')\nif NEW in body:\n    done('already')\n",
+             "line 2 tests an anchor before any line tests whether the edit is already made"),
+            ("if ANCHOR not in body:\n    fail('missed')\n", "line 2 tests an anchor before any line"),
+            # A docstring or a print naming `already` tests nothing, and nor does a block the main guard opens.
+            ('"""Skips an edit already made."""\nif ANCHOR not in body:\n    fail("missed")\n',
+             "line 3 tests an anchor before any line"),
+            ("print('edits already made are skipped')\nif ANCHOR not in body:\n    fail('missed')\n",
+             "line 3 tests an anchor before any line"),
+            ("if __name__ == '__main__':\n    print('skips edits already made')\n    if ANCHOR not in body:\n"
+             "        fail('missed')\n", "line 4 tests an anchor before any line"),
+            ("run(['gh', 'api', 'repos/o/r/pulls/7', '-X', 'PATCH', '-f', f'body={text}'])\n",
+             "writes a pull request's body past gh-pr-body.sh"),
+            ("run(['gh', 'pr', 'edit', '7', '--body-file', 'body.md'])\n", "past gh-pr-body.sh"),
+            # A call split over lines is one write, a list's continuation or a shell's.
+            ("run(['gh', 'api', 'repos/o/r/pulls/7',\n     '-X', 'PATCH', '-f', f'body={text}'])\n", "past gh-pr-body.sh"),
+            ("gh pr edit 7 \\\n  --body-file body.md\n", "past gh-pr-body.sh"),
+            ('gh pr edit "$(gh pr view --json number -q .number)" --body-file body.md\n', "past gh-pr-body.sh"),
+            # A subscript's bracket closes no argument list.
+            ("run(['gh', 'pr', 'edit', sys.argv[1], '--body-file', 'b.md'])\n", "past gh-pr-body.sh"),
+            ('gh pr edit "${args[0]}" --body-file b.md\n', "past gh-pr-body.sh"),
+            ("run(['gh', 'pr', 'edit', argv[ix[0]], '--body-file', 'b.md'])\n", "past gh-pr-body.sh"),
+        ]
+        for text, why in cases:
+            with self.subTest(why=why):
+                (self.root / RESUMED_TREE / SCRIPT).write_text(own + text, encoding="utf-8")
+                out = self.run_handoff()
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertFalse((self.handoff / "resume.json").exists())
+        taken = [
+            "# replaces the anchored row once\nif NEW in body:\n    done('already')\nif ANCHOR not in body:\n"
+            "    fail('anchor missed')\n",
+            "run(['gh', 'api', 'repos/o/r/pulls/7', '--jq', '.body'])\nrun(['bash', '.claude/scripts/gh-pr-body.sh', "
+            "'7', 'body.md'])\n",
+            # A comment on a pull request writes no description, and an edit table names its anchors as data.
+            "run(['gh', 'pr', 'comment', '7', '--body', 'Applied.'])\n",
+            "gh pr edit 7 --add-label done; gh issue comment 9 --body 'Applied.'\n",
+            "for cmd in (\n    ['gh', 'pr', 'edit', '7', '--add-label', 'done'],\n"
+            "    ['gh', 'pr', 'comment', '7', '--body', 'Applied.'],\n):\n    run(cmd)\n",
+            "EDITS = [{'anchor': OLD, 'new': NEW}]\nfor edit in EDITS:\n    if edit['new'] in body:\n"
+            "        print('already')\n        continue\n    if edit['anchor'] not in body:\n        fail()\n",
+            'if grep -qF "$NEW" "$F"; then\n  echo already\n  exit 0\nfi\nif ! grep -qF "$ANCHOR" "$F"; then\n'
+            "  exit 1\nfi\n",
+        ]
+        for text in taken:
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / SCRIPT).write_text(own + text, encoding="utf-8")
+                self.assertIn("written", self.run_handoff())
+        # A shell script's block is read by its keywords, however it is indented.
+        shell = SCRIPT.removesuffix(".py") + ".sh"
+        anchor = 'if ! grep -qF "$ANCHOR" "$F"; then\n  exit 1\nfi\n'
+        for text, admitted in [
+            ('if grep -qF "$NEW" "$F"; then\necho already\nexit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" "$F"\nthen\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            # A keyword quoted or in a comment opens and closes nothing, and a test continued by `\` is one line.
+            ('if grep -qF "$NEW" "$F"; then\n  echo "nothing to do"\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" "$F"; then\n  true  # done before\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$NEW" \\\n  "$F"; then\n  echo already\n  exit 0\nfi\n' + anchor, True),
+            ('if grep -qF "$OLD" "$F"; then\n  :\nfi\necho already\n' + anchor, False),
+            ('echo "skips edits already made"\n' + anchor, False),
+        ]:
+            with self.subTest(text=text):
+                (self.root / RESUMED_TREE / shell).write_text(
+                    f"RECEIPT={Path(shell).name}.receipt\n" + text, encoding="utf-8")
+                out = self.run_handoff(shell)
+                self.assertIn("written" if admitted else "tests an anchor before any line", out)
+
+    def replace(self, script=REPLACEMENT, *paths):
+        with mock.patch.object(dr, "git", self.git):
+            return run_cli(["replace", RESUMED_TREE, script, *(("--paths", *paths) if paths else ())])
+
+    def failed(self):
+        """Z1 sent back, its recorded script run and failed, and a corrected one written beside it."""
+        self.back()
+        self.receipt(f"head {HEAD}\nanchor missed: Touch set row\nfailed\n")
+        (self.root / RESUMED_TREE / REPLACEMENT).write_text(
+            f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif NEW in body:\n    done('already')\n", encoding="utf-8")
+
+    def test_a_replacement_for_a_failed_script_resumes_the_group_on_its_own_applied_receipt(self):
+        self.failed()
+        self.assertIn(f"dispatch_board.py replace {RESUMED_TREE} <script> records a corrected one", self.held())
+        self.assertEqual(f"resume replaced Z1: {REPLACEMENT} for {SCRIPT} in {RESUMED_TREE}\n", self.replace())
+        record = self.store()[RESUMED_TREE]
+        self.assertEqual((REPLACEMENT, f"{REPLACEMENT}.receipt", [EDITED], HEAD, RUN),
+                         (record["script"], record["receipt"], record["paths"], record["head"], record["run"]))
+        self.assertEqual(hashlib.sha256((self.root / RESUMED_TREE / REPLACEMENT).read_bytes()).hexdigest(),
+                         record["sha256"])
+        self.assertIn(f"no {REPLACEMENT}.receipt: the owner has not run {REPLACEMENT}", self.held())
+        self.status = f" M {EDITED}\0"
+        (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
+        self.assertEqual([f"resumed Z1: owner applied {REPLACEMENT} in {RESUMED_TREE} on {RESUMED_BRANCH}",
+                          "launch: Z1"], self.wake()[-2:])
+        self.assertEqual("", self.relaunch("--resumed"))
+        self.assertEqual(REPLACEMENT, group_state(NEXT, "Z1")["resumed"])
+
+    def test_replace_refuses_what_would_not_resume_and_records_nothing(self):
+        cases = [
+            (lambda: (self.root / RESUMED_TREE / f"{SCRIPT}.receipt").unlink(), REPLACEMENT, (),
+             f"no {SCRIPT}.receipt: the owner has not run {SCRIPT}, so it has not failed"),
+            (lambda: self.receipt(f"head {HEAD}\napplied\n"), REPLACEMENT, (), "last line is 'applied': only a script that failed"),
+            (lambda: None, SCRIPT, (), f"{SCRIPT} is the recorded script"),
+            (lambda: (self.root / RESUMED_TREE / REPLACEMENT).unlink(), REPLACEMENT, (),
+             f"{REPLACEMENT} is not a file"),
+            (lambda: (self.root / RESUMED_TREE / REPLACEMENT).write_text(
+                f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
+                encoding="utf-8"), REPLACEMENT, (), "tests an anchor before any line tests whether the edit is already"),
+            (lambda: os.environ.__setitem__(db.DISPATCHED, "1"), REPLACEMENT, (),
+             "a /dispatch executor replaces no hand-back"),
+            (lambda: setattr(self, "status", f" M {EDITED}\0"), REPLACEMENT, (), f"{RESUMED_TREE} is not clean: {EDITED}"),
+            (lambda: setattr(self, "head", OID), REPLACEMENT, (), f"{RESUMED_TREE} is at {OID}, not the hand-back's {HEAD}"),
+            (lambda: (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(
+                f"head {HEAD}\napplied\n", encoding="utf-8"), REPLACEMENT, (str(self.root / "run-locally.md"),),
+             f"{REPLACEMENT}.receipt already reads applied"),
+            (lambda: (self.root / dr.HANDBACKS).write_text("{}", encoding="utf-8"), REPLACEMENT, (),
+             f"{dr.HANDBACKS} records no hand-back for {RESUMED_TREE}"),
+        ]
+        for spoil, script, paths, why in cases:
+            with self.subTest(why=why):
+                (self.root / dr.HANDBACKS).unlink(missing_ok=True)
+                (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").unlink(missing_ok=True)
+                self.head, self.status = HEAD, ""
+                self.failed()
+                self.addCleanup(os.environ.pop, db.DISPATCHED, None)
+                spoil()
+                before = self.store()
+                out = self.replace(script, *paths)
+                self.assertTrue(out.startswith("refused: "), out)
+                self.assertIn(why, out)
+                self.assertEqual(before, self.store())
+                os.environ.pop(db.DISPATCHED, None)
 
     def test_a_record_whose_worktree_is_gone_is_dropped_by_the_nights_board_alone(self):
         self.back()
@@ -4041,7 +4265,7 @@ class StateLockTests(InRoot):
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_note_placed", "_note_released", "_record_move", "_unrecorded", "absorb",
                           "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
-                          "undo", "verify"], sorted(writers))
+                          "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
@@ -4053,6 +4277,158 @@ class StateLockTests(InRoot):
         self.assertEqual(["bare:3"], unlocked_saves(source.replace("def loose(directory):\n    helper(directory, {})\n",
                                                                    "")))
 
+
+
+class VerdictLineTests(InRoot):
+    """blueprint-admin's D4, night 20261209-091855, ended on a verdict line after /ship step 3, wrote no result,
+    and went back to the owner on a refusal it had already worked around."""
+
+    absorb = ResultCommandTests.absorb
+    ASKED = "bash .claude/scripts/pr-for-branch.sh fix/runbook-recordings"
+    SED = "sed -i 's/\\r$//' docs/runbook.md"
+    TABLE = "| Шаг | Состояние | Время |\n|---|---|---|\n| /commit | ✅ | 2 мин |\n\n"
+
+    def envelope(self, command, refused=SED):
+        denials = [{"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": refused}}]
+        return {**SUCCESS, "permission_denials": denials,
+                "result": f"{self.TABLE}⚠️ ACTION REQUIRED — run: ! {command}"}
+
+    def git(self, root, *args):
+        if args == ("branch", "--show-current"):
+            return f"{BRANCH}\n"
+        if args[0] == "rev-parse":
+            return f"{HEAD}\n"
+        if args[0] == "status":
+            return ""
+        raise AssertionError(f"an unexpected git read: {args}")
+
+    def test_the_verdict_is_read_from_the_last_lines_only(self):
+        self.assertEqual((self.ASKED,), dr.verdict(self.envelope(self.ASKED)["result"]))
+        self.assertEqual((), dr.verdict(f"{self.TABLE}✅ NOTHING TO APPLY"))
+        listed = "⚠️ ACTION REQUIRED — run:\n- `! bash a.sh`\n! py -3.12 b.py\n"
+        self.assertEqual(("bash a.sh", "py -3.12 b.py"), dr.verdict(listed))
+        # A verdict with prose after it is not the message's ending, and a message with none has no verdict.
+        self.assertIsNone(dr.verdict(f"⚠️ ACTION REQUIRED — run: ! bash a.sh\nThen I stop."))
+        self.assertIsNone(dr.verdict("PR #1690 is merged."))
+        self.assertIsNone(dr.verdict(None))
+
+    def test_d4s_ending_relaunches_once_on_the_verdict_not_the_refusal(self):
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(self.envelope(self.ASKED)), "stderr": ""})
+        self.assertEqual(("relaunch", ["Bash"]), (dr.classify(end, None, 0, NOW), end.denials))
+        with mock.patch.object(dr, "git", self.git):
+            first = self.absorb(None, self.envelope(self.ASKED))[0]
+        self.assertTrue(first.startswith("S1: relaunch - it wrote no result and ended its turn on a verdict line "
+                                         f"naming {self.ASKED}"), first)
+        self.assertNotIn("refused", first.split(" [")[0])
+        entry = group_state(RUN, "S1")
+        self.assertEqual((1, True), (entry["crashes"], entry["verdict_relaunch"]))
+        self.assertFalse((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        with mock.patch.object(dr, "git", lambda root, *a: "0\n" if a[0] == "rev-list" else ""), \
+                mock.patch.object(dr, "helper", lambda root, *a: "[]"):
+            told = dr._left_behind(".", entry)
+        self.assertIn("ended its turn asking the owner to run a command it was never refused, so take that step "
+                      "yourself, and write no status table and no verdict line before the result", told)
+        # NOTHING TO APPLY names no step to take, so its relaunch is told none.
+        with mock.patch.object(dr, "git", self.git):
+            self.absorb(None, {**SUCCESS, "result": f"{self.TABLE}\u2705 NOTHING TO APPLY"})
+        self.assertFalse(group_state(RUN, "S1")["verdict_relaunch"])
+        self.assertNotIn(self.ASKED, told)
+
+    def test_a_relaunch_that_ends_on_it_again_asks_the_owner(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(self.ASKED), crashes=1)[0]
+        self.assertIn("S1: handed-back - it wrote no result and ended asking the owner to run "
+                      f"{self.ASKED}, which the group has had its one relaunch: artifacts/handoff/verdict-s1.sh", line_)
+
+    def test_a_refused_command_is_written_as_a_script_for_the_owner_to_approve(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(self.SED))[0]
+        script = "artifacts/handoff/verdict-s1.sh"
+        self.assertIn(f"S1: handed-back - it wrote no result and ended asking the owner to run {self.SED}, which it "
+                      f"was refused: {script} runs it once the owner approves", line_)
+        tree = Path(WORKTREE)
+        record_ = json.loads((tree / dr.RESUME_RECORD).read_text(encoding="utf-8"))
+        self.assertEqual({"group": "S1", "issues": [1682, 1683], "branch": BRANCH, "head": HEAD, "script": script,
+                          "receipt": f"{script}.receipt", "paths": []}, record_)
+        text = (tree / script).read_text(encoding="utf-8")
+        self.assertIn(f"\n{self.SED}\n", text)
+        self.assertIn(f"> {script}.receipt || exit 1\n", text)
+        # The dispatcher's own earlier record of it is replaced, with the receipt its run left.
+        (tree / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
+        with mock.patch.object(dr, "git", self.git):
+            again = self.absorb(None, self.envelope(self.SED))[0]
+        self.assertIn(f"{script} runs it once the owner approves", again)
+        self.assertFalse((tree / f"{script}.receipt").exists())
+        # An executor's own record is its hand-back, and is never written over.
+        (tree / dr.RESUME_RECORD).write_text(json.dumps({**record_, "script": "artifacts/handoff/own.sh"}),
+                                             encoding="utf-8")
+        with mock.patch.object(dr, "git", self.git):
+            again = self.absorb(None, self.envelope(self.SED))[0]
+        self.assertIn(f"no script was written: {dr.RESUME_RECORD} is there already, the executor's own", again)
+
+    def test_the_script_writes_the_receipt_the_resume_reads(self):
+        tree = self.root / "tree"
+        tree.mkdir()
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run(["git", "init", "-q", str(tree)], **quiet)
+        subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", "x"], **quiet)
+        head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
+                              **quiet).stdout.strip()
+        # A command's `cd` moves neither the next command nor the receipt.
+        for commands, verdict, code in (((f"cd {self.root.as_posix()}", "test -d artifacts/handoff"), "applied", 0),
+                                        (("false", "true"), "failed", 1)):
+            with self.subTest(commands=commands):
+                # An applied receipt left from before is refused, since this script's receipt is its only sign.
+                for left in (dr.RESUME_RECORD, "artifacts/handoff/verdict-s1.sh.receipt"):
+                    (tree / left).unlink(missing_ok=True)
+                script = dr.verdict_script(tree, "S1", [1700], commands)
+                ran = subprocess.run([db.git_bash(), (tree / script).as_posix()], capture_output=True)
+                self.assertEqual(code, ran.returncode, ran.stderr)
+                receipt = (tree / f"{script}.receipt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual([f"head {head}", verdict], receipt)
+
+    def test_a_refused_replacement_leaves_no_record_of_an_earlier_ending(self):
+        with mock.patch.object(dr, "git", self.git):
+            self.absorb(None, self.envelope(self.SED))
+            line_ = self.absorb(None, self.envelope(self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP))[0]
+        self.assertIn("no script was written: a command is longer than", line_)
+        self.assertTrue((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        # One the record refuses after the earlier was replaced removes both, so `tasks back` records neither.
+        with mock.patch.object(dr, "git", self.git):
+            with self.assertRaises(dr.Refusal):
+                dr.verdict_script(WORKTREE, "S1", [], (self.SED,))
+        self.assertFalse((Path(WORKTREE) / dr.RESUME_RECORD).exists())
+        self.assertFalse((Path(WORKTREE) / "artifacts/handoff/verdict-s1.sh").exists())
+
+    def test_an_invalid_result_keeps_its_why_beside_the_verdict(self):
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb({**MERGED_S1, "group": "S2"}, self.envelope(self.ASKED))[0]
+        self.assertTrue(line_.startswith("S1: relaunch - it wrote an invalid result (group 'S2' is not S1"), line_)
+
+    def test_a_relaunch_resumed_unread_is_not_told_it_ended_on_a_verdict(self):
+        entry = {"status": "running", "branch": BRANCH, "worktree": WORKTREE, "verdict_relaunch": True}
+        make_worktree(WORKTREE)
+        with mock.patch.object(dr, "git", lambda root, *a: "1\n" if a[0] == "rev-list" else ""), \
+                mock.patch.object(dr, "helper", lambda root, *a: "[]"):
+            told = dr._left_behind(".", entry, earlier=True)
+        self.assertIn("1 commit ahead", told)
+        self.assertNotIn("verdict", told)
+
+    def test_a_refusal_with_no_verdict_is_named_by_the_last_message(self):
+        envelope = {**self.envelope(self.ASKED), "result": "I could not finish the review."}
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(envelope), "stderr": ""})
+        self.assertEqual("handed-back", dr.classify(end, None, 0, NOW))
+        self.assertEqual("it wrote no result, and its last message ends: I could not finish the review.",
+                         dr._reason("handed-back", end, None))
+
+
+    def test_a_command_the_script_checks_would_refuse_in_a_hand_written_script_is_still_written(self):
+        # The owner's own command is no hand-written edit, so the anchor and description checks do not read it.
+        command = "gh pr edit 7 --body-file body.md"
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(command, refused=command))[0]
+        self.assertIn("artifacts/handoff/verdict-s1.sh runs it once the owner approves", line_)
 
 
 if __name__ == "__main__":

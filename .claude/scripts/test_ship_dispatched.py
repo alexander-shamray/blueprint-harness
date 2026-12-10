@@ -64,8 +64,10 @@ BRANCH_GRANTS_BEFORE = (
 TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {action}:*)"
                     for action in ("start", "state", "done", "back"))
 # A dispatched hand-back's resume.json is the helper's to write, so the receipt it names is derived, never typed:
-# the one grant beyond section 6.2's list, which GRANTS_BEFORE's rule above otherwise holds.
+# one of the two grants beyond section 6.2's list, which GRANTS_BEFORE's rule above otherwise holds.
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
+# The other: under the token, step 5.2's widening of an open pull request's Touch set first asks what the night holds.
+HELD_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py held:*)",)
 # Step 6's wait where `gh pr checks` is refused, a private target's.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
 # Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
@@ -158,8 +160,9 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
         rule = between(flat(between(ship(), "## It runs to the end", "## Resume, don't restart")),
                        "Under the standalone token --dispatched <run-dir>", "(why:")
         self.assertIn("It keeps its turn until the result is written, the turn's one end", rule)
-        self.assertIn("a step's status, the report /commit or /pr closes on included, is not a reply, so it carries no "
-                      "status table and no apply line", rule)
+        # A table or verdict line before the result ended blueprint-admin's D4 after step 3.
+        self.assertIn("a step's status, the report /commit or /pr closes on included, is not a reply, so no status "
+                      "table and no apply line precedes the result", rule)
         self.assertIn("the next step follows in the same turn", rule)
         self.assertIn("each shell read is one command its grants name", rule)
 
@@ -289,7 +292,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS + HANDOFF_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
 

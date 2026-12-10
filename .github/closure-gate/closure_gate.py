@@ -233,16 +233,34 @@ def row_problems(declared: set[int], linked: set[int]) -> list[str]:
     ]
 
 
-def check_body(body: str, repository: str) -> list[str]:
-    """What `check` would refuse in a description before GitHub has it.
+# What names an issue a pull request leaves open on purpose: `Refs #n` or `Part of #n`, one number each.
+LEFT_OPEN = re.compile(
+    rf"{_NOT_ALNUM_BEFORE}(?:refs|part\s+of){_MARKUP}(?:\s*:{_MARKUP}\s*|\s+)[`*_]*#(?P<number>\d+)(?!\d)",
+    re.IGNORECASE,
+)
 
-    There is no `closingIssuesReferences` yet, so this file's own reading of the closing lines stands in for it, and
-    the commits are not read: `check` judges both once the pull request is open.
+
+def group_problems(group: set[int], linked: set[int], body: str) -> list[str]:
+    """Each issue of a dispatched executor's group the description neither closes nor names as left open."""
+    named = {int(match.group("number")) for match in LEFT_OPEN.finditer(body)}
+    return [
+        f"this dispatched pull request's group holds #{number}, and the description neither closes it, with a "
+        f"`| Closes |` row naming it and a bare `Closes #{number}` line below the table, nor names it "
+        f"`Refs #{number}` or `Part of #{number}` where it stays open: a merge that closes nothing leaves the "
+        f"issue open behind a green check"
+        for number in sorted(group - linked - named)
+    ]
+
+
+def check_body(body: str, repository: str, group: set[int] = frozenset()) -> list[str]:
+    """What `check` would refuse in a description before GitHub has it, and each issue of a dispatched `group` it
+    passes over. With no `closingIssuesReferences` yet, this file's reading of the closing lines stands in for it,
+    and the commits are not read: `check` judges both once the pull request is open.
     """
     linked, unreadable = closing_references(body, repository)
     declared, foreign = table_references(body, repository)
     return (foreign_row_problems(foreign, repository) + unreadable_body_problems(unreadable, repository)
-            + row_problems(declared, linked))
+            + row_problems(declared, linked) + group_problems(group, linked, body))
 
 
 def check(payload: dict) -> list[str]:
@@ -382,9 +400,12 @@ def main(argv: list[str]) -> int:
         help="judge this description alone, before any pull request has it; with --repository",
     )
     parser.add_argument("--repository", help="the `owner/name` a --body is to be published in")
+    parser.add_argument("--group", help="with --body: a dispatched executor's issue numbers, space-separated")
     args = parser.parse_args(argv[1:])
     if (args.body is None) != (args.repository is None) or (args.body and args.payload):
         parser.error("--body and --repository go together, and with no payload")
+    if args.group is not None and (args.body is None or not re.fullmatch(r"\s*\d+(?:\s+\d+)*\s*", args.group)):
+        parser.error("--group goes with --body, and holds issue numbers alone")
 
     if args.body is not None:
         try:
@@ -392,7 +413,8 @@ def main(argv: list[str]) -> int:
         except UnicodeDecodeError as error:
             print(f"closure-gate: the description is not UTF-8: {error}", file=sys.stderr)
             return 2
-        problems = check_body(body, args.repository)
+        group = {int(number) for number in (args.group or "").split()}
+        problems = check_body(body, args.repository, group)
         for problem in problems:
             print(f"closure-gate: {problem}", file=sys.stderr)
         return 1 if problems else 0

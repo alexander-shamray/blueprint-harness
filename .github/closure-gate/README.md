@@ -29,6 +29,20 @@ closing lines stands in for it against the `| Closes |` row, and the commits
 are not read. It answers early and replaces nothing: the gate below still
 judges the open pull request by GitHub's parse.
 
+## A dispatched executor's group
+
+A description that names no issue and closes none agrees with itself, so both
+comparisons pass it, and a dispatched pull request whose body named its issue
+only by its group tag merged green with the issue still open
+(blueprint-harness#1003). So `dispatch_run.py` exports the group's issue
+numbers to each executor as `HARNESS_DISPATCH_ISSUES`, and the two helpers
+that publish a description pass them as `--group`. Each issue there must then
+be closed by the description, the `| Closes |` row and a bare closing line
+agreeing as above, or named `Refs #n` or `Part of #n`, which is how a part
+landed or an issue a low batch leaves open is named. Only the description is
+held to the group: the gate on the open pull request runs in CI, where no
+group is known.
+
 ## Where it fails open, and what closes it
 
 Half of what is compared is GitHub's parse and half is this gate's regex, so

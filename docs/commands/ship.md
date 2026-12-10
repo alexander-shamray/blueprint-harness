@@ -925,13 +925,30 @@ stay open to the ceiling, spend rounds carrying itself, and reach step 6 as
 open work nobody could do. So it is filed as the ceiling files it, the report
 says so, and the run continues. The base no longer denies an edit under
 `.claude/` (`docs/harness-boundaries.md`, *What bounds a session now*), so a
-finding there is fixed here like any other. A fix that needs a file outside
-the touch set is filed the same way, under `--dispatched` too:
+finding there is fixed here like any other. A fix that needs a file its
+class does not admit is filed the same way, under `--dispatched` too:
 `gh-pr-body.sh` refuses a description that changes an open pull request's
-class and touch set rows, so they cannot be widened to admit the file, and a
-fix made anyway is a locality finding of its own. #806 found it, from
-blueprint-admin#902, whose first round asked for a `README.md` fix outside its
-declared class.
+class, and a fix made anyway is a locality finding of its own. #806 found
+it, from blueprint-admin#902, whose first round asked for a `README.md` fix
+outside its declared class.
+
+**A fix the pull request needs in a file outside its touch set, one its class
+admits, widens the row and is made**, without asking the owner, who ruled so
+on 2026-12-10 (#1010). Filing it instead left the pull request red until the
+owner widened the row by hand: blueprint-backend#2596's scaffold anchor kept
+`scaffold` red on PR #2595, and blueprint-admin PR #1118's count fix in
+`stack.spec.ts` kept `smoke-shard (2)` red, with a hand-back script that
+edited the body through `gh api`, round the helper that keeps the rows
+honest, and wrote nothing when its anchor missed. So `gh-pr-body.sh` takes a
+Touch set row that keeps every token as it was and appends each new one with
+its `(added: why)` reason, and still refuses a token changed, dropped or
+reordered and any change of class: what the row promised stays promised, and
+the reason names why it grew. Under `--dispatched`, a path another executor
+of the night holds would make two pull requests that collide, the very thing
+`/dispatch`'s grouping kept apart, so `dispatch_board.py held` reads the task
+list's *In progress* rows of every other group as the board reads them, a
+claim naming no path held in doubt, and a fix it refuses is filed as before.
+Its 1 and 2 are answers, not a helper failing, so neither stops the chain.
 
 **Why a full pass rather than a recheck** when a fix closed a `bug`-severity
 finding or the fixes since the last full pass change more than 400 lines: a
@@ -1641,7 +1658,9 @@ with its pull request open can be launched again on the owner's
 `agent-merge-ok` (`docs/commands/dispatch.md`, *An approved pull request*), and
 the launcher's `(approved: …)` clause names that pull request. The owner was
 asked about it as it stands, the missing resource or the reserved decision
-included, so a second hand-back on either would ask what was just answered.
+included, or, where a conductor's setting put the label on, about either first,
+under `## Owner decisions`, so a second hand-back on either would ask what was
+just answered.
 The clause settles nothing else: the review runs from a full pass, as on any
 open pull request, and every stop, gate and refusal holds. The launcher refuses
 a task text that carries the clause, as it refuses `--berserk` there.
@@ -1771,7 +1790,13 @@ of seventeen executors still ended their turn on one of those two reports
 (blueprint-harness#378), each shaped as a command's final reply, which a
 session running them as `/ship`'s steps took for its own end. So the
 result is named as the turn's one end, and
-`test_ship_dispatched.py` pins both halves of the sentence. The same
+`test_ship_dispatched.py` pins both halves of the sentence. It says the
+table and the apply line come only after the result since
+blueprint-admin's D4, on night 20261209-091855, ended after step 3 on an
+apply line naming a read its own grants held (blueprint-harness#993). The
+dispatcher now relaunches such an ending once
+(`docs/commands/dispatch.md`, *Waking*), but a relaunch costs a session,
+so the runbook still says it. The same
 absence shapes the shell: a command the grants do not
 name is the auto classifier's to approve or refuse
 (`docs/harness-boundaries.md`, *Headless dispatched sessions*), and a
@@ -1835,6 +1860,8 @@ argument's leading `#<group>-<n>[+<n>]` tag, which the launcher builds, and
 the executor's own worktree, under the gitignored `artifacts/`, where the
 dispatcher copies it from. `Write` is already granted, so the result adds
 no grant; one that needed a grant would be a wider change than the
-design's §6.2, and the suite pins the list. The one grant beyond it is the
+design's §6.2, and the suite pins the list. Two grants go beyond it: the
 hand-back record's helper, `dispatch_board.py handoff`, since a record
-typed with `Write` named a receipt the dispatcher never found.
+typed with `Write` named a receipt the dispatcher never found, and
+`dispatch_board.py held`, which step 5.2's widening asks before it adds a
+path another executor of the night may hold.
