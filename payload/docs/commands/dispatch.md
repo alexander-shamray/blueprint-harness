@@ -271,8 +271,8 @@ branch: a follow-up adds to the group's own merge and never stands for it.
 body is the claim it can check.
 
 An issue the group leaves open for its next pull request is a part of it, so
-the result says `#<n> part landed` and `tasks done` places its rest as any
-part's.
+the result says `#<n> part landed`, and its rest is placed as any part's is
+(*An issue landed in parts*).
 
 ## The interview
 
