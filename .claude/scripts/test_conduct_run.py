@@ -45,7 +45,7 @@ class Runs(Workspace):
         temp.start()
         self.addCleanup(temp.stop)
         # The owner's own headless settings file is no case's: one names it where it means to.
-        settings = mock.patch.object(cr, "HEADLESS_SETTINGS", self.parent / "home" / "headless-settings.json")
+        settings = mock.patch.object(dr, "HEADLESS_SETTINGS", self.parent / "home" / "headless-settings.json")
         settings.start()
         self.addCleanup(settings.stop)
 
@@ -146,12 +146,6 @@ class AChangedScope(Runs):
         self.ends_with(repo=FRONTEND, merged=[], filed=[])
         self.run_step("s3")
         self.assertIn("s3 done", self.absorb("s3")[0])
-
-
-class HeadlessSettings(unittest.TestCase):
-    @unittest.skipUnless(hasattr(dr, "HEADLESS_SETTINGS"), "the root dispatch_run.py predates its headless settings")
-    def test_a_night_reads_the_same_headless_settings_file_as_its_executors(self):
-        self.assertEqual(dr.HEADLESS_SETTINGS, cr.HEADLESS_SETTINGS)
 
 
 class ANight(Runs):

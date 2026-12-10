@@ -399,9 +399,8 @@ the prompt on stdin. It does not carry `HARNESS_DISPATCHED`, which would
 refuse a dispatcher its own list. It takes the owner's
 `~/.claude/headless-settings.json` with `--settings` where that file exists,
 and nothing more where it does not, as an executor does
-(`docs/commands/dispatch.md`, *Waking*); `conduct_run.py` reads the path
-itself rather than from `dispatch_run.py`, whose root copy a sync renders
-later.
+(`docs/commands/dispatch.md`, *Waking*), by `dispatch_run.py`'s own
+`headless_settings`.
 
 ## News
 
