@@ -20,7 +20,8 @@ from measure import lines
 
 DOTNET_FILTER = "FullyQualifiedName!~ArchitectureTests&Category!=Integration"
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
-PYTHON_SUITES = (("harness_sync/tests", "."), ("measure", "."), ("viewer", "."), ("tools/ci-runner", "tools/ci-runner"))
+PYTHON_SUITES = (("harness_sync/tests", "."), ("measure", "."), ("viewer", "."), ("tools/ci-runner", "tools/ci-runner"),
+                 ("setup", "setup"))
 RESULTS = (
     re.compile(r"^\s*failed: (?P<failed>\d+)\s+succeeded: (?P<passed>\d+)", re.M),
     re.compile(r"Tests\s+(?:(?P<failed>\d+) failed \| )?(?P<passed>\d+) passed"),
