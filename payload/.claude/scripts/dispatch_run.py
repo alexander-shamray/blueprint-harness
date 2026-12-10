@@ -372,11 +372,18 @@ def parts_spent(merges, issue):
     that does is still stopped at the night's ceiling, where its scope wants a look."""
     if len(merges) >= PARTS_A_NIGHT:
         return f"{len(merges)} merges of this run left it open, and a night takes at most {PARTS_A_NIGHT}"
-    rests = [len(part[1].split()) for entry in merges.values()
-             if (part := _parts(entry.get("decisions")).get(f"#{issue}"))]
+    rests = [_rest_words(entry.get("decisions"), issue) for entry in merges.values()
+             if f"#{issue}" in _parts(entry.get("decisions"))]
     if len(rests) > 1 and rests[-1] >= rests[-2]:
         return f"{len(rests)} parts of this run landed and the last left no less to do than the one before it"
     return None
+
+
+def _rest_words(decisions, issue):
+    """The words of what a result says is left of `issue`, uncut: `_parts` keeps 600 characters for the report, and
+    two long rests cut there would read the same size."""
+    texts = (" ".join(d.split()) for d in decisions if isinstance(d, str))
+    return next((len(m[3].split()) for m in map(PART_LANDED.fullmatch, texts) if m and m[1] == str(issue)), 0)
 
 
 def rest_held(merges, issue):
