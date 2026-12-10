@@ -116,10 +116,10 @@ def plan(repo, out):
             notes.append("Python skipped: no coverage.py (py -3.12 -m pip install coverage)")
         else:
             data = out / ".coverage"
-            source = ",".join(str(repo / start.removesuffix("/tests")) for start, _ in PYTHON_SUITES)
+            include = ",".join(f"{start.removesuffix('/tests')}/*" for start, _ in PYTHON_SUITES)
             for start, top in PYTHON_SUITES:
                 steps.append(("Python", [sys.executable, "-m", "coverage", "run", "-p", f"--data-file={data}",
-                                         f"--source={source}", "-m", "unittest", "discover", "-s", start, "-t", top],
+                                         f"--include={include}", "-m", "unittest", "discover", "-s", start, "-t", top],
                               repo, None))
             steps.append(("Python", [sys.executable, "-m", "coverage", "combine", f"--data-file={data}"], repo, None))
             steps.append(("Python", [sys.executable, "-m", "coverage", "xml", f"--data-file={data}", "-o",
