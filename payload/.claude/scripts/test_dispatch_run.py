@@ -2113,6 +2113,50 @@ class ConductedTests(InRoot):
                 text[1700] = f"Title\nBody\n\n## Owner decisions\n\n{first}\n{added}\n"
                 self.assertEqual(shown, held in board(later).splitlines())
 
+    def test_tasks_lift_frees_a_row_a_new_decision_answers_and_holds_one_listed_unanswered(self):
+        first = "- 2026-11-01: Q: Which side? A: The left one"
+        decided = f"Title\nBody\n\n## Owner decisions\n\n{first}\n"
+        text = {1700: decided, 1701: decided, 1702: decided, 1703: "Title\nBody\n", 1704: decided}
+        labels = {1700: {"bug"}, 1701: {"bug"}, 1702: {"bug", "question"}, 1703: {"bug"}, 1704: {"bug", "paused"}}
+        later = "20261102-220000"
+
+        def listed():
+            return db.OpenIssues(text, labels=labels)
+
+        def cli(*argv, run=later):
+            return run_cli(["tasks", *argv, "--tasks", "todo.md", "--run", run], body_source=text.get,
+                           open_source=listed, branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(tasks_of(line(), line(depends=f"{db.SENT_BACK}; OWNER; after #1690", labels="bug, question",
+                                               task="OWNER: which side", number=1701, gid="Z2"),
+                                  *(line(depends="OWNER", number=n, gid=f"Z{n - 1698}") for n in (1702, 1703, 1704))))
+        run_cli(["board", "--tasks", "todo.md", "--run", RUN], body_source=text.get, open_source=listed,
+                branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+        cli("move", "Z1", "--branch", BRANCH, "--worktree", WORKTREE, run=RUN)
+        state = dr.load_state(state_dir())
+        state["groups"]["Z1"].update(status="handed-back", reason="the left one is denied")
+        dr.save_state(state_dir(), state)
+        cli("back", "Z1", run=RUN)
+        before = Path("todo.md").read_text(encoding="utf-8")
+        dr.save_state(state_dir(later), {"run": later, "conducted": False, "groups": {}})
+        self.assertIn("refused: tasks lift frees what a conductor's answers settle", cli("lift"))
+        self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
+        dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
+        # #1700 is listed unanswered: the one decision it holds is the one its executor gave it back with.
+        self.assertEqual(["freed #1701: depends on after #1690"], cli("lift").splitlines())
+        rows = {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}
+        self.assertEqual(("which side", "bug", "after #1690"),
+                         (rows[1701].cells[db.TASK], rows[1701].cells[db.LABELS], rows[1701].cells[db.DEPENDS]))
+        for held in (1700, 1702, 1703, 1704):
+            with self.subTest(held=held):
+                self.assertIn("OWNER", rows[held].cells[db.DEPENDS])
+        # A decision since the hand-back answers it.
+        shutil.rmtree(state_dir(later) / "bodies")
+        text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
+        self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
+
     def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
         # `reconcile` leaves a row already in Remaining as it was, so any one of these cells still holds it.
         freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}
@@ -2124,7 +2168,9 @@ class ConductedTests(InRoot):
         runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
             encoding="utf-8").split())
         rebuild = runbook[runbook.index("tasks reconcile` applies"):runbook.index("tasks rewrite --tasks")]
-        for said in ("--conducted", "gh-issue-text.sh", "`## Owner decisions`", "*Labels*", "*Task*", "`none`", "`unanswered`"):
+        # The release is the helper's, so a dispatcher that skips reading an answer cannot leave its row held.
+        for said in ("--conducted", "dispatch_board.py tasks lift --tasks <list> --run <run>", "`question`",
+                     "`unanswered`"):
             with self.subTest(said=said):
                 self.assertIn(said, rebuild)
 

@@ -83,18 +83,21 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       exit 2 is no stop: first re-cut those groups and `tasks rewrite` them
       as step 5 does, since its `reconcile` refuses that list.
    5. `py -3.12 .claude/scripts/dispatch_board.py tasks reconcile` applies
-      GitHub's state; report each row it leaves. Run `board --run` again,
+      GitHub's state; report each row it leaves. Under the run's
+      `--conducted`, then free the rows the conductor's answers settle:
+
+      ```bash
+      py -3.12 .claude/scripts/dispatch_board.py tasks lift --tasks <list> --run <run>
+      ```
+
+      It prints `freed #<n>: depends on <rest>` for each row it took
+      `OWNER`, `sent back under --berserk` and `question` off: name each in
+      the report, and leave each so at the rebuild. A row `board` prints as
+      `unanswered` it keeps held. (why: docs/commands/dispatch.md, *The
+      conducted token*) Run `board --run` again,
       re-cut the groups by `docs/harness/task-list.md`, placing each
       unplaced row and batching the lows as its *A low batch* says, and
-      write `OWNER` into *Depends on* of every row step 1 asks about. Under
-      the run's `--conducted`, first read each of those issues through
-      `gh-issue-text.sh`: where its `## Owner decisions` answer what the row
-      waits on now and GitHub shows neither `question` nor `paused` on it,
-      write what else it depends on, or `none`, in place of `OWNER` and any
-      `sent back under --berserk`, its labels as GitHub has them into
-      *Labels*, and no `OWNER` in *Task*. A row `board` prints as
-      `unanswered` keeps it all. (why: docs/commands/dispatch.md, *The
-      conducted token*)
+      write `OWNER` into *Depends on* of every row step 1 asks about.
       *In progress* is left exactly as it is: its rows change
       only through `tasks move`, `done` and `back`; step 6 names another
       session's. Write the whole list to `<dir>/tasks.rebuilt.md`, then:
