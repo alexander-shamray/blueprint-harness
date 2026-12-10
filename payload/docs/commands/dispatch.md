@@ -711,7 +711,7 @@ an earlier step that nothing holds now; a row already free at its first read
 is no news, since the wake that started it held that row for a reason of its
 own. Each wake records that reason as `held_back` in `state.json`, every
 ready group it left waiting with the group or *In progress* row its paths
-overlap, no slot left, or a red `main`, and a conductor's `status` names it
+overlap, its own paths unknown, no slot left, or a red `main`, and a conductor's `status` names it
 beside the night's ready count. An issue with no row
 is left to the placement after the next exit: that is how an executor's filing
 reaches the list, and placing it while its group runs could launch it ahead of
