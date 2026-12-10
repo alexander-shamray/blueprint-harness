@@ -2116,7 +2116,8 @@ class ConductedTests(InRoot):
     def test_tasks_lift_frees_a_row_a_new_decision_answers_and_holds_one_listed_unanswered(self):
         first = "- 2026-11-01: Q: Which side? A: The left one"
         decided = f"Title\nBody\n\n## Owner decisions\n\n{first}\n"
-        text = {1700: decided, 1701: decided, 1702: decided, 1703: "Title\nBody\n", 1704: decided}
+        # An entry-shaped line outside the section is the author's text, which answers nothing.
+        text = {1700: decided, 1701: decided, 1702: decided, 1703: f"Title\nQuoted:\n{first}\n", 1704: decided}
         labels = {1700: {"bug"}, 1701: {"bug"}, 1702: {"bug", "question"}, 1703: {"bug"}, 1704: {"bug", "paused"}}
         later = "20261102-220000"
 

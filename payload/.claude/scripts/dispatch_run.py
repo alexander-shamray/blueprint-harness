@@ -32,7 +32,7 @@ from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT
                             model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
                             strangers, task_list, to_place, unplaced)
 import hang_watch
-from issue_decisions import ENTRY_RE
+from issue_decisions import entries
 from sync_pr import SYNC_HEAD
 
 try:
@@ -270,7 +270,7 @@ def _close(directory, gid, status):
 
 
 def _decisions(text):
-    return [line.strip() for line in text.splitlines() if ENTRY_RE.fullmatch(line.strip())]
+    return entries(text)
 
 
 def _decided(directory, entry):

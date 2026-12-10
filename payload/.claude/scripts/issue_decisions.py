@@ -85,6 +85,19 @@ def fenced(lines):
     return inside, opened if fence else None
 
 
+def entries(body):
+    """The decision entries the one `## Owner decisions` section holds outside a fence: an entry-shaped line anywhere
+    else is the author's text, and a body holding the heading twice holds none, as `append_decision` refuses it."""
+    lines = [text.rstrip("\r") for text in body.split("\n")]
+    code = fenced(lines)[0]
+    at = [i for i, text in enumerate(lines) if text == HEADING and i not in code]
+    if len(at) != 1:
+        return []
+    end = next((i for i in range(at[0] + 1, len(lines)) if i not in code and ANY_HEADING.match(lines[i])),
+               len(lines))
+    return [lines[i].strip() for i in range(at[0] + 1, end) if i not in code and ENTRY_RE.fullmatch(lines[i].strip())]
+
+
 def append_decision(body, line):
     # The body is the issue author's text: only heading and fence lines are read, to place the entry.
     crlf = "\r\n" in body
