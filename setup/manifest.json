@@ -36,9 +36,9 @@
       "name": "WSL 2",
       "for": "The Linux virtual machine Docker Desktop runs its engine in on Windows.",
       "os": ["windows"],
-      "version": {"minimum": "2.0", "why": "Docker Desktop's engine runs on WSL 2, not on WSL 1."},
-      "check": {"all": ["wsl", "--version"]},
-      "output": "WSL version: <version>",
+      "version": {"minimum": "2", "why": "Docker Desktop's engine runs on WSL 2, not on WSL 1."},
+      "check": {"all": ["wsl", "--status"]},
+      "output": "Default Version: <version>",
       "install": {"windows": "wsl --install --no-distribution"}
     },
     "git": {
@@ -56,6 +56,7 @@
       "os": ["windows", "macos", "linux"],
       "check": {"all": ["bash", "--version"]},
       "output": "GNU bash, version <version>",
+      "require": {"windows": "-pc-msys"},
       "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}
     },
     "pwsh": {
@@ -96,12 +97,12 @@
       "name": "Node.js and npm",
       "for": "Runs jscpd, the duplication gate's counter, when the gate is run locally.",
       "os": ["windows", "macos", "linux"],
-      "version": {"minimum": "20", "why": "jscpd, at the version the duplication gate pins, needs Node 20 or newer."},
+      "version": {"minimum": {"file": "payload/.github/duplication-gate/package-lock.json", "pattern": "\"node\": \">=\\s*([0-9]+(?:\\.[0-9]+)*)"}},
       "check": {"all": ["node", "--version"]},
       "output": "v<version>",
       "install": {"windows": "winget install --id OpenJS.NodeJS.LTS -e", "macos": "brew install node", "linux": "sudo apt install nodejs npm"},
       "download": "https://nodejs.org/en/download",
-      "steps": "Where the distribution's Node is older than 20, install the LTS build from the download page instead."
+      "steps": "Where the distribution's Node is older than the version above, install the LTS build from the download page instead."
     },
     "claude": {
       "name": "Claude Code",
@@ -166,7 +167,7 @@
       ],
       "steps": [
         {"title": "First build", "text": "The runner image, which the first `on` would otherwise build. Docker has to be running.", "commands": ["docker compose -f tools/ci-runner/compose.yml build"]},
-        {"title": "First run", "text": "Read the runners' state without changing it, in PowerShell from the clone's root.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend"]},
+        {"title": "First run", "shell": "powershell", "text": "Read the runners' state without changing it, in PowerShell from the clone's root.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend"]},
         {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m harness_sync check --target ."]}
       ],
       "failures": [

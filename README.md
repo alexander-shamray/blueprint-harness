@@ -23,11 +23,11 @@ tool renders them into each target through an ordinary pull request.
   this repository's workflows file on the *Red main tracker*; its cases are
   in `harness_sync/tests/test_main_red_job.py`.
 - `setup/` — `manifest.json`, the tools each role here needs, with the file
-  that pins each version, and `setup_docs.py`, which writes this repository's
-  first-time setup documents and the cross-repository index under
-  `docs/setup/` from it and checks a machine's tools for a role; its suite
-  holds the committed documents to what it writes, so a manifest or pin
-  change without them is red in `sync-tool`.
+  that sets a version where one does, and `setup_docs.py`, which writes this
+  repository's first-time setup documents and the cross-repository index
+  under `docs/setup/` from it and checks a machine's tools for a role; its
+  suite holds the committed documents to what it writes, so a manifest or
+  pin change without them is red in `sync-tool`.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
