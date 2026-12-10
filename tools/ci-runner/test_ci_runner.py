@@ -301,6 +301,16 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(len(ci_runner.REPOSITORIES), len(re.findall(r"(?m)^      RUNNER_WORKDIR: ", self.text)))
         self.assertNotRegex(self.text, r"(?m)^[^#]*/tmp\b")
 
+    def test_each_runner_keeps_its_tool_cache_and_android_sdk_across_a_recreation(self):
+        # In the container's layer, a recreated runner downloads the JDK, Node and the SDK again
+        # inside a pull request's checks; setup-android reads only ANDROID_SDK_ROOT.
+        environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  ANDROID_SDK_ROOT: /opt/android-sdk", environment.splitlines())
+        for name in ci_runner.REPOSITORIES:
+            workdir = f"/var/lib/ci-runner/{name}"
+            self.assertIn(f"- {workdir}/_hostedtoolcache:/opt/hostedtoolcache\n", self.text)
+            self.assertIn(f"- {workdir}/_android-sdk:/opt/android-sdk\n", self.text)
+
     def test_testcontainers_reaches_published_ports_on_docker_desktops_host_name(self):
         # Inside Docker, Testcontainers takes the container's gateway as the host, which on Docker
         # Desktop never reaches its resource reaper; the shared environment reaches every runner.
