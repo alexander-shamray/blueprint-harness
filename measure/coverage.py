@@ -127,14 +127,26 @@ def plan(repo, out):
     return steps, notes
 
 
+def empty(name, note):
+    return {"repo": name, "head": None, "branch": None, "stacks": [], "covered": 0, "valid": 0, "passed": 0,
+            "failed": 0, "minutes": 0.0, "notes": [note]}
+
+
+def attempt(name, repo, out):
+    """`measure`, with what stops one repository's run a note on its row rather than the end of every row."""
+    try:
+        return measure(name, repo, out)
+    except (RuntimeError, OSError, ValueError, ElementTree.ParseError) as error:
+        return empty(name, f"stopped: {error}")
+
+
 def measure(name, repo, out):
     """Run every step `plan` names for one repository and score its own lines."""
     repo = pathlib.Path(repo).resolve()
     out = out / name
     out.mkdir(parents=True, exist_ok=True)
     if not (repo / ".git").exists():
-        return {"repo": name, "head": None, "branch": None, "stacks": [], "covered": 0, "valid": 0, "passed": 0,
-                "failed": 0, "minutes": 0.0, "notes": [f"no checkout at {repo}"]}
+        return empty(name, f"no checkout at {repo}")
     branch = lines.git(repo, "branch", "--show-current").decode().strip() or "detached"
     row = {"repo": name, "head": lines.git(repo, "rev-parse", "HEAD").decode().strip(), "branch": branch,
            "stacks": [], "covered": 0, "valid": 0, "passed": 0, "failed": 0, "minutes": 0.0, "notes": []}
@@ -158,7 +170,7 @@ def measure(name, repo, out):
             continue
         if report.is_dir():
             written = [p for p in report.rglob("cobertura-coverage.xml") if p.stat().st_mtime >= began]
-            report = max(written, key=lambda p: p.stat().st_mtime, default=report / "cobertura-coverage.xml")
+            report = max(written, key=lambda p: p.stat().st_mtime, default=out / "no-fresh-report.xml")
         if not report.exists():
             row["notes"].append(f"{stack} wrote no report (exit {code}): {log}")
             continue
@@ -201,7 +213,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     repos = [(path.resolve().name, path) for path in args.repos] or lines.targets(lines.ROOT)
     out = pathlib.Path(tempfile.mkdtemp(prefix="coverage-"))
-    rows = [measure(name, path, out) for name, path in repos]
+    rows = [attempt(name, path, out) for name, path in repos]
     print(json.dumps(rows, indent=2) if args.json else report(rows, out))
     return 0
 
