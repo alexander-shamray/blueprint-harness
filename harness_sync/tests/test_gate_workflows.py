@@ -162,6 +162,9 @@ class TheJobs(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for event in pull_request_types(text):
                 started.setdefault(event, []).extend(f"{path.name}:{job}" for job in jobs_of(text))
+        # A closed pull request starts the cache cleanup alone, whose push job its `if` skips (test_cache_cleanup.py).
+        self.assertEqual(["cache-cleanup.yml:closed-pull-request", "cache-cleanup.yml:superseded"],
+                         started.pop("closed", None))
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
@@ -291,7 +294,8 @@ def permissions_of(lines: str, indent: int) -> str | None:
 
 
 class TheGrants(unittest.TestCase):
-    """The one write grant a pull request reaches is `statuses: write`, and only the steps that post or read hold it."""
+    """The one write grant a pull request's code reaches is `statuses: write`, and only the steps that post or read hold
+    it; the cache cleanup's `actions: write` runs nothing a pull request wrote (test_cache_cleanup.py)."""
 
     # The steps handed the token: the two that post a status and the two base judges that read the pull request.
     TOKEN_STEPS = ["pending", "closure", "locality", "publish"]
@@ -308,9 +312,10 @@ class TheGrants(unittest.TestCase):
                 jobs += 1
                 writes += [f"{path.name}:{job}:{grant}" for grant in WRITE.findall(
                     own if own is not None else inherited if inherited is not None else "write-all")]
-        self.assertEqual(["gates.yml:gates:statuses"], writes)
+        self.assertEqual(["cache-cleanup.yml:closed-pull-request:actions", "cache-cleanup.yml:superseded:actions",
+                          "gates.yml:gates:statuses"], writes)
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(2, jobs)
+        self.assertEqual(4, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
@@ -662,7 +667,7 @@ class ThePublish(unittest.TestCase):
 
 
 # A `gh … list` bounded by `--limit N`, and the check that refuses a page of N rows, which may be a cut prefix.
-BOUNDED_LISTING = re.compile(r"\bgh (?:issue|label|pr|run) list\b.*--limit (\d+)")
+BOUNDED_LISTING = re.compile(r"\bgh (?:cache|issue|label|pr|run) list\b.*--limit (\d+)")
 
 
 def uncut(text):
@@ -698,6 +703,8 @@ class EveryBoundedListingRefusesAFullPage(unittest.TestCase):
         self.assertEqual([], uncut('l=$(gh label list --limit 1000 --json name)\n[ "$(jq length <<<"$l")" -lt 1000 ]\n'))
         self.assertEqual(["gh label list --limit 1000 --json name |"],
                          uncut('gh label list --limit 1000 --json name |\n  [ "$n" -lt 100 ]\n'))
+        self.assertEqual(["c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)"],
+                         uncut("c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)\nnext\n"))
 
 
 if __name__ == "__main__":
