@@ -269,10 +269,11 @@ What runs:
   clone *Tests* describes, so `payload/` is not run.
 
 A stack whose tool is missing, `dotnet-coverage` or coverage.py, is named
-with its install line and skipped, and so is a step that writes no fresh
-report or prints no test summary; an error in one repository's run is a
-note on its row. A line counts where a run's report names its file, the
-repository tracks it, and *Counting lines* takes it for code: tests,
+with its install line and skipped. A step that writes no fresh report is
+named and scores nothing; one that prints no test summary is named and its
+report still counts. An error in one repository's run is a note on its row.
+A line counts where a run's report names its file, the repository tracks
+it, and *Counting lines* takes it for code: tests,
 generated files and the harness copy are left out, and so is what a build
 wrote under `obj/` or a package's own sources. A file no test loads is in no
 report, so it is outside the share rather than counted as uncovered: an
