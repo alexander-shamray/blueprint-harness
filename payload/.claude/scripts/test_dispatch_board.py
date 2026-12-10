@@ -1720,7 +1720,9 @@ class WriteTests(unittest.TestCase):
 
     def test_a_part_that_leaves_no_less_to_do_than_the_one_before_it_holds_the_rest(self):
         # On 2026-12-10 a fourth part that waited on nothing went to the owner after three that each left less.
-        for rests, depends in (((5, 3, 2), "none"), ((3, 3), "OWNER"), ((3, 4), "OWNER"), ((5, 3, 3), "OWNER")):
+        # Rests past the 600 characters the report shows are counted whole.
+        for rests, depends in (((5, 3, 2), "none"), ((200, 150), "none"), ((3, 3), "OWNER"), ((3, 4), "OWNER"),
+                               ((5, 3, 3), "OWNER")):
             with self.subTest(rests=rests):
                 self.start()
                 self.write(FIXTURE)
