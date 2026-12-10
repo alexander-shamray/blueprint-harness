@@ -820,6 +820,21 @@ or whose commands hang three times, is ended whole. Its session record then
 carries `ended_hung`, and `result` reads it as a crash, relaunched once in its
 worktree and then handed back, with the reason saying `run ended it`.
 
+**An executor alive past its final turn is ended too.** Once its
+transcript's last message is the assistant's, with no tool call, its Stop
+hook summary follows it, its result is written in its worktree, and nothing
+in the session has moved for a minute, `run` ends the executor's tree. A2 of
+run 20261210-062754 stayed alive, idle, ten minutes so, while two pairs sat
+idle beside four ready groups, and only its ending released them (#1030).
+The result is what makes the turn the last: an executor may end a turn while
+a background wait runs and be woken when it exits, but `/ship` writes the
+result as its turn's one end. One that ended its turn with no result is left
+alone. Its session record carries `lingered`, and `result` reads the session
+as it reads one that exited, its result deciding; its stdout holds no
+envelope, so what it spent is uncounted. The group's `decisions` gain
+`run ended the executor past its final turn`, which its line in the report
+carries, so a recurrence shows.
+
 Each hang is kept in the session record's `hangs`, then in the group's
 state, and listed: the report gains a *Hung commands* section on a night
 something hung, and `result.json` a `hangs` list, each with the command, how

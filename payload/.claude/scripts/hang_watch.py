@@ -38,6 +38,10 @@ NAMED_WAITS = re.compile(r"\bgh\s+pr\s+checks\b|\bpr-checks\.sh\b|\bgh\s+run\s+w
 # and `absorb` reads its session as a crash.
 EXECUTOR_HANGS = 3
 SILENT_AFTER = 10 * 60
+# An executor whose final turn ended, its Stop hooks run and its result written, exits within seconds as a rule; one
+# still alive with nothing written for this long is ended, so its pair is free for the next group.
+LINGER_GRACE = 60
+STOP_SUMMARY = "stop_hook_summary"
 # A command's own processes start within seconds of its tool call; one started before is the session's, an MCP
 # server's or another command's.
 SPAWN_BEFORE = 5.0
@@ -360,6 +364,28 @@ def command_calls(path, tail=TAIL):
     return calls, answered, background
 
 
+def turn_ended(path, tail=TAIL):
+    """Whether the transcript's last turn has ended: its last message is the assistant's, with no tool call, and its
+    Stop hook summary follows it. A turn a background task, a plugin or a blocking Stop hook started again writes a
+    message after the summary."""
+    last = []
+    for line in _tail_lines(path, tail):
+        try:
+            record = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        if record.get("type") in ("user", "assistant") or (record.get("type") == "system"
+                                                          and record.get("subtype") == STOP_SUMMARY):
+            last = [*last[-1:], record]
+    if len(last) < 2 or last[1].get("type") != "system" or last[0].get("type") != "assistant":
+        return False
+    message = last[0].get("message")
+    parts = message.get("content") if isinstance(message, dict) else None
+    return isinstance(parts, list) and not any(isinstance(p, dict) and p.get("type") == "tool_use" for p in parts)
+
+
 def session_files(transcript):
     """The session's transcript and every file its subagents wrote, under the folder named as the session."""
     found = [Path(transcript)]
@@ -409,11 +435,12 @@ def _told(path, key):
 
 class Watch:
     """One executor's commands, read every step and judged once a JUDGE. `find` names the session's transcript, None
-    until there is one; `read` lists processes. A failure to read either judges nothing on that step."""
+    until there is one; `read` lists processes. A failure to read either judges nothing on that step. `done` says
+    whether the executor's result is written; with none given, an executor past its final turn is never ended."""
 
-    def __init__(self, executor, find, notice, read=processes):
-        self.executor, self.find, self.notice, self.read = executor, find, notice, read
-        self.samples, self.hangs, self.ended = {}, [], None
+    def __init__(self, executor, find, notice, read=processes, done=None):
+        self.executor, self.find, self.notice, self.read, self.done = executor, find, notice, read, done
+        self.samples, self.hangs, self.ended, self.lingered = {}, [], None, None
         # Each pending call's tree pids, as read at every judgement, which ties an orphan to its command.
         self.seen = {}
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
@@ -449,7 +476,7 @@ class Watch:
         return bool(ended)
 
     def step(self, current):
-        if self.ended:
+        if self.ended or self.lingered:
             return
         procs = self.read()
         if self.executor not in procs:
@@ -463,6 +490,13 @@ class Watch:
         self.judged = current
         files = session_files(transcript)
         wrote = last_write(files) or 0.0
+        silent = current - wrote
+        # The result is asked last: a turn still going costs no read of it.
+        if silent >= LINGER_GRACE and self.done is not None and turn_ended(transcript) and self.done():
+            if end_tree(descendants(procs, self.executor), self.read):
+                self.lingered = (f"it stayed alive {round(silent)} s after its final turn's Stop hooks ran and its "
+                                 "result was written")
+            return
         for hang in self.hangs:
             hang["told"] = hang["told"] or _told(self.notice, hang["id"])
         if self.last_end is not None and wrote > self.last_end:

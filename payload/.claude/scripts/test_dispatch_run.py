@@ -828,6 +828,26 @@ class LaunchTests(InRoot):
         self.assertTrue(Path(seen["notice"]).is_absolute())
         self.assertTrue(Path(seen["notice"]).parent.samefile(state_dir()), seen["notice"])
 
+    def test_run_ends_an_executor_past_its_final_turn_only_once_its_result_is_written(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        given = {}
+
+        class Lingered(dr.hang_watch.Watch):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                given["done"] = self.done
+                self.lingered = "it stayed alive 61 s after its final turn"
+
+        with mock.patch.object(dr.hang_watch, "Watch", Lingered):
+            session = run_fake_claude(stdout=b"", code=1)
+        self.assertEqual("it stayed alive 61 s after its final turn", session["lingered"])
+        self.assertNotIn("ended_hung", session)
+        result = Path(WORKTREE) / "artifacts" / "dispatch" / RUN / "S1.json"
+        self.assertFalse(given["done"]())
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("{}", encoding="utf-8")
+        self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
+
     def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         session = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
@@ -1302,6 +1322,15 @@ class ResultCommandTests(InRoot):
              **(session or {})}), encoding="utf-8")
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", RUN, "S1"]).splitlines()
+
+    def test_an_executor_run_ended_past_its_final_turn_is_read_as_its_result_with_the_linger_decided(self):
+        # A2 of run 20261210-062754 merged, wrote its result and stayed alive with nothing on stdout.
+        lingered = {"lingered": "it stayed alive 61 s after its final turn's Stop hooks ran and its result was written"}
+        self.assertEqual("S1: merged-claimed pr #1690",
+                         self.absorb(MERGED_S1, envelope="", code=1, session=lingered)[0])
+        decided = group_state(RUN, "S1")["decisions"]
+        self.assertEqual(MERGED_S1["decisions"], decided[:-1])
+        self.assertEqual(f"{dr.LINGERED}: {lingered['lingered']}", decided[-1])
 
     def test_an_executor_run_ended_for_its_hangs_is_a_crash_that_says_so(self):
         hang = {"tool": "Bash", "command": "pytest", "seconds": 2400, "processes": 2, "ended": NOW.isoformat(),
