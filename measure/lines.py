@@ -107,7 +107,7 @@ def count(path, text):
             if string in line:
                 string = None
         elif closing:
-            totals["comments"] += 1
+            totals["comments"] += bool(line)
             if closing in line:
                 closing = None
         elif not line:
@@ -142,9 +142,18 @@ def revision(repo, ref, before=None):
 
 
 def managed(repo, sha):
-    """The paths the harness manifest in commit `sha` names, none where it has none."""
+    """The paths the harness manifest in commit `sha` names, and the manifest the sync writes beside them; none where
+    it has none. A manifest a pull request left in another shape is reported, as the sync reports it."""
     run = subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{MANIFEST}"], capture_output=True)
-    return set(json.loads(run.stdout).get("files", {})) if run.returncode == 0 else set()
+    if run.returncode:
+        return set()
+    try:
+        files = json.loads(run.stdout).get("files")
+    except (ValueError, AttributeError):
+        files = None
+    if not isinstance(files, dict):
+        raise RuntimeError(f"{MANIFEST} in {sha[:8]} holds no files object")
+    return {*files, MANIFEST}
 
 
 def measure(repo, sha):
