@@ -231,18 +231,22 @@ class Replay(unittest.TestCase):
         self.assertIn("--temp-root", err.getvalue())
 
     def test_a_repeated_command_is_judged_once_and_every_use_counted(self):
+        # One file per judgement, created exclusively: the pool runs two guards at
+        # once, and two appends to one shared log are not atomic on Windows.
+        calls = pathlib.Path(str(self.guard) + ".calls")
+        calls.mkdir()
         self.guard.write_text(
-            'import pathlib, sys\n'
-            f'with open({str(self.guard) + ".log"!r}, "a", encoding="utf-8") as log:\n'
-            '    log.write(sys.stdin.buffer.read().decode("utf-8") + "\\n")\n',
+            'import os, sys, tempfile\n'
+            f'handle, _ = tempfile.mkstemp(dir={str(calls)!r})\n'
+            'os.write(handle, sys.stdin.buffer.read())\n'
+            'os.close(handle)\n',
             encoding="utf-8")
         self.transcript("s1", bash("git status"), bash("git status"))
         self.transcript("s2", bash("git status", session="s2"), bash("git status", cwd=str(self.project)))
         code, lines = self.replay()
         self.assertEqual(code, 0)
         self.assertEqual(lines, [{"commands": 4, "refused": 0}])
-        log = pathlib.Path(str(self.guard) + ".log").read_text(encoding="utf-8")
-        self.assertEqual(len(log.splitlines()), 2)
+        self.assertEqual(len(list(calls.iterdir())), 2)
 
     def test_a_refusal_repeated_across_sessions_counts_each_use(self):
         self.transcript("s1", bash("refuse-me"), bash("refuse-me"))
