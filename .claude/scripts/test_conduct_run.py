@@ -148,6 +148,12 @@ class AChangedScope(Runs):
         self.assertIn("s3 done", self.absorb("s3")[0])
 
 
+class HeadlessSettings(unittest.TestCase):
+    @unittest.skipUnless(hasattr(dr, "HEADLESS_SETTINGS"), "the root dispatch_run.py predates its headless settings")
+    def test_a_night_reads_the_same_headless_settings_file_as_its_executors(self):
+        self.assertEqual(dr.HEADLESS_SETTINGS, cr.HEADLESS_SETTINGS)
+
+
 class ANight(Runs):
     def test_a_night_takes_the_owners_headless_settings_file_only_where_it_exists(self):
         settings = self.parent / "home" / "headless-settings.json"
