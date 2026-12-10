@@ -48,9 +48,11 @@ TEST = re.compile(
     r"(^|/)(tests?|androidTest|e2e|__tests__)/"
     r"|\.(spec|test)\.[jt]sx?$"
     r"|(^|/)test_[^/]+\.py$"
-    r"|Tests?\.(cs|kt|swift)$",
+    r"|(?-i:Tests?)\.(cs|kt|swift)$",
     re.IGNORECASE,
 )
+# A Python string prefix, as on an `r"""` docstring.
+PREFIX = re.compile(r"^[rRbBuUfF]{1,2}(?=['\"])")
 
 
 def syntax(path, first):
@@ -106,17 +108,18 @@ def count(path, text):
                 closing = None
         elif not line:
             continue
-        elif line.startswith(starts):
-            totals["comments"] += 1
         else:
-            block = next(((o, c) for o, c in blocks if line.startswith(o)), None)
-            if block is None:
+            bare = PREFIX.sub("", line, count=1) if strings else line
+            block = next(((o, c) for o, c in blocks if bare.startswith(o)), None)
+            if block:
+                totals["comments"] += 1
+                if block[1] not in bare[len(block[0]):]:
+                    closing = block[1]
+            elif line.startswith(starts):
+                totals["comments"] += 1
+            else:
                 totals[body] += 1
                 string = next((s for s in strings if line.count(s) % 2), None)
-                continue
-            totals["comments"] += 1
-            if block[1] not in line[len(block[0]):]:
-                closing = block[1]
     return totals
 
 

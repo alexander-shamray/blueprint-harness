@@ -27,11 +27,18 @@ class CountTest(unittest.TestCase):
     def test_python_hash_lines_and_docstrings_are_comments_and_an_assigned_string_is_code(self):
         text = '"""Doc."""\n# why\nx = 1\ndef f():\n    """Two\n    lines."""\ny = """not\na docstring\n"""\nz = 2\n'
         self.assertEqual(kinds("tool.py", text), {"code": 6, "comments": 4})
+        self.assertEqual(kinds("hook.py", 'r"""Raw\ndoc."""\nx = rb"""\n"""\n'), {"code": 2, "comments": 2})
+
+    def test_a_block_comment_wins_over_a_line_comment_that_opens_it(self):
+        self.assertEqual(kinds("a.lua", "--[[\nnote\n]]\nprint(1)\n"), {"code": 1, "comments": 3})
 
     def test_a_test_file_counts_as_tests_by_its_path(self):
         for path in ("tests/Api.Tests/OrderTests.cs", "src/a.spec.ts", "measure/test_lines.py", "e2e/flow.ts"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n# c\n// c\n"), {"tests": 2, "comments": 1})
+        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(kinds(path, "x\n"), {"code": 1})
 
     def test_docs_and_config_count_every_line_that_is_not_blank(self):
         self.assertEqual(kinds("docs/a.md", "# Title\n\ntext <!-- note -->\n"), {"docs": 2})
