@@ -72,10 +72,9 @@ its sessions run under the harness it develops.
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, and `gates.yml`,
-  the one workflow running the closure, comment, commit and drift gates, and
-  the locality gate of a target whose base carries
-  `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
-  duplication gate),
+  the one workflow, of one job, running the closure, comment, commit and
+  drift gates, the locality gate of a target whose base carries
+  `.github/locality-gate/locality_gate.py`, and the duplication gate),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
@@ -408,8 +407,9 @@ over its slices by `payload-windows`, and `commit-gate`,
 `closure-gate` and `harness-drift` from the workflows the root renders, and
 `rulesets` from `rulesets.yml`.
 
-`comment-gate` and `duplication-gate` run on every pull request too and are
-not among them; backend does not require `comment-gate` either.
+`comment-gate` and `gates`, the job that holds the duplication gate and
+posts the other gates' statuses, run on every pull request too and are not
+among them; backend does not require `comment-gate` either.
 
 `rulesets/main.json` owns the eight required checks, and the floor every
 repository's `main` ruleset meets: the rules, no bypass and no approval

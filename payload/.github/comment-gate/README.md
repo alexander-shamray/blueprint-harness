@@ -177,10 +177,10 @@ tree is under the rule; CI does not run it.
 ## How it runs
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
-gate of that workflow but the duplication gate, while the `comment-gate`
-leg of its `report` job concludes as this one did and is the `comment-gate`
-check; a label starts a run of the gates, which in the CI workflow would start a
-build and every suite as well.
+gate of that workflow and posts this one's verdict on the head as the
+`comment-gate` commit status, the `comment-gate` check; a label starts a
+run of the gates, which in the CI workflow would start a build and every
+suite as well.
 On a pull request, **the gate that judges is read out of the base commit**,
 on the closure gate's design, so a pull request cannot loosen the rule it is
 judged by. The suite
