@@ -51,8 +51,8 @@ TEST = re.compile(
     r"|(?-i:Tests?)\.(cs|kt|swift)$",
     re.IGNORECASE,
 )
-# A Python string prefix, as on an `r"""` docstring.
-PREFIX = re.compile(r"^[rRbBuUfF]{1,2}(?=['\"])")
+# The prefix a Python docstring may carry, as `r"""`: an f-string or bytes literal is never one.
+PREFIX = re.compile(r"^[rRuU](?=['\"])")
 
 
 def syntax(path, first):
