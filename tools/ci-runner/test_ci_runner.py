@@ -117,11 +117,12 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(3, after_up.count("runner_status"))
         self.assertEqual("set_variable", order[-1])
 
-    def test_a_runner_never_online_leaves_the_variable_unset(self):
+    def test_a_runner_never_online_leaves_the_variable_unset_even_where_an_earlier_on_set_it(self):
         code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9))
         self.assertEqual(1, code)
         self.assertNotIn("set_variable", kinds(log))
-        self.assertIn("left unset", text)
+        self.assertEqual("delete_variable", kinds(log)[-1])
+        self.assertIn("CI_RUNS_ON is unset", text)
 
     def test_the_registration_token_reaches_docker_in_its_environment_alone(self):
         _, log, _ = run(["on", BACKEND])
