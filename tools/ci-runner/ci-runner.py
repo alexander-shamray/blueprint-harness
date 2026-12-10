@@ -27,6 +27,9 @@ VALUE = json.dumps(["self-hosted", LABEL], separators=(",", ":"))
 API = "https://api.github.com"
 ONLINE_WAIT = 300
 POLL = 5
+# Each pass of the drain reads every queued and running run's jobs, so it polls less often, for a gate's length.
+DRAIN_WAIT = 1800
+DRAIN_POLL = 15
 
 
 class Refused(Exception):
@@ -74,6 +77,18 @@ class GitHub:
         """The named runner's `online` or `offline`, or None where the repository lists no runner of that name."""
         runners = self._expect("GET", f"/repos/{repo}/actions/runners?per_page=100", (200,))[1]["runners"]
         return next((runner["status"] for runner in runners if runner["name"] == name), None)
+
+    def label_jobs(self, repo: str) -> int:
+        """The jobs queued for this runner's label or running on it, which a stopped runner would strand or cut off."""
+        count = 0
+        for state in ("queued", "in_progress"):
+            runs = self._expect("GET", f"/repos/{repo}/actions/runs?status={state}&per_page=100", (200,))[1]
+            for run in runs["workflow_runs"]:
+                jobs = self._expect("GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100", (200,))[1]
+                count += sum(1 for job in jobs["jobs"]
+                             if job["status"] in ("queued", "in_progress", "waiting", "pending")
+                             and LABEL in job["labels"])
+        return count
 
     def registration_token(self, repo: str) -> str:
         return self._expect("POST", f"/repos/{repo}/actions/runners/registration-token", (201,))[1]["token"]
@@ -147,8 +162,15 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     print(f"{repo}: on, {VARIABLE}={VALUE}")
 
 
-def turn_off(github, repo: str, name: str, run_docker) -> None:
+def turn_off(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     github.delete_variable(repo)
+    # A job queued before the delete still asks for this runner, so a running one stays up until none is left.
+    deadline = clock() + DRAIN_WAIT
+    while container_state(name, run_docker) == "running" and (jobs := github.label_jobs(repo)):
+        if clock() >= deadline:
+            raise Failed(f"{repo}: {VARIABLE} is unset, but {jobs} job(s) still want the runner after {DRAIN_WAIT} s; "
+                         f"it is left running, and `off` again stops it once they end")
+        sleep(DRAIN_POLL)
     run_docker(compose("stop", name))
     print(f"{repo}: off, {VARIABLE} unset, runner stopped")
 
@@ -188,7 +210,7 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
             if args.command == "on":
                 turn_on(github, repo, name, run_docker, sleep, clock)
             elif args.command == "off":
-                turn_off(github, repo, name, run_docker)
+                turn_off(github, repo, name, run_docker, sleep, clock)
             else:
                 status(github, repo, name, run_docker)
         except Failed as failure:
