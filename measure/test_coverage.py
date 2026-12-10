@@ -11,8 +11,6 @@ from unittest import mock
 from measure import coverage
 from measure.test_lines import commit, git
 
-NOW = None
-
 
 def report(source, classes):
     """A Cobertura report: `classes` maps a file name to {line: hits}, each file one class."""
@@ -85,7 +83,8 @@ class PlanTest(unittest.TestCase):
 
     def test_the_harness_runs_each_suite_readme_lists_under_coverage_py(self):
         self.write("harness_sync/__init__.py", "")
-        steps, _ = coverage.plan(self.repo, self.out)
+        with mock.patch.object(coverage.importlib.util, "find_spec", lambda name: object()):
+            steps, _ = coverage.plan(self.repo, self.out)
         runs = [s[1][s[1].index("discover") + 1:] for s in steps if "discover" in s[1]]
         self.assertEqual(runs, [["-s", start, "-t", top] for start, top in coverage.PYTHON_SUITES])
         self.assertEqual(steps[-1][3], self.out / "python.cobertura.xml")
@@ -102,6 +101,11 @@ class PlanTest(unittest.TestCase):
             steps, notes = coverage.plan(self.repo, self.out)
         self.assertEqual(steps, [])
         self.assertEqual(notes, [".NET skipped: no dotnet-coverage (dotnet tool install -g dotnet-coverage)"])
+        (self.repo / "Shop.sln").unlink()
+        self.write("harness_sync/__init__.py", "")
+        with mock.patch.object(coverage.importlib.util, "find_spec", lambda name: None):
+            self.assertEqual(coverage.plan(self.repo, self.out),
+                             ([], ["Python skipped: no coverage.py (py -3.12 -m pip install coverage)"]))
 
 
 class MeasureTest(unittest.TestCase):
