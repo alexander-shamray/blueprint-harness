@@ -1,6 +1,6 @@
-"""The payload's gate workflow: one job judging every gate but the duplication gate on every event and one leg per
-gate named after its check, so each check run sits in the run's own suite, and no job holding a write grant. That nothing the pull request wrote
-runs before every verdict is fixed is the commit gate's suite's case, which every target runs."""
+"""The payload's gate workflow: one job judging every gate on every event and posting each verdict on the head as a
+commit status named after the gate's check, with `statuses: write` its one write grant. That nothing the pull request
+wrote runs before every verdict is fixed is the commit gate's suite's case, which every target runs."""
 
 import os
 import re
@@ -22,9 +22,12 @@ GATES_YML = WORKFLOWS / "gates.yml"
 # The check name each gate posts, its directory under .github/; rulesets/main.json requires all but comment-gate,
 # and locality-gate only of the targets with a change contract, whose own the gate directory is.
 CHECKS = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
-# Each check's key among the judging job's outputs.
+# Each check's key among the verdicts step's outputs, and the variable holding its line where the verdicts are fixed
+# and where they are posted.
 KEY_OF = {"closure-gate": "closure", "commit-gate": "commit", "harness-drift": "drift", "comment-gate": "comment",
           "locality-gate": "locality"}
+LINE_OF = {"closure-gate": "CLOSURE_GATE", "commit-gate": "COMMIT_GATE", "harness-drift": "HARNESS_DRIFT",
+           "comment-gate": "COMMENT_GATE", "locality-gate": "LOCALITY_GATE"}
 # What `pull_request` with no `types` starts on, GitHub's default.
 DEFAULT_TYPES = ("opened", "synchronize", "reopened")
 
@@ -92,10 +95,18 @@ def step_script(step_id: str, job: str = "gates") -> str:
     return run_block(step_of(step_id, job))
 
 
-def legs(text: str) -> dict[str, str]:
-    """The report job's legs: each gate's check name and the output key it reads."""
-    pairs = re.findall(r"(?m)^          - gate: ([\w-]+)\n            key: (\w+)$", job_of(text, "report"))
-    return dict(pairs)
+def posted(text: str) -> dict[str, str]:
+    """The checks the publish step posts: each gate's check name and the variable holding its line."""
+    publish = next(step for step in steps_of(text) if re.search(r"(?m)^        id: publish$", step))
+    pairs = run_block(publish).split("for pair in", 1)[1].split("; do", 1)[0]
+    return dict(re.findall(r"\b([a-z-]+)=([A-Z_]+)\b", pairs))
+
+
+def pending(text: str) -> set[str]:
+    """The checks the pending step marks."""
+    step = next(step for step in steps_of(text) if re.search(r"(?m)^        id: pending$", step))
+    found = re.search(r"(?m)^          GATES: (.+)$", step)
+    return set(found.group(1).split()) if found else set()
 
 
 def find_bash() -> str | None:
@@ -132,8 +143,9 @@ class TheJobs(unittest.TestCase):
             self.assertEqual(["a.yml", "b.yaml"], [p.name for p in workflow_files(Path(directory))])
         self.assertIn("gates.yml", [p.name for p in workflow_files()])
 
-    def test_each_pull_request_event_starts_one_judging_job_and_the_legs(self) -> None:
-        # The account's concurrency cap is the queue: a gate a job each was a runner slot and a queue wait each.
+    def test_each_pull_request_event_starts_one_job(self) -> None:
+        # GitHub bills each job rounded up to a whole minute, and the account's concurrency cap is the queue: a gate a
+        # job each, or a job a check, was a billed minute, a runner slot and a queue wait each.
         started: dict[str, list[str]] = {}
         for path in workflow_files():
             text = path.read_text(encoding="utf-8")
@@ -142,8 +154,7 @@ class TheJobs(unittest.TestCase):
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
-                # The duplication gate runs an npm package, so it shares no job with another gate's verdict.
-                self.assertEqual(["gates.yml:gates", "gates.yml:duplication-gate", "gates.yml:report"], jobs)
+                self.assertEqual(["gates.yml:gates"], jobs)
 
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
@@ -167,58 +178,72 @@ class TheJobs(unittest.TestCase):
             with self.subTest(step=name_of(step)):
                 self.assertRegex(step, r"(?m)^        if: (?:>-\n          )?\$\{\{ !cancelled\(\) ")
 
-    def test_the_legs_run_after_the_gates_and_whatever_they_concluded(self) -> None:
-        # Their default condition is success(), which would leave a failed gate's check skipped, which a ruleset
-        # reads as a pass, and !cancelled() would leave every check cancelled when a run is cancelled during the head
-        # suites. A leg that failed fast would cancel the others, hiding which gate held.
+    def test_a_newer_event_cancels_the_run_it_supersedes_and_a_rerun_cancels_none(self) -> None:
+        # Without a group a push leaves the run on the push before it going. A rerun shares no group with the newest
+        # head's run, so rerunning a stale head cannot cancel it and leave its gates pending.
         text = GATES_YML.read_text(encoding="utf-8")
-        report = job_of(text, "report")
-        self.assertRegex(report, r"(?m)^    needs: gates$")
-        self.assertRegex(report, r"(?m)^    if: \$\{\{ always\(\) \}\}$")
-        self.assertRegex(report, r"(?m)^      fail-fast: false$")
-        # A hung head suite would otherwise hold the legs to the six-hour default.
+        block = re.search(r"(?ms)^concurrency:\n(.*?)(?=^\S)", text)
+        self.assertIsNotNone(block)
+        self.assertRegex(block.group(1), r"(?m)^  cancel-in-progress: true$")
+        group = re.search(r"(?ms)^  group: >-\n(.*?)(?=^  \S)", block.group(1))
+        self.assertIsNotNone(group)
+        self.assertIn("github.ref", group.group(1))
+        self.assertIn("github.run_attempt != '1' && format('-{0}', github.run_id) || ''", group.group(1))
+        self.assertNotIn("concurrency:", job_of(text, "gates"))
+        # A hung judge would otherwise hold every gate pending for the six-hour default.
         self.assertRegex(job_of(text, "gates"), r"(?m)^    timeout-minutes: \d+$")
 
     def test_the_checkout_leaves_no_token_for_head_code(self) -> None:
-        first = steps_of(GATES_YML.read_text(encoding="utf-8"))[0]
-        self.assertIn("actions/checkout", first)
-        self.assertIn("persist-credentials: false", first)
+        checkouts = [step for step in steps_of(GATES_YML.read_text(encoding="utf-8")) if "actions/checkout" in step]
+        self.assertEqual(1, len(checkouts))
+        self.assertIn("persist-credentials: false", checkouts[0])
 
 
 class TheChecks(unittest.TestCase):
-    """Each gate's check is a leg of the run, so the newest run of a head carries every gate a ruleset requires."""
+    """Each gate's verdict is a commit status on the head named after its check, the name a ruleset requires."""
 
-    def test_each_leg_is_named_after_its_gates_check(self) -> None:
+    def test_each_gate_is_posted_under_its_checks_name(self) -> None:
         # A check run a step POSTs is filed in whichever suite GitHub picks, and dropped when that suite's workflow
-        # runs again on the head; a job's check run is its own run's, and its name is the job's name.
+        # runs again on the head; a commit status is the head's, and the newest under a name is the one read.
         text = GATES_YML.read_text(encoding="utf-8")
-        self.assertEqual(KEY_OF, legs(text))
-        self.assertRegex(job_of(text, "report"), r"(?m)^    name: \$\{\{ matrix\.gate \}\}$")
+        self.assertEqual(LINE_OF, posted(text))
+        self.assertEqual(CHECKS, pending(text))
         self.assertNotIn("check-runs", text)
+        for step in ("pending", "publish"):
+            with self.subTest(step=step):
+                self.assertIn('"repos/$REPO/statuses/$HEAD_SHA"', step_script(step))
+                self.assertIn('context="$gate"', step_script(step))
+                self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", step_of(step))
+
+    def test_every_gate_is_pending_before_anything_is_judged(self) -> None:
+        # An earlier run's verdict on the same head, posted before the description changed, would otherwise stand
+        # while this run judges it again, and a run that died before posting would leave it standing.
+        # Next after the checkout, which runs nothing of the head, and on whatever the checkout concluded.
+        steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
+        self.assertIn("actions/checkout", steps[0])
+        self.assertRegex(steps[1], r"(?m)^        id: pending$")
+        self.assertRegex(steps[1], r"(?m)^        if: \$\{\{ !cancelled\(\) \}\}$")
 
     def test_an_edited_run_posts_every_gate(self) -> None:
-        # The gates job and the legs carry no condition an event can turn off: no job condition but the legs'
-        # `always()`, and no step of the judging job reading the event's action or another job's decision. The one
-        # gate that may judge nothing is the locality gate, on a base that carries none, read from the base commit.
+        # The job carries no condition an event can turn off, and no step reads the event's action or another job's
+        # decision. The one gate that may judge nothing is the locality gate, on a base that carries none, read from
+        # the base commit.
         text = GATES_YML.read_text(encoding="utf-8")
         self.assertIn("edited", pull_request_types(text))
         gates = job_of(text, "gates")
         self.assertEqual([], re.findall(r"(?m)^    (?:if|needs): (.*)$", gates.split("\n    steps:\n", 1)[0]))
-        self.assertEqual(["${{ always() }}"], re.findall(r"(?m)^    if: (.*)$", job_of(text, "report")))
         self.assertNotIn("github.event.action", text)
         self.assertNotIn("needs.", gates)
         conditions = re.findall(r"steps\.decide\.outputs\.(\w+)", gates)
         self.assertEqual({"locality"}, set(conditions))
-        self.assertEqual(set(CHECKS), set(legs(text)))
+        self.assertEqual(CHECKS, set(posted(text)))
 
-    def test_each_output_a_leg_reads_is_one_the_verdicts_step_writes(self) -> None:
-        text = GATES_YML.read_text(encoding="utf-8")
-        outputs = dict(re.findall(r"(?m)^      (\w+): \$\{\{ steps\.verdicts\.outputs\.(\w+) \}\}$",
-                                  job_of(text, "gates")))
-        self.assertEqual({key: key for key in KEY_OF.values()}, outputs)
+    def test_each_line_the_publish_step_posts_is_one_the_verdicts_step_fixes(self) -> None:
+        read = dict(re.findall(r"(?m)^          ([A-Z_]+): \$\{\{ steps\.verdicts\.outputs\.(\w+) \}\}$",
+                               step_of("publish")))
+        self.assertEqual({LINE_OF[check]: KEY_OF[check] for check in CHECKS}, read)
         written = set(re.findall(r'(?m)^ +echo "(\w+)=\$', step_of("verdicts")))
         self.assertEqual(set(KEY_OF.values()), written)
-        self.assertIn("LINE: ${{ needs.gates.outputs[matrix.key] }}", step_of("verdict", "report"))
 
 
 WRITE = re.compile(r"([a-z-]+):\s*['\"]?write\b|\bwrite-all\b")
@@ -235,10 +260,14 @@ def permissions_of(lines: str, indent: int) -> str | None:
 
 
 class TheGrants(unittest.TestCase):
-    """No job a pull request reaches holds a write grant: a job's own check run needs none."""
+    """The one write grant a pull request reaches is `statuses: write`, and only the steps that post or read hold it."""
 
-    def test_no_shipped_workflow_holds_a_write_grant(self) -> None:
+    # The steps handed the token: the two that post a status and the two base judges that read the pull request.
+    TOKEN_STEPS = ["pending", "closure", "locality", "publish"]
+
+    def test_no_shipped_workflow_holds_another_write_grant(self) -> None:
         jobs = 0
+        writes = []
         for path in workflow_files():
             text = path.read_text(encoding="utf-8")
             # With no block at either level a job holds the repository's default token, which may write.
@@ -246,20 +275,34 @@ class TheGrants(unittest.TestCase):
             for job in jobs_of(text):
                 own = permissions_of(job_of(text, job), 4)
                 jobs += 1
-                with self.subTest(job=f"{path.name}:{job}"):
-                    self.assertEqual([], WRITE.findall(own if own is not None else inherited
-                                                       if inherited is not None else "write-all"))
+                writes += [f"{path.name}:{job}:{grant}" for grant in WRITE.findall(
+                    own if own is not None else inherited if inherited is not None else "write-all")]
+        self.assertEqual(["gates.yml:gates:statuses"], writes)
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(3, jobs)
+        self.assertEqual(1, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
 
-    def test_the_judging_job_reads_and_the_legs_hold_nothing(self) -> None:
+    def test_the_judging_job_reads_and_posts_statuses(self) -> None:
         text = GATES_YML.read_text(encoding="utf-8")
-        self.assertEqual([("contents", "read"), ("pull-requests", "read"), ("issues", "read")],
+        self.assertEqual([("contents", "read"), ("statuses", "write"), ("pull-requests", "read"), ("issues", "read")],
                          re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
-        self.assertEqual("{}", (permissions_of(job_of(text, "report"), 4) or "").strip())
+
+    def test_the_token_reaches_no_step_after_the_verdicts_are_posted(self) -> None:
+        # The head suites and jscpd run after the publish step: neither holds the token, and none of the steps that
+        # hold it runs after them, where a step before could have put a program of its own on the PATH.
+        steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
+        ids = [(re.search(r"(?m)^        id: (\w+)$", step) or [None, name_of(step)])[1] for step in steps]
+        holding = [ids[i] for i, step in enumerate(steps) if "github.token" in step]
+        self.assertEqual(self.TOKEN_STEPS, holding)
+        publish = ids.index("publish")
+        later = steps[publish + 1:]
+        self.assertTrue(later)
+        for step in later:
+            with self.subTest(step=name_of(step)):
+                self.assertNotIn("github.token", step)
+                self.assertNotIn("secrets.", step)
 
     def test_the_job_that_reads_the_closing_references_may_read_issues(self) -> None:
         # Without the grant a private repository's token is handed an empty list and no error.
@@ -269,10 +312,6 @@ class TheGrants(unittest.TestCase):
         self.assertEqual(["gates"], readers)
         for job in readers:
             self.assertRegex(permissions_of(job_of(text, job), 4) or "", r"(?m)^\s+issues: read$")
-
-    def test_the_legs_run_no_action_at_all(self) -> None:
-        # Not only no checkout: an action is code this file does not hold.
-        self.assertNotRegex(job_of(GATES_YML.read_text(encoding="utf-8"), "report"), r"(?m)^\s*(?:- )?uses:")
 
     def test_the_reader_finds_a_grant(self) -> None:
         inherited = "permissions:\n  checks: write\njobs:\n  gate:\n    steps:\n      - uses: actions/checkout@v7\n"
@@ -410,7 +449,7 @@ class TheDuplicationTake(unittest.TestCase):
                 "base")
             for name, content in head.items():
                 (repo / self.GATE / name).write_text(content, encoding="utf-8")
-            rc, out, _ = run_step(step_script("duplication_take", "duplication-gate"),
+            rc, out, _ = run_step(step_script("duplication_take"),
                                   {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
                                    "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
             taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "duplication-gate").glob("*")}
@@ -432,36 +471,46 @@ class TheDuplicationTake(unittest.TestCase):
         self.assertNotEqual(0, rc)
 
 
-class TheDuplicationJob(unittest.TestCase):
+class TheDuplicationSteps(unittest.TestCase):
+    """The duplication gate, steps of the judging job that run once every verdict is posted."""
+
+    IDS = ("duplication_take", "duplication_measure", "duplication")
+
     def setUp(self) -> None:
-        self.job = job_of(GATES_YML.read_text(encoding="utf-8"), "duplication-gate")
+        self.steps = "\n".join(step_of(step_id) for step_id in self.IDS)
 
     def test_the_payload_ships_no_baseline(self) -> None:
         # The file is each target's own, so a payload copy would overwrite the target's at its next sync.
         self.assertFalse((ROOT / "payload" / ".github" / "duplication-gate" / "baseline.json").exists())
 
     def test_jscpd_is_installed_from_the_lock_file_with_no_install_script(self) -> None:
-        self.assertIn("npm ci --ignore-scripts", self.job)
-        self.assertNotRegex(self.job, r"\bnpx\b|npm (?:i|install)\b")
+        self.assertIn("npm ci --ignore-scripts", self.steps)
+        self.assertNotRegex(GATES_YML.read_text(encoding="utf-8"), r"\bnpx\b|npm (?:i|install)\b")
 
-    def test_the_job_holds_one_read_grant_and_hands_out_no_token(self) -> None:
-        self.assertEqual([("contents", "read")],
-                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(self.job, 4) or ""))
-        self.assertIn("persist-credentials: false", self.job)
-        self.assertNotIn("github.token", self.job)
+    def test_jscpd_runs_only_once_every_verdict_is_posted(self) -> None:
+        # jscpd is an npm package: run ahead of the publish step, it could put a `gh` of its own on the PATH that
+        # step reads, beside the token.
+        steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
+        at = {step_id: next(i for i, step in enumerate(steps) if re.search(rf"(?m)^        id: {step_id}$", step))
+              for step_id in ("publish", *self.IDS)}
+        self.assertLess(at["publish"], min(at[step_id] for step_id in self.IDS))
+        self.assertNotIn("github.token", self.steps)
 
     def test_the_gate_judges_with_no_module_of_the_checkouts(self) -> None:
         # Run without `-I`, a `json.py` the pull request adds at its root would be imported in place of the library's.
-        runs = re.findall(r'python(.*?) "\$(?:gate|RUNNER_TEMP/duplication-gate)/duplication_gate\.py"', self.job)
+        runs = re.findall(r'python(.*?) "\$(?:gate|RUNNER_TEMP/duplication-gate)/duplication_gate\.py"', self.steps)
         self.assertEqual([" -I", " -I"], runs)
+
+    def test_a_failed_measure_skips_the_check_and_no_baseline_still_checks(self) -> None:
+        self.assertIn("steps.duplication_measure.outcome != 'failure'", step_of("duplication"))
+        self.assertIn("hashFiles('.github/duplication-gate/baseline.json') != ''", step_of("duplication_measure"))
 
 
 class TheVerdicts(unittest.TestCase):
-    """The step fixing each gate's line as the judging job's outputs, run as written."""
+    """The step fixing each gate's line as its outputs, run as written."""
 
     def test_each_gates_line_is_written_as_it_was_handed(self) -> None:
-        env = {name: f"true {name.lower()}" for name in
-               ("CLOSURE_GATE", "COMMIT_GATE", "HARNESS_DRIFT", "COMMENT_GATE", "LOCALITY_GATE")}
+        env = {name: f"true {name.lower()}" for name in LINE_OF.values()}
         rc, out, output = run_step(step_script("verdicts"), env)
         self.assertEqual(0, rc, out)
         self.assertEqual({"closure": "true closure_gate", "commit": "true commit_gate", "drift": "true harness_drift",
@@ -469,10 +518,10 @@ class TheVerdicts(unittest.TestCase):
                          dict(line.split("=", 1) for line in output.splitlines()))
 
     def test_every_gate_but_the_locality_gate_always_judges(self) -> None:
-        verdicts = step_of("verdicts")
+        publish = step_of("verdicts")
         for env in ("CLOSURE_GATE", "COMMIT_GATE", "HARNESS_DRIFT", "COMMENT_GATE"):
             with self.subTest(gate=env):
-                self.assertRegex(verdicts, rf"(?m)^          {env}: (?:>-\n            )?true ")
+                self.assertRegex(publish, rf"(?m)^          {env}: (?:>-\n            )?true ")
 
     def test_dependabots_own_pull_request_fixes_the_locality_gate_as_a_pass(self) -> None:
         # The env turns the skipped steps of a stand-down into successes, as the commit gate's.
@@ -483,48 +532,108 @@ class TheVerdicts(unittest.TestCase):
                 self.assertIn(f"own == 'true' && 'success' || steps.{step}.outcome", block.group(1))
 
 
-class TheLeg(unittest.TestCase):
-    """A leg's script, run as written, for the conclusion it gives its gate's check."""
+# A `gh` that records each call and exits as STUB_EXIT says.
+GH_STUB = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STUB_CALLS"
+exit "${STUB_EXIT:-0}"
+"""
+POST = re.compile(r"^api --method POST repos/o/r/statuses/(\w+) -f state=(\w+) -f context=([\w-]+) "
+                  r"-f target_url=\S+ -f description=(.*)$")
 
-    def conclude(self, line: str, gate: str = "harness-drift", head: str = "o/r") -> tuple[int, str]:
-        rc, out, _ = run_step(step_script("verdict", "report"),
-                              {"GATE": gate, "LINE": line, "HEAD_REPO": head, "REPO": "o/r"})
-        return rc, out
 
-    def test_a_forks_pull_request_fails_every_gate_however_it_was_judged(self) -> None:
-        # A leg needs no token, so the fork barrier the read-only token gave is kept by name.
-        for line in ("true success", "false"):
-            with self.subTest(line=line):
-                rc, out = self.conclude(line, "closure-gate", head="someone/r")
-                self.assertEqual(1, rc, out)
-                self.assertIn("a fork", out)
-        self.assertIn("HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}", step_of("verdict", "report"))
+def post_statuses(step_id: str, env: dict[str, str]) -> tuple[int, str, dict[str, tuple[str, str]]]:
+    """A posting step's script, run as written beside a stub `gh`: its exit, its output, and each context posted with
+    its state and description."""
+    with tempfile.TemporaryDirectory() as directory:
+        stub = Path(directory) / "gh"
+        stub.write_text(GH_STUB, encoding="utf-8", newline="\n")
+        stub.chmod(0o755)
+        calls = Path(directory) / "calls"
+        calls.write_text("", encoding="utf-8")
+        rc, out, _ = run_step(step_script(step_id), {
+            "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_CALLS": calls.as_posix(), "REPO": "o/r",
+            "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40, "RUN_URL": "https://example.invalid/run", **env})
+        lines = calls.read_text(encoding="utf-8").splitlines()
+    statuses = {}
+    for line in lines:
+        found = POST.match(line)
+        if found is None or found.group(1) != "c" * 40:
+            raise AssertionError(f"an unexpected gh call: {line}")
+        statuses[found.group(3)] = (found.group(2), found.group(4))
+    return rc, out, statuses
+
+
+class ThePending(unittest.TestCase):
+    """The step marking every gate pending, run as written."""
+
+    def test_every_gate_is_marked_pending(self) -> None:
+        rc, out, statuses = post_statuses("pending", {"GATES": " ".join(sorted(CHECKS))})
+        self.assertEqual(0, rc, out)
+        self.assertEqual(CHECKS, set(statuses))
+        self.assertEqual({"pending"}, {state for state, _ in statuses.values()})
+
+    def test_nothing_is_posted_on_a_forks_head(self) -> None:
+        rc, out, statuses = post_statuses("pending", {"GATES": " ".join(sorted(CHECKS)), "HEAD_REPO": "someone/r"})
+        self.assertEqual(0, rc, out)
+        self.assertEqual({}, statuses)
+
+
+class ThePublish(unittest.TestCase):
+    """The step posting each gate's verdict, run as written, for the status it gives each gate's check."""
+
+    def publish(self, lines: dict[str, str], **env: str) -> tuple[int, str, dict[str, tuple[str, str]]]:
+        every = {line: "true success" for line in LINE_OF.values()}
+        return post_statuses("publish", {**every, **lines, **env})
 
     def test_a_gate_whose_every_step_passed_passes(self) -> None:
         for line in ("true success", "true success success success"):
             with self.subTest(line=line):
-                rc, out = self.conclude(line)
+                rc, out, statuses = self.publish({"HARNESS_DRIFT": line})
                 self.assertEqual(0, rc, out)
+                self.assertEqual(CHECKS, set(statuses))
+                self.assertEqual("success", statuses["harness-drift"][0])
                 self.assertIn("harness-drift: success", out)
 
     def test_any_step_that_did_not_pass_fails_the_gate(self) -> None:
         for line in ("true success failure skipped", "true skipped", "true cancelled success"):
             with self.subTest(line=line):
-                rc, out = self.conclude(line)
-                self.assertEqual(1, rc, out)
-                self.assertIn("::error::", out)
+                rc, out, statuses = self.publish({"HARNESS_DRIFT": line})
+                self.assertEqual(0, rc, out)
+                self.assertEqual("failure", statuses["harness-drift"][0])
+                self.assertIn("::error::harness-drift:", out)
+                # One red gate leaves the others' verdicts as they were.
+                self.assertEqual("success", statuses["closure-gate"][0])
 
-    def test_a_judging_job_that_published_nothing_fails_every_gate(self) -> None:
-        # The gates job died before its verdicts step, so the line is empty; a decision with no outcome is malformed.
-        for line in ("", " ", "true"):
+    def test_a_gate_with_no_verdict_fails(self) -> None:
+        # A line with no decision, or a decision with no outcome, is no verdict, and a gate with none is no pass.
+        for line in ("", " ", "true", "maybe success"):
             with self.subTest(line=line):
-                rc, out = self.conclude(line)
-                self.assertEqual(1, rc, out)
+                rc, out, statuses = self.publish({"CLOSURE_GATE": line})
+                self.assertEqual(0, rc, out)
+                self.assertEqual("error", statuses["closure-gate"][0])
+        rc, out, statuses = post_statuses("publish", {})
+        self.assertEqual(0, rc, out)
+        self.assertEqual({"error"}, {state for state, _ in statuses.values()})
+        self.assertEqual(CHECKS, set(statuses))
 
     def test_a_gate_the_base_does_not_carry_passes_with_nothing_judged(self) -> None:
-        rc, out = self.conclude("false", "locality-gate")
+        rc, out, statuses = self.publish({"LOCALITY_GATE": "false"})
         self.assertEqual(0, rc, out)
-        self.assertIn("nothing to judge", out)
+        self.assertEqual("success", statuses["locality-gate"][0])
+        self.assertIn("nothing to judge", statuses["locality-gate"][1])
+
+    def test_a_forks_pull_request_posts_nothing_and_fails(self) -> None:
+        # Its read-only token could post nothing anyway; the barrier is kept by name, and every gate stays missing.
+        rc, out, statuses = self.publish({}, HEAD_REPO="someone/r")
+        self.assertEqual(1, rc, out)
+        self.assertIn("a fork", out)
+        self.assertEqual({}, statuses)
+
+    def test_a_verdict_that_was_not_posted_fails_the_step(self) -> None:
+        # Its gate stays pending, which holds the merge; the step says so rather than passing.
+        rc, out, _ = self.publish({}, STUB_EXIT="1")
+        self.assertEqual(1, rc, out)
+        self.assertIn("stays pending", out)
 
 
 # A `gh … list` bounded by `--limit N`, and the check that refuses a page of N rows, which may be a cut prefix.
