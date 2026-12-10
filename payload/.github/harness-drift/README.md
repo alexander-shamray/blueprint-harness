@@ -114,10 +114,10 @@ gate's verdict on the head as the `harness-drift` commit status, the
 `harness-drift` check, on every pull request event with no path filter. It
 takes the gate from the base commit; when the base carries none, which is the
 first sync into a target, the head's copy judges and the run says so. It
-then fetches the payload, runs the gate and posts the verdict; only then does
-the `gate-suites` job, which holds no write grant, run this directory's
-suite, so head test code can neither tamper with the run before the gate has
-judged nor post a status. A failed fetch fails the check; a failed suite
+then fetches the payload, runs the gate and posts the verdict; only once that
+job has ended does the `gate-suites` job, which holds no write grant, run
+this directory's suite, so head test code can neither tamper with the run
+before the gate has judged nor post a status. A failed fetch fails the check; a failed suite
 fails the `gate-suites` job.
 
 The suite includes `test_gate_reads_the_shipped_manifest`, which checks the
