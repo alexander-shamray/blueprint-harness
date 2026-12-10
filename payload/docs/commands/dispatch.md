@@ -59,7 +59,8 @@ row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
 tried without the owner, and the cautious `OWNER` would leave it to nobody.
 That every write goes
-through `dispatch_board.py tasks`, never `Edit`, is this design's own
+through `dispatch_board.py tasks`, or a conducted night's `wake`, whose
+release is `tasks lift`'s, never `Edit`, is this design's own
 rule, taken when the plan was reviewed: the list lives outside the
 checkout, so a file grant on it would be the one write this command holds
 that no helper checks. Each `tasks` action re-reads the file at the moment
