@@ -106,7 +106,15 @@ PART_SHOWN = 600
 # What a retake keeps of the launch before it, so the report's *Usage* row is the group's whole cost.
 SPENT_KEYS = ("usage", "usage_sources", "usage_models", "cost_usd", "usage_uncounted")
 PROJECTS = Path.home() / ".claude" / "projects"
+# The owner's settings for a headless session, from the home directory and never a checkout, so no branch supplies
+# them: a plugin drawn only for the person at the terminal is turned off there and named in no target.
+HEADLESS_SETTINGS = Path.home() / ".claude" / "headless-settings.json"
 SLEEP = time.sleep
+
+
+def headless_settings():
+    """The `--settings` a `claude -p` this harness starts takes: the owner's headless file, or nothing without one."""
+    return ["--settings", str(HEADLESS_SETTINGS)] if HEADLESS_SETTINGS.is_file() else []
 
 
 def reused(state, gid, keys=None):
@@ -1828,8 +1836,9 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False):
     started = now()
     # The permission mode is the settings' own, never a flag here (spec section 6.2); the prompt goes on stdin.
     try:
-        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag], cwd=worktree, env=env,
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag, *headless_settings()],
+                                 cwd=worktree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
     except OSError as error:
         _remove_temp(scratch)
         raise Refusal(f"could not start claude: {error}") from None
