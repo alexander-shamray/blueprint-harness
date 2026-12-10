@@ -831,9 +831,9 @@ a background wait runs and be woken when it exits, but `/ship` writes the
 result as its turn's one end. One that ended its turn with no result is left
 alone. Its session record carries `lingered`, and `result` reads the session
 as it reads one that exited with no envelope, its result deciding: what it
-spent is uncounted, and no session id names its transcript, so a merge whose
-result lists no rounds is taken as unreviewed even where its transcript
-shows a round. That is the cautious side: the newest transcript in the
+spent is uncounted, and no session id names its transcript, so a first
+session's merge whose result lists no rounds is taken as unreviewed even
+where its transcript shows a round. That is the cautious side: the newest transcript in the
 worktree's folder may be another session's, one the executor started
 itself. The group's `decisions` gain
 `run ended the executor past its final turn`, which its line in the report
