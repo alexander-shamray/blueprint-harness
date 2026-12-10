@@ -143,7 +143,7 @@ class TheJobs(unittest.TestCase):
             self.assertEqual(["a.yml", "b.yaml"], [p.name for p in workflow_files(Path(directory))])
         self.assertIn("gates.yml", [p.name for p in workflow_files()])
 
-    def test_each_pull_request_event_starts_one_job(self) -> None:
+    def test_each_pull_request_event_starts_the_judging_job_and_the_duplication_job(self) -> None:
         # GitHub bills each job rounded up to a whole minute, and the account's concurrency cap is the queue: a gate a
         # job each, or a job a check, was a billed minute, a runner slot and a queue wait each.
         started: dict[str, list[str]] = {}
@@ -154,7 +154,8 @@ class TheJobs(unittest.TestCase):
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
-                self.assertEqual(["gates.yml:gates"], jobs)
+                # The duplication gate runs an npm package, so it shares no job with the grant that posts a verdict.
+                self.assertEqual(["gates.yml:gates", "gates.yml:duplication-gate"], jobs)
 
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
@@ -279,7 +280,7 @@ class TheGrants(unittest.TestCase):
                     own if own is not None else inherited if inherited is not None else "write-all")]
         self.assertEqual(["gates.yml:gates:statuses"], writes)
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(1, jobs)
+        self.assertEqual(2, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())
@@ -290,8 +291,8 @@ class TheGrants(unittest.TestCase):
                          re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
 
     def test_the_token_reaches_no_step_after_the_verdicts_are_posted(self) -> None:
-        # The head suites and jscpd run after the publish step: neither holds the token, and none of the steps that
-        # hold it runs after them, where a step before could have put a program of its own on the PATH.
+        # The head suites run after the publish step and are handed no token, and none of the steps that hold it runs
+        # after them, where a step before could have put a program of its own on the PATH.
         steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
         ids = [(re.search(r"(?m)^        id: (\w+)$", step) or [None, name_of(step)])[1] for step in steps]
         holding = [ids[i] for i, step in enumerate(steps) if "github.token" in step]
@@ -452,7 +453,7 @@ class TheDuplicationTake(unittest.TestCase):
                 "base")
             for name, content in head.items():
                 (repo / self.GATE / name).write_text(content, encoding="utf-8")
-            rc, out, _ = run_step(step_script("duplication_take"),
+            rc, out, _ = run_step(step_script("duplication_take", "duplication-gate"),
                                   {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
                                    "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
             taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "duplication-gate").glob("*")}
@@ -474,39 +475,30 @@ class TheDuplicationTake(unittest.TestCase):
         self.assertNotEqual(0, rc)
 
 
-class TheDuplicationSteps(unittest.TestCase):
-    """The duplication gate, steps of the judging job that run once every verdict is posted."""
-
-    IDS = ("duplication_take", "duplication_measure", "duplication")
-
+class TheDuplicationJob(unittest.TestCase):
     def setUp(self) -> None:
-        self.steps = "\n".join(step_of(step_id) for step_id in self.IDS)
+        self.job = job_of(GATES_YML.read_text(encoding="utf-8"), "duplication-gate")
 
     def test_the_payload_ships_no_baseline(self) -> None:
         # The file is each target's own, so a payload copy would overwrite the target's at its next sync.
         self.assertFalse((ROOT / "payload" / ".github" / "duplication-gate" / "baseline.json").exists())
 
     def test_jscpd_is_installed_from_the_lock_file_with_no_install_script(self) -> None:
-        self.assertIn("npm ci --ignore-scripts", self.steps)
-        self.assertNotRegex(GATES_YML.read_text(encoding="utf-8"), r"\bnpx\b|npm (?:i|install)\b")
+        self.assertIn("npm ci --ignore-scripts", self.job)
+        self.assertNotRegex(self.job, r"\bnpx\b|npm (?:i|install)\b")
 
-    def test_jscpd_runs_only_once_every_verdict_is_posted(self) -> None:
-        # jscpd is an npm package: run ahead of the publish step, it could put a `gh` of its own on the PATH that
-        # step reads, beside the token.
-        steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
-        at = {step_id: next(i for i, step in enumerate(steps) if re.search(rf"(?m)^        id: {step_id}$", step))
-              for step_id in ("publish", *self.IDS)}
-        self.assertLess(at["publish"], min(at[step_id] for step_id in self.IDS))
-        self.assertNotIn("github.token", self.steps)
+    def test_the_job_holds_one_read_grant_and_hands_out_no_token(self) -> None:
+        # Any step of a job can read that job's token out of the runner, so jscpd, an npm package, shares no job with
+        # the grant that posts the verdicts.
+        self.assertEqual([("contents", "read")],
+                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(self.job, 4) or ""))
+        self.assertIn("persist-credentials: false", self.job)
+        self.assertNotIn("github.token", self.job)
 
     def test_the_gate_judges_with_no_module_of_the_checkouts(self) -> None:
         # Run without `-I`, a `json.py` the pull request adds at its root would be imported in place of the library's.
-        runs = re.findall(r'python(.*?) "\$(?:gate|RUNNER_TEMP/duplication-gate)/duplication_gate\.py"', self.steps)
+        runs = re.findall(r'python(.*?) "\$(?:gate|RUNNER_TEMP/duplication-gate)/duplication_gate\.py"', self.job)
         self.assertEqual([" -I", " -I"], runs)
-
-    def test_a_failed_measure_skips_the_check_and_no_baseline_still_checks(self) -> None:
-        self.assertIn("steps.duplication_measure.outcome != 'failure'", step_of("duplication"))
-        self.assertIn("hashFiles('.github/duplication-gate/baseline.json') != ''", step_of("duplication_measure"))
 
 
 class TheVerdicts(unittest.TestCase):
