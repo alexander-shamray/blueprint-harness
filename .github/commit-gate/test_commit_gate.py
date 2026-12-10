@@ -245,7 +245,7 @@ def job_of(text: str, job: str) -> str:
 
 
 def gates_job(text: str) -> str:
-    """The judging job's lines: the legs concluding each gate's check run no step of this gate."""
+    """The judging job's lines, which judge every gate but the duplication gate and post each one's status."""
     return job_of(text, "gates")
 
 

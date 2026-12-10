@@ -32,7 +32,7 @@ if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
 fi
 [ "$rc" -eq 0 ] ||
   { cat "$refusal" >&2; echo "cannot read the checks of pull request #$pr" >&2; exit 3; }
-verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" '
+verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" "$ROLLUP_NEWEST"'
   def word: tostring | @json | .[1:-1];
   def named: "check \(.name // .context // "?" | word)";
   if type != "object" or (.headRefOid | type) != "string" or (.mergeStateStatus | type) != "string"
@@ -41,7 +41,7 @@ verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" '
   elif .headRefOid != $oid then "the head is \(.headRefOid | word), not \($oid)"
   elif .mergeStateStatus != "CLEAN" then "its merge state is \(.mergeStateStatus | word), not CLEAN"
   elif (.statusCheckRollup | length) == 0 then "no check has run on this head"
-  else first(
+  else .statusCheckRollup |= newest | first(
     (.statusCheckRollup[]
      | if type != "object" then "a check did not arrive as the JSON expected"
        elif .__typename == "CheckRun" then
