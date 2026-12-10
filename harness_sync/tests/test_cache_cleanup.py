@@ -9,12 +9,14 @@ import re
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from harness_sync.tests.test_gate_workflows import (
     WORKFLOWS, job_of, jobs_of, permissions_of, pull_request_types, run_block, run_step, runs_on, steps_of)
 
 CLEANUP = WORKFLOWS / "cache-cleanup.yml"
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
 TEXT = CLEANUP.read_text(encoding="utf-8")
 # Records each call, answers `cache list` with $CACHES and fails the delete of $FAIL_ID.
 GH_STUB = """#!/usr/bin/env bash
@@ -39,6 +41,12 @@ def stubbed(script: str, env: dict[str, str]) -> tuple[int, str, list[str]]:
         # jq on Windows ends each line it prints with a carriage return; the runner's does not.
         calls = [line.replace("\r", "") for line in log.read_text(encoding="utf-8").splitlines()]
         return code, output, calls
+
+
+def ago(hours: float, fraction: str = "") -> str:
+    """A time `hours` before the run, as the cache API prints one: the step compares against its own clock."""
+    stamp = (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
+    return f"{stamp}.{fraction}Z" if fraction else f"{stamp}Z"
 
 
 def cache(id_: int, key: str, created: str, accessed: str, version: str = "v1") -> dict[str, object]:
@@ -112,54 +120,65 @@ class TheSuperseded(unittest.TestCase):
     def test_an_older_hash_or_version_the_newest_replaced_is_deleted(self) -> None:
         npm = "node-cache-Linux-x64-npm-"
         self.assertEqual([1, 2, 4], self.deleted([
-            cache(1, npm + "abc75788efc0fd0e", "2026-12-06T04:07:08Z", "2026-12-06T04:13:51Z"),
-            cache(2, npm + "3c4d1699f164bf85", "2026-12-07T11:15:19Z", "2026-12-10T01:53:17Z"),
-            cache(3, npm + "9548460595ae0b1a", "2026-12-10T02:37:06Z", "2026-12-10T03:52:27Z"),
-            cache(4, "Linux-playwright-1.65.1", "2026-12-01T13:41:27Z", "2026-12-09T03:41:21Z", "pw"),
-            cache(5, "Linux-playwright-1.66.0", "2026-12-09T13:41:27Z", "2026-12-10T03:41:21Z", "pw"),
+            cache(1, npm + "abc75788efc0fd0e", ago(200), ago(199)),
+            cache(2, npm + "3c4d1699f164bf85", ago(150), ago(100)),
+            cache(3, npm + "9548460595ae0b1a", ago(90), ago(80)),
+            cache(4, "Linux-playwright-1.65.1", ago(300), ago(100), "pw"),
+            cache(5, "Linux-playwright-1.66.0", ago(90), ago(75), "pw"),
         ]))
 
     def test_two_keys_of_one_series_both_still_restored_are_kept(self) -> None:
         # Two lockfiles' npm caches over one path: the older was restored after the newer was saved.
         self.assertEqual([], self.deleted([
-            cache(1, "npm-aaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-10T05:00:00Z"),
-            cache(2, "npm-bbbbbbbb2", "2026-12-08T04:00:00Z", "2026-12-10T05:00:01Z"),
+            cache(1, "npm-aaaaaaaa1", ago(100), ago(1)),
+            cache(2, "npm-bbbbbbbb2", ago(50), ago(0.5)),
+        ]))
+
+    def test_a_sibling_restored_within_three_days_is_kept_and_one_rarer_is_not(self) -> None:
+        # A path-filtered workflow restores its sibling rarely; read by save order alone, it was deleted at
+        # each push after the other sibling's save, and so missed its cache on every run.
+        self.assertEqual([3], self.deleted([
+            cache(1, "npm-aaaaaaaa1", ago(200), ago(48)),
+            cache(2, "npm-bbbbbbbb2", ago(24), ago(1)),
+            cache(3, "pip-cccccccc3", ago(200), ago(96)),
+            cache(4, "pip-dddddddd4", ago(24), ago(1)),
         ]))
 
     def test_a_newest_no_run_has_restored_yet_deletes_nothing(self) -> None:
         # Saved by the run that last restored the older one, it is not yet known to replace it.
         self.assertEqual([], self.deleted([
-            cache(1, "npm-aaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-10T04:00:00Z"),
-            cache(2, "npm-bbbbbbbb2", "2026-12-10T04:30:00.5Z", "2026-12-10T04:30:00.5Z"),
+            cache(1, "npm-aaaaaaaa1", ago(200), ago(100)),
+            cache(2, "npm-bbbbbbbb2", ago(99, "5"), ago(99, "5")),
         ]))
 
     def test_a_layer_another_version_or_another_key_is_not_of_the_series(self) -> None:
+        old, new = (ago(200), ago(190)), (ago(150), ago(100))
         self.assertEqual([], self.deleted([
-            cache(1, "buildkit-blob-1-sha256:aaaaaaaa", "2026-12-06T04:00:00Z", "2026-12-06T04:00:00Z"),
-            cache(2, "buildkit-blob-1-sha256:bbbbbbbb", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z"),
-            cache(3, "npm-aaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-06T05:00:00Z", "home"),
-            cache(4, "npm-bbbbbbbb2", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z", "project"),
-            cache(5, "node-cache-macOS-arm64-npm-aaaaaaaa", "2026-12-06T04:00:00Z", "2026-12-06T05:00:00Z"),
-            cache(6, "node-cache-Linux-x64-npm-bbbbbbbb", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z"),
-            cache(7, "gradle-wrapper", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z"),
-            cache(8, "npmaaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-06T05:00:00Z"),
-            cache(9, "npmbbbbbbbb2", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z"),
+            cache(1, "buildkit-blob-1-sha256:aaaaaaaa", *old),
+            cache(2, "buildkit-blob-1-sha256:bbbbbbbb", *new),
+            cache(3, "npm-aaaaaaaa1", *old, "home"),
+            cache(4, "npm-bbbbbbbb2", *new, "project"),
+            cache(5, "node-cache-macOS-arm64-npm-aaaaaaaa", *old),
+            cache(6, "node-cache-Linux-x64-npm-bbbbbbbb", *new),
+            cache(7, "gradle-wrapper", *new),
+            cache(8, "npmaaaaaaaa1", *old),
+            cache(9, "npmbbbbbbbb2", *new),
         ]))
 
     def test_times_compare_by_value_whatever_their_fractional_digits(self) -> None:
         # As raw strings `39.7912Z` sorts after `39.79123Z`, and the older cache would read as restored later.
         self.assertEqual([1], self.deleted([
-            cache(1, "npm-aaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-10T04:11:39.7912Z"),
-            cache(2, "npm-bbbbbbbb2", "2026-12-10T04:11:39.79123Z", "2026-12-10T05:00:00Z"),
+            cache(1, "npm-aaaaaaaa1", ago(200), ago(120, "7912")),
+            cache(2, "npm-bbbbbbbb2", ago(120, "79123"), ago(100)),
         ]))
 
     def test_no_cache_listed_deletes_nothing(self) -> None:
         self.assertEqual([], self.deleted([]))
 
     def test_a_failed_delete_fails_the_step_after_every_other_is_tried(self) -> None:
-        caches = [cache(1, "npm-aaaaaaaa1", "2026-12-06T04:00:00Z", "2026-12-06T05:00:00Z"),
-                  cache(2, "npm-bbbbbbbb2", "2026-12-07T04:00:00Z", "2026-12-07T05:00:00Z"),
-                  cache(3, "npm-cccccccc3", "2026-12-08T04:00:00Z", "2026-12-09T04:00:00Z")]
+        caches = [cache(1, "npm-aaaaaaaa1", ago(200), ago(190)),
+                  cache(2, "npm-bbbbbbbb2", ago(150), ago(140)),
+                  cache(3, "npm-cccccccc3", ago(120), ago(100))]
         code, _, calls = stubbed(self.STEP, {"REF": "refs/heads/main", "CACHES": json.dumps(caches), "FAIL_ID": "1"})
         self.assertNotEqual(0, code)
         self.assertEqual(["cache delete 1", "cache delete 2"], sorted(calls[1:]))
