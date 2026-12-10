@@ -990,8 +990,13 @@ def replace_handback(root, worktree, script, paths):
     return f"resume replaced {data['group']}: {script} for {old} in {worktree}"
 
 
-# A command longer than this is no line the owner pastes, and is handed back without a script.
-VERDICT_COMMAND_CAP = 2000
+# The width the hand-back's reason names each command at, and so the longest the script runs: a longer one would run
+# text the owner was never shown, and is handed back without a script.
+VERDICT_COMMAND_CAP = 200
+
+
+def verdict_name(gid):
+    return f"{HANDOFF}/verdict-{gid.lower()}.sh"
 
 
 def verdict_script(tree, gid, issues, commands):
@@ -1000,9 +1005,11 @@ def verdict_script(tree, gid, issues, commands):
 
     What it edits nobody can name, so its record names no path; a Refusal leaves the hand-back without one.
     """
-    if any(len(command) > VERDICT_COMMAND_CAP for command in commands):
-        raise Refusal(f"a command is longer than {VERDICT_COMMAND_CAP} characters")
-    script = f"{HANDOFF}/verdict-{gid.lower()}.sh"
+    # Each command runs as exactly the text the reason shows: one printable line, no longer than it is shown at.
+    if any(not command.isprintable() or one_line(command, VERDICT_COMMAND_CAP) != command for command in commands):
+        raise Refusal(f"a command is not one line of printable text, single-spaced, of at most {VERDICT_COMMAND_CAP} "
+                      "characters, the reason's whole naming of it")
+    script = verdict_name(gid)
     record = Path(tree) / RESUME_RECORD
     if os.path.lexists(record):
         try:
@@ -1013,8 +1020,9 @@ def verdict_script(tree, gid, issues, commands):
         if earlier != script:
             raise Refusal(f"{RESUME_RECORD} is there already, the executor's own")
         (Path(tree) / f"{script}.receipt").unlink(missing_ok=True)
-    # A subshell each, so a command's `cd` moves neither the next one nor the receipt.
-    steps = "".join(f"  (\n{command}\n  ) || {{ verdict=failed; break; }}\n" for command in commands)
+    # A child bash each, so a command's `cd` moves neither the next one nor the receipt; quoted, so its text is data
+    # that no `)` or `;` in it can carry out of the `|| failed` framing.
+    steps = "".join(f'  "$BASH" -c {shlex.quote(command)} || {{ verdict=failed; break; }}\n' for command in commands)
     text = ("#!/usr/bin/env bash\n"
             f"# Group {gid}'s executor wrote no result and ended its turn asking the owner to run what follows, in\n"
             "# order, each only after the one before it passed; the dispatcher wrote it from that last message.\n"
@@ -2210,9 +2218,9 @@ def verdict(last):
 
 
 def _refused_to_run(command, end):
-    """Whether the session was refused `command`: a refused Bash call that holds it, or that it holds."""
-    said = " ".join(command.split())
-    return any(said in refused or refused in said for refused in end.refused_commands)
+    """Whether the session was refused `command`: a refused Bash call whose text, single-spaced, is its own. Containment
+    either way would count a long command refused for a short refused one it holds, or for a longer one holding it."""
+    return " ".join(command.split()) in end.refused_commands
 
 
 def _account_refused(envelope):
@@ -2436,7 +2444,8 @@ def _reason(decision, end, result):
     if decision == "account":
         return f"the API refused the account: {end.account_refused}"
     if end.verdict is not None and decision in ("relaunch", "crash-hand-back", "handed-back"):
-        named = "; ".join(one_line(command, 200) for command in end.verdict) or "no command"
+        # At the width `verdict_script` holds each command to, so a command it writes is named whole.
+        named = "; ".join(one_line(command, VERDICT_COMMAND_CAP) for command in end.verdict) or "no command"
         wrote = "no result" if result is None else f"an invalid result ({one_line(result.why, 200)})"
         if decision == "handed-back":
             why = ("it was refused" if any(_refused_to_run(command, end) for command in end.verdict)
