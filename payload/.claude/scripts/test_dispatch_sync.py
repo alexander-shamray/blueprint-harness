@@ -162,7 +162,8 @@ class Bound(InRoot):
 
     def run_group(self, *extra, gid=GID):
         with self.fake():
-            return run_cli(["run", RUN, gid, *extra])
+            # S1's issues open, as a relaunch reads them; a sync reads none.
+            return run_cli(["run", RUN, gid, *extra], open_source=lambda: {1682, 1683})
 
     def write_result(self, result, gid=GID):
         directory = Path(group_state(RUN, gid)["worktree"]) / "artifacts" / "dispatch" / RUN

@@ -164,7 +164,8 @@ def run_fake_claude(stdout=b"{}", code=0, description="Narrow the RabbitMQ read 
     with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, str((fake / "claude.py").resolve())]), \
             contextlib.redirect_stdout(io.StringIO()):
         task_text("S1", description)
-        assert db.main(["run", RUN, "S1"]) == 0
+        # S1's issues open and unlabelled, as a relaunch reads them before it starts.
+        assert db.main(["run", RUN, "S1"], open_source=lambda: {1682, 1683}) == 0
     return json.loads((state_dir() / "S1.session.json").read_text(encoding="utf-8"))
 
 
@@ -880,7 +881,8 @@ class LaunchTests(InRoot):
         self.assertEqual([], list((self.root / "system-temp").iterdir()))
         task_text()
         with mock.patch.object(dr, "CLAUDE_COMMAND", [str(self.root / "no-such-claude")]):
-            self.assertIn("refused: could not start claude", run_cli(["run", RUN, "S1"]))
+            self.assertIn("refused: could not start claude",
+                          run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683}))
         self.assertEqual([], list((self.root / "system-temp").iterdir()))
 
     def test_run_removes_the_temp_directory_when_the_pid_file_cannot_be_written(self):
@@ -976,7 +978,7 @@ class LaunchTests(InRoot):
         task_text()
         (state_dir() / "S1.pid").write_text("not a pid\n", encoding="utf-8")
         with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", "print('{}')"]):
-            run_cli(["run", RUN, "S1"])
+            run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
         self.assertTrue((state_dir() / "S1.session.json").is_file())
 
 
@@ -2448,7 +2450,7 @@ class WakeTests(InRoot):
         self.assertIn("relaunch S9", run_cli(["resume", RUN]))
         task_text("S9")
         with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", "print('{}')"]):
-            self.assertEqual("", run_cli(["run", RUN, "S9"]))
+            self.assertEqual("", run_cli(["run", RUN, "S9"], open_source=lambda: {1709}))
         self.assertTrue((state_dir() / "S9.session.json").is_file())
         self.assertIn("S9: relaunch - no result; exit 0", run_cli(["result", RUN, "S9"]))
 
@@ -2673,6 +2675,68 @@ class WakeTests(InRoot):
                         lines)
         self.assertEqual("crashed-before-launch", group_state(RUN, "S1")["status"])
         self.assertEqual(["back S1: crashed-before-launch"], run_cli(["resume", RUN]).splitlines())
+
+    def test_a_relaunch_whose_issue_was_paused_or_closed_since_its_launch_starts_nothing_and_goes_back(self):
+        # The owner paused an issue mid-night, its executor was stopped, and the dead executor's group was
+        # relaunched onto the paused issue within minutes, since nothing between the death and the relaunch read it.
+        earlier = (NOW - timedelta(hours=1)).isoformat()
+        cases = {"paused": (db.OpenIssues({1682, 1683}, labels={1682: {"paused"}}), "#1682 is labelled paused"),
+                 "closed": (db.OpenIssues({1683}, known={1682, 1683}), "#1682 is no longer open"),
+                 "question": (db.OpenIssues({1682, 1683}, labels={1683: {"question"}}), "#1683 is labelled question")}
+        for name, (listed, why) in cases.items():
+            with self.subTest(case=name):
+                record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1, absorbed=earlier)
+                (state_dir() / "S1.session.json").write_text(json.dumps(
+                    {"exit": 1, "started": earlier, "ended": earlier, "stdout": "", "stderr": ""}), encoding="utf-8")
+                task_text()
+                launched = []
+
+                def popen(*args, **kwargs):
+                    launched.append(args)
+                    raise OSError("an executor was started")
+                with mock.patch.object(dr.subprocess, "Popen", popen):
+                    self.assertEqual(f"refused: S1 is not relaunched: {why}\n",
+                                     run_cli(["run", RUN, "S1"], open_source=lambda: listed))
+                self.assertEqual([], launched)
+                self.assertEqual(["result S1: its run launched nothing and was not read"],
+                                 run_cli(["resume", RUN]).splitlines())
+                self.assertIn(f"S1: crashed-before-launch - run refused before launch: S1 is not relaunched: {why}",
+                              run_cli(["result", RUN, "S1"]))
+                self.assertEqual(["back S1: crashed-before-launch"], run_cli(["resume", RUN]).splitlines())
+                (state_dir() / "S1.refused.json").unlink()
+
+    def test_a_relaunch_onto_open_unlabelled_issues_starts(self):
+        record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1,
+               absorbed=(NOW - timedelta(hours=1)).isoformat())
+        task_text()
+        listed = db.OpenIssues({1682, 1683}, labels={1682: {"bug"}, 1683: {"question"}})
+        with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", "print('{}')"]):
+            # --berserk lifts `question` for a relaunch as it does for a launch.
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**state, "berserk": True})
+            self.assertEqual("", run_cli(["run", RUN, "S1"], open_source=lambda: listed))
+        self.assertTrue((state_dir() / "S1.session.json").is_file())
+
+    def test_a_group_stopped_mid_run_reads_as_stopped_and_is_never_relaunched(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        self.assertEqual("stopped S1: its executor's end reads as stopped, and nothing launches it again this run\n",
+                         run_cli(["stop-group", RUN, "S1", "--reason", "the owner paused #1682"]))
+        # The executor the conductor ended exits as a crash would.
+        started = NOW.isoformat()
+        (state_dir() / "S1.session.json").write_text(json.dumps(
+            {"exit": 1, "started": started, "ended": started, "stdout": "", "stderr": ""}), encoding="utf-8")
+        self.assertIn("S1: stopped - stopped mid-run: the owner paused #1682", run_cli(["result", RUN, "S1"]))
+        entry = group_state(RUN, "S1")
+        self.assertEqual(("stopped", 0), (entry["status"], entry["crashes"]))
+        self.assertEqual(["back S1: stopped"], run_cli(["resume", RUN]).splitlines())
+        # A `run` the mark meets, a window's or a resume's, starts nothing either.
+        record(RUN, "S1", status="relaunch", branch=BRANCH, worktree=WORKTREE, crashes=1, absorbed=started)
+        task_text()
+        self.assertIn("refused: S1 was stopped mid-run, so nothing launches it again: the owner paused #1682",
+                      run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683}))
+        record(RUN, "S1", status="returned")
+        self.assertIn("refused: S1 is returned, so no executor of it is left to stop",
+                      run_cli(["stop-group", RUN, "S1", "--reason", "late"]))
 
     def test_a_relaunch_removes_the_earlier_sessions_pid_before_anything_can_refuse(self):
         # `result --refused` reads a pid file as an executor this run started, so an earlier one must not survive.
