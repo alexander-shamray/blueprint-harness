@@ -33,6 +33,18 @@ class CountTest(unittest.TestCase):
         text = 'r"""Raw\ndoc."""\nx = rb"""\n"""\nf"""{x}\n"""\n'
         self.assertEqual(kinds("hook.py", text), {"code": 4, "comments": 2})
 
+    def test_dotnet_framework_languages_and_formats_count(self):
+        self.assertEqual(kinds("App/Order.vb", "' why\n''' <summary/>\nREM old\nDim a = 1\n"),
+                         {"code": 1, "comments": 3})
+        self.assertEqual(kinds("Web/Page.aspx", "<%-- note --%>\n<%@ Page %>\n<!--\nx\n-->\n<div/>\n"),
+                         {"code": 2, "comments": 4})
+        self.assertEqual(kinds("Lib/Calc.fs", "(* a\nb *)\nlet x = 1\n"), {"code": 1, "comments": 2})
+        self.assertEqual(kinds("Model.edmx", "<Edmx>\n</Edmx>\n"), {"config": 2})
+        self.assertEqual(kinds("Specs/Order.feature", "# c\nFeature: order\n"), {"tests": 1, "comments": 1})
+        for path in ("BillingTests/A.cs", "Shop.Web.Test/A.vb", "App/OrderTests.vb"):
+            with self.subTest(path=path):
+                self.assertEqual(kinds(path, "x\n"), {"tests": 1})
+
     def test_a_block_comment_wins_over_a_line_comment_that_opens_it(self):
         self.assertEqual(kinds("a.lua", "--[[\nnote\n]]\nprint(1)\n"), {"code": 1, "comments": 3})
 
@@ -40,7 +52,7 @@ class CountTest(unittest.TestCase):
         for path in ("tests/Api.Tests/OrderTests.cs", "src/a.spec.ts", "measure/test_lines.py", "e2e/flow.ts"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n# c\n// c\n"), {"tests": 2, "comments": 1})
-        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift"):
+        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift", "src/Latest/A.cs"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n"), {"code": 1})
 

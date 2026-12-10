@@ -21,10 +21,13 @@ COLUMNS = (*KINDS, "harness")
 # A file bigger than this is generated or vendored, not written.
 MAX_BYTES = 1 << 20
 
-DOCS = {".md", ".mdx", ".markdown", ".rst", ".adoc"}
+DOCS = {".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt", ".mmd"}
 CONFIG = {".json", ".jsonc", ".json5", ".yml", ".yaml", ".xml", ".toml", ".ini", ".cfg", ".csproj", ".fsproj",
-          ".props", ".targets", ".sln", ".slnx", ".config", ".resx", ".plist", ".gradle", ".properties",
-          ".editorconfig", ".gitattributes", ".gitignore", ".dockerignore", ".env"}
+          ".vbproj", ".sqlproj", ".props", ".targets", ".sln", ".slnx", ".slnlaunch", ".config", ".resx", ".plist",
+          ".gradle", ".properties", ".editorconfig", ".gitattributes", ".gitignore", ".dockerignore", ".npmrc", ".env",
+          ".xaml", ".xsd", ".xsl", ".xslt", ".wsdl", ".disco", ".svcinfo", ".svcmap", ".datasource", ".edmx",
+          ".diagram", ".dgml", ".cd", ".settings", ".myapp", ".ruleset", ".stylecop", ".customdictionary",
+          ".refactorlog", ".vstemplate", ".nuspec", ".manifest", ".runsettings", ".pubxml"}
 LOCKS = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "packages.lock.json", "poetry.lock", "Cargo.lock",
          "Gemfile.lock", "composer.lock", "Podfile.lock", "gradle.lockfile", "uv.lock"}
 
@@ -33,8 +36,14 @@ C_LIKE = (("//",), (("/*", "*/"),))
 HASH = (("#",), ())
 SYNTAX = {
     **dict.fromkeys((".cs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".kts", ".swift", ".go",
-                     ".rs", ".c", ".h", ".cpp", ".hpp", ".cc", ".m", ".dart", ".scss", ".less", ".proto"), C_LIKE),
+                     ".rs", ".c", ".h", ".cpp", ".hpp", ".cc", ".m", ".dart", ".scss", ".less", ".proto", ".php",
+                     ".groovy", ".scala", ".tt", ".t4"), C_LIKE),
     ".css": ((), (("/*", "*/"),)),
+    **dict.fromkeys((".vb", ".vbs", ".bas", ".cls"), (("'", "REM ", "Rem ", "rem "), ())),
+    **dict.fromkeys((".fs", ".fsi", ".fsx"), (("//",), (("(*", "*)"),))),
+    **dict.fromkeys((".aspx", ".ascx", ".master", ".asax", ".ashx", ".asmx", ".svc"),
+                    ((), (("<%--", "--%>"), ("<!--", "-->")))),
+    ".feature": (("#",), ()),
     ".py": (("#",), (('"""', '"""'), ("'''", "'''"))),
     **dict.fromkeys((".sh", ".bash", ".zsh", ".rb", ".r", ".tf", ".mk", ".pl"), HASH),
     ".ps1": (("#",), (("<#", "#>"),)),
@@ -50,9 +59,11 @@ NAMED = {"Dockerfile": HASH, "Makefile": HASH, "Containerfile": HASH}
 
 TEST = re.compile(
     r"(^|/)(tests?|androidTest|e2e|__tests__)/"
+    r"|(?-i:Tests?)/"
     r"|\.(spec|test)\.[jt]sx?$"
     r"|(^|/)test_[^/]+\.py$"
-    r"|(?-i:Tests?)\.(cs|kt|swift)$",
+    r"|\.feature$"
+    r"|(?-i:Tests?)\.(cs|vb|fs|kt|swift)$",
     re.IGNORECASE,
 )
 # The prefix a Python docstring may carry, as `r"""`: an f-string or bytes literal is never one.

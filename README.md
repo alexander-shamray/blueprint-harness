@@ -203,15 +203,16 @@ It does not fetch: the counts are as of each checkout's last fetch.
 
 What a line counts as:
 
-- **docs**: a line that is not blank, in Markdown, reStructuredText or
-  AsciiDoc;
+- **docs**: a line that is not blank, in Markdown, reStructuredText,
+  AsciiDoc, Mermaid or plain text;
 - **config**: a line that is not blank, in a data or build format: JSON,
-  YAML, XML, MSBuild, TOML and the like;
+  YAML, XML, MSBuild, TOML, and .NET's XML formats (`.vbproj`, `.edmx`,
+  `.wsdl`, `.xsd`, `.xaml` and the like);
 - **comments**: a comment line of a source file in its language's syntax,
   and a Python docstring, as scc counts them;
-- **tests**: a line of a test file, by its path (`tests/`, `e2e/`,
-  `*.spec.ts`, `test_*.py`, `*Tests.cs`), that is neither blank nor a
-  comment;
+- **tests**: a line of a test file, by its path (`tests/`, `e2e/`, a
+  `*Tests/` or `*.Test/` project, `*.spec.ts`, `test_*.py`, `*Tests.cs`,
+  `*Tests.vb`, a Gherkin `.feature`), that is neither blank nor a comment;
 - **code**: the same in any other source file;
 - **harness**: the lines the columns above would give a file the commit's
   `.harness/manifest.json` names, and the manifest itself, all kinds
@@ -223,8 +224,9 @@ What a line counts as:
 
 Lock files, binary files and files over 1 MiB count as nothing, and so does a
 text format none of these names. A block comment is seen only where a line
-opens with it. On the Blueprint checkouts the counts land within about 1% of
-scc's code and comment counts for C#, TypeScript, Python and shell. A target
+opens with it. The counts land within about 1% of scc's code and comment
+counts for C#, TypeScript, Python and shell on the Blueprint checkouts, and
+for Visual Basic and ASP.NET pages on another .NET checkout. A target
 with no commit that old reads `new`, and the total counts all its lines as
 growth.
 
