@@ -15,6 +15,8 @@ tool renders them into each target through an ordinary pull request.
   November baseline it produced.
 - `viewer/` — the local page that follows runs by their logs, and its tests
   (*The run viewer*).
+- `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
+  private targets, its switch and its tests; its `README.md` owns them.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
@@ -174,6 +176,7 @@ name, and sends no header that lets another site read it.
 py -3.12 -m unittest discover -s harness_sync/tests -t .
 py -3.12 -m unittest discover -s measure -t .
 py -3.12 -m unittest discover -s viewer -t .
+py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 ```
 
 Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.
