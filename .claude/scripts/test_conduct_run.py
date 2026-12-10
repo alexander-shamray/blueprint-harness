@@ -44,6 +44,10 @@ class Runs(Workspace):
         temp = mock.patch.object(dr, "TEMP_ROOT", str(self.parent))
         temp.start()
         self.addCleanup(temp.stop)
+        # The owner's own headless settings file is no case's: one names it where it means to.
+        settings = mock.patch.object(cr, "HEADLESS_SETTINGS", self.parent / "home" / "headless-settings.json")
+        settings.start()
+        self.addCleanup(settings.stop)
 
     def spawn(self, argv, stdin, stdout, stderr, **options):
         record = {"argv": argv, **options, "streams": (stdin, Path(stdout.name).name)}
@@ -145,6 +149,15 @@ class AChangedScope(Runs):
 
 
 class ANight(Runs):
+    def test_a_night_takes_the_owners_headless_settings_file_only_where_it_exists(self):
+        settings = self.parent / "home" / "headless-settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"enabledPlugins": {}}', encoding="utf-8")
+        self.launched()
+        self.run_step()
+        self.assertEqual(["/bin/claude", "-p", "--output-format", "json", "--settings", str(settings)],
+                         self.spawned[0]["argv"])
+
     def test_run_drops_api_key_and_sets_cwd(self):
         self.launched()
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k", "HARNESS_DISPATCHED": "1"}):
