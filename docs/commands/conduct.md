@@ -480,8 +480,10 @@ its last night started, while its next night waits on a step that holds it,
 and the move is that rule's: a `run` planned ahead of the waiting night, its
 trigger the issue whose close freed the rows. The waiting night keeps its place
 behind the wait, its trigger naming the wait, for what the wait brings. A row
-ready when the plan was written is no such row: the plan put it behind the
-wait, a sync's above all, on purpose. Nor is a night after a running `run`
+ready before the repository's last night started, or at the run's first read
+of it, is no such row: a plan puts such a row behind the wait, a sync's above
+all, on purpose; one a close freed that needs what the wait brings is the
+runbook's to leave. Nor is a night after a running `run`
 held, since `released` starts it once its repository has ready work.
 
 ## What a night returns
