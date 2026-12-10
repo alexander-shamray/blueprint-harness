@@ -247,6 +247,9 @@ def _record_move(directory, gid, moved):
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
         state.setdefault("groups", {})[gid] = moved
+        # A held rest that launches is no longer held, and a later mark on its row is a new one.
+        for key in moved["keys"] if isinstance(state.get("held"), dict) else ():
+            state["held"].pop(key.lstrip("#"), None)
         save_state(directory, state)
 
     def undo():
