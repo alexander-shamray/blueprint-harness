@@ -1102,7 +1102,7 @@ class Report(InRoot):
         self.assertIn(f"{GID} #{PR} stopped: {dr.UNVERIFIED}main", self.section(self.report(), "Needs a human")[0])
         self.assertEqual([GID], [item["group"] for item in self.night()["handbacks"]])
 
-    def test_a_later_hand_back_supersedes_nothing_but_a_stop(self):
+    def test_a_later_sync_supersedes_a_stop_and_not_a_hand_back(self):
         record_sync(status="closed", closed_from="handed-back", reason="a local suite fails")
         record_sync(pr=6, status="running")
         self.assertIn(f"{GID} #{PR} handed-back: a local suite fails", self.section(self.report(), "Needs a human")[0])
