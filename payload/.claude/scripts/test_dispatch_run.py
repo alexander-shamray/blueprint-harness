@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -4395,7 +4396,7 @@ class VerdictLineTests(InRoot):
         self.assertEqual({"group": "S1", "issues": [1682, 1683], "branch": BRANCH, "head": HEAD, "script": script,
                           "receipt": f"{script}.receipt", "paths": []}, record_)
         text = (tree / script).read_text(encoding="utf-8")
-        self.assertIn(f"\n{self.SED}\n", text)
+        self.assertIn(f'\n  "$BASH" -c {shlex.quote(self.SED)} || {{ verdict=failed; break; }}\n', text)
         self.assertIn(f"> {script}.receipt || exit 1\n", text)
         # The dispatcher's own earlier record of it is replaced, with the receipt its run left.
         (tree / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
@@ -4419,9 +4420,11 @@ class VerdictLineTests(InRoot):
                         "--allow-empty", "-m", "x"], **quiet)
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], text=True, encoding="utf-8",
                               **quiet).stdout.strip()
-        # A command's `cd` moves neither the next command nor the receipt.
+        # A command's `cd` moves neither the next command nor the receipt, and a `)` in one is its own text, never
+        # the framing's (blueprint-harness#1059): run raw, this one closed the subshell and ran `touch` outside it.
+        escape = "true ) ; touch escaped ; ( false"
         for commands, verdict, code in (((f"cd {self.root.as_posix()}", "test -d artifacts/handoff"), "applied", 0),
-                                        (("false", "true"), "failed", 1)):
+                                        (("false", "true"), "failed", 1), ((escape, "true"), "failed", 1)):
             with self.subTest(commands=commands):
                 # An applied receipt left from before is refused, since this script's receipt is its only sign.
                 for left in (dr.RESUME_RECORD, "artifacts/handoff/verdict-s1.sh.receipt"):
@@ -4431,12 +4434,37 @@ class VerdictLineTests(InRoot):
                 self.assertEqual(code, ran.returncode, ran.stderr)
                 receipt = (tree / f"{script}.receipt").read_text(encoding="utf-8").splitlines()
                 self.assertEqual([f"head {head}", verdict], receipt)
+                self.assertFalse((tree / "escaped").exists())
+
+    def test_the_script_runs_only_a_command_the_reason_names_whole(self):
+        # blueprint-harness#1059: the reason named each command cut to 200 characters while the script ran up to
+        # 2000, and a line break let a command's own text out of its framing.
+        whole = "echo " + "x" * (dr.VERDICT_COMMAND_CAP - 5)
+        with mock.patch.object(dr, "git", self.git):
+            line_ = self.absorb(None, self.envelope(whole, refused=whole))[0]
+        self.assertIn(f"ended asking the owner to run {whole}, which it was refused: artifacts/handoff/verdict-s1.sh "
+                      "runs it", line_)
+        for command in (whole + "x", "true\n) ; touch escaped", "echo a  b", "echo \x1b[8mhidden"):
+            with self.subTest(command=command), self.assertRaises(dr.Refusal) as caught:
+                dr.verdict_script(WORKTREE, "S1", [], (command,))
+            self.assertIn("is not one line of printable text", str(caught.exception))
+
+    def test_a_command_counts_as_refused_only_where_a_refused_call_is_that_command(self):
+        # blueprint-harness#1059: containment either way counted a command refused for a refused call it held, or
+        # that held it.
+        end = dr.session_end({"exit": 0, "stdout": json.dumps(self.envelope(self.ASKED, refused="git  status")),
+                              "stderr": ""})
+        self.assertTrue(dr._refused_to_run("git status", end))
+        for command in ("git", "git status --short", "echo git status"):
+            with self.subTest(command=command):
+                self.assertFalse(dr._refused_to_run(command, end))
 
     def test_a_refused_replacement_leaves_no_record_of_an_earlier_ending(self):
         with mock.patch.object(dr, "git", self.git):
             self.absorb(None, self.envelope(self.SED))
-            line_ = self.absorb(None, self.envelope(self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP))[0]
-        self.assertIn("no script was written: a command is longer than", line_)
+            long = self.SED + " " + "x" * dr.VERDICT_COMMAND_CAP
+            line_ = self.absorb(None, self.envelope(long, refused=long))[0]
+        self.assertIn("no script was written: a command is not one line of printable text", line_)
         self.assertTrue((Path(WORKTREE) / dr.RESUME_RECORD).exists())
         # One the record refuses after the earlier was replaced removes both, so `tasks back` records neither.
         with mock.patch.object(dr, "git", self.git):
