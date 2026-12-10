@@ -639,15 +639,15 @@ target*)
    review is unconverged; report findings per round and whether the rate was
    still flat when the budget ran out.
 
-   Four things genuinely gate it, and none is a judgement:
+   Four things gate it, and none is a judgement:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
    gh pr checks <n> --watch --fail-fast --interval 60
-   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused
+   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is CONFLICTING
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
-   git log <headRefOid>..HEAD      # empty: this workspace holds nothing extra
+   git log <headRefOid>..HEAD      # empty: nothing extra here
    ```
 
    Fetch the branch first, so the oid exists here:
