@@ -152,15 +152,17 @@ numbers are left out. The log closes when its task leaves the list or is folded
 away. A harness sync handed back over an issue is shown as waiting for that
 issue's fix, and is not counted among what waits for the owner, unless the task
 list keeps the issue from every session: it waits on the owner, or is paused or
-tracked. A sync stopped by its closed pull request, or shown waiting for a fix
-once a later sync of the night has begun, has been replaced: it waits on nobody
-and is folded with the finished. A running task and an open run's conductor
-say how long their session, its subagents included, has written nothing. An
-executor quiet for 15 minutes is marked as one that may hang, as dispatch's
-hang watch counts silence; a CI wait is as silent, and only that watch, which
-sees the commands, judges a hang. The conductor waits on its steps and on the
-owner in silence, so its time is never marked. The list's edge is dragged to set
-its width, which the browser keeps.
+tracked. A sync stopped by its closed pull request has been replaced, and so,
+once a later sync of the night has begun, has one shown waiting for a fix or
+stopped for any other reason, since opening the later one closed its pull
+request as stale: it waits on nobody and is folded with the finished. One
+handed back keeps its worktree for the owner, and stays. A running task and an
+open run's conductor say how long their session, its subagents included, has
+written nothing. An executor quiet for 15 minutes is marked as one that may
+hang, as dispatch's hang watch counts silence; a CI wait is as silent, and only
+that watch, which sees the commands, judges a hang. The conductor waits on its
+steps and on the owner in silence, so its time is never marked. The list's edge
+is dragged to set its width, which the browser keeps.
 From the main checkout:
 
 ```bash
