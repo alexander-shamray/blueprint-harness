@@ -1,16 +1,16 @@
 name: Gates
 
-# The pull-request gates as steps of one job: a job each held a runner slot
-# and a queue wait apiece. A ruleset requires gates by check name, so each
-# leg of the `report` job is named after a gate and concludes as it did.
+# The pull-request gates as steps of one job: GitHub bills each job rounded up
+# to a whole minute, and a job each was a runner slot and a queue wait apiece.
+# A ruleset requires gates by check name, so the job posts each gate's verdict
+# on the head as a commit status of that name.
+
+# The duplication gate alone has a job of its own, for the reason above it.
 # Each gate's README owns its rules and trust model; this file only runs them.
 
-# The duplication gate alone has a job of its own: it runs an npm package,
-# which no other gate's verdict may share a job with.
-
-# A leg's check run is this run's own, and GitHub reads a required check only
-# from the newest run of a workflow on a head, so every run judges every
-# gate: one judging fewer would leave the rest Expected, the merge refused.
+# Every run judges and posts every gate, so an edited description or a label
+# is judged as a push is; a status is the head's, and the newest one posted
+# under a name is the one a ruleset reads.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
@@ -18,43 +18,42 @@ on:
 # None here: each job names its own, and a job added later inherits nothing.
 permissions: {}
 
-# No concurrency group: a rerun of an older head's run would cancel the newest
-# head's, which then leaves its gates cancelled and the merge refused. An
-# earlier run of this head that finishes later stands over nothing, since
-# only the newest run's legs are read.
+# A newer event on a pull request cancels the run it supersedes. A rerun has a
+# group of its own, so rerunning a stale head cannot cancel the newest head's
+# run; a status is posted on its run's own head, so a stale one never reaches
+# the newest head's checks.
+concurrency:
+  group: >-
+    gates-${{ github.ref }}${{
+    github.run_attempt != '1' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 # Every judge is the base commit's copy and the head suites run after the
-# verdicts are fixed, so head test code cannot steer a judge or a verdict by
+# verdicts are posted, so head test code cannot steer a judge or a verdict by
 # accident. Not against intent: a pull request can edit this file, and a
 # bootstrap judge (a base with no copy) is head code ahead of the verdicts.
 # That risk is accepted: docs/harness-boundaries.md, *Managed files*.
 
-# No job holds a write grant: a job's own check run needs none. The judging
-# job holds read grants alone, and the legs check nothing out and run no
-# action. A red suite fails the unrequired `gates` job.
+# The one write grant is `statuses: write`, and the env hands the token only
+# to the steps that post a status and the base's judges that read the pull
+# request. A red suite fails the unrequired `gates` job.
 jobs:
   gates:
-    # The legs wait on the head suites too: a hung suite ends the job as
-    # cancelled at this limit and the `always()` legs still conclude, rather
-    # than every check waiting six hours.
+    # A hung judge ends the job at this limit with its gates' statuses still
+    # pending, which holds the merge, rather than every check waiting six
+    # hours; a suite hung after the verdicts were posted changes none of them.
     timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Each gate's verdict is a commit status on the head.
+      statuses: write
       # The closure gate reads the pull request's body, its commits and
       # GitHub's own `closingIssuesReferences`; the locality gate its files.
       pull-requests: read
       # A private target needs it for `closingIssuesReferences`: a token that
       # may not read issues is handed an empty list there, and no error.
       issues: read
-    # Each gate's line from the verdicts step: the outcome of each of its
-    # steps, as words.
-    outputs:
-      closure: ${{ steps.verdicts.outputs.closure }}
-      commit: ${{ steps.verdicts.outputs.commit }}
-      drift: ${{ steps.verdicts.outputs.drift }}
-      comment: ${{ steps.verdicts.outputs.comment }}
-      locality: ${{ steps.verdicts.outputs.locality }}
     env:
       # The one place the harness repository is named. The manifest and config
       # live in the tree a pull request controls, so the drift gate compares
@@ -71,6 +70,34 @@ jobs:
           # No token left in the checkout's git config for head code to read:
           # every git command below is local or reads the public harness.
           persist-credentials: false
+
+      # Before anything is judged, so a verdict an earlier run posted on this
+      # head, before its description changed, cannot stand while this run
+      # judges it again: a run that never posts leaves the gate pending, which
+      # holds the merge. A fork's head can be a commit a branch here also
+      # holds, so nothing is posted for one, and its gates stay missing.
+      - name: Mark every gate pending on the head
+        id: pending
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GATES: closure-gate commit-gate harness-drift comment-gate locality-gate
+        run: |
+          set -euo pipefail
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::notice::the head is $HEAD_REPO, a fork, so no gate is posted on it"
+            exit 0
+          fi
+          for gate in $GATES; do
+            gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+              -f state=pending -f context="$gate" -f target_url="$RUN_URL" \
+              -f description="judging the head with the base commit's gate" > /dev/null
+          done
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: setup
@@ -153,9 +180,9 @@ jobs:
 
       # The commit gate: .github/commit-gate/README.md. The opener alone is
       # not enough to stand down: every commit's author and committer must be
-      # Dependabot's too. No job condition names the author: the leg concludes
-      # the stand-down as a pass, so a human push is never left unjudged. The
-      # locality gate stands down on the same decision.
+      # Dependabot's too. No job condition names the author: the publish step
+      # posts the stand-down as a pass, so a human push is never left
+      # unjudged. The locality gate stands down on the same decision.
       - name: Decide whether this is Dependabot's own pull request
         id: dependabot
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -427,11 +454,11 @@ jobs:
             jq -s --argjson pr "$pr_json" '$pr + {files: .}' |
             python "$RUNNER_TEMP/locality-gate/locality_gate.py" --map "$RUNNER_TEMP/locality-gate/classes.yml"
 
-      # Each gate's line, fixed as this job's outputs before the head suites
-      # run: whether it judges, then the outcome of each of its steps, as
-      # words. Every gate but the locality gate judges on every run; the
-      # commit and locality gates' stand-down reads as successes.
-      - name: Publish each gate's step outcomes
+      # Each gate's line, fixed as this step's outputs before anything the head
+      # wrote runs: whether it judges, then the outcome of each of its steps, as
+      # words. Every gate but the locality gate judges on every run; the commit
+      # and locality gates' stand-down reads as successes.
+      - name: Fix each gate's step outcomes
         id: verdicts
         if: ${{ !cancelled() }}
         shell: bash
@@ -456,6 +483,74 @@ jobs:
             echo "comment=$COMMENT_GATE"
             echo "locality=$LOCALITY_GATE"
           } >> "$GITHUB_OUTPUT"
+
+      # Each gate's verdict, posted on the head as the commit status its check
+      # is named for, before any head suite runs. A pass only when every step
+      # of the gate succeeded; a line with no decision or no outcome is no
+      # verdict, and fails its gate.
+      - name: Post each gate's verdict on the head
+        id: publish
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CLOSURE_GATE: ${{ steps.verdicts.outputs.closure }}
+          COMMIT_GATE: ${{ steps.verdicts.outputs.commit }}
+          HARNESS_DRIFT: ${{ steps.verdicts.outputs.drift }}
+          COMMENT_GATE: ${{ steps.verdicts.outputs.comment }}
+          LOCALITY_GATE: ${{ steps.verdicts.outputs.locality }}
+        run: |
+          set -uo pipefail
+          # A fork's pull request lands only once its commits are pushed to a
+          # branch here, as when its read-only token posted nothing.
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::error::the head is $HEAD_REPO, a fork; push its commits to a branch of $REPO to be judged"
+            exit 1
+          fi
+          # A gate's state and its description, from its line.
+          verdict() {
+            # The line unquoted on purpose: the decision, then each outcome.
+            # shellcheck disable=SC2086
+            set -- $1
+            case "${1-}" in
+              true) shift ;;
+              false) echo "success the base commit carries no gate, so there is nothing to judge"; return ;;
+              *) echo "error the gates job published no verdict"; return ;;
+            esac
+            if [ "$#" -eq 0 ]; then
+              echo "error the gates job published no outcome"
+              return
+            fi
+            for outcome in "$@"; do
+              if [ "$outcome" != success ]; then
+                echo "failure a step of the gate concluded $outcome"
+                return
+              fi
+            done
+            echo "success every step of the gate passed"
+          }
+          posted=0
+          for pair in closure-gate=CLOSURE_GATE commit-gate=COMMIT_GATE harness-drift=HARNESS_DRIFT \
+            comment-gate=COMMENT_GATE locality-gate=LOCALITY_GATE; do
+            gate=${pair%%=*}
+            line=${pair#*=}
+            read -r state description <<< "$(verdict "${!line-}")"
+            echo "$gate: $state, $description"
+            if [ "$state" != success ]; then
+              echo "::error::$gate: $description; this job holds its output"
+            fi
+            if ! gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+              -f state="$state" -f context="$gate" -f target_url="$RUN_URL" \
+              -f description="$description" > /dev/null; then
+              echo "::error::$gate: its verdict was not posted, so its check stays pending"
+              posted=1
+            fi
+          done
+          exit "$posted"
 
       # The head copies, deliberately: a proposal that fails its own suite
       # belongs red. Last, after the verdicts, for the reason at the top.
@@ -490,9 +585,12 @@ jobs:
         run: python -m unittest
 
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
-  # its check, which no ruleset requires, so it needs no leg below. The gate and
-  # the jscpd pin are the base commit's; the baseline is the head's, and the
-  # gate warns of what a pull request's baseline gives up against its base's.
+  # its check, which no ruleset requires. A job of its own, holding no write
+  # grant: jscpd is an npm package, and any step of a job can read that job's
+  # token out of the runner, whatever its env.
+
+  # The gate and the jscpd pin are the base commit's; the baseline is the
+  # head's, and the gate warns of what its baseline gives up against the base's.
   duplication-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -567,71 +665,3 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: .github/duplication-gate
         run: python -m unittest
-
-  # One leg per gate of the `gates` job, so its check run is the gate's check and
-  # sits in this run's own suite, where no other workflow's rerun reaches it.
-  # It reads the line the gates job published and checks nothing out.
-  # `always()`, so a red gate concludes red and a run cancelled during the
-  # head suites still concludes on the verdicts fixed ahead of them.
-  report:
-    needs: gates
-    if: ${{ always() }}
-    name: ${{ matrix.gate }}
-    strategy:
-      # A failing leg would otherwise cancel the rest, hiding which gate held.
-      fail-fast: false
-      matrix:
-        include:
-          - gate: closure-gate
-            key: closure
-          - gate: commit-gate
-            key: commit
-          - gate: harness-drift
-            key: drift
-          - gate: comment-gate
-            key: comment
-          - gate: locality-gate
-            key: locality
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      # A pass only when every step of the gate succeeded. A gates job that
-      # died before its verdicts step leaves an empty line, which fails, as
-      # does a malformed line holding a decision and no outcome.
-      - name: Conclude as the gate concluded
-        id: verdict
-        shell: bash
-        env:
-          GATE: ${{ matrix.gate }}
-          LINE: ${{ needs.gates.outputs[matrix.key] }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          # A fork's pull request lands only once its commits are pushed to a
-          # branch here, as when its read-only token posted nothing. Against
-          # accident only: a fork can edit this file.
-          if [ "$HEAD_REPO" != "$REPO" ]; then
-            echo "::error::$GATE: the head is $HEAD_REPO, a fork; push its commits to a branch of $REPO to be judged"
-            exit 1
-          fi
-          # The line unquoted on purpose: the decision, then each outcome, as words.
-          # shellcheck disable=SC2086
-          set -- $LINE
-          case "${1-}" in
-            true) shift ;;
-            false) echo "$GATE: the base commit carries no gate, so there is nothing to judge"; exit 0 ;;
-            *) echo "::error::the gates job published no verdict for $GATE"; exit 1 ;;
-          esac
-          if [ "$#" -eq 0 ]; then
-            echo "::error::the gates job published no outcome for $GATE"
-            exit 1
-          fi
-          for outcome in "$@"; do
-            if [ "$outcome" != success ]; then
-              echo "::error::$GATE: a step of the gate concluded $outcome; the gates job holds its output"
-              exit 1
-            fi
-          done
-          echo "$GATE: success"

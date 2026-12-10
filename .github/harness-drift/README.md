@@ -109,12 +109,12 @@ harness repository tests that they agree.
 
 ## How it runs
 
-The `gates` job in [`gates.yml`](../workflows/gates.yml), whose verdict for
-this gate the `harness-drift` leg of the `report` job concludes as the
+The `gates` job in [`gates.yml`](../workflows/gates.yml), which posts this
+gate's verdict on the head as the `harness-drift` commit status, the
 `harness-drift` check, on every pull request event with no path filter. It
 takes the gate from the base commit; when the base carries none, which is the
 first sync into a target, the head's copy judges and the run says so. It
-then fetches the payload, runs the gate, fixes the verdict, and only then
+then fetches the payload, runs the gate, posts the verdict, and only then
 runs this directory's suite, so head test code
 cannot tamper with the run before the gate has judged. A failed fetch fails
 the check; a failed suite fails the `gates` job.
