@@ -1,0 +1,186 @@
+"""Turn a private target's CI onto the runner on this machine, or back onto GitHub's: `on|off|status <repo>...`.
+
+`on` sets `CI_RUNS_ON` only once GitHub lists the started runner online; `off` deletes it before stopping the runner,
+so no job waits for a runner that is not there. The token comes from `CI_RUNNER_TOKEN` alone, printed nowhere.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+COMPOSE = HERE / "compose.yml"
+PROJECT = "ci-runner"
+OWNER = "alexander-shamray"
+# The repositories compose.yml runs a runner for; each one's service and volume take its name.
+REPOSITORIES = ("darkstore-backend", "darkstore-frontend")
+TOKEN_ENV = "CI_RUNNER_TOKEN"
+VARIABLE = "CI_RUNS_ON"
+LABEL = "ci-runner"
+VALUE = json.dumps(["self-hosted", LABEL], separators=(",", ":"))
+API = "https://api.github.com"
+ONLINE_WAIT = 300
+POLL = 5
+
+
+class Refused(Exception):
+    """A request the switch turns down before it changes anything."""
+
+
+class Failed(Exception):
+    """A step that did not complete; the steps before it stand, and the message says which."""
+
+
+def runner_name(name: str) -> str:
+    return f"{PROJECT}-{name}"
+
+
+class GitHub:
+    """The REST calls the switch makes, each with the token in its header alone."""
+
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def _call(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
+        request = urllib.request.Request(
+            API + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self._token}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ci-runner-switch"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                text = response.read()
+                return response.status, json.loads(text) if text else None
+        except urllib.error.HTTPError as error:
+            return error.code, None
+        except urllib.error.URLError as error:
+            raise Failed(f"{method} {path}: GitHub could not be reached ({error.reason})") from None
+
+    def _expect(self, method: str, path: str, ok: tuple[int, ...], body: dict | None = None) -> tuple[int, dict | None]:
+        status, data = self._call(method, path, body)
+        if status not in ok:
+            raise Failed(f"{method} {path}: GitHub answered {status}")
+        return status, data
+
+    def is_private(self, repo: str) -> bool:
+        return bool(self._expect("GET", f"/repos/{repo}", (200,))[1]["private"])
+
+    def runner_status(self, repo: str, name: str) -> str | None:
+        """The named runner's `online` or `offline`, or None where the repository lists no runner of that name."""
+        runners = self._expect("GET", f"/repos/{repo}/actions/runners?per_page=100", (200,))[1]["runners"]
+        return next((runner["status"] for runner in runners if runner["name"] == name), None)
+
+    def registration_token(self, repo: str) -> str:
+        return self._expect("POST", f"/repos/{repo}/actions/runners/registration-token", (201,))[1]["token"]
+
+    def variable(self, repo: str) -> str | None:
+        status, data = self._expect("GET", f"/repos/{repo}/actions/variables/{VARIABLE}", (200, 404))
+        return data["value"] if status == 200 else None
+
+    def set_variable(self, repo: str) -> None:
+        if self.variable(repo) is None:
+            self._expect("POST", f"/repos/{repo}/actions/variables", (201,), {"name": VARIABLE, "value": VALUE})
+        else:
+            self._expect("PATCH", f"/repos/{repo}/actions/variables/{VARIABLE}", (204,), {"value": VALUE})
+
+    def delete_variable(self, repo: str) -> None:
+        self._expect("DELETE", f"/repos/{repo}/actions/variables/{VARIABLE}", (204, 404))
+
+
+def docker(args: list[str], env: dict[str, str] | None = None) -> str:
+    """Run a docker command; `env` is added to this process's environment for it alone, never to its arguments."""
+    result = subprocess.run(["docker", *args], capture_output=True, text=True,
+                            env=None if env is None else {**os.environ, **env})
+    if result.returncode != 0:
+        raise Failed(f"docker {' '.join(args)}: exit {result.returncode}: {result.stderr.strip()[-500:]}")
+    return result.stdout
+
+
+def compose(*args: str) -> list[str]:
+    return ["compose", "--project-name", PROJECT, "--file", str(COMPOSE), *args]
+
+
+def resolve(repo: str) -> tuple[str, str]:
+    """`owner/name` or `name` to the full name and the service, refusing a repository compose.yml has no runner for."""
+    name = repo.removeprefix(f"{OWNER}/")
+    if name not in REPOSITORIES:
+        raise Refused(f"{repo}: compose.yml runs no runner for it; it runs one for {', '.join(REPOSITORIES)}")
+    return f"{OWNER}/{name}", name
+
+
+def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
+    # A registration GitHub no longer lists, removed after two weeks offline, is cleared so the runner registers anew.
+    if github.runner_status(repo, runner_name(name)) is None:
+        run_docker(compose("rm", "--stop", "--force", name))
+        run_docker(["volume", "rm", "--force", f"{PROJECT}_{name}"])
+    run_docker(compose("up", "--detach", "--build", name), {"RUNNER_TOKEN": github.registration_token(repo)})
+    deadline = clock() + ONLINE_WAIT
+    while github.runner_status(repo, runner_name(name)) != "online":
+        if clock() >= deadline:
+            raise Failed(f"{repo}: the runner started but GitHub did not list it online within {ONLINE_WAIT} s; "
+                         f"{VARIABLE} is left unset. `docker compose logs {name}` in {HERE} says why")
+        sleep(POLL)
+    github.set_variable(repo)
+    print(f"{repo}: on, {VARIABLE}={VALUE}")
+
+
+def turn_off(github, repo: str, name: str, run_docker) -> None:
+    github.delete_variable(repo)
+    run_docker(compose("stop", name))
+    print(f"{repo}: off, {VARIABLE} unset, runner stopped")
+
+
+def status(github, repo: str, name: str, run_docker) -> None:
+    # Compose prints one object per line; releases before 2.21 printed one array.
+    text = run_docker(compose("ps", "--all", "--format", "json", name)).strip()
+    containers = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()]
+    state = containers[0]["State"] if containers else "absent"
+    runner = github.runner_status(repo, runner_name(name)) or "unregistered"
+    print(f"{repo}: {VARIABLE}={github.variable(repo) or '(unset)'} container={state} runner={runner}")
+
+
+def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=docker, sleep=time.sleep,
+         clock=time.monotonic) -> int:
+    parser = argparse.ArgumentParser(prog="ci-runner.py", description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=("on", "off", "status"))
+    parser.add_argument("repos", nargs="+", metavar="repo")
+    args = parser.parse_args(argv)
+    try:
+        targets = [resolve(repo) for repo in args.repos]
+        token = environ.get(TOKEN_ENV, "").strip()
+        if not token:
+            raise Refused(f"{TOKEN_ENV} is not set: the switch reads its token from there alone")
+        github = make_github(token)
+        # The Docker socket hands a job the host, so a public repository's pull requests never get this runner.
+        if args.command == "on":
+            for repo, _ in targets:
+                if not github.is_private(repo):
+                    raise Refused(f"{repo} is public: a job on this runner reaches the host through the Docker socket")
+    except Refused as refusal:
+        print(f"ci-runner: refused: {refusal}", file=sys.stderr)
+        return 2
+    except Failed as failure:
+        print(f"ci-runner: {failure}", file=sys.stderr)
+        return 1
+    failed = False
+    for repo, name in targets:
+        try:
+            if args.command == "on":
+                turn_on(github, repo, name, run_docker, sleep, clock)
+            elif args.command == "off":
+                turn_off(github, repo, name, run_docker)
+            else:
+                status(github, repo, name, run_docker)
+        except Failed as failure:
+            print(f"ci-runner: {failure}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

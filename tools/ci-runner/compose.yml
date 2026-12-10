@@ -1,0 +1,56 @@
+# One runner per private target, started and stopped by `ci-runner.py`, never
+# by hand: the switch sets the target's `CI_RUNS_ON` only once its runner is
+# online, and deletes it before the runner stops. README.md says why the
+# Docker socket confines it to private repositories.
+name: ci-runner
+
+# The registration lives in the service's volume, so a runner registers once.
+# `RUNNER_TOKEN` is a one-hour registration token the switch fetches, never the
+# switch's own token; configuration variables are unset before any job runs.
+x-environment: &environment
+  RUNNER_SCOPE: repo
+  LABELS: ci-runner
+  RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+  CONFIGURED_ACTIONS_RUNNER_FILES_DIR: /runner/data
+  DISABLE_AUTOMATIC_DEREGISTRATION: "true"
+  UNSET_CONFIG_VARS: "true"
+
+# Two runners at these caps hold half the machine's 24 CPUs and well under half
+# its 64 GB; a container a job starts through the socket is outside the cap.
+x-runner: &runner
+  build: .
+  image: ci-runner:local
+  restart: unless-stopped
+  cpus: 6
+  mem_limit: 12g
+
+# A job's `docker compose` mounts paths through the host's engine, so each
+# work directory sits at the same path in the runner and on the engine's host.
+services:
+  darkstore-backend:
+    <<: *runner
+    environment:
+      <<: *environment
+      REPO_URL: https://github.com/alexander-shamray/darkstore-backend
+      RUNNER_NAME: ci-runner-darkstore-backend
+      RUNNER_WORKDIR: /tmp/ci-runner/darkstore-backend
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - darkstore-backend:/runner/data
+      - /tmp/ci-runner/darkstore-backend:/tmp/ci-runner/darkstore-backend
+
+  darkstore-frontend:
+    <<: *runner
+    environment:
+      <<: *environment
+      REPO_URL: https://github.com/alexander-shamray/darkstore-frontend
+      RUNNER_NAME: ci-runner-darkstore-frontend
+      RUNNER_WORKDIR: /tmp/ci-runner/darkstore-frontend
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - darkstore-frontend:/runner/data
+      - /tmp/ci-runner/darkstore-frontend:/tmp/ci-runner/darkstore-frontend
+
+volumes:
+  darkstore-backend:
+  darkstore-frontend:

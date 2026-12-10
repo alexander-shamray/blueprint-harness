@@ -44,6 +44,8 @@ jobs:
 
       - run: python -m unittest discover -s viewer -t .
 
+      - run: python -m unittest discover -s tools/ci-runner -t tools/ci-runner
+
       # From the payload: the rendered root's copy is a sync behind this commit.
       - name: Every issue-form choice is its owner's word and a label here
         env:

@@ -1,0 +1,209 @@
+"""The switch's refusals, its order on and off, its silence about the token, and compose.yml agreeing with it."""
+
+import contextlib
+import importlib.util
+import io
+import re
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+_SPEC = importlib.util.spec_from_file_location("ci_runner", HERE / "ci-runner.py")
+ci_runner = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(ci_runner)
+
+TOKEN = "github_pat_SECRET_SWITCH_TOKEN"
+REGISTRATION = "SECRET_REGISTRATION_TOKEN"
+BACKEND = "alexander-shamray/darkstore-backend"
+FRONTEND = "alexander-shamray/darkstore-frontend"
+
+
+class FakeGitHub:
+    """GitHub as the switch sees it, writing each call into one log shared with the fake docker."""
+
+    def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
+                 public: tuple[str, ...] = ()) -> None:
+        self.log, self.private, self.listed, self.public = log, private, listed, public
+        self.online_after = online_after
+        self.polls = 0
+        self.started = False
+
+    def is_private(self, repo):
+        self.log.append(("is_private", repo))
+        return self.private and repo not in self.public
+
+    def runner_status(self, repo, name):
+        self.log.append(("runner_status", repo, name))
+        if not self.started:
+            return "offline" if self.listed else None
+        self.polls += 1
+        return "online" if self.polls >= self.online_after else "offline"
+
+    def registration_token(self, repo):
+        self.log.append(("registration_token", repo))
+        return REGISTRATION
+
+    def variable(self, repo):
+        return None
+
+    def set_variable(self, repo):
+        self.log.append(("set_variable", repo))
+
+    def delete_variable(self, repo):
+        self.log.append(("delete_variable", repo))
+
+
+def run(argv, github=None, environ=None, docker_output=""):
+    log: list = []
+    fake = github(log) if github else FakeGitHub(log)
+
+    def run_docker(args, env=None):
+        log.append(("docker", tuple(args), env))
+        if "up" in args:
+            fake.started = True
+        return docker_output
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ci_runner.main(argv, environ={"CI_RUNNER_TOKEN": TOKEN} if environ is None else environ,
+                              make_github=lambda token: fake, run_docker=run_docker, sleep=lambda s: None,
+                              clock=iter(range(0, 10_000, 5)).__next__)
+    return code, log, out.getvalue() + err.getvalue()
+
+
+def kinds(log):
+    return [entry[0] if entry[0] != "docker" else "docker " + entry[1][entry[1].index("--file") + 2]
+            if "--file" in entry[1] else "docker " + entry[1][0] for entry in log]
+
+
+class RefusalTest(unittest.TestCase):
+    def test_no_token_refuses_before_anything_runs(self):
+        for environ in ({}, {"CI_RUNNER_TOKEN": "  "}):
+            code, log, text = run(["on", BACKEND], environ=environ)
+            self.assertEqual(2, code)
+            self.assertEqual([], log)
+            self.assertIn("CI_RUNNER_TOKEN", text)
+
+    def test_a_repository_compose_runs_no_runner_for_is_refused(self):
+        code, log, text = run(["on", "alexander-shamray/blueprint-backend"])
+        self.assertEqual((2, []), (code, log))
+        self.assertIn("runs no runner", text)
+
+    def test_a_public_repository_is_refused_before_any_runner_starts(self):
+        # The public one second: the first, private, must not have been started either.
+        code, log, text = run(["on", BACKEND, FRONTEND], github=lambda log: FakeGitHub(log, public=(FRONTEND,)))
+        self.assertEqual(2, code)
+        self.assertEqual(["is_private", "is_private"], kinds(log))
+        self.assertIn("is public", text)
+
+    def test_an_unknown_command_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            ci_runner.main(["start", BACKEND], environ={"CI_RUNNER_TOKEN": TOKEN})
+        self.assertEqual(2, raised.exception.code)
+
+    def test_a_bare_name_resolves_to_the_owners_repository(self):
+        self.assertEqual((BACKEND, "darkstore-backend"), ci_runner.resolve("darkstore-backend"))
+
+
+class OrderTest(unittest.TestCase):
+    def test_on_starts_the_runner_and_sets_the_variable_only_once_it_is_online(self):
+        code, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=3))
+        self.assertEqual(0, code)
+        order = kinds(log)
+        self.assertLess(order.index("docker up"), order.index("set_variable"))
+        after_up = order[order.index("docker up"):order.index("set_variable")]
+        self.assertEqual(3, after_up.count("runner_status"))
+        self.assertEqual("set_variable", order[-1])
+
+    def test_a_runner_never_online_leaves_the_variable_unset(self):
+        code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9))
+        self.assertEqual(1, code)
+        self.assertNotIn("set_variable", kinds(log))
+        self.assertIn("left unset", text)
+
+    def test_the_registration_token_reaches_docker_in_its_environment_alone(self):
+        _, log, _ = run(["on", BACKEND])
+        up = next(entry for entry in log if entry[0] == "docker" and "up" in entry[1])
+        self.assertEqual({"RUNNER_TOKEN": REGISTRATION}, up[2])
+        self.assertNotIn(REGISTRATION, " ".join(up[1]))
+        self.assertNotIn(TOKEN, repr(log))
+
+    def test_a_registration_github_no_longer_lists_is_cleared_before_the_runner_starts(self):
+        _, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, listed=False))
+        order = kinds(log)
+        self.assertEqual(["is_private", "runner_status", "docker rm", "docker volume", "registration_token",
+                          "docker up"], order[:6])
+        volume = next(entry[1] for entry in log if entry[0] == "docker" and entry[1][0] == "volume")
+        self.assertEqual(("volume", "rm", "--force", "ci-runner_darkstore-backend"), volume)
+
+    def test_a_listed_registration_is_kept(self):
+        _, log, _ = run(["on", BACKEND])
+        self.assertNotIn("docker volume", kinds(log))
+        self.assertNotIn("docker rm", kinds(log))
+
+    def test_off_deletes_the_variable_before_it_stops_the_runner(self):
+        code, log, _ = run(["off", BACKEND, FRONTEND])
+        self.assertEqual(0, code)
+        self.assertEqual(["delete_variable", "docker stop", "delete_variable", "docker stop"], kinds(log))
+
+    def test_status_reads_the_container_the_variable_and_the_runner(self):
+        code, _, text = run(["status", BACKEND], docker_output='{"State":"running"}\n')
+        self.assertEqual(0, code)
+        self.assertIn("CI_RUNS_ON=(unset) container=running runner=offline", text)
+
+
+class TokenTest(unittest.TestCase):
+    def test_an_error_from_github_names_the_call_and_never_the_token(self):
+        error = urllib.error.HTTPError(f"{ci_runner.API}/x", 403, "Forbidden", {}, io.BytesIO(TOKEN.encode()))
+        github = ci_runner.GitHub(TOKEN)
+        with mock.patch.object(ci_runner.urllib.request, "urlopen", side_effect=error) as urlopen:
+            with self.assertRaises(ci_runner.Failed) as raised:
+                github.registration_token(BACKEND)
+        self.assertNotIn(TOKEN, str(raised.exception))
+        self.assertIn("403", str(raised.exception))
+        self.assertEqual(f"Bearer {TOKEN}", urlopen.call_args[0][0].get_header("Authorization"))
+
+    def test_nothing_the_switch_prints_holds_a_token(self):
+        for argv in (["on", BACKEND], ["off", BACKEND], ["status", BACKEND]):
+            _, _, text = run(argv, docker_output="")
+            self.assertNotIn(TOKEN, text)
+            self.assertNotIn(REGISTRATION, text)
+
+
+class ComposeTest(unittest.TestCase):
+    """compose.yml is the switch's other half: a runner per repository it names, under the label it sets."""
+
+    text = (HERE / "compose.yml").read_text(encoding="utf-8")
+
+    def test_compose_runs_a_service_and_a_volume_for_each_repository_and_no_other(self):
+        services = self.text.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)
+        self.assertEqual(set(ci_runner.REPOSITORIES), set(re.findall(r"(?m)^  ([\w-]+):$", services[0])))
+        self.assertEqual(set(ci_runner.REPOSITORIES), set(re.findall(r"(?m)^  ([\w-]+):$", services[1])))
+        self.assertEqual(f"name: {ci_runner.PROJECT}", re.search(r"(?m)^name: .+$", self.text).group(0))
+
+    def test_each_runner_registers_under_the_switchs_name_for_its_repository(self):
+        for name in ci_runner.REPOSITORIES:
+            self.assertIn(f"REPO_URL: https://github.com/{ci_runner.OWNER}/{name}\n", self.text)
+            self.assertIn(f"RUNNER_NAME: {ci_runner.runner_name(name)}\n", self.text)
+            self.assertIn(f"- {name}:/runner/data\n", self.text)
+
+    def test_the_runner_carries_the_label_the_variable_names(self):
+        self.assertEqual([ci_runner.LABEL], re.findall(r"(?m)^  LABELS: (.+)$", self.text))
+        self.assertEqual('["self-hosted","ci-runner"]', ci_runner.VALUE)
+
+    def test_the_runner_holds_no_token_but_the_registration_one(self):
+        self.assertEqual(["${RUNNER_TOKEN:-}"], re.findall(r"(?m)^  RUNNER_TOKEN: (.+)$", self.text))
+        self.assertNotIn("ACCESS_TOKEN", self.text)
+        self.assertNotIn("CI_RUNNER_TOKEN", self.text)
+        self.assertIn('UNSET_CONFIG_VARS: "true"', self.text)
+
+    def test_each_runner_is_capped(self):
+        self.assertRegex(self.text, r"(?m)^  cpus: \d+$")
+        self.assertRegex(self.text, r"(?m)^  mem_limit: \d+g$")
+        self.assertEqual(len(ci_runner.REPOSITORIES), self.text.count("<<: *runner"))
+
+
+if __name__ == "__main__":
+    unittest.main()
