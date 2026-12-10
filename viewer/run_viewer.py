@@ -20,8 +20,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
 
 from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks  # noqa: E402
-from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created, alive,  # noqa: E402
-                          project_slug)
+from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created,  # noqa: E402
+                          _superseded, alive, project_slug)
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -363,7 +363,8 @@ class Runs:
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
                 continue
-            if (group["status"] == "stopped" and entry.get("reason") == "closed unmerged"
+            # A stop the dispatcher has not closed yet is judged as one it has.
+            if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"})
                     or later and group["status"] == "unmerged"):
                 group["status"] = "superseded"
             later = True
