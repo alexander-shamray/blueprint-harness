@@ -321,12 +321,13 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
    a `/deps` night's for this run, `depends` `none`. One that needs a human,
-   or that a low batch left open, keeps `depends` at `OWNER`; it, a `heavy:`
-   one, to split, and `waits on the owner` from `place` go in the report.
+   or that a low batch left open, keeps `depends` at `OWNER`, and goes in the
+   report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
-   own, or `none`, and `task` names what is left: write it to
+   own, or `none`, and `task` names what is left, which you write to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
-   A `place` refused for a row already there: leave it. (why:
+   A `place` refused for a row already there: leave it.
+   `waits on the owner` from `place` goes in the report. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)

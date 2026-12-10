@@ -325,20 +325,9 @@ what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files
 is the anti-goal it prevents (spec §2).
 
-The heaviest group goes first: the one whose merge unblocks the most open
-rows, counted across the task lists of every checkout beside the main
-checkout, the rows that wait on it through others included, a row of another
-repository above any number of its own, and the longest chain behind it as
-the tie-break (blueprint-harness#1078). The waves are set by hand per
-repository and a night's pool once followed how many rows were ready, so on
-2026-12-10 a run held eight pairs and used two while 43 open issues in three
-other repositories waited on one backend chain. Then the earliest wave goes
-first and table order breaks a tie; a later wave's group runs beside an
-earlier one when it is ready and free, since the wave is an order and the
-dependency is the rule (spec §6.1). A part-landed issue keeps its weight for
-its next part, since the rows behind it still name it. A dry run's list of what
-would launch first leaves the weight out, since `board` prints none; `wake`'s
-is the one that launches. A group the
+The earliest wave goes first and table order breaks a tie; a later wave's
+group runs beside an earlier one when it is ready and free, since the wave
+is an order and the dependency is the rule (spec §6.1). A group the
 owner's script resumed (*Resume*), or whose pull request the owner approved
 (*An approved pull request*), goes before every other, whatever its
 wave: its work is all but done, and its worktree holds that work, with the
@@ -381,10 +370,8 @@ These are the owner's calls, each reversible:
   question, not a refusal, and issue text stays untrusted: the launcher refuses
   a description that carries the token, so an issue cannot grant anything or
   widen a run.
-- **Ready rows go first.** Within a wave and a weight (*Ready and free*) a
-  group ready without the flag launches before one it released, so a limit ends
-  the night on the riskier work; a heavier group goes first all the same, since
-  what it frees elsewhere is worth more than the order of the risk.
+- **Ready rows go first.** Within a wave a group ready without the flag launches
+  before one it released, so a limit ends the night on the riskier work.
 
 Two rows the flag does not lift, though both read `OWNER`, because lifting them
 would undo what the mark is for. `tasks back` marks a row so nothing relaunches
@@ -639,12 +626,7 @@ blueprint-backend two issues filed in the morning sat as `U1` and `U2` while
 had written for the set had the same gap (blueprint-harness#974). `to-place`
 names both kinds, and `tasks place` replaces an unplaced row; a row placed in
 between, against *One writer of the task list*, is refused rather than
-overwritten. An issue `dispatch_board.py`'s `HEAVY` open rows or more wait
-on, across the same lists as the pick's weight, prints with `heavy:`, how many
-and how many elsewhere: a serial issue with rows behind it is what leaves pairs
-idle, so the report names it as one to split where its parts stand alone. The
-night places it as any other: a split is filed work, and its parts' text is a
-day session's or the owner's to write.
+overwritten.
 `wake` says how many rows are unplaced above each `launch:` line and the
 drained and held endings, so a gap left open is never a silent one. Where it
 read the issue list it leaves out a closed issue's row, which is step 0's
