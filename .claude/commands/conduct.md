@@ -121,7 +121,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary (why: docs/commands/conduct.md, *Questions*) |
-   | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for those rows: `plan rewrite` with a `run` in `<repo>` placed ahead of `<step>`, its `trigger` the issue whose close freed them, which their *Depends on* names (`issue <repo>#<n>`); then `wake` again, in place of a `none:`, `plan:` or `end` beside it (why: docs/commands/conduct.md, *News*) |
+   | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for those rows: `plan rewrite` with a `run` in `<repo>` placed ahead of `<step>`, its `trigger` the issue whose close freed them, which their *Depends on* names (`issue <repo>#<n>`); then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where the rows need what the wait brings, nothing (why: docs/commands/conduct.md, *News*) |
    | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing (why: docs/commands/conduct.md, *Questions*) |
    | `end` | Step 6 |
 
