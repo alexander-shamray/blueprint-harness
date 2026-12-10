@@ -693,12 +693,26 @@ An issue filed while the night waits would still wait for the next exit, which
 can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
-start beside, a conductor's raised `pairs` (*The conducted token*), the stop
-file, no executor left running, or its limit of 110
+start beside, a conductor's raised `pairs` (*The conducted token*), a row made
+ready by an issue's close while a pair is free, the stop file, no executor
+left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
-the maximum. It reads nothing into the session until then, and nothing from
-GitHub, so it costs no tokens while nothing changes; `wake` names a live one,
-and a second is refused, so exits never stack watches up. An issue with no row
+the maximum. It reads nothing into the session until then, so it costs no
+tokens while nothing changes; `wake` names a live one,
+and a second is refused, so exits never stack watches up.
+
+A close changes nothing the task list says, so a row whose one dependency
+closed would otherwise wait for the next exit beside a free pair
+(blueprint-harness#1099). While a pair is free and a *Remaining* row names an
+issue of this repository in *Depends on*, each step reads the issue list
+once, and nothing else from GitHub: another repository's issue is left to
+the wake. The watch exits on `ready: #<n> …`, the rows an open issue held at
+an earlier step that nothing holds now; a row already free at its first read
+is no news, since the wake that started it held that row for a reason of its
+own. Each wake records that reason as `held_back` in `state.json`, every
+ready group it left waiting with the group or *In progress* row its paths
+overlap, no slot left, or a red `main`, and a conductor's `status` names it
+beside the night's ready count. An issue with no row
 is left to the placement after the next exit: that is how an executor's filing
 reaches the list, and placing it while its group runs could launch it ahead of
 the merge it builds on.
