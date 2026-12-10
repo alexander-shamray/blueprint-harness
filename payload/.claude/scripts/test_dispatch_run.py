@@ -2144,7 +2144,7 @@ class ConductedTests(InRoot):
         self.assertIn("refused: tasks lift frees what a conductor's answers settle", cli("lift"))
         self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
         dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
-        # #1700 is listed unanswered: the one decision it holds is the one its executor gave it back with.
+        # The first row is listed unanswered: its one decision is the one its executor gave it back with.
         held = f"unanswered #1700: given back by run {RUN}, with no owner's decision since: the left one is denied"
         self.assertEqual(["freed #1701: depends on after #1690", held], cli("lift").splitlines())
         rows = {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}

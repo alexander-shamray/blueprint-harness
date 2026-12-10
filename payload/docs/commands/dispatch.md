@@ -430,12 +430,15 @@ decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since, which `tasks lift` leaves held. Nor does an entry free a
-row beside a `question` or `paused` label still on the issue: the helper cannot
-read which part an answer settles, so the conductor lifts the label only where
-its answer settles the whole wait. Such a row keeps its `OWNER`, and `result.json`
-gives it to the conductor as a question. A stranger's row stays held whatever
-its text says, by the authorship gate (*Ready and free*), which reads no cell.
+that has none since. `tasks lift` leaves that row held, and with it one behind
+a run whose `state.json` it cannot read, or one a run gave back before it kept
+that record, unless a decision is dated after the run's day. Nor does an entry
+free a row beside a `question` or `paused` label still on the issue: the helper
+cannot read which part an answer settles, so the conductor lifts the label only
+where its answer settles the whole wait. Such a row keeps its `OWNER`, and
+`result.json` gives it to the conductor as a question. A stranger's row stays
+held whatever its text says, by the authorship gate (*Ready and free*), which
+reads no cell.
 
 `start` stores it in `state.json` and a resume reads it from there, as it does
 `--berserk`. So a conducted call can meet an open run that started with neither
