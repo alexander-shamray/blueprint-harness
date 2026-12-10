@@ -1131,9 +1131,12 @@ death as `no result; exit 1` and relaunched onto the paused issue within
 minutes, restarting the reproduction the owner had stopped (#1086). A stop
 the conductor or the owner makes is told from a crash by a mark:
 `dispatch_board.py stop-group <run> <g> --reason <why>` writes
-`<run>/<g>.stopped`, before the executor is ended, so `result` reads its
-end as `stopped`, counts no crash and sends the group back, and any `run`
-the mark meets, a window's or a resume's, refuses. A first launch reads
+`<run>/<g>.stopped`, before the executor is ended, so `result` reads an
+end with no result as `stopped`, after a deny or a rate limit as after a
+crash, counts no crash and sends the group back; a window's `wait` ends on
+the mark, and any `run` it meets, a window's or a resume's, refuses. An
+issue closed since the launch holds no relaunch where the group's branch
+has a merged PR, so the relaunch reads its own merge. A first launch reads
 nothing here, since `wake` read the list moments before; a launch of the
 group later in the run clears the mark with its other files.
 
