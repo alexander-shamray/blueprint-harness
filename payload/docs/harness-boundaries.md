@@ -3782,6 +3782,14 @@ costs about a tenth of building them again. Class sharding cannot split a
 class, so the run never takes less than its slowest one, which is why the
 worker count is capped rather than tuned.
 
+**The run names each unit as it finishes, and the units still running when
+none has.** The workers' logs print only once the run ends, so a worker that
+stalls would otherwise leave nothing but the plan line until a watchdog ended
+the run. The parent prints each unit as it reaches `done/`, with its classes'
+seconds, and after five minutes with none finished names every claimed unit
+and its classes. A worker reads no input, so a prompt a test's `git` or
+`gh` raises ends at once rather than waiting on a console nobody watches.
+
 **Two of its three tables are not about speed.** `SERIAL` holds the classes
 whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
 namespace in the temp root and this checkout's own `.git`, and `WEIGHT` only
