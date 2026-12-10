@@ -291,7 +291,7 @@ class TheSurvey(Workspace):
                                                                        (4, "ready"))],
                          self.survey("--repos", BACKEND))
         # The owner row no question names is said too.
-        self.assertEqual([f"plan: no step moves {BACKEND}#3, {BACKEND}#4", f"unasked {BACKEND}#2"], self.wake())
+        self.assertEqual([f"unasked {BACKEND}#2", f"plan: no step moves {BACKEND}#3, {BACKEND}#4"], self.wake())
         self.issue(BACKEND, 3, is_open=False)
         self.issue(BACKEND, 4, is_open=False)
         self.assertEqual([f"unasked {BACKEND}#2", "end"], self.wake())
@@ -504,11 +504,11 @@ class TheWake(Workspace):
         unasked = [f"unasked {BACKEND}#1", f"unasked {BACKEND}#2"]
         self.assertEqual([*unasked, "end"], self.wake())
         self.issue(BACKEND, 7)
-        self.assertEqual([f"plan: no step moves {BACKEND}#7", *unasked], self.wake())
+        self.assertEqual([*unasked, f"plan: no step moves {BACKEND}#7"], self.wake())
         self.issue(BACKEND, 7, is_open=False)
         self.issue(BACKEND, 8)
         self.tasks(BACKEND, *rows, in_progress=["| A8 | 8 | Fix it | `fix/it` | started |"])
-        self.assertEqual([f"plan: no step moves {BACKEND}#8", *unasked], self.wake())
+        self.assertEqual([*unasked, f"plan: no step moves {BACKEND}#8"], self.wake())
 
     def test_an_answer_no_night_has_read_is_not_the_end(self):
         self.start()
@@ -1035,7 +1035,7 @@ class TheScope(Workspace):
         self.tasks(FRONTEND, task_row(1, "OWNER"))
         self.issue(ADMIN, 3)
         self.put(self.parent / ".todo" / f"{HARNESS}.md", "no list")
-        first, second, third, unasked = self.wake()
+        unasked, first, second, third = self.wake()
         self.assertEqual(f"unasked {FRONTEND}#1", unasked)
         self.assertTrue(first.startswith(f"unread {HARNESS}: "), first)
         # The end's own read found the issue waiting on the owner now, which nothing else would tell the session.
@@ -1303,7 +1303,7 @@ class TheQuestions(Workspace):
         self.planned(step("s1"))
         unasked = [f"unasked {BACKEND}#8", f"unasked {BACKEND}#10"]
         self.assertEqual([f"launch s1 {BACKEND} --pairs 1", *unasked], self.wake())
-        self.assertEqual(["none: s1 running", *unasked], self.wake())
+        self.assertEqual([*unasked, "none: s1 running"], self.wake())
         self.assertEqual(unasked, [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
                                    if line.startswith("unasked ")])
         self.ask("Which two?", "--issue", f"{BACKEND}#8")
