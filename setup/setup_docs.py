@@ -76,7 +76,9 @@ def wanted(root: Path, tool: dict) -> tuple[str, str, str]:
     except OSError as exc:
         raise SetupError(f"{tool['name']}: cannot read {spec['file']}: {exc}") from exc
     found = set(re.findall(spec["pattern"], text, flags=re.MULTILINE))
-    if kind == "minimum" and found:
+    if kind == "minimum":
+        if not found:
+            raise SetupError(f"{tool['name']}: {spec['pattern']!r} finds no minimum version in {spec['file']}")
         return kind, max(found, key=numbers), f"`{spec['file']}`"
     if len(found) != 1:
         raise SetupError(f"{tool['name']}: {spec['file']} must pin exactly one version, and {spec['pattern']!r} "
@@ -162,7 +164,7 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
                             for line, labels in spellings.items())
         kind, version, _ = wanted(root, tool)
         expect = f"`{tool['output']}`" + ("" if kind == "any" else f", version {describe(kind, version)}")
-        expect += "".join(f"; on {label}, naming `{tool['require'][key]}`"
+        expect += "".join(f"; on {label}, naming `{tool['require'][key]['text']}`"
                           for key, label, _ in SYSTEMS if key in tool.get("require", {}))
         out.append(f"| {tool['name']} | {spelled} | {expect} |")
     out.append("")
@@ -252,12 +254,14 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
         match = pattern(tool).search(result[1]) if result and result[0] == 0 else None
         found = match.group(1) if match else ""
         status = "ok" if match and satisfies(found, kind, version) else ("old" if match else "missing")
-        if status == "ok" and tool.get("require", {}).get(system_name, "") not in result[1]:
+        require = tool.get("require", {}).get(system_name)
+        if status == "ok" and require and require["text"] not in result[1]:
             status = "wrong"
         fix = ""
         if status != "ok":
             ok = False
-            fix = tool.get("install", {}).get(system_name) or tool.get("download", "")
+            fix = require["fix"] if status == "wrong" else (
+                tool.get("install", {}).get(system_name) or tool.get("download", ""))
         rows.append((tool["name"], found or "-", describe(kind, version), status, fix))
     return rows, ok
 

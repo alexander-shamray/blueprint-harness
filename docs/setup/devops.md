@@ -153,4 +153,5 @@ py -3.12 -m harness_sync check --target .
 | `docker` answers `Cannot connect to the Docker daemon`. | Start Docker Desktop, or on Linux `sudo systemctl start docker`, and wait until `docker info` answers. |
 | `on` exits 1 because a runner is not online within five minutes. | Read the log of the Compose service it names: `docker compose -f tools/ci-runner/compose.yml logs <service>`. |
 | `off` is turned down with nothing changed. | The token lacks Actions read; tools/ci-runner/README.md, *The token*, lists the three permissions it needs. |
+| On Windows, `bash --version` names a Linux build rather than `msys`. | WSL's `bash.exe` comes first on PATH: put `C:\Program Files\Git\bin` before `C:\Windows\System32`, or run the command from Git Bash. |
 | On Windows, Docker Desktop will not start and names WSL. | Run `wsl --install --no-distribution` in an elevated terminal, restart, and start Docker Desktop again. |
