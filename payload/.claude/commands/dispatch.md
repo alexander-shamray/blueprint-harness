@@ -305,10 +305,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      `resume not recorded` line it may print goes in the report. Never
      relaunched, but by the owner's script or label, or a sync above (why:
      docs/commands/dispatch.md, *Resume*).
-   - `relaunch`: start `run` again as one background task; it refuses where
-     an issue of the group was paused since its launch, or closed with no
-     merged PR on the group's branch, or the group carries a `stop-group`
-     mark, and `result` sends the group back.
+   - `relaunch`: start `run` again as one background task.
    - `window`: one background task, `dispatch_board.py wait <run> <g>`; on
      its exit start `run` again, or, where it printed `stop file: yes`,
      `tasks back` the group.
