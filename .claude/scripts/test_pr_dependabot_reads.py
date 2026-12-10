@@ -133,8 +133,18 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
         self.assertEqual(set(WORDS), set(states.values()), "a word of the vocabulary has no case")
 
     def test_checks_of_one_name_are_each_kept(self):
+        # As the Actions jobs give them, with no start time: each workflow's newest run already.
         printed = self.listed(row(1, checks=[check_run("gates"), check_run("gates", conclusion="FAILURE")]))
         self.assertEqual(["success", "failure"], [check["state"] for check in printed[0]["checks"]])
+
+    def test_a_check_superseded_on_the_same_head_is_listed_at_its_newest_run(self):
+        # The rollup keeps a run Gates' concurrency group cancelled beside the run that superseded it.
+        def started(at, **kw):
+            return {**check_run("gates", **kw), "workflowName": "Gates", "startedAt": at}
+        checks = [started("2026-12-10T01:00:00Z", conclusion="CANCELLED"), started("2026-12-10T01:00:05Z"),
+                  {**started("2026-12-10T01:00:01Z", conclusion="FAILURE"), "workflowName": "ci"}]
+        printed = self.listed(row(1, checks=checks))[0]["checks"]
+        self.assertEqual(sorted(["success", "failure"]), sorted(check["state"] for check in printed))
 
     def test_no_rollup_is_no_checks(self):
         bare = row(1)
