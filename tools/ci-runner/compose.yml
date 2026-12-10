@@ -17,6 +17,10 @@ x-environment: &environment
   # A published port is on Docker Desktop's host, not 127.0.0.1; left to
   # guess, Testcontainers takes the gateway and never reaches its reaper.
   TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+  # setup-android reads only this, installs the SDK under it and skips
+  # sdkmanager's download when it is already there; its own fallback is the
+  # home directory, which lives in the container's layer.
+  ANDROID_SDK_ROOT: /opt/android-sdk
 
 # Two runners at these caps hold half the machine's 24 CPUs and well under half
 # its 64 GB; a container a job starts through the socket is outside the cap.
@@ -30,6 +34,8 @@ x-runner: &runner
 # A job's `docker compose` mounts paths through the host's engine, so each
 # work directory sits at the same path in the runner and on the engine's host.
 # That path is under /var/lib, not /tmp: README.md says why.
+# The tool cache the setup-* actions fill and the Android SDK sit under it on
+# the host, so a recreated runner keeps what it downloaded.
 services:
   darkstore-backend:
     <<: *runner
@@ -42,6 +48,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - darkstore-backend:/runner/data
       - /var/lib/ci-runner/darkstore-backend:/var/lib/ci-runner/darkstore-backend
+      - /var/lib/ci-runner/darkstore-backend/_hostedtoolcache:/opt/hostedtoolcache
+      - /var/lib/ci-runner/darkstore-backend/_android-sdk:/opt/android-sdk
 
   darkstore-frontend:
     <<: *runner
@@ -54,6 +62,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - darkstore-frontend:/runner/data
       - /var/lib/ci-runner/darkstore-frontend:/var/lib/ci-runner/darkstore-frontend
+      - /var/lib/ci-runner/darkstore-frontend/_hostedtoolcache:/opt/hostedtoolcache
+      - /var/lib/ci-runner/darkstore-frontend/_android-sdk:/opt/android-sdk
 
 volumes:
   darkstore-backend:
