@@ -1539,6 +1539,10 @@ def wake(directory):
     # A ceiling moved is no start: what runs is said beside it.
     started = [line for line in lines if not line.startswith("pool ")]
     lines = idle + (lines if started else [*lines, *_idle(directory, steps, questions)])
+    if not stopped(directory):
+        # Read after `_idle`'s survey, and said before an `end`, which the session reaches only once each is asked.
+        ending = lines[-1:] if lines[-1:] == ["end"] else []
+        lines = [*lines[:len(lines) - len(ending)], *(f"unasked {key}" for key in unasked(directory)), *ending]
     _journal(directory, lines)
     return lines
 
@@ -1581,6 +1585,16 @@ def _idle(directory, steps, questions):
     return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
 
 
+def unasked(directory):
+    """`<repo>#<n>` of each issue the last survey shows waiting on the owner that no question of the run names: the
+    rule that such an issue becomes a question otherwise rests on the session finding it in a survey's listing, and
+    one missed leaves executors idle with nothing saying why."""
+    named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
+    read = load(directory, "survey.json")
+    return [f"{name}#{issue['number']}" for name in sorted(read, key=_rank) for issue in read[name]["issues"]
+            if issue["class"] in ASKED and (name, issue["number"]) not in named]
+
+
 def unread_answers(directory, steps):
     """The issues answered since the last night of their repository started."""
     entries, found = load(directory, "children.json"), set()
@@ -1608,6 +1622,7 @@ def status_lines(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
+    lines += [f"unasked {key}" for key in unasked(directory)]
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
             and conduct_watch.alive(*(entries.get(step["id"], {}).get(key) for key in ("pid", "started")))]
     lines.append(f"live: {', '.join(live) or 'none'}")

@@ -290,10 +290,11 @@ class TheSurvey(Workspace):
         self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "blocked"), (2, "owner"), (3, "ready"),
                                                                        (4, "ready"))],
                          self.survey("--repos", BACKEND))
-        self.assertEqual([f"plan: no step moves {BACKEND}#3, {BACKEND}#4"], self.wake())
+        # The owner row no question names is said too.
+        self.assertEqual([f"plan: no step moves {BACKEND}#3, {BACKEND}#4", f"unasked {BACKEND}#2"], self.wake())
         self.issue(BACKEND, 3, is_open=False)
         self.issue(BACKEND, 4, is_open=False)
-        self.assertEqual(["end"], self.wake())
+        self.assertEqual([f"unasked {BACKEND}#2", "end"], self.wake())
 
     def test_survey_marks_directory_without_config_no_harness(self):
         self.start()
@@ -499,13 +500,15 @@ class TheWake(Workspace):
         rows = task_row(1, "OWNER"), task_row(4, "2099-01-01"), task_row(5, "#1")
         self.tasks(BACKEND, *rows)
         self.tasks(ADMIN, task_row(6, f"o/{BACKEND}#4"))
-        self.assertEqual(["end"], self.wake())
+        # The owner and paused issues no question names are said before the end, which waits for their questions.
+        unasked = [f"unasked {BACKEND}#1", f"unasked {BACKEND}#2"]
+        self.assertEqual([*unasked, "end"], self.wake())
         self.issue(BACKEND, 7)
-        self.assertEqual([f"plan: no step moves {BACKEND}#7"], self.wake())
+        self.assertEqual([f"plan: no step moves {BACKEND}#7", *unasked], self.wake())
         self.issue(BACKEND, 7, is_open=False)
         self.issue(BACKEND, 8)
         self.tasks(BACKEND, *rows, in_progress=["| A8 | 8 | Fix it | `fix/it` | started |"])
-        self.assertEqual([f"plan: no step moves {BACKEND}#8"], self.wake())
+        self.assertEqual([f"plan: no step moves {BACKEND}#8", *unasked], self.wake())
 
     def test_an_answer_no_night_has_read_is_not_the_end(self):
         self.start()
@@ -1032,7 +1035,8 @@ class TheScope(Workspace):
         self.tasks(FRONTEND, task_row(1, "OWNER"))
         self.issue(ADMIN, 3)
         self.put(self.parent / ".todo" / f"{HARNESS}.md", "no list")
-        first, second, third = self.wake()
+        first, second, third, unasked = self.wake()
+        self.assertEqual(f"unasked {FRONTEND}#1", unasked)
         self.assertTrue(first.startswith(f"unread {HARNESS}: "), first)
         # The end's own read found the issue waiting on the owner now, which nothing else would tell the session.
         self.assertEqual((f"name {ADMIN}, 1 a night could take: #3 Title", f"news: {FRONTEND}#1 waits on the owner"),
@@ -1287,6 +1291,28 @@ class TheQuestions(Workspace):
         self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], [line for line in self.wake() if "launch" in line])
         self.assertIn("answered before", self.answer("Q1")[1])
         self.assertEqual((0, "released s2, s3"), self.answer("Q2"))
+
+    def test_an_issue_waiting_on_the_owner_that_no_question_names_is_said_until_one_does(self):
+        # Four `owner` issues went unasked in a run of 2026-12-10 with six executors idle, and nothing said why.
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        kinds = {7: "owner", 8: "owner", 9: "ready", 10: "paused", 11: "blocked"}
+        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
+            {"number": n, "class": kind, "title": "Title", "why": ""} for n, kind in kinds.items()]}})
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        self.answer("Q1")
+        self.planned(step("s1"))
+        unasked = [f"unasked {BACKEND}#8", f"unasked {BACKEND}#10"]
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 1", *unasked], self.wake())
+        self.assertEqual(["none: s1 running", *unasked], self.wake())
+        self.assertEqual(unasked, [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+                                   if line.startswith("unasked ")])
+        self.ask("Which two?", "--issue", f"{BACKEND}#8")
+        self.ask("Which three?", "--issue", f"{BACKEND}#10")
+        self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
+        # A stopped run asks nothing more.
+        cb.save(self.run_dir, "questions.json", {})
+        self.main("stop", "--run", self.run_name)
+        self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
 
     def test_an_answer_is_recorded_by_the_repositorys_own_script_and_never_its_task_list(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
