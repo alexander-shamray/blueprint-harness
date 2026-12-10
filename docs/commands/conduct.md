@@ -493,7 +493,9 @@ writer. The next night's `tasks reconcile` moves a row whose `paused` label was
 lifted, and its rebuild reads the answers of a row in *Remaining* and takes the
 `OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
 token*), at its step 0.5 and at every `wake` after it, so an answer recorded
-while that repository's night runs frees its row at that night's next wake.
+while that repository's night runs frees a row `OWNER` or `question` holds at
+that night's next wake; a row whose `paused` label was lifted moves at the
+next night's reconcile.
 A row whose `question` label was not lifted stays held, so an answer that
 settles the issue is given with `--unblock question`. An issue answered
 since its repository's last night counts to `wake` as work left rather than as
