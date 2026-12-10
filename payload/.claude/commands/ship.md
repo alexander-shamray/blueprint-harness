@@ -87,7 +87,8 @@ checkout and removes the worktree, however the review ended.
   part, not left open. (why: docs/commands/dispatch.md, *An issue landed in
   parts*)
 - **A dispatched group that merges a follow-up PR**, as its task cell asks,
-  from a new branch whose body names every issue of the group, puts in
+  from a new branch whose body names every issue of the group as a bare
+  `#<n>`, puts in
   `decisions` one `merged #<n> from <branch>` line for each PR it merged;
   `pr` and `merge_oid` are the last one's. (why: docs/commands/dispatch.md,
   *A group merged in two pull requests*)

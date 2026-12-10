@@ -259,9 +259,11 @@ reason a part is one; `pr` and `merge_oid` stay the last merge's. `verify`
 reads every one as it read the one: merged into `main`, from that branch, with
 `pr`'s merge at `merge_oid`. `pr` takes the branch its line names, or the
 recorded one where none does. A branch the group did not record is taken only
-where the pull request's body names every issue of the group, which the helpers
-that publish a dispatched description already ask of it (*An issue landed in
-parts*); a body that names none is another change, and the group stops as an
+where the pull request's body names every issue of the group as a bare `#<n>`,
+as `Closes #<n>` and `Refs #<n>` do, which the helpers that publish a dispatched
+description already ask of it (*An issue landed in parts*). The closure gate
+reads more spellings than that; `verify` knows no repository name to read them
+by. A body that leaves one out is another change, and the group stops as an
 unmerged one does. A merge named from two branches, or from a name that is not
 a branch, stops it too, and so do lines that name no merge from the recorded
 branch: a follow-up adds to the group's own merge and never stands for it.
