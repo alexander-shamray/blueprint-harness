@@ -579,16 +579,17 @@ credit, and both launches of a sync failed in seconds with API 400 *Credit
 balance is too low*.
 
 `run` adds `--settings ~/.claude/headless-settings.json` to an executor's
-launch where that file exists, and nothing where it does not; `/conduct`
-starts a night the same way. A headless session reads the owner's user
-settings, so it loaded every plugin enabled there, including ones drawn only
-for the person at the terminal: a mod that asked, after a turn, for a line
-only a reader of the terminal needs cost each executor an extra turn
-(blueprint-harness#1034). The file turns such plugins off, as
-`{"enabledPlugins": {"<plugin>@<marketplace>": false}}`, and `--settings`
-lays it over the user settings for that session alone. It is read from the
-home directory and never from a checkout, so no branch can supply it, and
-which plugins a headless run drops is the owner's and named in no target.
+launch where that file exists, and nothing where it does not; a conductor
+starts a night the same way (*The conducted token*). A headless session
+reads the owner's user settings, so it loaded every plugin enabled there,
+including ones drawn only for the person at the terminal: a mod that asked,
+after a turn, for a line only a reader of the terminal needs cost each
+executor an extra turn (blueprint-harness#1034). The file turns such plugins
+off, as `{"enabledPlugins": {"<plugin>@<marketplace>": false}}`, and
+`--settings` lays it over the user settings for that session alone. It is
+read from the home directory and never from a checkout, so no branch can
+supply it, and which plugins a headless run drops is the owner's and named in
+no target.
 
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
