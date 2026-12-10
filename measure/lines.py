@@ -221,7 +221,8 @@ def survey(repos, ref, days, now=None, from_head=False):
         except RuntimeError as error:
             row["error"] = str(error)
         rows.append(row)
-    since = (now - datetime.timedelta(days=days)).date().isoformat()
+    # Counted back from each head, the cutoff is each row's own.
+    since = None if from_head else (now - datetime.timedelta(days=days)).date().isoformat()
     return {"ref": ref, "days": days, "from_head": from_head, "since": since, "repos": rows}
 
 

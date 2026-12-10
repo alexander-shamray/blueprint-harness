@@ -138,7 +138,10 @@ class SurveyTest(unittest.TestCase):
         commit(repo, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=100))
         commit(repo, {"a.py": "x = 1\ny = 2\n"}, NOW - datetime.timedelta(days=80))
         commit(repo, {"a.py": "x = 1\ny = 2\nz = 3\n"}, NOW - datetime.timedelta(days=60))
-        row = lines.survey([("quiet", repo)], "main", 30, now=NOW, from_head=True)["repos"][0]
+        result = lines.survey([("quiet", repo)], "main", 30, now=NOW, from_head=True)
+        row = result["repos"][0]
+        self.assertIsNone(result["since"])
+        self.assertEqual(row["since"], (NOW - datetime.timedelta(days=90)).date().isoformat())
         self.assertEqual((row["now"]["lines"]["code"], row["then"]["lines"]["code"]), (3, 1))
         self.assertEqual((row["commits"], row["authors"]), (2, 1))
         row = lines.survey([("quiet", repo)], "main", 30, now=NOW)["repos"][0]
