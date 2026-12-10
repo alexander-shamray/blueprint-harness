@@ -4014,8 +4014,9 @@ every merged pull request, which sees the edit to `gates.yml`, as *The
 guards' threat model* bounds the guards. A branch that leaves `gates.yml`
 alone has no such route: the head's gate suites run in the `gate-suites`
 job, which holds `contents: read` alone, and no step of the job holding
-`statuses: write` runs head code, which the commit gate's suite pins, so
-editing only a gate's test file posts no status. A target's own workflow
+`statuses: write` runs head code but a bootstrap judge, for a base carrying
+no copy of its gate, which the commit gate's suite pins, so editing only a
+gate's test file posts no status. A target's own workflow
 that takes a check from the head, as blueprint-frontend's `ci.yml` did with
 its lockfile check, is that target's to move to a base-commit copy.
 
