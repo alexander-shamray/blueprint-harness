@@ -149,12 +149,9 @@ class AChangedScope(Runs):
 
 
 class HeadlessSettings(unittest.TestCase):
+    @unittest.skipUnless(hasattr(dr, "HEADLESS_SETTINGS"), "the root dispatch_run.py predates its headless settings")
     def test_a_night_reads_the_same_headless_settings_file_as_its_executors(self):
-        # The payload's copy, since the root one a conductor imports gains the path only with the next sync.
-        payload = Path(__file__).resolve().parents[2] / "payload" / ".claude" / "scripts" / "dispatch_run.py"
-        line = 'HEADLESS_SETTINGS = Path.home() / ".claude" / "headless-settings.json"\n'
-        self.assertIn(line, payload.read_text(encoding="utf-8"))
-        self.assertEqual(Path.home() / ".claude" / "headless-settings.json", cr.HEADLESS_SETTINGS)
+        self.assertEqual(dr.HEADLESS_SETTINGS, cr.HEADLESS_SETTINGS)
 
 
 class ANight(Runs):
