@@ -290,30 +290,37 @@ def unanswered(root, tasks, bodies):
 
 
 def answered(root, tasks, bodies, listed):
-    """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them.
-
-    The issue is open, with neither `question` nor `paused` on GitHub, it holds a decision, and no hand-back that
-    decision is older than holds it: the rows `unanswered` names stay held, every other answered one is freed.
-    """
+    """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
+    and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
+    `paused` on GitHub, and holds a decision its last hand-back did not: a row `unanswered` names stays held."""
     def labels(row):
         return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
 
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
             and ("question" in labels(row) or OWNER.search(f"{row.cells[TASK]} {row.cells[DEPENDS]}"))]
-    given_back = _given_back(root, {row.number for row in held}, bodies)
-    return [row.number for row in held
-            if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
-            and "paused" not in labels(row) and _decisions(bodies[row.number]) and row.number not in given_back]
+    answers = [row.number for row in held
+               if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
+               and "paused" not in labels(row) and _decisions(bodies[row.number])]
+    given_back = _given_back(root, answers, bodies, strict=True)
+    return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
 
 
-def _given_back(root, waiting, bodies):
-    """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since."""
+def _given_back(root, waiting, bodies, strict=False):
+    """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since.
+
+    `strict`, as `tasks lift` reads it, holds what the plain read lets pass: an issue behind a run whose state.json
+    cannot be read, and one a run from before `decided` gave back, unless a decision is dated after that run's day.
+    """
     waiting = set(waiting)
     base, out = Path(root) / "artifacts" / "dispatch", {}
     for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
         try:
             entries = load_state(path).get("groups", {}).values()
-        except (OSError, Refusal):
+        except (OSError, Refusal) as error:
+            if strict:
+                out.update((n, f"held #{n}: run {path.name}'s state.json cannot be read: {one_line(error)}")
+                           for n in waiting)
+                waiting.clear()
             continue
         for entry in reversed([e for e in entries if isinstance(e, dict) and e.get("kind") != "sync"]):
             for number in waiting & set(_entry_issues(entry)):
@@ -321,6 +328,10 @@ def _given_back(root, waiting, bodies):
                 decided = entry.get("decided")
                 known = decided.get(str(number)) if isinstance(decided, dict) else None
                 if known is None:
+                    day = f"{path.name[:4]}-{path.name[4:6]}-{path.name[6:8]}"
+                    if strict and not any(line[2:12] > day for line in _decisions(bodies[number])):
+                        out[number] = (f"held #{number}: given back by run {path.name}, which kept no record of its "
+                                       f"decisions, and no decision is dated after it")
                     continue
                 if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
                     out[number] = (f"unanswered #{number}: given back by run {path.name}, with no owner's decision "
