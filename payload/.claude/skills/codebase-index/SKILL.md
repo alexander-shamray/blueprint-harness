@@ -72,8 +72,15 @@ fourteen-question benchmark they lowered code retrieval from 8/8 to 6/8 at
 `--limit 3`, gained nothing on rule ownership that the grep above does not,
 and cost about 3 GB of packages, a 326-second vector build and a model load
 per query; and `codebase-index` 2.0.0 cannot build their table as shipped,
-since it sizes the vector column from a `dim` set only inside `embed()`. Do
-not turn them on again without a new reason.
+since it sizes the vector column from a `dim` set only inside `embed()`.
+Measured again on 2026-12-10 on a GPU (#1053), over twenty `/ship`-style
+questions on this harness's 21 582 chunks, they still lose: recall at 5
+reads 0.44 in `hybrid` without vectors, 0.43 with `all-MiniLM-L6-v2` and
+0.42 with `Qwen/Qwen3-Embedding-0.6B`, a code-capable model. The GPU cuts
+a MiniLM build from 372 to 39 seconds, but importing the model's packages
+alone takes about eleven seconds, so a per-edit refresh would rise from
+2.7 seconds to about 15 on either device. Do not turn them on again
+without a new reason.
 
 Read [references/commands.md](references/commands.md) only when command options
 or routing remain unclear.
