@@ -85,8 +85,9 @@ checkout and removes the worktree, however the review ended.
   comments it on the issue. A rest that needs a human is `#<n> left open:
   <why>` instead; one left for the group's next PR is a part. (why:
   docs/commands/dispatch.md, *An issue landed in parts*)
-- **Two merged PRs** take a `merged #<n> from <branch>` line each, `pr` the
-  last; a new branch's body names each issue as `#<n>`. (why:
+- **A dispatched group merging two PRs** puts a `merged #<n> from <branch>`
+  line each in `decisions`, `pr` the last; a new branch's body names each
+  issue of the group as `#<n>`. (why:
   docs/commands/dispatch.md, *A group merged in two pull requests*)
 - **Under `--dispatched`, a command ended as hung proves nothing**: `run`
   ended it, and a hook says so beside its result. It is no pass and no
