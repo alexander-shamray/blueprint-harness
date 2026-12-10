@@ -39,6 +39,60 @@ def rule(body: dict, kind: str) -> dict:
     return next(r for r in body["rules"] if r["type"] == kind)
 
 
+def reported_checks(directory: Path) -> set[str]:
+    """Every check name the workflows in a directory report: job ids, literal
+    job names, matrix legs and the statuses the gates job posts."""
+    legs: set[str] = set()
+    for path in sorted(directory.glob("*.yml")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if "jobs:" not in lines:
+            continue
+        job, include = "", False
+        entries: list[dict[str, str]] = []
+        for line in [*lines[lines.index("jobs:") + 1 :], "  end-of-jobs:"]:
+            found = re.fullmatch(r"  ([A-Za-z0-9_-]+):\s*", line)
+            if found:
+                if entries:
+                    legs.discard(job)
+                    legs.update(f"{job} ({entry['os']})" for entry in entries if set(entry) == {"os"})
+                job, include, entries = found.group(1), False, []
+                legs.add(job)
+                continue
+            # gates.yml names a leg of its report job after each gate.
+            posted = re.match(r"\s+- gate: ([A-Za-z0-9_-]+)\s*$", line)
+            if posted:
+                legs.add(posted.group(1))
+                continue
+            # gates.yml posts a status under each gate's name, a `<check>=<LINE>`
+            # pair of its publish step's loop.
+            pairs = re.fullmatch(r"\s+(?:for pair in )?((?:[a-z-]+=[A-Z_]+ ?)+)(?:\\|; do)\s*", line)
+            if pairs:
+                legs.update(re.findall(r"([a-z-]+)=", pairs.group(1)))
+                continue
+            if line.strip() == "include:":
+                include = True
+                continue
+            if include:
+                entry = re.fullmatch(r"          (- |  )(\w+): (\S+)\s*", line)
+                if entry:
+                    if entry.group(1) == "- ":
+                        entries.append({})
+                    if entries:
+                        entries[-1][entry.group(2)] = entry.group(3)
+                    continue
+                include = False
+            named = re.fullmatch(r"    name: ([^$>|]+?)\s*", line)
+            if named and job:
+                legs.discard(job)
+                legs.add(named.group(1))
+                continue
+            matrix = re.fullmatch(r"\s+os:\s*\[(.*)\]\s*", line)
+            if matrix and job:
+                legs.discard(job)
+                legs.update(f"{job} ({name.strip()})" for name in matrix.group(1).split(","))
+    return legs
+
+
 class RulesetTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = load(DATA)
@@ -95,55 +149,25 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(missing, [], "harness-drift is not required")
 
     def test_harness_checks_are_its_job_ids(self) -> None:
-        """A required check is a job id, a job's literal name or a matrix leg,
-        the gates' report legs included; a renamed one leaves every pull
+        """A required check is a job id, a job's literal name, a matrix leg
+        or a status the gates job posts; a renamed one leaves every pull
         request waiting for a check that never reports. Read from the
         workflows, so the names cannot drift; an `include` leg listed by `os`
         alone reports `<job> (<os>)`, as `test_legs.py` holds it to."""
-        legs: set[str] = set()
-        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            if "jobs:" not in lines:
-                continue
-            job, include = "", False
-            entries: list[dict[str, str]] = []
-            for line in [*lines[lines.index("jobs:") + 1 :], "  end-of-jobs:"]:
-                found = re.fullmatch(r"  ([A-Za-z0-9_-]+):\s*", line)
-                if found:
-                    if entries:
-                        legs.discard(job)
-                        legs.update(f"{job} ({entry['os']})" for entry in entries if set(entry) == {"os"})
-                    job, include, entries = found.group(1), False, []
-                    legs.add(job)
-                    continue
-                # gates.yml names a leg of its report job after each gate.
-                posted = re.match(r"\s+- gate: ([A-Za-z0-9_-]+)\s*$", line)
-                if posted:
-                    legs.add(posted.group(1))
-                    continue
-                if line.strip() == "include:":
-                    include = True
-                    continue
-                if include:
-                    entry = re.fullmatch(r"          (- |  )(\w+): (\S+)\s*", line)
-                    if entry:
-                        if entry.group(1) == "- ":
-                            entries.append({})
-                        if entries:
-                            entries[-1][entry.group(2)] = entry.group(3)
-                        continue
-                    include = False
-                named = re.fullmatch(r"    name: ([^$>|]+?)\s*", line)
-                if named and job:
-                    legs.discard(job)
-                    legs.add(named.group(1))
-                    continue
-                matrix = re.fullmatch(r"\s+os:\s*\[(.*)\]\s*", line)
-                if matrix and job:
-                    legs.discard(job)
-                    legs.update(f"{job} ({name.strip()})" for name in matrix.group(1).split(","))
+        legs = reported_checks(ROOT / ".github" / "workflows")
         missing = set(self.data.checks[HARNESS]) - legs
         self.assertEqual(missing, set(), f"not a job id or matrix leg: {sorted(missing)}")
+
+    def test_the_payload_gates_report_every_gate_a_ruleset_requires(self) -> None:
+        """The root's workflows are the payload's once a sync renders them, so
+        a gate check the payload stops reporting fails that sync's own
+        pull request, which takes no commit to mend it. Read it here first."""
+        payload = reported_checks(ROOT / "payload" / ".github" / "workflows")
+        gates = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
+        self.assertLessEqual(gates, payload)
+        required = {check for checks in self.data.checks.values() for check in checks} & gates
+        self.assertTrue(required, "no ruleset requires a gate check")
+        self.assertEqual(required - payload, set())
 
     def test_compare_reports_a_missing_rule(self) -> None:
         """A floor rule absent from the live ruleset is a hole."""
