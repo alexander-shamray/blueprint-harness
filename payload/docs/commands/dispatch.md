@@ -426,16 +426,19 @@ is lifted on GitHub, and that or an `OWNER` in *Task* holds the row by itself.
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
-no entry's question, so on a row no run gave back any entry frees it: a
-conductor that leaves a row waiting on a further question keeps `question` on
-its issue. A row a run gave back waits on that hand-back, so a
+no entry's question, so on a row no run gave back any entry frees it, unless a
+run's `state.json` cannot be read, below: a conductor that leaves a row waiting
+on a further question keeps `question` on its issue. A row a run gave back
+waits on that hand-back, so a
 decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. `tasks lift` leaves that row held, and with it one behind
-a run whose `state.json` it cannot read, or one a run gave back before it kept
-that record, unless a decision is dated after the run's day. Nor does an entry
+that has none since. `tasks lift` leaves that row held, and with it one a run
+gave back before it kept that record, unless a decision is dated after the
+run's day. A run whose `state.json` it cannot read could have given back any
+row, so from there it holds every answered row no newer run accounts for, one
+no run ever gave back included. Nor does an entry
 free a row beside a `question` or `paused` label still on the issue: the helper
 cannot read which part an answer settles, so the conductor lifts the label only
 where its answer settles the whole wait. Such a row keeps its `OWNER`, and
