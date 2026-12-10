@@ -982,19 +982,26 @@ def jobs_of(text: str) -> list[str]:
 WRITE = re.compile(r"([a-z-]+):\s*['\"]?write\b|\bwrite-all\b")
 
 
-def permissions_of(lines: str, indent: int) -> str | None:
-    """The `permissions:` block at one indentation, inline value and nested lines, comments dropped; None for none."""
-    pad = " " * indent
-    found = re.search(rf"(?m)^{pad}permissions:(.*)\n((?:{pad}  .*\n|\s*\n)*)", lines + "\n")
-    if found is None:
+def grants_at(block: str, indent: int) -> str | None:
+    """What the `permissions:` key at one column grants: its inline value and the deeper lines under it, comments
+    dropped; None where the key is absent."""
+    lines = block.split("\n")
+    key = next((at for at, line in enumerate(lines)
+                if not line[:indent].strip() and line[indent:].startswith("permissions:")), None)
+    if key is None:
         return None
-    return "\n".join(line for line in (found.group(1) + "\n" + found.group(2)).splitlines()
-                     if not line.lstrip().startswith("#"))
+    granted = [lines[key][indent + len("permissions:"):]]
+    for line in lines[key + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= indent:
+            break
+        if not line.lstrip().startswith("#"):
+            granted.append(line)
+    return "\n".join(granted)
 
 
 def holds_a_write_grant(text: str, job: str) -> bool:
     """Whether a job's token may write: its own block, else the workflow's, else the repository's default, which may."""
-    own, inherited = permissions_of(job_of(text, job), 4), permissions_of(text.split("\njobs:\n", 1)[0], 0)
+    own, inherited = grants_at(job_of(text, job), 4), grants_at(text.split("\njobs:\n", 1)[0], 0)
     return bool(WRITE.findall(own if own is not None else inherited if inherited is not None else "write-all"))
 
 
