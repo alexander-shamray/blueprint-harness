@@ -56,7 +56,7 @@
       "os": ["windows", "macos", "linux"],
       "check": {"all": ["bash", "--version"]},
       "output": "GNU bash, version <version>",
-      "require": {"windows": "-pc-msys"},
+      "require": {"windows": {"text": "-pc-msys", "fix": "Another bash, WSL's, comes first on PATH: put C:\\Program Files\\Git\\bin before C:\\Windows\\System32."}},
       "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}
     },
     "pwsh": {
@@ -174,6 +174,7 @@
         {"symptom": "`docker` answers `Cannot connect to the Docker daemon`.", "fix": "Start Docker Desktop, or on Linux `sudo systemctl start docker`, and wait until `docker info` answers."},
         {"symptom": "`on` exits 1 because a runner is not online within five minutes.", "fix": "Read the log of the Compose service it names: `docker compose -f tools/ci-runner/compose.yml logs <service>`."},
         {"symptom": "`off` is turned down with nothing changed.", "fix": "The token lacks Actions read; tools/ci-runner/README.md, *The token*, lists the three permissions it needs."},
+        {"symptom": "On Windows, `bash --version` names a Linux build rather than `msys`.", "fix": "WSL's `bash.exe` comes first on PATH: put `C:\\Program Files\\Git\\bin` before `C:\\Windows\\System32`, or run the command from Git Bash."},
         {"symptom": "On Windows, Docker Desktop will not start and names WSL.", "fix": "Run `wsl --install --no-distribution` in an elevated terminal, restart, and start Docker Desktop again."}
       ]
     }

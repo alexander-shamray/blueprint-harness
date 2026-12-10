@@ -100,6 +100,14 @@ class GenerateTests(Tree):
         self.write_manifest(body)
         self.assertIn("| 22.12.0 or newer | `lock.json` |", setup_docs.documents(self.root)["docs/setup/developer.md"])
 
+    def test_a_minimum_read_from_a_file_that_finds_none_is_refused(self) -> None:
+        self.write("lock.json", "{}\n")
+        body = manifest()
+        body["tools"]["git"]["version"] = {"minimum": {"file": "lock.json", "pattern": '"node": ">=([0-9.]+)"'}}
+        self.write_manifest(body)
+        with self.assertRaisesRegex(setup_docs.SetupError, "finds no minimum version in lock.json"):
+            setup_docs.documents(self.root)
+
     def test_a_step_names_its_shell(self) -> None:
         body = manifest()
         body["roles"]["developer"]["steps"][0]["shell"] = "powershell"
@@ -175,12 +183,12 @@ class CheckToolsTests(Tree):
 
     def test_output_without_what_the_system_requires_is_the_wrong_program(self) -> None:
         body = manifest()
-        body["tools"]["git"]["require"] = {"windows": ".windows."}
+        body["tools"]["git"]["require"] = {"windows": {"text": ".windows.", "fix": "Put Git for Windows first."}}
         self.write_manifest(body)
         answers = {"git": (0, "git version 2.45.1"), "py": (0, "Python 3.12.10")}
         rows, ok = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
         self.assertFalse(ok)
-        self.assertEqual([row[3] for row in rows], ["wrong", "ok"])
+        self.assertEqual([row[3:] for row in rows], [("wrong", "Put Git for Windows first."), ("ok", "")])
         answers["git"] = (0, "git version 2.45.1.windows.1")
         self.assertTrue(setup_docs.check_tools(self.root, "developer", "windows",
                                                runner=lambda argv: answers[argv[0]])[1])
