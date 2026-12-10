@@ -8,9 +8,9 @@ name: Gates
 # The duplication gate alone has a job of its own, for the reason above it.
 # Each gate's README owns its rules and trust model; this file only runs them.
 
-# Every run judges and posts every gate, so an edited description or a label
-# is judged as a push is; a status is the head's, and the newest one posted
-# under a name is the one a ruleset reads.
+# An edited description or a label runs the gates again, judged as a push is;
+# a status is the head's, and the newest one posted under a name is the one a
+# ruleset reads.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
@@ -29,10 +29,13 @@ concurrency:
   cancel-in-progress: true
 
 # Every judge is the base commit's copy and the head suites run after the
-# verdicts are posted, so head test code cannot steer a judge or a verdict by
-# accident. Not against intent: a pull request can edit this file, and a
-# bootstrap judge (a base with no copy) is head code ahead of the verdicts.
-# That risk is accepted: docs/harness-boundaries.md, *Managed files*.
+# verdicts are posted, so on a fresh runner head test code cannot steer a judge
+# or a verdict by accident. A persistent `CI_RUNS_ON` runner keeps a suite's
+# leftovers for later runs: blueprint-harness's `tools/ci-runner/README.md`.
+
+# Nor against intent: a pull request can edit this file, and a bootstrap judge
+# (a base with no copy) is head code ahead of the verdicts. That risk is
+# accepted: docs/harness-boundaries.md, *Managed files*.
 
 # The one write grant is `statuses: write`, and the env hands the token only
 # to the steps that post a status and the base's judges that read the pull
