@@ -453,6 +453,9 @@ class TheWake(Workspace):
         with mock.patch.object(cb.dispatch_run, "stop_group", None, create=True):
             self.assertEqual(2, self.main(*argv)[0])
         with mock.patch.object(cb.dispatch_run, "stop_group", mark, create=True):
+            # A target its sync has not reached would relaunch over the mark, so none is written there.
+            self.assertEqual(2, self.main(*argv)[0])
+            self.put(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py", 'STOPPED_MARK = ".stopped"\n')
             self.assertEqual((0, "stopped H1"), self.main(*argv))
             self.assertEqual(2, self.main("stop-group", ADMIN, "H1", "--reason", "x", "--run", self.run_name)[0])
             self.assertEqual(2, self.main("stop-group", BACKEND, "../H1", "--reason", "x", "--run", self.run_name)[0])
