@@ -238,8 +238,9 @@ issue is named once, and again after a restart.
 `scope add` writes the scope, the survey and the night under the run's lock,
 and `state.json` keeps under `added` when, by whom and why; `status` and
 `report.md` print it. The night stands in the plan by the owner's order, the
-harness, then the backends, then the frontends: `wake` gives executors out in
-that order, and in the plan's within it. It is after no other step, so the
+harness, then the backends, then the frontends: `wake` gives executors out
+by weight first (*The weight*), then in that order, and in the plan's within
+it. It is after no other step, so the
 order holds nobody back, and it takes its share from the run's own executors
 (*Budget*). Which syncs
 follow a harness night is the session's to plan, as for one planned at the
@@ -347,8 +348,9 @@ that row in the `why` of the step that runs it.
 **Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
 or `idle: none`, for the executors no night runs: held by a night beyond what
 it runs, for its ready issues until its next wake launches them, as what a
-night whose board has not run was launched with, or as the one a night with
-none keeps until that wake ends it; or free, with why no night
+night whose board has not run was launched with, as the one a night with
+none keeps until that wake ends it, or beyond its ready rows on the critical
+path, for the rows its merges free; or free, with why no night
 takes them: the run stopped, a night that may start at the next wake, nothing
 in scope ready, what is ready held already, a night holding four, one raised
 at the next move, or a pending step waiting on the owner or on the steps before
