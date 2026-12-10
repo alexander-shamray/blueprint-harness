@@ -167,7 +167,7 @@ class OverviewTests(Case):
         held = {"kind": "sync", "status": "closed", "closed_from": "handed-back", "reason": "Fix #7",
                 "held": {"until": "closed", "issues": ["#7"]}}
         closed = {"kind": "sync", "status": "closed", "closed_from": "stopped", "reason": "closed unmerged"}
-        groups = {"sync-1": closed, "sync-2": held, "B1": {"status": "returned", "closed_from": "stopped"},
+        groups = {"sync-1": closed, "sync-2": held, "B1": {**closed, "kind": None, "status": "returned"},
                   "sync-3": {**closed, "reason": "CI is red"}, "sync-4": held}
         self.put(self.night / "state.json", {"run": RUN, "groups": groups})
         shown = {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]}
