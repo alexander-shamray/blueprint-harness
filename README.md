@@ -206,7 +206,13 @@ What a line counts as:
 - **tests**: a line of a test file, by its path (`tests/`, `e2e/`,
   `*.spec.ts`, `test_*.py`, `*Tests.cs`), that is neither blank nor a
   comment;
-- **code**: the same in any other source file.
+- **code**: the same in any other source file;
+- **harness**: every line that is not blank in a file the commit's
+  `.harness/manifest.json` names, whatever its kind, and in no other column:
+  the shared harness each target holds a rendered copy of, so the other
+  columns are the target's own. In this repository that leaves `payload/`,
+  the harness's source, in the other columns. The total row leaves it
+  blank, since the copies are one payload.
 
 Lock files, binary files and files over 1 MiB count as nothing, and so does a
 text format none of these names. A block comment is seen only where a line

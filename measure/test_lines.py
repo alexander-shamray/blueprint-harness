@@ -92,8 +92,10 @@ class SurveyTest(unittest.TestCase):
         commit(fresh, {"b.ts": "let b = 1;\n"}, NOW - datetime.timedelta(days=3))
         result = lines.survey([("old", old), ("fresh", fresh), ("gone", self.folder / "gone")], "main", 30, now=NOW)
         old_row, fresh_row, gone_row = result["repos"]
-        self.assertEqual(old_row["now"]["lines"], {"code": 2, "tests": 1, "comments": 1, "docs": 1, "config": 0})
-        self.assertEqual(old_row["then"]["lines"], {"code": 1, "tests": 0, "comments": 0, "docs": 1, "config": 0})
+        self.assertEqual(old_row["now"]["lines"],
+                         {"code": 2, "tests": 1, "comments": 1, "docs": 1, "config": 0, "harness": 0})
+        self.assertEqual(old_row["then"]["lines"],
+                         {"code": 1, "tests": 0, "comments": 0, "docs": 1, "config": 0, "harness": 0})
         self.assertEqual(old_row["then"]["date"], (NOW - datetime.timedelta(days=40)).date().isoformat())
         self.assertIsNone(fresh_row["then"])
         self.assertIn("no checkout", gone_row["error"])
@@ -114,7 +116,19 @@ class SurveyTest(unittest.TestCase):
         repo = self.repo("r")
         commit(repo, {"package-lock.json": "{\n}\n", "blob.js": b"a;\0\n", "big.js": "a;\n" * 400_000,
                       "a.js": "a;\n"}, NOW - datetime.timedelta(days=1))
-        self.assertEqual(lines.measure(repo, "main"), {"code": 1, "tests": 0, "comments": 0, "docs": 0, "config": 0})
+        self.assertEqual(lines.measure(repo, "main"),
+                         {"code": 1, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 0})
+
+    def test_the_files_the_harness_manifest_names_count_apart_as_harness(self):
+        repo = self.repo("r")
+        manifest = '{"harness_commit": "x", "files": {".claude/scripts/a.py": "s", "docs/harness/b.md": "s"}}'
+        commit(repo, {".harness/manifest.json": manifest, ".claude/scripts/a.py": "# why\nx = 1\n",
+                      "docs/harness/b.md": "# B\n", ".claude/local.py": "y = 2\n", "src/c.py": "z = 3\n"},
+               NOW - datetime.timedelta(days=1))
+        self.assertEqual(lines.measure(repo, "main"),
+                         {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 1, "harness": 3})
+        text = lines.report(lines.survey([("r", repo)], "main", 30, now=NOW))
+        self.assertRegex(text, r"harness +Δ\n.*\nr +2 +new .* 3 +new\ntotal +2 .* - +-\n")
 
     def test_targets_sit_beside_the_main_checkout_even_from_a_worktree(self):
         main = self.repo("blueprint-harness")

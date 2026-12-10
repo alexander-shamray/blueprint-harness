@@ -14,6 +14,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KINDS = ("code", "tests", "comments", "docs", "config")
+# The shared harness each target holds a rendered copy of: the files its manifest names, counted apart, every kind
+# together, so that a target's own lines are its own.
+MANIFEST = ".harness/manifest.json"
+COLUMNS = (*KINDS, "harness")
 # A file bigger than this is generated or vendored, not written.
 MAX_BYTES = 1 << 20
 
@@ -137,8 +141,15 @@ def revision(repo, ref, before=None):
     return sha or None
 
 
+def managed(repo, sha):
+    """The paths the harness manifest in commit `sha` names, none where it has none."""
+    run = subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{MANIFEST}"], capture_output=True)
+    return set(json.loads(run.stdout).get("files", {})) if run.returncode == 0 else set()
+
+
 def measure(repo, sha):
-    """The lines by kind in the tree of commit `sha`."""
+    """The lines by kind in the tree of commit `sha`, the harness's managed files apart."""
+    harness = managed(repo, sha)
     listing = git(repo, "ls-tree", "-r", "-z", "--long", sha).split(b"\0")
     blobs = []
     for entry in filter(None, listing):
@@ -148,7 +159,7 @@ def measure(repo, sha):
         if kind_ != b"blob" or mode == b"120000" or int(size) > MAX_BYTES or path.rsplit("/", 1)[-1] in LOCKS:
             continue
         blobs.append((path, blob.decode()))
-    totals = dict.fromkeys(KINDS, 0)
+    totals = dict.fromkeys(COLUMNS, 0)
     out = git(repo, "cat-file", "--batch", data="".join(f"{b}\n" for _, b in blobs).encode())
     at = 0
     for path, _ in blobs:
@@ -158,7 +169,11 @@ def measure(repo, sha):
         at = header_end + 1 + size + 1
         if b"\0" in content:
             continue
-        for key, value in count(path, content.decode("utf-8", errors="replace")).items():
+        found = count(path, content.decode("utf-8", errors="replace"))
+        if path in harness:
+            totals["harness"] += sum(found.values())
+            continue
+        for key, value in found.items():
             totals[key] += value
     return totals
 
@@ -200,8 +215,8 @@ def delta(now, then):
 
 def report(result):
     out = [f"Lines on {result['ref']}: now against {result['days']} days ago ({result['since']})", ""]
-    head = ["repo", *(part for k in KINDS for part in (k, "Δ"))]
-    rows, sums = [], {k: [0, 0] for k in KINDS}
+    head = ["repo", *(part for k in COLUMNS for part in (k, "Δ"))]
+    rows, sums = [], {k: [0, 0] for k in COLUMNS}
     notes = []
     for row in result["repos"]:
         if row["error"] or not row["now"]:
@@ -209,7 +224,7 @@ def report(result):
             continue
         now, then = row["now"]["lines"], row["then"]["lines"] if row["then"] else None
         cells = [row["repo"]]
-        for k in KINDS:
+        for k in COLUMNS:
             cells += [number(now[k]), delta(now[k], then[k] if then else None)]
             sums[k][0] += now[k]
             sums[k][1] += then[k] if then else 0
@@ -217,7 +232,9 @@ def report(result):
         notes.append(f"  {row['repo']}: {row['now']['commit']} ({row['now']['date']})"
                      + (f" against {row['then']['commit']} ({row['then']['date']})" if row["then"]
                         else ", no commit that old"))
-    rows.append(["total", *(part for k in KINDS for part in (number(sums[k][0]), delta(*sums[k])))])
+    # Every target's harness is a copy of one payload, so a sum of them is no one's lines.
+    rows.append(["total", *(part for k in COLUMNS for part in
+                            (("-", "-") if k == "harness" else (number(sums[k][0]), delta(*sums[k]))))])
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head))]
     line = lambda cells: "  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths)))
     out += [line(head), "  ".join("-" * w for w in widths), *map(line, rows), "", *notes]
