@@ -1522,10 +1522,11 @@ def _tasks_command(args, today, open_from, bodies_from):
             if state.get("conducted") is not True:
                 raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
             listed = OpenIssues.of(open_from())
-            freed = answered(args.root, tasks, _bodies(tasks, directory, bodies_from, listed.updated), listed)
+            freed, kept = answered(args.root, tasks, _bodies(tasks, directory, bodies_from, listed.updated), listed)
             result = _checked(lift(text, set(freed)), text)
             shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
-            after.extend(functools.partial(print, f"freed #{n}: depends on {shown[n]}") for n in freed)
+            after.extend(functools.partial(print, said) for said in
+                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept)
             return result
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
