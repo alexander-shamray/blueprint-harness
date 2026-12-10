@@ -208,11 +208,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running
-   group, `free slots`, `watch: running` while a watch is alive, a `weekly`
-   line once the stop file is read as absent, `unplaced: <k>, #<n> …` while
-   rows wait for the placement below, under `--conducted` a `freed #<n>:
-   depends on <rest>` line for each row an answer recorded since frees, as
-   step 0.5's `tasks lift` does, named in the report, and last one of:
+   group, `free slots`, `watch: running` while one lives, a `weekly`
+   line once the stop file reads absent, `unplaced: <k>, #<n> …` while
+   rows wait for the placement below, step 0.5's `freed` lines, and last
+   one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, and a `resumed <g>:` or
