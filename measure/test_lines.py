@@ -27,7 +27,8 @@ class CountTest(unittest.TestCase):
     def test_python_hash_lines_and_docstrings_are_comments_and_an_assigned_string_is_code(self):
         text = '"""Doc."""\n# why\nx = 1\ndef f():\n    """Two\n    lines."""\ny = """not\na docstring\n"""\nz = 2\n'
         self.assertEqual(kinds("tool.py", text), {"code": 6, "comments": 4})
-        self.assertEqual(kinds("hook.py", 'r"""Raw\ndoc."""\nx = rb"""\n"""\n'), {"code": 2, "comments": 2})
+        text = 'r"""Raw\ndoc."""\nx = rb"""\n"""\nf"""{x}\n"""\n'
+        self.assertEqual(kinds("hook.py", text), {"code": 4, "comments": 2})
 
     def test_a_block_comment_wins_over_a_line_comment_that_opens_it(self):
         self.assertEqual(kinds("a.lua", "--[[\nnote\n]]\nprint(1)\n"), {"code": 1, "comments": 3})
