@@ -27,10 +27,10 @@ from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DEPENDS, DISPATCHED, MODEL, MODELS, NOT_OWNERS, OWNER, ROW_GROUP, SENT_BACK,
                             Group, LABELS, OpenIssues, TASK,
-                            Refusal, _blocker, _bodies, _child, _every_text, _held, _number, _own_issues,
+                            Refusal, _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues,
                             _read, _row, _without_owner, _write, git, git_bash, group_claim, groups, helper,
-                            model_problem, one_line, parse_tasks, path_which, pick, released, row_branch, runnable,
-                            strangers, task_list, to_place, unplaced)
+                            lift, model_problem, one_line, parse_tasks, path_which, pick, released, row_branch,
+                            runnable, strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -3097,6 +3097,11 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     open_set = OpenIssues.of(open_source())
     out += _unplaced_line(tasks, open_set)
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
+    if state.get("conducted") is True:
+        # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
+        # than at the repository's next night, which the conductor cannot plan while this one runs.
+        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set)
+        out += freed
     candidates = groups(tasks)
     flag, kept = berserk(state)
     owned = owned_source()
@@ -3139,6 +3144,21 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         return out + ["launch: none"]
     # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row.
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
+
+
+
+def _lift_answered(root, tasks_path, tasks, bodies, listed):
+    """(the list, a `freed` line per row) after `tasks lift`'s release of each Remaining row the issue's answers settle,
+    written to `tasks_path` read again at the write, so another write since this wake read it is kept."""
+    freed = answered(root, tasks, bodies, listed)[0]
+    if not freed:
+        return tasks, []
+    text = _read(tasks_path)
+    lifted = _checked(lift(text, set(freed)), text)
+    _write(tasks_path, lifted)
+    tasks = parse_tasks(lifted)
+    shown = {row.number: row.cells[DEPENDS] for row in tasks.remaining}
+    return tasks, [f"freed #{n}: depends on {shown[n]}" for n in freed if n in shown]
 
 
 @_holding_state
