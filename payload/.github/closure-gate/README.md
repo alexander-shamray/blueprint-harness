@@ -101,9 +101,10 @@ on the head as the `closure-gate` commit status, the `closure-gate` check,
 on every pull request with no path filter, and on `edited` as well as
 pushes, because a description edit with no push behind it can break the
 claim; each run marks the check pending before it judges, so the verdict on
-the old description does not stand meanwhile. **The gate that judges is read out of the base
-commit**, while the suite runs the branch's copy, so a pull request cannot
-supply its own judge; a base carrying no gate fails rather than falling back.
+the old description does not stand meanwhile. **The gate that judges is read
+out of the base commit**, while the suite runs the branch's copy, so a pull
+request cannot supply its own judge; a base carrying no gate fails rather
+than falling back.
 The suite runs only after every verdict is fixed, so head test code cannot
 alter the run ahead of it; a red suite fails the `gates` job rather than the
 `closure-gate` check. The workflow file itself is still the

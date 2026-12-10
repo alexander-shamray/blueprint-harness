@@ -3,9 +3,10 @@ name: Gates
 # The pull-request gates as steps of one job: GitHub bills each job rounded up
 # to a whole minute, and a job each was a runner slot and a queue wait apiece.
 # A ruleset requires gates by check name, so the job posts each gate's verdict
-# on the head as a commit status of that name. The duplication gate alone has
-# a job of its own, for the reason above it. Each gate's README owns its
-# rules and trust model; this file only runs them.
+# on the head as a commit status of that name.
+
+# The duplication gate alone has a job of its own, for the reason above it.
+# Each gate's README owns its rules and trust model; this file only runs them.
 
 # Every run judges and posts every gate, so an edited description or a label
 # is judged as a push is; a status is the head's, and the newest one posted
@@ -586,9 +587,10 @@ jobs:
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
   # its check, which no ruleset requires. A job of its own, holding no write
   # grant: jscpd is an npm package, and any step of a job can read that job's
-  # token out of the runner, whatever its env. The gate and the jscpd pin are
-  # the base commit's; the baseline is the head's, and the gate warns of what a
-  # pull request's baseline gives up against its base's.
+  # token out of the runner, whatever its env.
+
+  # The gate and the jscpd pin are the base commit's; the baseline is the
+  # head's, and the gate warns of what its baseline gives up against the base's.
   duplication-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
