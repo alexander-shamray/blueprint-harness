@@ -24,11 +24,13 @@ class FakeGitHub:
     """GitHub as the switch sees it, writing each call into one log shared with the fake docker."""
 
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
-                 public: tuple[str, ...] = ()) -> None:
+                 public: tuple[str, ...] = (), container: str = "absent", dies: bool = False) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
         self.started = False
+        # The state `docker compose ps` reports, which `up` makes running, or exited where the runner dies at once.
+        self.container, self.dies = container, dies
 
     def is_private(self, repo):
         self.log.append(("is_private", repo))
@@ -55,7 +57,7 @@ class FakeGitHub:
         self.log.append(("delete_variable", repo))
 
 
-def run(argv, github=None, environ=None, docker_output=""):
+def run(argv, github=None, environ=None):
     log: list = []
     fake = github(log) if github else FakeGitHub(log)
 
@@ -63,7 +65,10 @@ def run(argv, github=None, environ=None, docker_output=""):
         log.append(("docker", tuple(args), env))
         if "up" in args:
             fake.started = True
-        return docker_output
+            fake.container = "exited" if fake.dies else "running"
+        if "ps" in args:
+            return "" if fake.container == "absent" else f'{{"State":"{fake.container}"}}\n'
+        return ""
 
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -124,6 +129,14 @@ class OrderTest(unittest.TestCase):
         self.assertEqual("delete_variable", kinds(log)[-1])
         self.assertIn("CI_RUNS_ON is unset", text)
 
+    def test_a_runner_whose_container_dies_is_not_waited_on(self):
+        code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9, dies=True))
+        self.assertEqual(1, code)
+        # One poll of GitHub after the start, not the sixty the wait's bound allows.
+        self.assertEqual(2, kinds(log).count("runner_status"))
+        self.assertEqual("delete_variable", kinds(log)[-1])
+        self.assertIn("its container is exited", text)
+
     def test_the_registration_token_reaches_docker_in_its_environment_alone(self):
         _, log, _ = run(["on", BACKEND])
         up = next(entry for entry in log if entry[0] == "docker" and "up" in entry[1])
@@ -150,7 +163,7 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(["delete_variable", "docker stop", "delete_variable", "docker stop"], kinds(log))
 
     def test_status_reads_the_container_the_variable_and_the_runner(self):
-        code, _, text = run(["status", BACKEND], docker_output='{"State":"running"}\n')
+        code, _, text = run(["status", BACKEND], github=lambda log: FakeGitHub(log, container="running"))
         self.assertEqual(0, code)
         self.assertIn("CI_RUNS_ON=(unset) container=running runner=offline", text)
 
@@ -168,7 +181,7 @@ class TokenTest(unittest.TestCase):
 
     def test_nothing_the_switch_prints_holds_a_token(self):
         for argv in (["on", BACKEND], ["off", BACKEND], ["status", BACKEND]):
-            _, _, text = run(argv, docker_output="")
+            _, _, text = run(argv)
             self.assertNotIn(TOKEN, text)
             self.assertNotIn(REGISTRATION, text)
 
