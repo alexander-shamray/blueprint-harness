@@ -521,10 +521,10 @@ class TheVerdicts(unittest.TestCase):
                          dict(line.split("=", 1) for line in output.splitlines()))
 
     def test_every_gate_but_the_locality_gate_always_judges(self) -> None:
-        publish = step_of("verdicts")
+        verdicts = step_of("verdicts")
         for env in ("CLOSURE_GATE", "COMMIT_GATE", "HARNESS_DRIFT", "COMMENT_GATE"):
             with self.subTest(gate=env):
-                self.assertRegex(publish, rf"(?m)^          {env}: (?:>-\n            )?true ")
+                self.assertRegex(verdicts, rf"(?m)^          {env}: (?:>-\n            )?true ")
 
     def test_dependabots_own_pull_request_fixes_the_locality_gate_as_a_pass(self) -> None:
         # The env turns the skipped steps of a stand-down into successes, as the commit gate's.
