@@ -37,13 +37,17 @@ concurrency:
 # The one write grant is `statuses: write`, and the env hands the token only
 # to the steps that post a status and the base's judges that read the pull
 # request. A red suite fails the unrequired `gates` job.
+
+# Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
+# JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
+# `tools/ci-runner/` sets it on a private target to its own runner.
 jobs:
   gates:
     # A hung judge ends the job at this limit with its gates' statuses still
     # pending, which holds the merge, rather than every check waiting six
     # hours; a suite hung after the verdicts were posted changes none of them.
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     permissions:
       contents: read
       # Each gate's verdict is a commit status on the head.
@@ -592,7 +596,7 @@ jobs:
   # The gate and the jscpd pin are the base commit's; the baseline is the
   # head's, and the gate warns of what its baseline gives up against the base's.
   duplication-gate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
       contents: read
