@@ -222,14 +222,22 @@ each:
 - the result was lost and the merge read from GitHub (*Waking*), so nothing
   says what landed;
 - the cell the dispatcher gave is missing or holds `OWNER`;
-- `PARTS_A_NIGHT` merges of the run, three, have left the issue open.
+- a part left no less to do than the part before it, counted in the words of
+  each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
+  open.
 
 The last is what keeps an issue from going round for ever, with the rule that a
-part which merges nothing is a hand-back and goes `tasks back`. Three is a
-choice and not a measurement: the issues seen each listed two or three steps,
-and one still open after three merges is worth a look at its scope. It counts
+part which merges nothing is a hand-back and goes `tasks back`. It judges
+progress before a count: a fixed three held a chain's root for the owner on
+2026-12-10 when its fourth part, which waited on nothing, was all that stood
+before 43 open issues (blueprint-harness#1083). A rest that stops shrinking is
+going round; six merges is a ceiling past which an issue's scope is worth a
+look however each part read. Both are choices and not measurements. It counts
 one run, so a later night starts again. `tasks place` prints the first two and
-the last as `#<n> waits on the owner: <why>`.
+the last as `#<n> waits on the owner: <why>`, and on a conducted night keeps
+the why in `state.json`'s `held`, by issue, where the conductor's `wake` reads
+it while the night runs: the row's `OWNER` reaches the conductor otherwise only
+with the survey after the night ends.
 
 The *Merged* line of each part carries what landed and what is left, uncut where
 another decision is cut at 200 characters, up to 600 for each. An issue at the

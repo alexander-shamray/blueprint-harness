@@ -3223,8 +3223,8 @@ class ReportTests(InRoot):
         landed, left = "a" * 300, "b" * 300
         for merges, depends, needs in (
                 (1, "none", ["none"]), (1, "OWNER", ["#1440: left open by M1's merge, waits on a human"]),
-                (3, "OWNER", ["#1440: left open by M3's merge, 3 merges of this run left it open, and a night takes at "
-                              "most 3, waits on a human"])):
+                (3, "OWNER", ["#1440: left open by M3's merge, 3 parts of this run landed and the last left no less to "
+                              "do than the one before it, waits on a human"])):
             with self.subTest(merges=merges, depends=depends):
                 dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
                 for n in range(1, merges + 1):
@@ -3240,8 +3240,8 @@ class ReportTests(InRoot):
                 data = dr.night_result(".", RUN, "todo.md", db.date(2026, 11, 1), lambda: {1440}, OWNED)
                 asked = {q["issue"]: q["text"] for q in data["questions"]}
                 self.assertEqual({(1, "none"): None, (1, "OWNER"): "The migration",
-                                  (3, "OWNER"): "3 merges of this run left it open, and a night takes at most 3: "
-                                                "The migration"}[merges, depends], asked.get(1440))
+                                  (3, "OWNER"): "3 parts of this run landed and the last left no less to do than "
+                                                "the one before it: The migration"}[merges, depends], asked.get(1440))
 
     def test_each_executors_decisions_are_shown_on_its_line(self):
         # The morning report shows the decisions in place of the report nobody read (docs/commands/ship.md).
