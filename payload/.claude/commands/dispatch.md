@@ -119,8 +119,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       (why: docs/commands/dispatch.md, *Ready and free*)
    7. Under `--dry-run`, show the rebuild's differences, the `board` lines and
       the groups that would launch first — a verified `take`'s `sync-<n>`,
-      alone, then those ready and free, earliest wave, `released:` after the
-      rest of it, table order, at most `--pairs` — and stop: nothing is written
+      alone, then those ready and free, heaviest first, earliest wave,
+      `released:` after the rest of it, table order, at most `--pairs` — and
+      stop: nothing is written
       to the list or GitHub, nothing launches, and a red `main` goes unread.
       (why: docs/commands/dispatch.md, *Ready and free*)
 
@@ -327,6 +328,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    own, or `none`, and `task` names what is left, which you write to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
    A `place` refused for a row already there: leave it.
+   A `heavy:` issue is placed as any other and goes in the report as one to
+   split where its parts stand alone. (why: docs/commands/dispatch.md,
+   *Waking*)
    `waits on the owner` from `place` goes in the report. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
