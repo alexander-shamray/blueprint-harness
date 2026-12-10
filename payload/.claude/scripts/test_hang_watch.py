@@ -358,6 +358,7 @@ class LingerTests(WatchCase):
         watch.step(NOW)
         self.assertEqual({EXECUTOR, MCP}, {proc.pid for proc in table.ended})
         self.assertIn("after its final turn", watch.lingered)
+        self.assertEqual(str(self.transcript), watch.lingered_in)
         self.assertIsNone(watch.ended, "a linger is no crash")
         self.assertEqual([], watch.hangs)
 

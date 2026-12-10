@@ -1734,6 +1734,7 @@ def run_session(root, run, gid):
         record["ended_hung"] = watch.ended
     if watch.lingered:
         record["lingered"] = watch.lingered
+        record["lingered_in"] = watch.lingered_in
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -2589,6 +2590,9 @@ def absorb(root, run, gid, run_refused=None):
     transcript = transcript_path(str(Path(root) / worktree), end.session_id, _launch_time(directory, gid, entry))
     # Only a transcript the envelope names is this session's: the newest-file fallback may be another's.
     named = transcript if end.session_id is not None else None
+    if named is None and isinstance(raw.get("lingered"), str) and isinstance(raw.get("lingered_in"), str):
+        # Ended before its envelope, it is named by the transcript whose final turn the watch read.
+        named = transcript = raw["lingered_in"]
     decision = classify(end, result, crashes, now())
     reason = _reason(decision, end, result)
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
