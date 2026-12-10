@@ -18,10 +18,10 @@ included minutes reset on 2027-01-01, and off otherwise.
   what is put there (#1038).
 - `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
   GitHub lists it online, and only then sets the repository variable
-  `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` reads the jobs once,
-  then deletes the variable, so no new job asks for the runner, then waits
-  until no job queued before the delete still wants it or runs on it, and
-  only then stops it.
+  `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` first reads the
+  jobs, then deletes the variable, so no new job asks for the runner, then
+  waits until no job queued before the delete still wants it or runs on it,
+  and only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
   running, exits 1, and stops it when run again once they end.
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
