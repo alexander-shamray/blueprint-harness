@@ -1137,6 +1137,11 @@ def record_handback(root, run, gid, entry, text):
         if data["branch"] != branch or sorted(set(data["issues"])) != issues:
             raise Refusal(f"{RESUME_RECORD} names {data['branch']} for {data['issues']}, not this run's {branch} "
                           f"for {issues}")
+        # A record naming no path resumes on whatever the tree then holds, so only the script `result` wrote for this
+        # group may make one, as state.json, the dispatcher's alone, records its digest; never a record by hand.
+        if not data["paths"] and (data["script"] != verdict_name(gid)
+                                  or entry.get("verdict_sha256") != _sha256(tree / data["script"])):
+            raise Refusal(f"{RESUME_RECORD} names no path, which only the {verdict_name(gid)} this run wrote may")
         _worktree_on(root, worktree, branch)
         at = git(tree, "rev-parse", "HEAD").strip()
         if at != data["head"]:
@@ -1217,7 +1222,8 @@ def read_resume(root, worktree, record):
     if at != head:
         raise Refusal(f"{worktree} is at {one_line(at, 60)}, not the hand-back's {head}")
     changed, paths = _changed_paths(tree), _tree_paths(tree, data["paths"])
-    # No path at all is a command's script, whose edits nobody could name: `tasks back` saw the tree clean, so
+    # No path at all is a command's script, whose edits nobody could name: `tasks back` records one only for the
+    # dispatcher's own verdict script, and `replace` only as the owner runs it. `tasks back` saw the tree clean, so
     # whatever it holds now came after the executor exited, and the resumed session commits it.
     if not data["paths"]:
         return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not changed)
@@ -2611,9 +2617,11 @@ def absorb(root, run, gid, run_refused=None):
     reason = _reason(decision, end, result)
     if decision in ("relaunch", "crash-hand-back") and isinstance(raw.get("ended_hung"), str):
         reason = f"{'' if decision == 'relaunch' else 'a second crash: '}run ended it: {one_line(raw['ended_hung'])}"
+    written = None
     if decision == "handed-back" and not isinstance(result, Result) and end.verdict:
         try:
             script = verdict_script(Path(root) / worktree, gid, issues, end.verdict)
+            written = _sha256(Path(root) / worktree / script)
             reason = f"{reason}: {script} runs it once the owner approves"
         except (Refusal, OSError) as why:
             reason = f"{reason}; no script was written: {one_line(why, 200)}"
@@ -2639,7 +2647,7 @@ def absorb(root, run, gid, run_refused=None):
                  usage=_add_counts(spent, end.usage), usage_sources=sources, usage_models=models,
                  cost_usd=sum(costs) if costs else None, usage_uncounted=uncounted, denials=end.denials,
                  reason=reason, unreviewed=unreviewed, review_seen="transcript" if seen else None,
-                 verdict_relaunch=decision == "relaunch" and bool(end.verdict))
+                 verdict_relaunch=decision == "relaunch" and bool(end.verdict), verdict_sha256=written)
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
     if end.resets_at is not None:

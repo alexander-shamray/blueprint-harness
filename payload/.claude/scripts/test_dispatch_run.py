@@ -3309,8 +3309,9 @@ class ResumeTests(InRoot):
     def row(self, depends="none", **cells):
         return line(depends=depends, task=f"Add `{EDITED}`", **cells)
 
-    def back(self, depends="none", flag=True, **cells):
-        """Launch Z1 as a night would, then send it back the way the dispatcher does; returns what `back` printed."""
+    def back(self, depends="none", flag=True, verdict=None, **cells):
+        """Launch Z1 as a night would, then send it back the way the dispatcher does; returns what `back` printed.
+        `verdict` is the digest `result` records for a verdict script it wrote."""
         dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "berserk": flag, "groups": {}})
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(self.row(depends, **cells)))
@@ -3319,6 +3320,10 @@ class ResumeTests(InRoot):
         with mock.patch.object(dr, "git", self.git):
             self.assertEqual("", run_cli(["launch", RUN, "Z1", "--tasks", "todo.md", "--branch", RESUMED_BRANCH,
                                           "--worktree", RESUMED_TREE]))
+            if verdict is not None:
+                state = dr.load_state(state_dir())
+                state["groups"]["Z1"]["verdict_sha256"] = verdict
+                dr.save_state(state_dir(), state)
             out = run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, "Z1"])
         return out
 
@@ -3647,21 +3652,42 @@ class ResumeTests(InRoot):
         self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
         self.assertNotIn("uncommitted", prompt)
 
+    def verdict_record(self):
+        """Z1's record naming no path, for a verdict script in its worktree; returns the script and its digest."""
+        script = dr.verdict_name("Z1")
+        (self.root / RESUMED_TREE / script).write_text("#!/usr/bin/env bash\ntrue\n", encoding="utf-8")
+        self.write_record(script=script, receipt=f"{script}.receipt", paths=[])
+        return script, dr._sha256(self.root / RESUMED_TREE / script)
+
     def test_a_script_that_edits_no_file_resumes_on_its_receipt_and_a_clean_tree(self):
         # The verdict script `result` writes for a command the owner runs names no path at all.
-        self.write_record(paths=[])
-        self.assertEqual(f"resume recorded Z1: {SCRIPT} in {RESUMED_TREE}\n", self.back())
+        script, digest = self.verdict_record()
+        self.assertEqual(f"resume recorded Z1: {script} in {RESUMED_TREE}\n", self.back(verdict=digest))
         self.assertEqual([], self.store()[RESUMED_TREE]["paths"])
-        self.assertIn(f"no {SCRIPT}.receipt", self.held())
+        self.assertIn(f"no {script}.receipt", self.held())
         # What a command edits nobody named, so the resume takes whatever the tree holds then, for the session to
         # commit; the tree was clean at the back.
-        self.receipt(f"head {HEAD}\napplied\n")
+        (self.root / RESUMED_TREE / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
         self.status = f" M {EDITED}\0"
         self.assertEqual("launch: Z1", self.wake()[-1])
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree and its edits are uncommitted here", prompt)
+        self.assertIn(f"(resumed: the owner ran {script} in this worktree and its edits are uncommitted here", prompt)
+
+    def test_a_record_naming_no_path_is_recorded_only_for_the_verdict_script_result_wrote(self):
+        # blueprint-harness#1060: an executor's hand-written record with no path would resume on whatever the tree
+        # held, so it is refused unless it names this group's verdict script at the digest state.json records.
+        refused = f"resume not recorded Z1: {dr.RESUME_RECORD} names no path, which only the "
+        self.write_record(paths=[])
+        self.assertIn(refused, self.back(verdict=dr._sha256(self.root / RESUMED_TREE / SCRIPT)))
+        script, digest = self.verdict_record()
+        for verdict in (None, "0" * 64):
+            with self.subTest(verdict=verdict):
+                self.assertIn(refused, self.back(verdict=verdict))
+                kept = self.store() if (self.root / dr.HANDBACKS).exists() else {}
+                self.assertNotIn(RESUMED_TREE, kept)
+        self.assertIn("resume recorded Z1", self.back(verdict=digest))
 
     def test_a_script_that_edits_both_sides_is_judged_on_the_worktrees_own_paths(self):
         # An absolute path inside the worktree is the worktree's, however the executor spelled it.
@@ -4397,6 +4423,7 @@ class VerdictLineTests(InRoot):
                           "receipt": f"{script}.receipt", "paths": []}, record_)
         text = (tree / script).read_text(encoding="utf-8")
         self.assertIn(f'\n  "$BASH" -c {shlex.quote(self.SED)} || {{ verdict=failed; break; }}\n', text)
+        self.assertEqual(dr._sha256(tree / script), group_state(RUN, "S1")["verdict_sha256"])
         self.assertIn(f"> {script}.receipt || exit 1\n", text)
         # The dispatcher's own earlier record of it is replaced, with the receipt its run left.
         (tree / f"{script}.receipt").write_text(f"head {HEAD}\napplied\n", encoding="utf-8")
