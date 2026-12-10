@@ -769,6 +769,100 @@ class PathTests(unittest.TestCase):
         self.assertEqual([], db.pick(groups, ok, claims, ["A1"], [], 2))
 
 
+HARNESS, BACKEND, FRONTEND = "o/blueprint-harness", "o/blueprint-backend", "o/blueprint-frontend"
+
+
+def three_lists():
+    """The harness's list, with a light wave 1 group and a wave 2 one that the backend's and the frontend's rows wait
+    on, through each other."""
+    return {
+        HARNESS: db.parse_tasks(tasks_of(line(number=10, gid="A1", wave=1), line(number=20, gid="B1", wave=2))),
+        BACKEND: db.parse_tasks(tasks_of(line(number=30, gid="A1", depends=f"after {HARNESS}#20"),
+                                         line(number=31, gid="A2", depends="#30"))),
+        FRONTEND: db.parse_tasks(tasks_of(line(number=40, gid="A1", depends=f"{BACKEND}#30 and #41"),
+                                          line(number=41, gid="A2", depends="2026-12-01"))),
+    }
+
+
+class WeightTests(unittest.TestCase):
+    """How much a row's merge unblocks, counted across the task lists of every repository in scope."""
+
+    def claims(self, groups):
+        return {g.id: db.Claim(frozenset({g.id.lower() + ".cs"}), frozenset(), frozenset(), False) for g in groups}
+
+    def test_a_later_wave_with_dependents_in_other_repositories_goes_before_an_earlier_one_with_none(self):
+        lists = three_lists()
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(cross=3, same=0, chain=2), weights.of(HARNESS, [20]))
+        self.assertEqual(db.Weight(), weights.of(HARNESS, [10]))
+        groups = db.groups(lists[HARNESS])
+        ok = {g.id: (True, "") for g in groups}
+        weighed = {g.id: weights.of(HARNESS, db._own_issues(g)) for g in groups}
+        self.assertEqual(["B1"], db.pick(groups, ok, self.claims(groups), [], [], 1, weights=weighed))
+        self.assertEqual(["B1", "A1"], db.pick(groups, ok, self.claims(groups), [], [], 2, weights=weighed))
+        # Unweighed, the wave orders them as it always has.
+        self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1))
+        # A group the owner resumed still goes first, whatever it weighs.
+        self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("A1",), weights=weighed))
+
+    def test_a_dependent_in_another_repository_counts_above_any_number_in_the_rows_own(self):
+        lists = three_lists()
+        weights = db.Weights(lists)
+        # One frontend row waits on it, and one backend row; the other frontend row waits on a date alone.
+        self.assertEqual(db.Weight(cross=1, same=1, chain=1), weights.of(BACKEND, [30]))
+        lists[HARNESS] = db.parse_tasks(tasks_of(line(number=10, gid="A1"), line(number=11, gid="A2", depends="#10"),
+                                                 line(number=12, gid="A3", depends="#11 and #10"),
+                                                 line(number=50, gid="A4", depends=f"{BACKEND}#31")))
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(cross=0, same=2, chain=2), weights.of(HARNESS, [10]))
+        self.assertLess(db.Weight(cross=1).rank, weights.of(HARNESS, [10]).rank)
+        # The heaviest first: the backend's first row has a frontend row, its second, and through that a harness
+        # row behind it. A row waiting on two frees only the one it alone waits on.
+        self.assertEqual([((BACKEND, 30), db.Weight(2, 1, 2)), ((BACKEND, 31), db.Weight(1, 0, 1))],
+                         weights.top(2))
+        self.assertEqual([(HARNESS.casefold(), 11)], weights.freed((HARNESS, 10)))
+        self.assertTrue(weights.critical(BACKEND, [30, 31]))
+        self.assertFalse(weights.critical(BACKEND, [31]))
+
+    def test_a_closed_issue_holds_no_weight_and_a_ring_counts_finitely(self):
+        lists = {HARNESS: db.parse_tasks(tasks_of(line(number=1, gid="A1", depends="#2"),
+                                                  line(number=2, gid="A2", depends="#1"),
+                                                  line(number=3, gid="A3", depends="#99")))}
+        weights = db.Weights(lists)
+        self.assertEqual(db.Weight(same=1, chain=1), weights.of(HARNESS, [1]))
+        self.assertEqual(db.Weight(), weights.of(HARNESS, [99]))
+
+    def test_to_place_flags_an_issue_many_rows_wait_on_for_splitting(self):
+        lists = three_lists()
+        text = tasks_of(*(line(number=n, gid=f"A{n}", depends="#60") for n in (61, 62)))
+        lists[BACKEND] = db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}", depends=f"{HARNESS}#60")
+                                                   for n in (71, 72, 73))))
+        self.assertEqual(["#60: no row; heavy: 5 open wait on it, 3 in other repositories, chain 1: split it where "
+                          "its parts stand alone"], db.to_place(text, {60, 61, 62}, scope=(HARNESS, lists)))
+        # With no scope only this list's two count, and two is not many.
+        self.assertEqual(["#60: no row"], db.to_place(text, {60, 61, 62}))
+
+    def test_the_scope_is_every_sibling_checkouts_list_and_this_one_as_read(self):
+        with tempfile.TemporaryDirectory() as held:
+            parent = Path(held)
+            for name in ("blueprint-harness", "blueprint-backend", "notes"):
+                (parent / name).mkdir()
+            for name, text in (("blueprint-harness", "old"), ("blueprint-backend", tasks_of(line(number=30)))):
+                config = {"repo": f"O/{name}", "task_list": f".todo/{name}.md"}
+                (parent / name / ".harness").mkdir()
+                (parent / name / ".harness" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+                (parent / ".todo").mkdir(exist_ok=True)
+                (parent / ".todo" / f"{name}.md").write_text(text, encoding="utf-8")
+            own = db.parse_tasks(tasks_of(line(number=10)))
+            with mock.patch.object(db, "main_checkout", lambda _root: parent / "blueprint-harness"):
+                slug, lists = db.scope_lists(".", own)
+            self.assertEqual(("o/blueprint-harness", {"o/blueprint-harness", "o/blueprint-backend"}),
+                             (slug, set(lists)))
+            self.assertIs(own, lists[slug])
+            with mock.patch.object(db, "main_checkout", side_effect=db.Refusal("not a checkout")):
+                self.assertEqual(("", {"": own}), db.scope_lists(".", own))
+
+
 class WriteTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
