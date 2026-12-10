@@ -1,6 +1,7 @@
-"""The payload's gate workflow: one job judging every gate on every event and posting each verdict on the head as a
-commit status named after the gate's check, with `statuses: write` its one write grant. That nothing the pull request
-wrote runs before every verdict is fixed is the commit gate's suite's case, which every target runs."""
+"""The payload's gate workflow: one job judging every gate but the duplication gate on every event and posting each
+verdict on the head as a commit status named after the gate's check, with `statuses: write` its one write grant, and
+the duplication gate's job of its own holding none. That nothing the pull request wrote runs before every verdict is
+fixed is the commit gate's suite's case, which every target runs."""
 
 import os
 import re
