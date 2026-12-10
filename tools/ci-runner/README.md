@@ -18,9 +18,10 @@ included minutes reset on 2027-01-01, and off otherwise.
   what is put there (#1038).
 - `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
   GitHub lists it online, and only then sets the repository variable
-  `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` deletes the variable
-  first, so no new job asks for the runner, then waits until no job queued
-  before the delete still wants it or runs on it, and only then stops it.
+  `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` reads the jobs once,
+  then deletes the variable, so no new job asks for the runner, then waits
+  until no job queued before the delete still wants it or runs on it, and
+  only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
   running, exits 1, and stops it when run again once they end.
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
@@ -32,11 +33,15 @@ included minutes reset on 2027-01-01, and off otherwise.
 The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
 from nowhere else, and prints nothing of it. Make it a fine-grained personal
 access token whose repository access is those two repositories alone, with
-two permissions, read and write each:
+three permissions:
 
-- **Administration**, to fetch a runner registration token and list the
-  repository's runners;
-- **Variables**, to set, read and delete `CI_RUNS_ON`.
+- **Administration**, read and write, to fetch a runner registration token
+  and list the repository's runners;
+- **Variables**, read and write, to set, read and delete `CI_RUNS_ON`;
+- **Actions**, read, for `off` to list the queued and running jobs that
+  still want the runner. `off` reads them once before it deletes the
+  variable, so a token without it is turned down with nothing changed
+  (#1067).
 
 The token never enters a container. The switch fetches a registration token
 with it, valid for an hour and good only for registering a runner, and hands
