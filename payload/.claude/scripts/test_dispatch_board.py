@@ -824,7 +824,7 @@ class WeightTests(unittest.TestCase):
         self.assertTrue(weights.critical(BACKEND, [30, 31]))
         self.assertFalse(weights.critical(BACKEND, [31]))
 
-    def test_a_closed_issue_and_a_ring_hold_no_weight(self):
+    def test_a_closed_issue_holds_no_weight_and_a_ring_counts_finitely(self):
         lists = {HARNESS: db.parse_tasks(tasks_of(line(number=1, gid="A1", depends="#2"),
                                                   line(number=2, gid="A2", depends="#1"),
                                                   line(number=3, gid="A3", depends="#99")))}
