@@ -12,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "payload/.github/setup-gate"))
 
-import setup_docs  # noqa: E402  (the payload's copy, put on the path above)
+import setup_coverage  # noqa: E402  (the payload's copy, put on the path above)
+import setup_docs  # noqa: E402
 
 PROSE_LIMIT = 80
 GENERATE = "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`"
@@ -27,6 +28,12 @@ class ThisRepositoryTests(unittest.TestCase):
             self.assertTrue(path.is_file(), f"{rel} is missing; {GENERATE}")
             self.assertEqual(path.read_text(encoding="utf-8"), text,
                              f"{rel} differs from what generate writes; {GENERATE}")
+
+    def test_every_program_the_scripts_start_is_in_the_manifest(self) -> None:
+        # The gate's step does not run here, where the rendered copy is a sync behind: this is its run.
+        gaps = setup_coverage.missing(ROOT)
+        self.assertEqual(gaps, {}, "name each in setup/manifest.json, or under a tool's `provides`")
+        self.assertIn("git", setup_coverage.programs(ROOT), "the scan reads this repository's scripts")
 
     def test_every_tool_says_how_to_get_it_on_each_system_it_names(self) -> None:
         tools = setup_docs.load(ROOT)["tools"]

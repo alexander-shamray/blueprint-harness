@@ -6,7 +6,20 @@
     "url": "https://github.com/alexander-shamray/blueprint-harness.git",
     "where": "Clone it beside the other Blueprint repositories, in one parent directory: the task list a session keeps sits in that parent directory, outside every checkout."
   },
+  "not_programs": {
+    "planted": "A program a refresh-index test plants in the working directory to prove it is never run."
+  },
   "tools": {
+    "windows": {
+      "name": "Windows",
+      "for": "The system itself, where the helpers and suites call its own programs.",
+      "os": ["windows"],
+      "version": {"minimum": "10.0.19041", "why": "WSL 2 and winget need Windows 10 version 2004 or Windows 11."},
+      "check": {"windows": ["cmd", "/c", "ver"]},
+      "output": "Microsoft Windows [Version <version>]",
+      "provides": ["cmd", "powershell", "fsutil", "rundll32.exe"],
+      "steps": "Windows 10 version 2004 or later, or Windows 11, with its updates installed; nothing here needs a newer edition than Home."
+    },
     "winget": {
       "name": "winget",
       "for": "Installs every other tool on Windows.",
@@ -58,6 +71,7 @@
       "check": {"all": ["bash", "--version"]},
       "output": "GNU bash, version <version>",
       "require": {"windows": {"text": "-pc-msys", "fix": "Another bash, WSL's, comes first on PATH: put C:\\Program Files\\Git\\bin before C:\\Windows\\System32."}},
+      "provides": ["sh", "awk", "base64", "basename", "cat", "cp", "cut", "date", "dirname", "env", "find", "grep", "head", "ls", "mkdir", "mktemp", "mv", "od", "paste", "ps", "rm", "rmdir", "sed", "sleep", "sort", "tail", "tee", "tr", "wc"],
       "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}
     },
     "pwsh": {
@@ -76,6 +90,7 @@
       "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
       "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
       "output": "Python <version>",
+      "provides": ["python3"],
       "install": {"windows": "winget install --id Python.Python.3.12 -e", "macos": "brew install python@3.12", "linux": "sudo apt install python3.12"}
     },
     "gh": {
@@ -101,9 +116,27 @@
       "version": {"minimum": {"file": "payload/.github/duplication-gate/package-lock.json", "pattern": "\"node\": \">=\\s*([0-9]+(?:\\.[0-9]+)*)"}},
       "check": {"all": ["node", "--version"]},
       "output": "v<version>",
+      "provides": ["npm", "npx"],
       "install": {"windows": "winget install --id OpenJS.NodeJS.LTS -e", "macos": "brew install node", "linux": "sudo apt install nodejs npm"},
       "download": "https://nodejs.org/en/download",
       "steps": "Where the distribution's Node is older than the version above, install the LTS build from the download page instead."
+    },
+    "codebase-index": {
+      "name": "codebase-index",
+      "for": "The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"windows": ["py", "-3.12", "-m", "pip", "show", "codebase-index"], "all": ["python3.12", "-m", "pip", "show", "codebase-index"]},
+      "output": "Version: <version>",
+      "install": {"windows": "py -3.12 -m pip install codebase-index", "macos": "python3.12 -m pip install codebase-index", "linux": "python3.12 -m pip install codebase-index"}
+    },
+    "dotnet-coverage": {
+      "name": "dotnet-coverage",
+      "for": "Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["dotnet-coverage", "--version"]},
+      "output": "<version>",
+      "install": {"windows": "dotnet tool install --global dotnet-coverage", "macos": "dotnet tool install --global dotnet-coverage", "linux": "dotnet tool install --global dotnet-coverage"},
+      "steps": "It is a .NET tool: install the .NET SDK the measured target pins first, then the line above, and open a new terminal."
     },
     "claude": {
       "name": "Claude Code",
@@ -139,7 +172,7 @@
     "developer": {
       "title": "Developer",
       "who": "Someone who changes the payload, the sync tool, the counters or the viewer, and runs Claude Code sessions in this repository.",
-      "tools": ["winget", "brew", "apt", "git", "bash", "pwsh", "python", "gh", "jq", "node", "claude"],
+      "tools": ["windows", "winget", "brew", "apt", "git", "bash", "pwsh", "python", "gh", "jq", "node", "claude", "codebase-index", "dotnet-coverage"],
       "secrets": [
         {"name": "GitHub CLI sign-in", "what": "A GitHub account with write access to this repository; the helpers call `gh` under it.", "how": "gh auth login"},
         {"name": "Claude Code sign-in", "what": "An Anthropic account or a Claude subscription.", "how": "claude, then /login"}
@@ -160,7 +193,7 @@
     "devops": {
       "title": "DevOps",
       "who": "Someone who keeps the sync workflow's and the rulesets' tokens and runs the self-hosted CI runner for the private targets.",
-      "tools": ["winget", "brew", "apt", "wsl", "git", "bash", "pwsh", "python", "gh", "docker", "compose"],
+      "tools": ["windows", "winget", "brew", "apt", "wsl", "git", "bash", "pwsh", "python", "gh", "docker", "compose"],
       "secrets": [
         {"name": "HARNESS_SYNC_TOKEN", "what": "A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it.", "how": "README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment"},
         {"name": "RULESETS_READ_TOKEN", "what": "A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it.", "how": "README.md, *Changes*: an Actions secret of this repository"},

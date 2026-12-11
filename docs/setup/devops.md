@@ -15,14 +15,15 @@ they say `py -3.12`.
 
 | Tool | For | Version | Set by | Systems |
 |---|---|---|---|---|
+| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
 | winget | Installs every other tool on Windows. | any | nothing | Windows |
 | Homebrew | Installs every other tool on macOS. | any | nothing | macOS |
 | apt | Installs every other tool on Debian and Ubuntu. | any | nothing | Linux |
 | WSL 2 | The Linux virtual machine Docker Desktop runs its engine in on Windows. | 2 or newer | Docker Desktop's engine runs on WSL 2, not on WSL 1. | Windows |
 | Git | Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in. | 2.31 or newer | The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added. | Windows, macOS, Linux |
-| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. | any | nothing | Windows, macOS, Linux |
+| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sleep`, `sort`, `tail`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
 | PowerShell 7 | The shell Claude Code's PowerShell tool and the CI runner's commands run in on Windows. | 7.1 or newer | The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added. | Windows |
-| Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
+| Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. It brings `python3`. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
 | GitHub CLI | Every pull request, issue and check read the commands and helpers make. | any | nothing | Windows, macOS, Linux |
 | Docker | Builds and runs the self-hosted CI runner's containers: Docker Desktop on Windows and macOS, Docker Engine on Linux. | any | nothing | Windows, macOS, Linux |
 | Docker Compose | Starts and stops one runner container per private target from `tools/ci-runner/compose.yml`. | 2.0 or newer | The switch runs `docker compose`, the plugin's spelling, which Compose 2 introduced. | Windows, macOS, Linux |
@@ -65,6 +66,8 @@ sudo apt install docker-compose-v2
 
 ### Download pages and steps
 
+- Windows: Windows 10 version 2004 or later, or Windows 11, with its updates
+  installed; nothing here needs a newer edition than Home.
 - winget: Install or update App Installer from the Microsoft Store page, which
   carries winget, then open a new terminal. Download page:
   <https://apps.microsoft.com/detail/9nblggh4nns1>.
@@ -87,6 +90,7 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role devops
 
 | Tool | Command | Expected output |
 |---|---|---|
+| Windows | `cmd /c ver` | `Microsoft Windows [Version <version>]`, version 10.0.19041 or newer |
 | winget | `winget --version` | `v<version>` |
 | Homebrew | `brew --version` | `Homebrew <version>` |
 | apt | `apt --version` | `apt <version>` |

@@ -665,6 +665,15 @@ jobs:
           && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
         run: python .github/setup-gate/setup_docs.py check
 
+      # Every program the target's scripts, hooks, workflow steps and package
+      # scripts start is one its manifest names, so a new tool cannot arrive
+      # undocumented. Where the documents are checked, for the same reason.
+      - name: Every program the scripts start is in the setup manifest
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != ''
+          && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
+        run: python .github/setup-gate/setup_coverage.py
+
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
   # its check, which no ruleset requires. A job of its own, holding no write
   # grant: jscpd is an npm package, and any step of a job can read that job's

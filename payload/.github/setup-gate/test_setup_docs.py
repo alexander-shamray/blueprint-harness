@@ -145,6 +145,13 @@ class GenerateTests(Tree):
         self.assertFalse((self.root / "docs/setup/README.md").exists())
         self.assertEqual(self.main("check"), (0, ""))
 
+    def test_a_tool_lists_the_programs_it_brings(self) -> None:
+        body = manifest()
+        body["tools"]["git"]["provides"] = ["sed", "grep"]
+        self.write_manifest(body)
+        doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
+        self.assertIn("| Git | Commits. It brings `sed`, `grep`. |", doc)
+
     def test_the_root_option_names_the_clone_read(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -388,6 +395,10 @@ class GateTests(unittest.TestCase):
         self.assertIn(f"hashFiles('payload/{setup_docs.GENERATOR}') == ''", runs[0])
         self.assertTrue(any("working-directory: .github/setup-gate\n" in step and "python -m unittest" in step
                             for step in steps), "gates.yml runs this suite")
+        scans = [step for step in steps if "run: python .github/setup-gate/setup_coverage.py\n" in step + "\n"]
+        self.assertEqual(len(scans), 1, "gates.yml runs the coverage scan once")
+        self.assertIn(f"hashFiles('{setup_docs.MANIFEST}') != ''", scans[0])
+        self.assertIn(f"hashFiles('payload/{setup_docs.GENERATOR}') == ''", scans[0])
 
 
 if __name__ == "__main__":
