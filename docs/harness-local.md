@@ -33,6 +33,16 @@ The required checks, which `/ship` step 6's wait holds the list to: `sync-tool`,
 and `rulesets`. There is no change contract, so no `locality-gate`, and step 5
 runs no locality read.
 
+Step 6's merge-time guard is `.github/workflows/main-red-guard.yml`, which
+is no required check. On the pull request's merge ref it calls `ci.yml`
+whole where the pull request's own run skipped the windows and macos legs,
+as `harness_sync/legs.py` decides, and runs each recurring cause's check in
+`.github/main-red-guard/causes.json` whose `paths` prefix a touched path;
+`harness_sync/guard.py` decides both. An entry is `issue`, `paths`, `os`
+(`ubuntu-latest`, `macos-latest` or `windows-latest`) and `run`, a bash
+line run from the merge ref's root with Python 3.12; its issue adds it and
+removes it.
+
 ## Residuals
 
 Beyond `docs/harness-boundaries.md`'s own, two:

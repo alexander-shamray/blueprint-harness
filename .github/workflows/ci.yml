@@ -5,6 +5,14 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
+  # `main-red-guard.yml` calls this file on a pull request's merge ref at merge time, so the guard runs what `main`'s
+  # push runs and cannot fall behind it. The event is then the caller's, so every leg tests and `main-red` is skipped.
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to test, a pull request's merge ref
+        required: true
+        type: string
 
 # Read-only: the jobs test the tree and write nothing back. `main-red`, which reads only its recorder from the tree,
 # opens or comments on an issue.
@@ -33,7 +41,10 @@ jobs:
       contents: read
       issues: read
     steps:
+      # Empty but under `main-red-guard.yml`, which leaves the event's own ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -106,9 +117,10 @@ jobs:
         # set their own.
         shell: bash
     steps:
-      # Depth 2 keeps the merge commit's parents, which the decision compares.
+      # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool`'s.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 2
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
