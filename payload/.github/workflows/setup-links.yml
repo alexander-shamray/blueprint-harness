@@ -1,0 +1,47 @@
+name: Setup links
+
+# Every external URL in `setup/manifest.json` and the documents under
+# `docs/setup/`, download pages included, must answer 2xx after its
+# redirects; each dead on two tries is filed once, as an issue titled for its
+# URL. A target with no manifest runs no step:
+# .github/setup-gate/README.md, *The link check*.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+# None here: each job names its own, and a job added later inherits nothing.
+permissions: {}
+
+jobs:
+  links:
+    # `tools/ci-runner/` sets the variable on a private target to its own runner.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    # Each URL takes two tries 30 s apart, each bounded per read rather than in total; this bound is for a hang.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: setup
+        if: ${{ hashFiles('setup/manifest.json') != '' }}
+        with:
+          python-version: '3.12'
+
+      # In blueprint-harness the payload's generator: the rendered root's copy
+      # is a sync behind this commit.
+      - name: Check every setup link, and file each dead one
+        if: ${{ steps.setup.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gate=.github/setup-gate
+          if [ -f "payload/$gate/setup_docs.py" ]; then gate="payload/$gate"; fi
+          python "$gate/setup_docs.py" links --file --run-url "$RUN_URL"
