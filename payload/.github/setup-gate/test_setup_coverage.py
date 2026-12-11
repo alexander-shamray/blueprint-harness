@@ -66,6 +66,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(setup_coverage.workflow_scripts(text),
                          ["git status", "          jq . f\n          echo \"${{ github.sha }}\"", "tee out"])
 
+    def test_a_default_shell_decides_a_step_that_names_none(self) -> None:
+        text = ("defaults:\n  run:\n    shell: pwsh\njobs:\n  a:\n    steps:\n      - run: Get-Item x\n"
+                "      - run: git status\n        shell: bash\n  b:\n    defaults:\n      run:\n        shell: bash\n"
+                "    steps:\n      - run: jq . f\n  c:\n    steps:\n      - run: Write-Host hi\n")
+        self.assertEqual(setup_coverage.workflow_scripts(text), ["git status", "jq . f"])
+
 
 class Repository(unittest.TestCase):
     """A built tree, read without git, against the generator suite's manifest."""
