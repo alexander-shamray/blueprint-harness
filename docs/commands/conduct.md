@@ -46,8 +46,9 @@ them, while work that does not depend on the answer carries on.
 **It has failed, even if it runs, when** it asks the owner more than
 `/dispatch` does for the same issues; merges or applies anything the owner did
 not allow, or approves its own request; spends tokens while nothing is
-happening; gives a repository's task list a second writer; or repeats merged
-work, or launches over a live night, after a restart.
+happening; gives a repository's task list a second writer, but for the
+`tasks sync` of a lifted row (*The survey*); or repeats merged work, or
+launches over a live night, after a restart.
 
 ## Approaches
 
@@ -116,7 +117,8 @@ repositories again and keeps the rest, so one night's end is not a reading of
 all six. `--dry-run` keeps nothing, and is the one form that needs no run.
 
 **A lifted label moves its row at once.** A row under *Paused* or *Tracking*
-whose issue has lost the label that put it there is moved by the survey,
+whose issue has lost the label that put it there, so that its labels now put
+it in *Remaining*, is moved by the survey,
 through that repository's own `dispatch_board.py tasks sync <n>`, run from its
 checkout without `HARNESS_DISPATCHED`. Otherwise only a night's step 0 moved
 it, so a lift made while that repository's night ran idled the night: on
