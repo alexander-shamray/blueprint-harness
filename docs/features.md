@@ -30,7 +30,8 @@ request ([`README.md`](../README.md), *The sync workflow*).
 ## Gates
 
 Each gate's `README.md` under `payload/.github/` opens with its claim, and
-[`gates.yml`](../payload/.github/workflows/gates.yml) runs them:
+[`gates.yml`](../payload/.github/workflows/gates.yml) runs the commit,
+closure, comment, drift, locality, duplication and setup gates:
 
 - **commit-gate**: every commit keeps `/commit`'s form and names its pull
   request.
