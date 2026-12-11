@@ -118,6 +118,14 @@ class Repository(unittest.TestCase):
         self.write_manifest()
         self.assertEqual(self.main(), (0, ""))
 
+    def test_a_file_the_harness_sync_manages_is_not_this_repository_s_to_document(self) -> None:
+        self.write(".harness/manifest.json", json.dumps({"harness_commit": "0" * 40,
+                                                         "files": {"tool.py": "0" * 64, "web/package.json": "0" * 64}}))
+        found = setup_coverage.programs(self.root)
+        self.assertNotIn("gh", found)
+        self.assertNotIn("npm", found)
+        self.assertIn("git", found)
+
     def test_a_broken_manifest_exits_2(self) -> None:
         self.write("setup/manifest.json", "{")
         self.assertEqual(self.main()[0], 2)
