@@ -138,7 +138,9 @@ handed a keyword-reference pair, and `closingIssuesReferences` for a body
 whose only keywords sit in that row reads `[]`.
 
 So the body carries **both**: the row as the human-readable summary, and a
-bare `Closes #n` line for each issue below it.
+bare `Closes #n` line for each issue below it. Closing a `main is red` issue
+adds `| Cause | <what turned main red> at <commit> |` under that row
+(`docs/harness/working-rules.md`, *CI*).
 
 **A `Closes #n` in a commit body fires on merge whatever the description
 says.** That is the opposite failure: a description rewritten to say an issue

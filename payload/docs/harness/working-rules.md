@@ -195,6 +195,18 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   names only a group whose one issue it is, the fix a night may launch, its sync
   launches refuse, and on a night the rerun and the close are the owner's
   (`docs/commands/dispatch.md`, *A red main*).
+- **A red `main` closes on its cause, and a cause that recurs is removed.**
+  Each `main is red` filing is a record on the open `Red main tracker`
+  issue, where the target's main-red job keeps one. Whoever closes it states
+  the cause in one line: the test, gate, dependency, runner or flake that
+  turned `main` red, and the commit that caused or fixes it. A pull request
+  closing it carries that line as its `| Cause |` row, which `closure-gate`
+  refuses it without (`.github/closure-gate/README.md`, *A red main's
+  cause*); a close by hand carries it as a `Cause:` line in its closing
+  comment. A cause the tracker holds twice within seven days, or three
+  times in all, is a `bug` issue of its own, `medium` at least, whose work
+  is to remove the cause, as a recurring flake is; whoever states the cause
+  counts its records.
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
