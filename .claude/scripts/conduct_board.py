@@ -485,7 +485,7 @@ def read_repo(repo, today):
     rows = {row.number: row for row in tasks.remaining + tasks.in_progress}
     current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
     lifted = [row.number for row in tasks.paused + tasks.tracking
-              if row.number in current and where(current[row.number]) != row.section]
+              if row.number in current and where(current[row.number]) == "Remaining"]
     try:
         # A group whose hand-back script the owner has run is judged as it read before it was sent back.
         cells = restored(resumes(repo.path, groups(tasks))[0])
