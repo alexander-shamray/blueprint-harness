@@ -261,7 +261,7 @@ The batch replaced an issue per sync, titled `Low findings left by
 <repo>#<n>: <title>`, which cost an executor each for a few lines
 (*A low inside the touch set is fixed, and one outside it goes on the
 batch*). The helper files the batch only when none is open, and reads the
-open list whole, with every call under a timeout, so a failed search files
+open list whole, its own `gh` calls under a timeout, so a failed search files
 nothing; only the owner's issue under that exact title is the batch, as
 `gh-issue-suppresses.sh` judges authorship for the sweeps, so an issue anyone
 else opens under the predictable title takes nothing. Its area is the
