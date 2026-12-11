@@ -868,7 +868,7 @@ One finding only the file's arm raised rested on a file only the file named,
 a page spec with no list test, a `low`; and the noise between two runs was
 larger than that: the control's arms differed by a `low`, and each arm raised
 a `bug` the other missed and that held, each fixed on its branch later (the
-file's arm on blueprint-admin's mail tally, the other on this repository's
+file's arm on blueprint-admin's mail tally, the other on blueprint-harness's
 coverage plan, where the file's arm spent its reads on a file the graph linked
 by a shared function name). The file's arm read about 14 % more tokens. So the
 file is dropped: a reviewer reads the files the diff names and follows the
