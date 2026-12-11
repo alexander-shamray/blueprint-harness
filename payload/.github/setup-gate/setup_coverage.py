@@ -147,6 +147,7 @@ def tokens(text: str) -> list[tuple[str, str]]:
         elif text.startswith("$((", i):
             word.append("$")
             i = _skip_balanced(text, i + 3, "(", ")")
+            i = i + 1 if text[i:i + 1] == ")" else i
         elif text.startswith("$(", i):
             end_word()
             out.append(("s", "$("))

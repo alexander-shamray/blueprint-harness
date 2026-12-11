@@ -50,6 +50,9 @@ class ShellTests(unittest.TestCase):
         script = 'args=(one two)\n"${GIT:-git}" status\n./local.sh\n$HOME/bin/x\n[[ $a && -f b ]] && mkdir d\n'
         self.assertEqual(commands(script), {"mkdir"})
 
+    def test_an_arithmetic_expansion_ends_where_its_parentheses_close(self) -> None:
+        self.assertEqual(commands("echo $((a + b)) items\nwc -l\n"), {"wc"})
+
     def test_a_substitution_inside_double_quotes_is_read(self) -> None:
         self.assertEqual(commands('echo "count: $(wc -l < f) at $(date +%s)"\n'), {"wc", "date"})
 
