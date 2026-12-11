@@ -657,8 +657,12 @@ jobs:
       # The setup gate: .github/setup-gate/README.md. A target with a setup
       # manifest keeps the documents generated from it, so a pin or manifest
       # change without them is red. The head's generator, as the suites above.
+      # Not in the harness, whose documents its own suite holds to the
+      # payload's copy, a sync ahead of this one.
       - name: The setup documents are what their generator writes
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != '' }}
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != ''
+          && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
         run: python .github/setup-gate/setup_docs.py check
 
   # The duplication gate: .github/duplication-gate/README.md. The job's name is

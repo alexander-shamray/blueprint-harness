@@ -372,6 +372,8 @@ class GateTests(unittest.TestCase):
         runs = [step for step in steps if f"run: python {setup_docs.GENERATOR} check\n" in step + "\n"]
         self.assertEqual(len(runs), 1, "gates.yml runs the setup documents' check once")
         self.assertIn(f"hashFiles('{setup_docs.MANIFEST}') != ''", runs[0])
+        # The harness's rendered copy is a sync behind the payload's, which its own suite runs instead.
+        self.assertIn(f"hashFiles('payload/{setup_docs.GENERATOR}') == ''", runs[0])
         self.assertTrue(any("working-directory: .github/setup-gate\n" in step and "python -m unittest" in step
                             for step in steps), "gates.yml runs this suite")
 
