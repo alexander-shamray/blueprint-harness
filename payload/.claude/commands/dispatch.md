@@ -257,7 +257,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    of the three launches nothing: once `tasks move` has run, `tasks back` the
    group, and name the refusal in the report; one refused `waiting on GitHub`
    returns unmarked. A `pool:` refusal of `tasks move` marks nothing; a fork
-   refused on the unused worktree it left is made. Then start **one background task** (`run_in_background`):
+   refused on the unused worktree it left is made. Then start **one
+   background task** (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
