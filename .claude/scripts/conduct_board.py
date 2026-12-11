@@ -784,6 +784,9 @@ def _cond_fault(cond):
         return f"has no type of {', '.join(CONDITIONS)}"
     if CONDITIONS[kind] == "number" and not _number(cond.get("number")):
         return f"is {kind} with no number"
+    # A sync-pr-open wait may name the pull request it passes over, and one it cannot read would pass over none.
+    if kind == "sync-pr-open" and cond.get("number") is not None and not _number(cond.get("number")):
+        return f"is {kind} with a number that is no pull request number"
     until = cond.get("until")
     if until is None:
         return f"is {kind} with no until" if CONDITIONS[kind] == "until" else None
