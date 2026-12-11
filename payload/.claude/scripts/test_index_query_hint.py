@@ -169,7 +169,8 @@ class TheHint(unittest.TestCase):
         the default `hybrid` finds, which ranks symbol and path matches above
         the chunk whose words answer. An acronym names no symbol."""
         for prompt in ("where is the idempotency store?", "Where are the migrations kept",
-                       "where is the PR body checked in CI", "where does an IPv6 client get its partition"):
+                       "where is the PR body checked in CI", "where does an IPv6 client get its partition",
+                       "where are the PRs a URL names listed"):
             with self.subTest(prompt=prompt):
                 text = context(ask(prompt))
                 self.assertIn("--mode fts", emitted(text))
@@ -178,7 +179,9 @@ class TheHint(unittest.TestCase):
     def test_a_locate_question_naming_a_symbol_keeps_the_hybrid_ranking(self):
         """Where `hybrid` found all seven symbol-named questions and `fts` five."""
         for prompt in ("where does Shipping publish ShipmentDispatched", "where is OutboxDispatcher implemented",
-                       "where is search_payload called", "/ship where is PlaceOrderHandler?"):
+                       "where is search_payload called", "/ship where is PlaceOrderHandler?",
+                       "where is IClock implemented", "where does HTTPClient retry",
+                       "where is _commands called", "where is __init__ defined"):
             with self.subTest(prompt=prompt):
                 text = context(ask(prompt))
                 self.assertNotIn("--mode", emitted(text))
