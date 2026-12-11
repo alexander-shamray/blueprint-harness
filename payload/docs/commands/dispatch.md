@@ -373,10 +373,9 @@ with five pairs idle (#1137). The narrow claim stays safe because an
 executor asks `dispatch_board.py held` before it edits a path outside it
 (`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*), and
 `held` reads another executor's uncommitted files and Touch set as `wake`
-does. `board --run` holds a group against the running ones as `wake` does,
-the rows the run recorded included, so where it prints `taken by` a group,
-`wake` records `overlaps` that group; which free group launches first is
-`wake`'s order, below.
+does. `board --run` checks a group against the same claims `wake` does,
+the running groups' recorded rows and the *In progress* rows; which free
+group launches first is `wake`'s order, below.
 
 Another session's *In progress* row is left alone and its paths are taken,
 what its branch has changed counting with what its text names (spec §4). That
