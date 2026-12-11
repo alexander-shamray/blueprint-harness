@@ -332,14 +332,14 @@ def gh(args: list[str], body: str = "") -> tuple[int, str]:
 
 def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
     where = ", ".join(f"`{rel}`" for rel in named)
-    found = f"the scheduled link check, `setup-links.yml`, in {run_url}" if run_url else "`setup_docs.py links`"
+    found = f"the scheduled link check, in {run_url}" if run_url else "`setup_docs.py links`"
     return "\n".join([
         f"{url} does not answer 2xx after its redirects: {reason}, on two tries 30 seconds apart.", "",
         f"Where: {where}.", "",
         "Severity: low. A setup step's page is gone, and the step still names the tool and its install line.", "",
         f"How it was found: {found}.", "",
-        "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then run "
-        f"`py -3.12 {GENERATOR} generate` and commit the documents it writes.", ""])
+        "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then regenerate the "
+        "documents as their banner says and commit them.", ""])
 
 
 def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -> tuple[list[str], str]:
