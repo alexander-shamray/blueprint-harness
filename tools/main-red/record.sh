@@ -20,8 +20,8 @@ if [ -z "$tracker" ]; then
     "ended on that pull request's own head, which says why its checks passed." \
     '' \
     'A cause that recurs, two records within seven days or three in all, is worth an issue of its own whose' \
-    'work is to remove it (blueprint-harness#1113): a failed test is filed so by this recorder, any other cause by' \
-    'whoever states it.' \
+    'work is to remove it (blueprint-harness#1113): this recorder files a test it lists so in a record'"'"'s Recurs' \
+    'section, and whoever states a cause files every other.' \
     '' \
     'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
     gh issue create --title "$title" --label tracking --label agent-skip --body-file -)
