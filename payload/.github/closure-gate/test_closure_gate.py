@@ -683,11 +683,16 @@ class ARedMainsCause(unittest.TestCase):
     def test_a_cause_row_naming_a_commit_passes(self):
         self.assertEqual([], self.judge("| Cause | `test_dispatch_sync` reused a pid on Windows, at 5681a028 |\n"))
 
-    def test_a_cause_row_holding_a_whole_oid_passes(self):
-        self.assertEqual([], self.judge(f"| Cause | the runner image, at {oid(3)} |\n"))
+    def test_a_cause_row_holding_a_whole_oid_in_backticks_passes(self):
+        self.assertEqual([], self.judge(f"| Cause | the runner image, at `{oid(3)}` |\n"))
 
     def test_hex_inside_a_word_or_under_seven_digits_is_no_commit(self):
-        self.assertEqual(1, len(self.judge("| Cause | build5681a028, then 5681a0 |\n")))
+        self.assertEqual(1, len(self.judge("| Cause | build at 5681a028x, then at 5681a0 |\n")))
+
+    def test_a_run_id_is_no_commit(self):
+        # Seven decimal digits are hex too, and a flake's natural citation is its run.
+        self.assertEqual(1, len(self.judge(
+            "| Cause | a flake, https://github.com/o/r/actions/runs/12345678901 and run 12345678901 |\n")))
 
     def test_another_issue_asks_for_no_cause(self):
         self.assertEqual([], self.judge("", title="main is redder than it was"))

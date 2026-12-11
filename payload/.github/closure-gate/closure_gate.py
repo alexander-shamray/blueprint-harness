@@ -256,9 +256,9 @@ def group_problems(group: set[int], linked: set[int], body: str) -> list[str]:
 RED_MAIN = "main is red"
 
 # The row a pull request closing one carries, `| Cause | <what turned main red> at <commit> |`: the README's *A red
-# main's cause*. The commit is seven to forty hex digits standing alone.
+# main's cause*. The commit is seven to forty hex digits after `at`, so a run id in a URL is not taken for one.
 CAUSE_ROW = re.compile(r"^[ \t]*\|[ \t]*cause[ \t]*\|(?P<cell>[^|\n]*)(?:\||$)", re.IGNORECASE | re.MULTILINE)
-COMMIT = re.compile(r"(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])", re.IGNORECASE)
+COMMIT = re.compile(r"(?<![\w])at[ \t]+`?[0-9a-f]{7,40}(?![0-9a-z])", re.IGNORECASE)
 
 
 def is_red_main(title: object) -> bool:
