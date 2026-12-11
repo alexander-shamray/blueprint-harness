@@ -106,6 +106,14 @@ class MainRedGuard(unittest.TestCase):
                 self.assertIn("nothing to guard", result.stdout)
                 self.assertEqual([], self.dispatched())
 
+    def test_a_workflow_list_as_long_as_its_limit_cannot_say(self) -> None:
+        # Cut, it could leave the guard out and read as a target without one.
+        listed = "\n".join(f".github/workflows/w{n}.yml active" for n in range(1000))
+        result = self.run_helper("12", OID, STUB_WORKFLOWS=listed)
+        self.assertEqual(2, result.returncode)
+        self.assertIn("--limit 1000", self.calls()[0])
+        self.assertEqual([], self.dispatched())
+
     def test_a_moved_head_exits_4_and_starts_nothing(self) -> None:
         result = self.run_helper("12", OID, STUB_VIEW="c" * 40)
         self.assertEqual(4, result.returncode)
