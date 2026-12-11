@@ -297,10 +297,19 @@ class TheRecorder(unittest.TestCase):
     PASSED = {"77": [{"name": name, "conclusion": "success"} for name in
                      ("payload-suites (windows-latest)", "payload-windows", "payload-suites (macos-latest)")]}
 
+    @staticmethod
+    def compare(ahead: int, behind: int, before: int, listed: int | None = None) -> str:
+        """`main` past the head: `before` commits dated before the newest run was created, the rest after it."""
+        dates = ["2026-12-10T09:00:00Z"] * before + ["2026-12-10T11:00:00Z"] * ((listed or ahead) - before)
+        return json.dumps({"ahead_by": ahead, "behind_by": behind,
+                           "commits": [{"commit": {"committer": {"date": date}}} for date in dates]})
+
     def record(self, tracker: list, *args: str, pulls: str = PULLS, runs: dict | str | None = None,
-               compare: str = '{"ahead_by": 5, "behind_by": 2}',
+               compare: str | None = None, total: int | None = None, workflow: str = '{"workflow_id": 9}',
                env: dict[str, str] | None = None) -> tuple[int, str, str]:
         runs = self.HEAD_RUNS if runs is None else runs
+        # Five commits past the head: its two copied, two landed after its run was created, one it saw.
+        compare = self.compare(5, 2, 1) if compare is None else compare
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         self.assertIsNotNone(shutil.which("jq"), "jq is what the step reads with")
@@ -318,10 +327,12 @@ class TheRecorder(unittest.TestCase):
                 '  "issue create") cat >> "$STUB_LOG"; echo https://github.com/o/r/issues/1200 ;;\n'
                 '  "api "*) case "$2" in\n'
                 '    */pulls) [ "$STUB_PULLS" != fail ] || exit 1; printf "%s" "$STUB_PULLS" | jqarg "$@" ;;\n'
-                '    */runs/41/jobs"?"*) printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
+                '    */runs/41/jobs"?"*) [ "$STUB_JOBS" != fail ] || exit 1; printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
                 '    */runs/*/jobs"?"*) id=${2%/jobs\\?*}; id=${id##*/}; f="$STUB_DIR/jobs$id";'
                 ' [ -f "$f" ] || exit 1; jqarg "$@" < "$f" ;;\n'
-                '    */runs"?"*) [ "$STUB_RUNS" != fail ] || exit 1; printf "%s" "$STUB_RUNS" | jqarg "$@" ;;\n'
+                '    */runs/41) printf "%s" "$STUB_RUN" | jqarg "$@" ;;\n'
+                '    */workflows/9/runs"?"*) [ "$STUB_RUNS" != fail ] || exit 1;'
+                ' printf "%s" "$STUB_RUNS" | jqarg "$@" ;;\n'
                 '    */compare/*) [ "$STUB_COMPARE" != fail ] || exit 1; printf "%s" "$STUB_COMPARE" | jqarg "$@" ;;\n'
                 '    */jobs/*/logs) id=${2%/logs}; id=${id##*/}; f="$STUB_DIR/log$id";'
                 ' [ -f "$f" ] || exit 1; cat "$f" ;;\n'
@@ -335,12 +346,14 @@ class TheRecorder(unittest.TestCase):
                 # A run listed with no jobs file is one whose jobs cannot be read.
                 for run, jobs in ((run, jobs) for run, jobs in runs.items() if jobs is not None):
                     (Path(directory) / f"jobs{run}").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
-                listed = json.dumps({"workflow_runs": [{"id": int(run)} for run in runs]})
+                listed = json.dumps({"total_count": len(runs) if total is None else total, "workflow_runs": [
+                    {"id": int(run), "created_at": "2026-12-10T10:00:00Z"} for run in runs]})
             log = Path(directory) / "log"
             log.write_text("", encoding="utf-8")
             full = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
                     "STUB_DIR": Path(directory).as_posix(), "STUB_TRACKER": json.dumps(tracker),
                     "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "STUB_RUNS": listed, "STUB_COMPARE": compare,
+                    "STUB_RUN": workflow,
                     "GH_REPO": "o/r", "RUN_ID": "41",
                     "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "WORKFLOW": "ci", **(env or {})}
             done = subprocess.run([bash, str(RECORDER), *args], capture_output=True, text=True, encoding="utf-8",
@@ -369,44 +382,53 @@ class TheRecorder(unittest.TestCase):
     def test_it_says_how_each_failed_job_ended_on_the_pull_requests_own_head(self) -> None:
         code, log, out = self.record(self.TRACKER, "1104")
         self.assertEqual(0, code, out)
-        # A rebase merge copies the head's 2 commits onto `main`, so 5 ahead and 2 behind is 3 it never saw.
-        self.assertIn("- Why its own checks passed:\n\n- #1100 at def4567, lacking 3 commits of the `main` it landed "
-                      "on: its own: a failed job did not pass, or did not run, on its head\n", log)
+        # Of the 4 commits dated after the run was created, the head's own 2 copies are not ones it never saw.
+        self.assertIn("- Why its own checks passed:\n\n- #1100 at def4567, whose newest run never saw 2 commits of the "
+                      "`main` it landed on: its own: a failed job did not pass, or did not run, on its head\n", log)
         self.assertIn("  - `payload-suites (windows-latest)`: success on its head\n", log)
         self.assertIn("  - `payload-windows`: did not run on its head\n", log)
         self.assertIn("  - `payload-suites (macos-latest)`: skipped on its head\n", log)
-        self.assertIn("gh api repos/o/r/actions/runs?head_sha=def4567890&event=pull_request&per_page=100", log)
+        # Only the red run's own workflow: another's runs on the head ran none of its jobs.
+        self.assertIn("gh api repos/o/r/actions/workflows/9/runs?head_sha=def4567890&event=pull_request&per_page=100",
+                      log)
         self.assertIn("gh api repos/o/r/compare/def4567890...abc123", log)
 
-    def test_every_failed_job_passed_on_the_head_tells_two_together_from_a_flake_by_what_main_it_lacked(self) -> None:
-        cases = (('{"ahead_by": 5, "behind_by": 2}', "lacking 3 commits of the `main` it landed on: together: each "
-                  "failed job passed on its head, so the fault came with the commits of `main` it lacked, or is a "
-                  "flake\n"),
-                 ('{"ahead_by": 2, "behind_by": 2}', "lacking 0 commits of the `main` it landed on: unexplained: each "
-                  "failed job passed on its head, which held all of `main`: a selection inside the job, or a flake\n"),
-                 ("fail", "lacking an unread number of commits of the `main` it landed on: unknown: each failed job "
-                  "passed on its head, and what of `main` it lacked could not be read\n"))
+    def test_every_failed_job_passed_on_the_head_tells_two_together_from_a_flake_by_what_main_its_run_saw(
+            self) -> None:
+        together = ("2 commits of the `main` it landed on: together: each failed job passed on its head, so the "
+                    "fault came with the commits of `main` its run never saw, or is a flake\n")
+        unexplained = ("0 commits of the `main` it landed on: unexplained: each failed job passed on its head, whose "
+                       "run saw all of `main`: a selection inside the job, or a flake\n")
+        unknown = ("an unread number of commits of the `main` it landed on: unknown: each failed job passed on its "
+                   "head, and what of `main` its run never saw could not be read\n")
+        # A head that lacked a commit its run saw anyway, merged in when the run was created, is not two together.
+        cases = ((self.compare(5, 2, 1), together), (self.compare(3, 2, 1), unexplained),
+                 (self.compare(2, 2, 0), unexplained), ("fail", unknown),
+                 (self.compare(300, 2, 1, listed=250), unknown))
         for compare, line in cases:
-            with self.subTest(compare=compare):
+            with self.subTest(compare=compare[:40]):
                 code, log, out = self.record(self.TRACKER, "1104", runs=self.PASSED, compare=compare)
                 self.assertEqual(0, code, out)
-                self.assertIn(f"- #1100 at def4567, {line}", log)
+                self.assertIn(f"- #1100 at def4567, whose newest run never saw {line}", log)
                 self.assertIn("  - `payload-windows`: success on its head\n", log)
 
     def test_an_unread_head_or_run_is_written_and_the_record_still_made(self) -> None:
-        code, log, out = self.record(self.TRACKER, "1104", runs="fail")
-        self.assertEqual(0, code, out)
-        self.assertIn("- #1100: the runs on its head def4567 could not be read\n", log)
-        code, log, out = self.record(self.TRACKER, "1104", runs={"77": None})
-        self.assertEqual(0, code, out)
-        self.assertIn("- #1100: the jobs of run 77 on its head def4567 could not be read\n", log)
-        code, log, out = self.record(self.TRACKER, "1104", pulls='[{"number": 1100, "merged_at": "2026"}]')
-        self.assertEqual(0, code, out)
-        self.assertIn("- #1100: its head could not be read\n", log)
-        code, log, out = self.record(self.TRACKER, "1104", pulls="[]")
-        self.assertEqual(0, code, out)
-        self.assertIn("- Why its own checks passed:\n\n- no merged pull request to ask about\n", log)
-        self.assertIn("gh issue comment 1150 --body-file -", log)
+        cases = (({"runs": "fail"}, "- #1100: the runs on its head def4567 could not be read\n"),
+                 ({"total": 101}, "- #1100: the runs on its head def4567 could not be read\n"),
+                 ({"runs": {"77": None}}, "- #1100: the jobs of run 77 on its head def4567 could not be read\n"),
+                 ({"workflow": "{}"}, "- #1100: the red run's workflow could not be read\n"),
+                 ({"pulls": '[{"number": 1100, "merged_at": "2026"}]'}, "- #1100: its head could not be read\n"),
+                 ({"pulls": "[]"}, "- Why its own checks passed:\n\n- no merged pull request to ask about\n"),
+                 ({"pulls": "fail"},
+                  "- Why its own checks passed:\n\n- the pull requests could not be read, so none to ask about\n"),
+                 ({"env": {"STUB_JOBS": "fail"}}, "- Why its own checks passed:\n\n- the run's jobs could not be "
+                  "read, so no failed job to ask about\n"))
+        for kwargs, line in cases:
+            with self.subTest(**{key: str(value)[:40] for key, value in kwargs.items()}):
+                code, log, out = self.record(self.TRACKER, "1104", **kwargs)
+                self.assertEqual(0, code, out)
+                self.assertIn(line, log)
+                self.assertIn("gh issue comment 1150 --body-file -", log)
 
     def test_no_open_tracker_files_one_labelled_tracking_and_records_on_it(self) -> None:
         code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker"}], "1104")
