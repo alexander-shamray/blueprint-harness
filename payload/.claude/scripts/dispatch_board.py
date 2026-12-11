@@ -553,6 +553,22 @@ def _own_issues(group):
     return {r.number for r in group.rows if r.number is not None}
 
 
+# A recurring red main's title opens so, whether `tools/main-red/record.sh` filed it with a test's id, under the
+# pattern `gh-issue-owned.sh`'s `RECURS` admits, or whoever stated a cause filed it by hand
+# (`docs/harness/working-rules.md`, *CI*).
+RECURS = "A red main's cause recurs: "
+
+
+def recurring(groups, bodies, owned):
+    """The ids of the groups holding an issue `owned` admits whose live title, the first line of its text in
+    `bodies`, names a cause that has turned `main` red again: removing it is the work ahead of the rest. `owned` holds
+    a workflow's issue only under a title its helper admits, so no stranger's title moves a group up."""
+    def names_one(n):
+        title = bodies.get(n, "").split("\n", 1)[0]
+        return title.startswith(RECURS) and bool(title[len(RECURS):].strip())
+    return {g.id for g in groups if any(n in owned and names_one(n) for n in _own_issues(g))}
+
+
 # Weight: how much a row's merge unblocks
 
 # Open rows waiting on an issue, from which `to-place` asks for it to be split where its parts stand alone.
@@ -662,19 +678,20 @@ def scope_lists(root, tasks):
     return own, {**lists, own: tasks}
 
 
-def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None):
-    """Up to `slots` group ids to launch. `candidates` is every group, running ones included, so a running
-    group's issues are known; a group in `first`, one the owner's script or approval resumed, goes before every
-    other, its work all but done; then the heaviest by `weights`, {group id: Weight}, so the merge that frees the most
-    rows elsewhere runs first; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends
-    the night on the riskier work, and table order breaks a tie."""
+def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=()):
+    """Up to `slots` group ids to launch, of `candidates`, every group, running ones included: a group in `first`,
+    one the owner's script or approval resumed, its work all but done; then one in `urgent`, whose cause turns `main`
+    red and so holds every launch; then the heaviest by `weights`, {group id: Weight}, whose merge frees the most rows
+    elsewhere; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends the night on the
+    riskier work, and table order breaks a tie."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     chosen = []
     weights = weights or {}
     order = sorted(range(len(candidates)),
-                   key=lambda i: (candidates[i].id not in first, weights.get(candidates[i].id, Weight()).rank,
+                   key=lambda i: (candidates[i].id not in first, candidates[i].id not in urgent,
+                                  weights.get(candidates[i].id, Weight()).rank,
                                   candidates[i].wave, candidates[i].id in lifted, i))
     for i in order:
         group = candidates[i]

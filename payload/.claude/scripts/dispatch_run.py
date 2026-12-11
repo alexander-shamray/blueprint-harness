@@ -30,8 +30,8 @@ from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, M
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
-                            pick, pr_merged, _read_github, released, row_branch, runnable, scope_lists, strangers,
-                            task_list, to_place, unplaced)
+                            pick, pr_merged, _read_github, recurring, released, row_branch, runnable, scope_lists,
+                            strangers, task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -3392,15 +3392,17 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     slug, lists = scope_lists(root, tasks)
     weighed = Weights(lists)
     weights = {g.id: weighed.of(slug, _own_issues(g)) for g in candidates}
+    # A recurring red main's cause goes ahead of the rest of the night (docs/commands/dispatch.md, *A recurring cause*).
+    urgent = recurring(candidates, bodies, owned)
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed,
-                  weights)
+                  weights, urgent)
     # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a group
     # whose only issue it is, which is then the one thing this wake may launch.
     red = red_source() if chosen else []
     fixes = {g.id for g in candidates if answers_red(g, red)} if red else set()
     if red:
         chosen = pick([g for g in candidates if g.id in fixes] + running, ready_map, claims, [g.id for g in running],
-                      taken, slots, lifted, resumed, weights) if fixes else []
+                      taken, slots, lifted, resumed, weights, urgent) if fixes else []
     # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
     held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen)
     _note_held_back(directory, {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
