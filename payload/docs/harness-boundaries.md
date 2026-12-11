@@ -2358,14 +2358,17 @@ and no word selects it: a word `gh-issue-create.sh` took would be the caller's
 to declare, which is why no command is granted that helper. So
 the grant is the boundary: `/ship`'s frontmatter names the helper, the settings
 do not allow it, and both sweeps deny it by the same key as the force-push
-helpers, for the day someone allows it globally. It first searches the open
-issues for that exact title and comments on a match the repository owner
+helpers, for the day someone allows it globally. It first refuses with exit 5
+a title or body naming a private target, as `private-names.sh` judges after
+reading the harness's visibility (`docs/harness/working-rules.md`, *Issues
+and the task list*), then searches the open issues for that exact title and comments on a match the repository owner
 opened instead of creating, as `gh-issue-suppresses.sh` judges authorship, so
 an issue anyone else opened under a sync row's predictable title takes nothing;
 every `gh` call is under a timeout, and a failed search files nothing. It skips
 the label sibling, which resolves the checkout's repository, so a label the
 harness lacks fails the create rather than being made. Residual: `/ship` can
-file any text in the harness with it, which is its whole use.
+file any text in the harness that names no private target, which is its
+whole use.
 
 **`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`, and
 only /ship holds it.** `<harness|here>
@@ -2377,7 +2380,9 @@ of the caller's choosing. It reads the open list whole, as
 `gh-issue-harness.sh` does and for its reasons, and only the owner's issue
 under that exact title is the batch; with none open, it files the batch
 through `gh-issue-harness.sh` or `gh-issue-hand.sh`, whose checks and
-trailer then hold. Otherwise it reads the batch's body, refuses with exit 4
+trailer then hold. Otherwise it reads the batch's body, refuses with exit 5
+an item naming a private target where the batch's repository is not
+private, as `gh-issue-harness.sh` does, and with exit 4
 an item whose file and line the body already holds, ticked or not, and
 writes the body back with the item before the trailer and the area's labels
 added, by `gh issue edit` under a timeout; its own `gh` calls are bounded,
