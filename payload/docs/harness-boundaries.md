@@ -2355,20 +2355,20 @@ it.** `<bug|test-gap|enhancement> <critical|high|medium|low>
 request route's), for the sync row, which finds payload defects from a target
 whose checkout is another repository. The repository is a literal in the helper
 and no word selects it: a word `gh-issue-create.sh` took would be the caller's
-to declare, which is why no command is granted that helper. So
-the grant is the boundary: `/ship`'s frontmatter names the helper, the settings
-do not allow it, and both sweeps deny it by the same key as the force-push
-helpers, for the day someone allows it globally. It first refuses with exit 5
-a title or body naming a private target, as `private-names.sh` judges after
-reading the harness's visibility (`docs/harness/working-rules.md`, *Issues
-and the task list*), then searches the open issues for that exact title and
-comments on a match the repository owner opened instead of creating, as `gh-issue-suppresses.sh` judges authorship, so
-an issue anyone else opened under a sync row's predictable title takes nothing;
-every `gh` call is under a timeout, and a failed search files nothing. It skips
-the label sibling, which resolves the checkout's repository, so a label the
-harness lacks fails the create rather than being made. Residual: `/ship` can
-file any text in the harness that names no private target, which is its
-whole use.
+to declare, which is why no command is granted that helper. So the grant is the
+boundary: `/ship`'s frontmatter names the helper, the settings do not allow it,
+and both sweeps deny it by the same key as the force-push helpers, for the day
+someone allows it globally. It first refuses with exit 5 a title or body naming
+a private target, as `private-names.sh` judges after reading the harness's
+visibility (`docs/harness/working-rules.md`, *Issues and the task list*), then
+searches the open issues for that exact title and comments on a match the
+repository owner opened instead of creating, as `gh-issue-suppresses.sh` judges
+authorship, so an issue anyone else opened under a sync row's predictable title
+takes nothing; every `gh` call is under a timeout, and a failed search files
+nothing. It skips the label sibling, which resolves the checkout's repository,
+so a label the harness lacks fails the create rather than being made. Residual:
+`/ship` can file any text in the harness that names no private target, which is
+its whole use.
 
 **`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`, and
 only /ship holds it.** `<harness|here>
