@@ -7,9 +7,7 @@
       "Bash(bash .claude/scripts/npm-checks.sh:*)"
     ],
     "deny": [
-      "Bash(git *--no-index*)",
-      "Bash(gh pr merge:*)",
-      "Bash(git worktree remove:*)"
+      "Bash(git *--no-index*)"
     ],
     "hooks": {}
   },
