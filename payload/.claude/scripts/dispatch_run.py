@@ -2701,10 +2701,27 @@ NO_RESULT_MERGED = "the executor left no valid result: its merge was read from G
 LINGERED = "run ended the executor past its final turn"
 
 
-def _merged_unreported(root, gid, entry, worktree, issues):
+def _rest_lines(path, issues):
+    """The lines of an invalid result's `decisions` that say what became of an issue of the group, `#<n> part landed`
+    or `#<n> left open`: a result refused for its shape, as A13's `rounds` of backend run 20261210-055329 was, still
+    said what is left, and without the line `tasks place` holds the rest on the owner."""
+    try:
+        data = json.loads(_regular(path, RESULT_CAP).decode("utf-8"))
+    except (OSError, Refusal, UnicodeDecodeError, ValueError, RecursionError):
+        return ()
+    decisions = data.get("decisions") if isinstance(data, dict) else None
+    if not isinstance(decisions, list):
+        return ()
+    keys = {f"#{n}" for n in issues}
+    return tuple(d for d in decisions if isinstance(d, str)
+                 and ((m := PART_LANDED.fullmatch(" ".join(d.split()))) and f"#{m[1]}" in keys
+                      or any(" ".join(d.split()).startswith(f"{key} left open:") for key in keys)))
+
+
+def _merged_unreported(root, gid, entry, worktree, issues, rests=()):
     """The Result of an executor that merged and left none, or None: /ship step 0's finished predicate, asked here
     because all a relaunch could do is read the same merge. `verify` still holds it to GitHub; a read that fails or
-    answers out of shape claims nothing, so the crash stands."""
+    answers out of shape claims nothing, so the crash stands. `rests` are what an invalid result said of its issues."""
     branch = entry.get("branch")
     if not isinstance(branch, str) or not BRANCH_NAME.fullmatch(branch):
         return None
@@ -2728,7 +2745,7 @@ def _merged_unreported(root, gid, entry, worktree, issues):
     if not _oid(merged):
         return None
     return Result(gid, tuple(issues), "merged", row["number"], None, merged, (), None, (), None,
-                  {"worktree": worktree, "removed": False}, (NO_RESULT_MERGED,))
+                  {"worktree": worktree, "removed": False}, (NO_RESULT_MERGED, *rests))
 
 
 @_holding_state
@@ -2789,7 +2806,8 @@ def absorb(root, run, gid, run_refused=None):
         raise Refusal(f"could not copy {source}: {error}") from None
     result = unread or load_result(copy, gid, issues)
     if not isinstance(result, Result):
-        result = _merged_unreported(root, gid, entry, worktree, issues) or result
+        rests = _rest_lines(copy, issues) if isinstance(result, Invalid) and unread is None else ()
+        result = _merged_unreported(root, gid, entry, worktree, issues, rests) or result
     end = session_end(raw)
     crashes = _field(entry, gid, "crashes", _count, 0)
     transcript = transcript_path(str(Path(root) / worktree), end.session_id, _launch_time(directory, gid, entry))
