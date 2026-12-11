@@ -137,6 +137,7 @@ class GenerateTests(Tree):
         self.assertEqual(order, sorted(order))
         self.assertIn("[developer](developer.md)", index)
         self.assertNotIn("](https://github.com/owner/darkstore-backend", index)
+        self.assertIn("from `setup/manifest.json`, `targets.json`", index)
 
     def test_check_is_red_until_generate_has_run(self) -> None:
         code, out = self.main("check")

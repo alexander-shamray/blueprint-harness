@@ -304,7 +304,8 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 py -3.12 -m unittest discover -s setup -t setup
 ```
 
-After a change to `setup/manifest.json` or to a file it reads a pin from, run
+After a change to `setup/manifest.json`, to a file it reads a pin from or to
+`targets.json`, whose repositories the index lists, run
 `py -3.12 setup/setup_docs.py generate` and commit the documents it writes.
 
 Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.
