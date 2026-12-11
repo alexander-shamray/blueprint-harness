@@ -1,0 +1,150 @@
+name: Main red guard
+
+# What turned `main` red before, run once at merge time: `/ship` step 6 starts it through `main-red-guard.sh` on the
+# reviewed head and lands only on its green. On the merge ref it runs only the difference: `ci.yml` whole where the
+# pull request's own run skipped a leg `main`'s push runs, and each recurring cause's check in
+# `.github/main-red-guard/causes.json` whose paths it touches. `harness_sync/guard.py` decides, and
+# `harness_sync/tests/test_main_red_guard.py` holds this file to it.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number
+        required: true
+        type: string
+      head:
+        description: The reviewed head, which the merge ref's second parent must be
+        required: true
+        type: string
+      since:
+        description: The head the guard last passed on, so only what changed after it runs
+        required: false
+        type: string
+        default: ''
+      nonce:
+        description: The caller's token, in the run's name, by which it finds this run
+        required: true
+        type: string
+
+# The nonce is how `main-red-guard.sh` finds the run it started among the workflow's runs.
+run-name: main-red-guard for pull request ${{ inputs.pr }} at ${{ inputs.head }} (${{ inputs.nonce }})
+
+permissions: {}
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      legs: ${{ steps.decide.outputs.legs }}
+      causes: ${{ steps.decide.outputs.causes }}
+    steps:
+      # The inputs are anyone-with-write's text, so they reach the shell through the environment and are held to
+      # their shapes before anything reads them.
+      - name: The inputs are a number and commits
+        id: ref
+        env:
+          PR: ${{ inputs.pr }}
+          HEAD_OID: ${{ inputs.head }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "::error::pr is not a pull request number"; exit 1; }
+          [[ "$HEAD_OID" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::head is not a 40-hex commit"; exit 1; }
+          [[ -z "$SINCE" || "$SINCE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::since is not a 40-hex commit"; exit 1; }
+          echo "ref=refs/pull/$PR/merge" >> "$GITHUB_OUTPUT"
+
+      # Whole history, so the merge's parents and `since` are both here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # A merge ref GitHub has not rebuilt since the last push merges an older head, whose green says nothing of this one.
+      - name: The merge ref merges the reviewed head
+        env:
+          HEAD_OID: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          merged=$(git rev-parse HEAD^2)
+          [ "$merged" = "$HEAD_OID" ] ||
+            { echo "::error::the merge ref merges $merged, not the reviewed head $HEAD_OID"; exit 1; }
+
+      - name: Decide what the pull request's own run skipped
+        id: decide
+        env:
+          SINCE: ${{ inputs.since }}
+        run: |
+          set -euo pipefail
+          python -m harness_sync guard --since "$SINCE" | tee -a "$GITHUB_OUTPUT"
+
+  # `ci.yml` itself, so the guard runs what `main`'s push runs and cannot fall behind it: called, it tests every leg,
+  # its event being this one's, and its `main-red` job, which files only on a push, is skipped.
+  ci:
+    needs: decide
+    if: needs.decide.outputs.legs == 'true'
+    # A called job may ask for no more than its caller grants, or the run fails to start, so this is the union of
+    # `ci.yml`'s jobs' grants. `main-red`'s `issues: write` is never used here: that job files only on a push.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.decide.outputs.ref }}
+
+  cause:
+    needs: decide
+    if: needs.decide.outputs.causes != '[]'
+    name: cause #${{ matrix.issue }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.decide.outputs.causes) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.decide.outputs.ref }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: The cause's own check
+        env:
+          CHECK: ${{ matrix.run }}
+        run: bash -c "$CHECK"
+
+  # One verdict for the caller to read: a job its condition skipped is no failure, and one that failed or was
+  # cancelled is.
+  verdict:
+    needs: [decide, ci, cause]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Everything the guard ran passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'all(. == "success" or . == "skipped")' <<<"$RESULTS"

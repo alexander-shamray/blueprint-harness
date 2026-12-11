@@ -59,6 +59,12 @@ class TheJobHearsEveryOtherJob(unittest.TestCase):
             self.assertEqual(sorted(keys), sorted(_jobs(workflow)), workflow.name)
             for job, text in _jobs(workflow).items():
                 with self.subTest(workflow=workflow.name, job=job):
+                    # A job that calls a workflow takes no bound of its own; the called file's jobs carry theirs and
+                    # are held here as this directory's.
+                    called = re.search(r"(?m)^    uses: \./\.github/workflows/(\S+)$", text)
+                    if called:
+                        self.assertIn(ROOT / ".github" / "workflows" / called.group(1), workflows)
+                        continue
                     self.assertRegex(text, r"(?m)^    timeout-minutes: [1-9]\d*$")
 
     def test_main_runs_cancel_nothing_so_cancelled_is_never_a_superseded_push(self) -> None:
