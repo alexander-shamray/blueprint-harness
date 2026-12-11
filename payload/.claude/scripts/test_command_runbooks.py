@@ -15,9 +15,9 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 57200,
+    "ship.md": 57500,
     "bug-sweep.md": 19000,
-    "security-sweep.md": 14900,
+    "security-sweep.md": 15000,
     "branch.md": 9300,
     "team.md": 6300,
     "dispatch.md": 24300,
@@ -196,6 +196,19 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         ship = collapsed(COMMANDS / "ship.md")
         ceiling = ship[ship.index("The seventh round is the ceiling"):ship.index("Each that stays open is filed")]
         self.assertRegex(ceiling, r"no further round beyond step 6's one recheck")
+
+    def test_a_low_inside_the_touch_set_is_fixed_and_one_outside_it_goes_on_the_batch(self):
+        # A low filed alone cost a whole executor for a few lines (blueprint-harness#1150).
+        ship = collapsed(COMMANDS / "ship.md")
+        ceiling = ship[ship.index("The seventh round is the ceiling"):ship.index("6. **Merge, then tear")]
+        self.assertIn("whose fix stays inside the touch set is fixed and committed as in 2", ceiling)
+        self.assertIn("a `low` whatever its size, any other at about twenty lines or fewer", ceiling)
+        self.assertIn("A `low` left open, its fix outside the touch set, is a checklist item on the repository's "
+                      "one open `Low findings batch`", ceiling)
+        self.assertIn("bash .claude/scripts/gh-issue-batch.sh here <area>", ceiling)
+        self.assertNotIn("in one issue for the PR", ceiling)
+        hand = ceiling[ceiling.index("gh-issue-hand.sh"):]
+        self.assertTrue(hand.startswith("gh-issue-hand.sh <bug|security> <high|medium> <area>"), hand[:80])
 
     def test_row_one_names_the_rebase_continuations_among_its_exceptions(self):
         ship = collapsed(COMMANDS / "ship.md")
