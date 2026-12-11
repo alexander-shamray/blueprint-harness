@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import setup_coverage
 import test_setup_docs
@@ -143,8 +144,10 @@ class Repository(unittest.TestCase):
 class ThisCopyTests(unittest.TestCase):
     def test_the_scan_reads_the_scripts_beside_it(self) -> None:
         # Its subject, not its findings: a reader that stopped matching would pass every target.
+        # In a target every file beside this one is the sync's, which the scan leaves out: read them anyway.
         here = Path(setup_coverage.__file__).resolve().parents[2]
-        found = setup_coverage.programs(here)
+        with mock.patch.object(setup_coverage, "managed", return_value=set()):
+            found = setup_coverage.programs(here)
         for name in ("python", "git"):
             with self.subTest(name=name):
                 self.assertIn(name, found)
