@@ -43,7 +43,7 @@ GATE_FILES = (
     ".github/workflows/gates.yml",
 )
 # The config's keys, as harness_sync.config takes them; `manifests` is read past, as it is there.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
@@ -297,6 +297,11 @@ def config_problems(raw: object) -> list[str]:
         # The /deps night matches a name against a title word by word: a blank or spaced one would hold nothing.
         problems += [f"{CONFIG} 'deps_hold' name {name!r} must be one word: no blank and no whitespace"
                      for name in held if not name or name != "".join(name.split())]
+    words = raw.get("own_words", [])
+    # A word itself would be published in the harness's copy of the config: each is its digest.
+    if not isinstance(words, list) or not all(
+            isinstance(w, str) and len(w) == 64 and not w.strip("0123456789abcdef") for w in words):
+        problems.append(f"{CONFIG} 'own_words' must be a list of sha256 hex digests")
     return problems
 
 
