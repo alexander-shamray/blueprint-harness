@@ -225,8 +225,9 @@ class TheHint(unittest.TestCase):
 
 class TheShipChainReadsTheIndex(unittest.TestCase):
     """`/ship` says it itself, because the hint cannot read an issue number as a
-    question, and a full pass starts from the diff's blast radius. No index must
-    stop nothing: a target may have none, and a merge does not wait on one."""
+    question; the review brief carries no index file, which a rerun of past
+    rounds found changing nothing that held. No index must stop nothing: a
+    target may have none, and a merge does not wait on one."""
 
     CBX = "bash .claude/skills/codebase-index/scripts/cbx"
 
@@ -242,20 +243,20 @@ class TheShipChainReadsTheIndex(unittest.TestCase):
             self.assertIn(line, self.body[step:])
         self.assertLess(search, self.body.find("`Grep`", step))
 
-    def test_a_full_pass_starts_from_the_blast_radius(self):
-        review = self.body.index("5. **The local review.**")
-        item = self.body.find("\n   1. **", review)
-        base = self.body.find("git merge-base origin/main HEAD", review)
-        impact = self.body.find(f"{self.CBX} diff-impact --base <that sha> --json", review)
-        written = self.body.find("artifacts/review/<slug>-r<N>.impact", review)
-        spawn = self.body.find("spawn `branch-reviewer`", review)
-        self.assertTrue(-1 < item < base < impact < written < spawn, (item, base, impact, written, spawn))
+    def test_the_review_brief_carries_no_index_file(self):
+        # Past full passes reran with and without `diff-impact`'s file: it changed nothing beyond the noise.
+        review = self.body[self.body.index("5. **The local review.**"):self.body.index("6. **Merge, then tear")]
+        self.assertIn("**The brief carries no index file**", review)
+        for gone in ("diff-impact", ".impact", "cbx"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, review)
+        self.assertNotIn("diff-impact", self.front)
 
     def test_each_line_the_chain_runs_is_granted(self):
         # A dispatched run's shell read is one command its grants name, and the skill's own grant holds only once loaded.
         grants = [grant.strip() for grant in re.search(r"^allowed-tools:(.*)$", self.front, re.M).group(1).split(",")]
         self.assertIn("Bash(git merge-base origin/main HEAD)", grants)
-        for sub in ("search", "refs", "impact", "diff-impact"):
+        for sub in ("search", "refs", "impact"):
             with self.subTest(sub=sub):
                 self.assertIn(f"Bash({self.CBX} {sub}:*)", grants)
 
@@ -267,14 +268,11 @@ class TheShipChainReadsTheIndex(unittest.TestCase):
 
     def test_an_index_that_cannot_answer_is_not_a_stop(self):
         row = next(line for line in self.body.splitlines() if line.startswith("| A helper or a guarded git command"))
-        self.assertIn("`cbx` reads", row)
+        self.assertIn("step 1's `cbx` reads", row)
 
-    def test_the_reviewer_is_told_and_never_skips_it(self):
+    def test_the_reviewer_is_handed_no_index_file(self):
         profile = " ".join((CLAUDE / "agents" / "branch-reviewer.md").read_text(encoding="utf-8").split())
-        self.assertIn("**The impact file**", profile)
-        self.assertIn("names no absences", profile)
-        # `skipped` naming anything but locality stops the chain, so a file that may be absent is never in it.
-        self.assertIn("its absence is no check you skipped", profile)
+        self.assertNotIn("impact", profile)
 
 
 class TheSkillAgrees(unittest.TestCase):
