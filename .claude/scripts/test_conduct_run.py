@@ -758,6 +758,14 @@ class TheSyncWorkflow(Runs):
                 self.assertIsNone(self.due())
         self.assertEqual([], self.sent)
 
+    def test_a_kept_sync_that_does_not_read_holds_back_no_overdue_dispatch(self):
+        self.held_night()
+        self.runs = [{"status": "completed", "createdAt": ago(9), "headSha": OLD}]
+        with mock.patch.object(cr, "_pull", side_effect=cr.Refusal("no network")):
+            self.assertRegex(self.due(), r"^sync: dispatched sync\.yml on main aaaaaaa: main moved and no run started")
+        # Kept, and judged again at a later pass.
+        self.assertEqual([f"{BACKEND}#71"], list(cb.load(self.run_dir, "syncs.json")))
+
     def test_a_read_that_fails_dispatches_nothing(self):
         self.start()
         self.runs = [{"status": "completed", "createdAt": ago(9), "headSha": OLD}]
