@@ -10,18 +10,20 @@ import json
 import os
 import subprocess
 import sys
+import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
+import conduct_board
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, additions, free_change, hang_lines, held_here, later, listed_at,
-                           load, moment, new_step, night_run, night_text, open_night, opened, plan, reached, read_repo,
-                           rebalance, run_dir, save, scope, stamp, stopped, survey, untold)
+from conduct_board import (CONDITIONS, add_question, additions, free_change, hang_lines, held_here, later,
+                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, plan, reached,
+                           read_repo, rebalance, repository, run_dir, save, scope, stamp, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
-from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _remove_temp, executor_temp, headless_settings, now,
-                          session_end, state_lock)
+from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
+                          headless_settings, load_state, now, session_end, state_lock)
 
 # The `timeout` /dispatch names on its background tasks, each of which may hold an executor for hours. A `claude -p`
 # gives one two hours at the most unless its environment raises that.
@@ -43,6 +45,12 @@ RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 # night runs from its own checkout, so the text is the one contract between the two; the payload's
 # test_dispatch_run.py pins it there.
 ENDED_HUNG = "run ended it: "
+# The harness's workflow that cuts every target's sync pull request. Its schedule is every four hours, and GitHub may
+# delay or drop a slot: an hour past that, with main moved and no run since, the listener dispatches it.
+SYNC_WORKFLOW = "sync.yml"
+OVERDUE = timedelta(hours=5)
+SYNC_RUNS = 20
+OID = re.compile(r"[0-9a-f]{40}")
 
 
 def _step(directory, sid):
@@ -150,14 +158,48 @@ def _pull(repo, number):
         raise Refusal(f"pr-state.sh {number} did not print a pull request") from None
 
 
-def _sync_open(repo):
+def _sync_take(repo):
+    """The sync pull request a night there would take, as `sync_pr.py list` prints it, or None."""
     code, out, err = _child([sys.executable, ".claude/scripts/sync_pr.py", "list"], repo.path)
     if code:
         raise Refusal(f"sync_pr.py list exited {code}: {one_line(err, 200)}")
     try:
-        return json.loads(out)["take"] is not None
+        take = json.loads(out)["take"]
+        if take is None or _number(take["number"]):
+            return take
     except (ValueError, LookupError, TypeError):
-        raise Refusal("sync_pr.py list did not print its list") from None
+        pass
+    raise Refusal("sync_pr.py list did not print its list")
+
+
+def _sync_open(repo):
+    return _sync_take(repo) is not None
+
+
+def _gh(repo, *argv):
+    """What `gh` printed, run in the repository's checkout; a Refusal where it failed."""
+    gh = path_which("gh")
+    if not gh:
+        raise Refusal("no gh on PATH")
+    code, out, err = _child([gh, *argv], repo.path)
+    if code:
+        raise Refusal(f"gh {' '.join(argv[:2])} in {repo.slug} exited {code}: {one_line(err or out, 200)}")
+    return out
+
+
+def _sync_opened(repo):
+    """When the sync pull request a night there would take was opened, or None where none is open."""
+    take = _sync_take(repo)
+    if take is None:
+        return None
+    out = _gh(repo, "pr", "view", str(take["number"]), "--repo", repo.slug, "--json", "createdAt")
+    try:
+        opened = json.loads(out)["createdAt"]
+        if moment(opened):
+            return opened
+    except (ValueError, LookupError, TypeError):
+        pass
+    raise Refusal(f"gh pr view {take['number']} did not print when it was opened")
 
 
 def condition(repo, cond):
@@ -188,25 +230,139 @@ def _wait(directory, step):
     sid, cond, misses = step["id"], step["cond"], 0
     repo = reached(directory, step["repo"], left=True) if step["repo"] else None
     limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
-    _note(directory, sid, ("outcome",), **_process(os.getpid()))
+    _note(directory, sid, ("outcome", "opened"), **_process(os.getpid()))
     while True:
-        outcome = None
+        outcome, seen = None, {}
         if stopped(directory):
             outcome = "the run is stopped"
         else:
             try:
                 outcome, misses = condition(repo, cond), 0
+                # A sync opened after a night's launch is a change that night never saw, though it was open before
+                # anyone waited for it (_brought).
+                if outcome == "met" and cond["type"] == "sync-pr-open":
+                    seen = {"opened": _sync_opened(repo)}
             except Refusal as error:
-                misses += 1
+                outcome, misses = None, misses + 1
                 outcome = f"could not be read: {one_line(error, 200)}" if misses >= MISSES else None
         if outcome is None and limit and now() >= limit:
             outcome = f"had not come by {cond['until']}"
         if outcome:
-            _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp())
+            _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp(), **seen)
             return
         # What tells a condition that came from one that had held all along.
         _note(directory, sid, unmet=stamp())
         SLEEP(POLL)
+
+
+# The sync workflow
+
+def _harness():
+    """The harness's own repository, whose sync.yml cuts every target's sync."""
+    # Read at the call, since a suite moves the root.
+    harness = repository(conduct_board.ROOT.name)
+    if not harness.slug:
+        raise Refusal(f"the harness's repository does not read: {harness.held}")
+    return harness
+
+
+def _sync_runs(harness):
+    """sync.yml's newest runs, newest first, each with its status, start and the commit of main it ran for."""
+    out = _gh(harness, "run", "list", "--repo", harness.slug, "--workflow", SYNC_WORKFLOW, "--limit", str(SYNC_RUNS),
+              "--json", "status,createdAt,headSha")
+    try:
+        runs = json.loads(out)
+        if isinstance(runs, list) and all(isinstance(run, dict) and moment(run["createdAt"])
+                                          and isinstance(run["status"], str) and isinstance(run["headSha"], str)
+                                          for run in runs):
+            return runs
+    except (ValueError, LookupError, TypeError):
+        pass
+    raise Refusal(f"gh run list of {SYNC_WORKFLOW} did not print a list of runs")
+
+
+def _main_tip(harness):
+    tip = _gh(harness, "api", f"repos/{harness.slug}/commits/main", "--jq", ".sha").strip()
+    if not OID.fullmatch(tip):
+        raise Refusal(f"gh api did not print the commit main is at in {harness.slug}")
+    return tip
+
+
+def record_holds(directory, repo, night):
+    """Keep each sync the night handed back to wait on a fix and a sync cut after it, by its pull request: once every
+    issue it waits on has closed, the listener dispatches the sync that supersedes it (`sync_due`). A night's state that
+    does not read keeps nothing: the overdue schedule still brings the sync."""
+    try:
+        groups = load_state(repo.path / "artifacts" / "dispatch" / night).get("groups", {})
+    except Refusal:
+        return
+    held = {}
+    for entry in groups.values() if isinstance(groups, dict) else ():
+        hold = _hold_of(entry) if isinstance(entry, dict) and entry.get("kind") == "sync" else None
+        issues = [ref if not ref.startswith("#") else f"{repo.slug}{ref}" for ref in (hold or {}).get("issues", ())
+                  if isinstance(ref, str) and "#" in ref]
+        if hold and hold.get("until") == "superseded" and issues and _number(entry.get("pr")):
+            held[f"{repo.name}#{entry['pr']}"] = {"repo": repo.name, "pr": entry["pr"], "issues": issues,
+                                                  "night": night, "dispatched": None}
+    if held:
+        with state_lock(directory):
+            save(directory, "syncs.json", {**load(directory, "syncs.json"), **held})
+
+
+def _closed(repo, ref):
+    slug, number = ref.rsplit("#", 1)
+    state = foreign_state(repo.path, slug, int(number))
+    if state not in ("OPEN", "CLOSED"):
+        raise Refusal(state)
+    return state == "CLOSED"
+
+
+def _fixed(directory):
+    """The held syncs no dispatch was made for whose every issue has closed while their pull request is still open. One
+    no longer open was superseded or settled, and is forgotten."""
+    held, gone, fixed = load(directory, "syncs.json"), [], []
+    for key, record in held.items():
+        repo = repository(record["repo"])
+        if _pull(repo, record["pr"]) != "OPEN":
+            gone.append(key)
+        elif not record.get("dispatched") and all(_closed(repo, ref) for ref in record["issues"]):
+            fixed.append(key)
+    if gone:
+        with state_lock(directory):
+            save(directory, "syncs.json", {key: record for key, record in load(directory, "syncs.json").items()
+                                           if key not in gone})
+    return [held[key] for key in fixed]
+
+
+def sync_due(directory):
+    """Dispatch sync.yml on main where a sync waits on a fix that has closed, or its schedule is overdue, and say why;
+    None where neither, or where a run for main's tip was made, is waiting or another is still running."""
+    harness = _harness()
+    tip = _main_tip(harness)
+    if load(directory, "sync.json").get("tip") == tip:
+        return None
+    runs = _sync_runs(harness)
+    # A queued run syncs main's tip as its job starts; one already running is let end, and the next pass judges again.
+    if any(run["headSha"] == tip or run["status"] != "completed" for run in runs):
+        return None
+    fixed = _fixed(directory)
+    newest = max((moment(run["createdAt"]) for run in runs), default=None)
+    if fixed:
+        why = "; ".join(f"{record['repo']}#{record['pr']} waited on {', '.join(record['issues'])}, closed"
+                        for record in fixed)
+    elif newest is None or now() - newest > OVERDUE:
+        why = (f"main moved and no run started since {newest.isoformat(timespec='minutes')}" if newest
+               else f"main moved and {SYNC_WORKFLOW} has no run")
+    else:
+        return None
+    _gh(harness, "workflow", "run", SYNC_WORKFLOW, "--repo", harness.slug, "--ref", "main")
+    with state_lock(directory):
+        save(directory, "sync.json", {"tip": tip, "at": stamp(), "why": why})
+        held = load(directory, "syncs.json")
+        for record in fixed:
+            held.get(f"{record['repo']}#{record['pr']}", {})["dispatched"] = tip
+        save(directory, "syncs.json", held)
+    return f"sync: dispatched {SYNC_WORKFLOW} on main {tip[:7]}: {why}"
 
 
 # The listener
@@ -270,6 +426,14 @@ def listen(directory):
                 survey(directory, stale, told=False)
         except Refusal as error:
             failed = error
+        # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
+        # meanwhile is the next `wake`'s, which the session runs then.
+        try:
+            dispatched = sync_due(directory)
+        except (Refusal, OSError) as error:
+            failed, dispatched = error, None
+        if dispatched:
+            return dispatched
         # Apart from GitHub's read, since it reads only this machine: an executor a night freed is seen here, and
         # an issue the survey found ready. A night's ceiling is moved here; a night to start wakes the session, and
         # so does a free executor whose reason for idling changed.
@@ -441,6 +605,7 @@ def _absorb_night(directory, step, entry):
             return [_limited(directory, step, reset)]
         return _died(directory, step, entry, said)
     save(directory, f"{sid}.result.json", night)
+    record_holds(directory, repo, night["run"])
     if entry.get("scratch"):
         # Only here: a dispatcher that died may have left executors at work in directories of their own below it.
         _remove_temp(Path(entry["scratch"]))
