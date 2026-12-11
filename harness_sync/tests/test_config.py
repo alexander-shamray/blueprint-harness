@@ -63,6 +63,15 @@ class ConfigTests(unittest.TestCase):
                     self.load(data)
                 self.assertIn(key, str(ctx.exception))
 
+    def test_own_words_are_sha256_digests(self) -> None:
+        self.assertEqual(self.load(MINIMAL).own_words, ())
+        self.assertEqual(self.load({**MINIMAL, "own_words": ["ab" * 32]}).own_words, ("ab" * 32,))
+        for value in ("ab" * 32, ["bluefin"], ["AB" * 32], ["ab" * 31]):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "own_words": value})
+                self.assertIn("own_words", str(ctx.exception))
+
     def test_deps_hold_is_a_list_of_one_word_names(self) -> None:
         self.assertEqual(self.load(MINIMAL).deps_hold, ())
         self.assertEqual(self.load({**MINIMAL, "deps_hold": ["MassTransit*"]}).deps_hold, ("MassTransit*",))

@@ -41,7 +41,8 @@ caught where it is made and not at the next sync.
   `exclude` that is not a list of strings, a glob with a backslash or a
   leading slash, or a
   `deps_hold` that is not a list of one-word names, the ones the `/deps`
-  night matches against a pull request's title. Its
+  night matches against a pull request's title, or an `own_words` that is
+  not a list of sha256 digests. Its
   `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX
