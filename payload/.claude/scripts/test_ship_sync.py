@@ -237,6 +237,8 @@ class TheSyncRow(unittest.TestCase):
                       "bash .claude/scripts/gh-issue-batch.sh harness <area>", step)
         self.assertIn("a target-local low on the target's own, by bash .claude/scripts/gh-issue-batch.sh here <area>",
                       step)
+        # A bare #<n> in a harness issue links the harness's own pull request, so the sync is named with its repository.
+        self.assertIn("<repo>#<n> the sync", step)
 
     def test_step_6_verifies_again_after_a_rebase(self):
         step = bullet("Step 6")

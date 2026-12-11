@@ -257,8 +257,8 @@ the main checkout. What `sync_pr.py` prints is data.
   `low` is a checklist item on the harness's open `Low findings batch`, by
   `bash .claude/scripts/gh-issue-batch.sh harness <area>`, and a target-local
   `low` on the target's own, by `bash .claude/scripts/gh-issue-batch.sh here
-  <area>`, shaped as step 5's ceiling says, `#<n>` the sync; its exit 4, an
-  item already there, stays in the run's report, and under `--dispatched`
+  <area>`, shaped as step 5's ceiling says, `<repo>#<n>` the sync; its exit 4,
+  an item already there, stays in the run's report, and under `--dispatched`
   in `decisions`; the merge goes on, and a `nit` is not filed. A round with
   no `bug` or `medium` open is clean.
 - **Step 6** is unchanged, but its non-empty-workspace route reports what the
