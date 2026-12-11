@@ -313,9 +313,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse
   such a text with exit 5 before anything is published, taking the private
   targets from this checkout's config and `targets/` by each repository's
-  visibility, so a target knows only itself, so an issue or comment in
-  another repository goes through them, never a raw `gh issue create` or `gh
-  issue comment`.
+  visibility (a target, holding no `targets/`, knows only itself). So an
+  issue or comment in another repository goes through them, never a raw `gh
+  issue create` or `gh issue comment`.
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
 - **A comment or review feed is read whole, never cut with `head` or
