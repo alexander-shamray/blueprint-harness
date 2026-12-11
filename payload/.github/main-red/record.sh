@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Writes a `main is red` issue just filed on the open `Red main tracker`, filing the tracker when none is open, so a
-# cause that recurs can be counted, and a failed test the tracker holds often enough is filed as a `bug` of its own.
-# Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA and WORKFLOW set. A failed read is written,
-# not dropped; a tracker, or a recurrence's issue, neither found nor filed turns the job red.
+# Writes a `main is red` issue just filed on the open `Red main tracker`, filing it when none is open, so a cause that
+# recurs is counted, and a test the tracker holds often enough is filed as a `bug`. Usage: record.sh <issue-number>,
+# with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA and WORKFLOW set; a recurring test is filed under `code` where its job's name
+# matches the glob CODE_JOBS or its id's dotted name the glob CODE_TESTS, else `harness`. A failed read is written, not
+# dropped; a tracker, or a recurrence's issue, neither found nor filed turns the job red.
 set -euo pipefail
 
 [ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || { echo "usage: record.sh <issue-number>" >&2; exit 2; }
@@ -20,10 +21,10 @@ if [ -z "$tracker" ]; then
     "ended on that pull request's own head, which says why its checks passed." \
     '' \
     'A cause that recurs, two records within seven days or three in all, is worth an issue of its own whose' \
-    'work is to remove it (blueprint-harness#1113): this recorder files a test it lists so in a record'"'"'s Recurs' \
-    'section, and whoever states a cause files every other.' \
+    'work is to remove it (alexander-shamray/blueprint-harness#1113): this recorder files a test it lists so in a' \
+    "record's Recurs section, and whoever states a cause files every other." \
     '' \
-    'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
+    'Filed by .github/main-red/record.sh, not by hand or by a sweep.' |
     gh issue create --title "$title" --label tracking --label agent-skip --body-file -)
   tracker=${url##*/}
   [[ $tracker =~ ^[0-9]+$ ]] || { echo "::error::the tracker was not filed: $url"; exit 1; }
@@ -60,7 +61,7 @@ names=''
 # A failed test's runner verdict, cut to the test's id, is what a recurrence is counted by: an id is the one part of
 # a log line that main's own code alone writes, so it is all the issue a recurrence files may quote. A subtest's
 # parameters after it are dropped.
-test_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \([A-Za-z0-9_.]+\))'
+test_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \(([A-Za-z0-9_.]+)\))'
 keys=''
 own=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
@@ -78,7 +79,10 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
     names+="$name"$'\n'
     if [[ $line =~ $test_key ]]; then
       keys+="${BASH_REMATCH[1]}"$'\n'
-      [[ $name != sync-tool* && ${BASH_REMATCH[1]} != *'(viewer.'* ]] || own+="${BASH_REMATCH[1]}"$'\n'
+      if [[ -n ${CODE_JOBS:-} && $name == $CODE_JOBS ]] ||
+          [[ -n ${CODE_TESTS:-} && ${BASH_REMATCH[3]} == $CODE_TESTS ]]; then
+        own+="${BASH_REMATCH[1]}"$'\n'
+      fi
     fi
   done <<<"$jobs"
 else
@@ -190,8 +194,8 @@ else
     fi
     found="\`$key\`: $total records in all, $recent within seven days, this one and $earlier on #$tracker"
     rtitle="A red main's cause recurs: $key"
-    # The suite's tree is the area: `sync-tool` runs this repository's own code's suites, every other job the
-    # payload's but the viewer's, which `payload-suites` runs against the payload under its `viewer.` package.
+    # The suite's tree is the area: the harness's, but for the target's own code's suites CODE_JOBS and CODE_TESTS
+    # name.
     area=harness
     if grep -qxF -- "$key" <<<"$own"; then area=code; fi
     if [ -z "$open" ] &&
@@ -227,7 +231,7 @@ else
       'this test fail on `main` and remove it; knowing the fix is not a precondition. A later record of it is a' \
       'comment here.' \
       '' \
-      'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
+      'Filed by .github/main-red/record.sh, not by hand or by a sweep.' |
       gh issue create --title "$rtitle" --label bug --label "$area" --label test --label medium \
         --body-file -) || url=''
     if [[ ${url##*/} =~ ^[0-9]+$ ]]; then
@@ -254,7 +258,7 @@ printf '%s\n' \
   "$recurs" \
   "Cause: the line #$issue closes on, its pull request's \`| Cause |\` row or its closing comment's \`Cause:\`." \
   '' \
-  'Commented by tools/main-red/record.sh.' |
+  'Commented by .github/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -
 echo "recorded #$issue on #$tracker"
 [ -z "$unfiled" ] ||
