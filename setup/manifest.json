@@ -123,7 +123,7 @@
     },
     "actionlint": {
       "name": "actionlint",
-      "for": "Lints the payload's workflows as CI's `sync-tool` job does, when the lint is run locally from `payload/`.",
+      "for": "Lints the payload's workflows as CI's `sync-tool` job does, when it is run locally on `payload/.github/workflows/*.yml`.",
       "os": ["windows", "macos", "linux"],
       "optional": true,
       "check": {"all": ["actionlint", "-version"]},

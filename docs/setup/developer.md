@@ -29,7 +29,7 @@ they say `py -3.12`.
 | Claude Code | The sessions the harness exists to run. | any | nothing | Windows, macOS, Linux |
 | codebase-index | Optional. The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
 | dotnet-coverage | Optional. Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
-| actionlint | Optional. Lints the payload's workflows as CI's `sync-tool` job does, when the lint is run locally from `payload/`. | any | nothing | Windows, macOS, Linux |
+| actionlint | Optional. Lints the payload's workflows as CI's `sync-tool` job does, when it is run locally on `payload/.github/workflows/*.yml`. | any | nothing | Windows, macOS, Linux |
 | ShellCheck | Optional. The shell linter actionlint runs over each workflow `run:` block; without it on PATH the lint skips the shell and still passes. | any | nothing | Windows, macOS, Linux |
 
 ### Windows
