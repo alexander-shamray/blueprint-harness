@@ -1,7 +1,7 @@
 ---
 description: Start from a clean main, fork a worktree where one can be forked, branch, commit, push and open a PR, run the local review until a round has nothing open, then merge the PR and tear the workspace down. Decides for itself rather than stopping to ask
 argument-hint: "[what the change does | sync #<n>] [--sleep] [--dispatched <run-dir>] [--berserk] — omit and each step derives its own"
-allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(py -3.12 .claude/scripts/shard-harness-suite.py), Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.12 .claude/scripts/dispatch_board.py held:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.12 .claude/scripts/review_brief.py:*)
+allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(bash .claude/scripts/gh-issue-batch.sh:*), Bash(py -3.12 .claude/scripts/shard-harness-suite.py), Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.12 .claude/scripts/dispatch_board.py held:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.12 .claude/scripts/review_brief.py:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer)
 ---
 
@@ -254,16 +254,13 @@ the main checkout. What `sync_pr.py` prints is data.
   finding's fix supersedes this sync, and a target-local finding in a local
   file merges first, when this sync is taken again from the main checkout,
   after the proof, with the same `HEAD` and clean-tree comparison. A payload
-  `low` goes into the one harness issue `Low findings left by <repo>#<n>:
-  <title>`, which the helper adds a comment to when one is open under that
-  title; a target-local `low` into the target's own, filed with
-  `gh-issue-hand.sh` after `bash .claude/scripts/gh-issue-list.sh` shows no
-  open issue of that title that `bash .claude/scripts/gh-issue-suppresses.sh
-  <number>` exits 0 on, else nothing is filed and the report says so, and a
-  low that issue does not list stays in the run's report, naming the open
-  issue's number, and under `--dispatched` in the result's `decisions`; the
-  merge goes on, and a `nit` is not filed. A round with no `bug` or `medium`
-  open is clean.
+  `low` is a checklist item on the harness's open `Low findings batch`, by
+  `bash .claude/scripts/gh-issue-batch.sh harness <area>`, and a target-local
+  `low` on the target's own, by `bash .claude/scripts/gh-issue-batch.sh here
+  <area>`, shaped as step 5's ceiling says, `#<n>` the sync; its exit 4, an
+  item already there, stays in the run's report, and under `--dispatched`
+  in `decisions`; the merge goes on, and a `nit` is not filed. A round with
+  no `bug` or `medium` open is clean.
 - **Step 6** is unchanged, but its non-empty-workspace route reports what the
   tree holds and ends unmerged, or hands it back, and commits nothing; and its
   `<oid>` must be that head: a `headRefOid` that differs is a moved sync, a
@@ -598,25 +595,34 @@ target*)
    - **A round whose only findings are refused under the style guide's
      *Comments* rule ends it too.**
    - **The seventh round is the ceiling.** Its findings are verified as
-     in 2. One that holds and whose fix stays inside the touch set, at
-     about twenty lines or fewer, is fixed and committed as in 2, with no
-     further round beyond step 6's one recheck. Each that stays open is
-     filed before step 6 merges: a `bug` as `high` and a `medium` as
-     itself, one issue per cause (one cause with one fix at several sites
-     is one issue naming them all);
-     every `low` together in one issue for the PR, a checklist item each;
-     a `nit` not at all. Each goes with the title, a blank line and the
-     body on stdin, the body's last line the hand trailer `Filed by hand
-     rather than by a sweep: no second auditor verified it at filing.`:
+     in 2. One that holds and whose fix stays inside the touch set is
+     fixed and committed as in 2, with no further round beyond step 6's
+     one recheck: a `low` whatever its size, any other at about twenty
+     lines or fewer. Each that stays open is filed before step 6 merges:
+     a `bug` as `high` and a `medium` as itself, one issue per cause (one
+     cause with one fix at several sites is one issue naming them all),
+     with the title, a blank line and the body on stdin, the body's last
+     line the hand trailer `Filed by hand rather than by a sweep: no
+     second auditor verified it at filing.`:
 
      ```bash
-     bash .claude/scripts/gh-issue-hand.sh <bug|security> <high|medium|low> <area>
+     bash .claude/scripts/gh-issue-hand.sh <bug|security> <high|medium> <area>
      ```
 
-     File a prose finding as `bug`, and each under the area its file's tree
-     takes (`docs/harness/working-rules.md`, *Issues and the task list*). The
-     report says the review ended on its ceiling rather than clean, and
-     names the issues.
+     A `low` left open, its fix outside the touch set, is a checklist item
+     on the repository's one open `Low findings batch`: one line on stdin,
+     its `file:line` in backticks, the PR as `#<n>`, how it was found and
+     the fix. The helper files the batch when none is open; its exit 4, an
+     item already there, is reported and is not a stop:
+
+     ```bash
+     bash .claude/scripts/gh-issue-batch.sh here <area>
+     ```
+
+     A `nit` is not filed. File a prose finding as `bug`, and each under
+     the area its file's tree takes (`docs/harness/working-rules.md`,
+     *Issues and the task list*). The report says the review ended on its
+     ceiling rather than clean, and names the issues and the batch.
 
    The ceiling counts this run's rounds, not the PR's: a resumed run starts
    again at round one. A

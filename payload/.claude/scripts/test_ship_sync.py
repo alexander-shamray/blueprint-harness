@@ -102,29 +102,21 @@ class TheSyncRow(unittest.TestCase):
     def test_severity_is_mapped_and_a_low_goes_where_its_code_is(self):
         step = bullet("Step 5")
         self.assertIn("a bug as high and a medium as itself", step)
-        self.assertIn("A payload low goes into the one harness issue", step)
-        # The helper only creates on a first filing: on a re-take it comments on the open issue of that title.
-        self.assertIn("which the helper adds a comment to when one is open under that title", step)
-        self.assertIn("a target-local low into the target's own, filed with gh-issue-hand.sh", step)
-        # The title-only check files nothing for a low a re-take newly raises, so the run's report is where it stays.
-        self.assertIn("a low that issue does not list stays in the run's report", step)
-        self.assertIn("A low that issue does not list stays in the run's report",
-                      flat(ARGUMENT.read_text(encoding="utf-8")))
-        self.assertIn("where an open issue already holds that title nothing is filed",
-                      flat(ARGUMENT.read_text(encoding="utf-8")))
-        # A dispatched merge has no slot for the report, so the low names the issue and rides in the result's decisions.
-        clause = "naming the open issue's number, and under --dispatched in the result's decisions"
-        self.assertIn(clause, step)
-        self.assertIn(clause, flat(ARGUMENT.read_text(encoding="utf-8")))
+        self.assertIn("A payload low is a checklist item on the harness's open Low findings batch", step)
+        self.assertIn("a target-local low on the target's own", step)
+        # The helper refuses an item the batch holds, so a re-take's low stays in the run's report.
+        self.assertIn("its exit 4, an item already there, stays in the run's report", step)
+        argument = flat(ARGUMENT.read_text(encoding="utf-8"))
+        self.assertIn("that low stays in the run's report, naming the batch, and under --dispatched in the result's "
+                      "decisions", argument)
+        # A dispatched merge has no slot for the report, so the refused low rides in the result's decisions.
+        self.assertIn("stays in the run's report, and under --dispatched in decisions", step)
         self.assertNotIn("joins", step)
         self.assertIn("gh-issue-harness.sh bug <severity> <area>", step)
         self.assertIn("the area by tree: .claude/ is harness, other prose documentation, the rest code, with test "
                       "beside harness or code for a suite", step)
-        # A target-local low is filed once: the open issues are read first, and a title already open files nothing.
-        # ... and only an issue the owner opened suppresses it, which gh-issue-suppresses.sh decides, not the title.
-        self.assertIn("after bash .claude/scripts/gh-issue-list.sh shows no open issue of that title that bash "
-                      ".claude/scripts/gh-issue-suppresses.sh <number> exits 0 on, else nothing is filed and the "
-                      "report says so", step)
+        # Only the owner's batch takes an item, so a stranger's issue under the predictable title suppresses nothing.
+        self.assertIn("only the owner's issue under that exact title is the batch", argument)
 
     def test_no_prose_here_names_what_a_target_does_not_hold(self):
         for text in (flat(section()), flat(ARGUMENT.read_text(encoding="utf-8"))):
@@ -239,7 +231,12 @@ class TheSyncRow(unittest.TestCase):
         self.assertNotIn("git diff", step, "the branch diff holds the managed files a sync review must not read")
         for severity in ("bug", "medium", "low", "nit"):
             self.assertIn(severity, step)
-        self.assertIn("Low findings left by <repo>#<n>: <title>", step)
+        # A low goes on the repository's one batch, the harness's for a payload finding, never an issue per sync.
+        self.assertNotIn("Low findings left by", step)
+        self.assertIn("A payload low is a checklist item on the harness's open Low findings batch, by "
+                      "bash .claude/scripts/gh-issue-batch.sh harness <area>", step)
+        self.assertIn("a target-local low on the target's own, by bash .claude/scripts/gh-issue-batch.sh here <area>",
+                      step)
 
     def test_step_6_verifies_again_after_a_rebase(self):
         step = bullet("Step 6")

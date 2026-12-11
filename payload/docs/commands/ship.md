@@ -253,25 +253,25 @@ the checkout's repository, so a payload finding is filed with
 `gh-issue-harness.sh`, whose repository is a literal and which only `/ship`
 holds: a route or repository word to `gh-issue-create.sh` would be declared by
 the caller, which is why no command is granted that helper. A `low` goes where
-its code is, as the user-level filing rule sends it: a payload one into the one
-harness issue, and a target-local one into the target's own one; the merge goes
-on, and a `nit` is not filed. The harness filer only creates on a first filing:
-a re-taken sync meets the issue its first round filed, so it first searches the
-open issues for that exact title, with every call under a timeout, and comments
-on a match the repository owner opened, and a failed search files nothing. Its
-area is the finding's tree, as `docs/harness/working-rules.md` maps it:
-`.claude/` is `harness`, other prose
-`documentation`, the rest `code`, with `test` beside `harness` or `code` for a
-suite. A target-local low goes through `gh-issue-hand.sh`, which always creates,
-so a re-take reads `gh-issue-list.sh` first, and where an open issue already
-holds that title nothing is filed, but only where `gh-issue-suppresses.sh
-<number>` exits 0 on it, as the sweeps gate their own skip: a title alone would
-let anyone able to open an issue of that exact title suppress the low, and an
-issue the owner did not open, or a lookup that exits 3, suppresses nothing. A
-low that issue does not list stays in the run's report, naming the open issue's
-number, and under `--dispatched` in the result's `decisions`, since a dispatched
-merge's result has no other slot for it, and since the check is by title and not
-by item. A re-take that cannot find the citing line it raised gets the review
+its code is, as the user-level filing rule sends it: a payload one on the
+harness's one open `Low findings batch`, and a target-local one on the
+target's own, each a checklist item `gh-issue-batch.sh` adds, with `harness`
+or `here` for the repository; the merge goes on, and a `nit` is not filed.
+The batch replaced an issue per sync, titled `Low findings left by
+<repo>#<n>: <title>`, which cost an executor each for a few lines
+(*A low inside the touch set is fixed, and one outside it goes on the
+batch*). The helper files the batch only when none is open, and reads the
+open list whole, with every call under a timeout, so a failed search files
+nothing; only the owner's issue under that exact title is the batch, as
+`gh-issue-suppresses.sh` judges authorship for the sweeps, so an issue anyone
+else opens under the predictable title takes nothing. Its area is the
+finding's tree, as `docs/harness/working-rules.md` maps it: `.claude/` is
+`harness`, other prose `documentation`, the rest `code`, with `test` beside
+`harness` or `code` for a suite. A re-taken sync meets the items its first
+round added, and the helper refuses, with exit 4, an item whose file and
+line the batch already holds; that low stays in the run's report, naming
+the batch, and under `--dispatched` in the result's `decisions`, since a
+dispatched merge's result has no other slot for it. A re-take that cannot find the citing line it raised gets the review
 diff's citations from main's tip and not the head's, because a sync never
 changes a local file and the head is not rebased, so its copy still holds a line
 the target's own fix removed. A hand-back for a low would be a stop, and the
@@ -983,6 +983,19 @@ misses what the fix broke.
   *Issues and the task list*).
   The report says the review ended on its ceiling rather than clean, and
   names the issues.
+
+**A low inside the touch set is fixed, and one outside it goes on the
+batch.** Over the week from 2026-12-04 the six repositories filed 166 issues
+titled `Low findings left by …`, 114 of them holding one finding, and each
+took a dispatched executor, with its worktree, review, CI and merge, for a
+few lines, and a row that kept the owner's open count from falling
+(blueprint-harness#1150). So the ceiling fixes every `low` whose fix stays
+inside the touch set, whatever its size, since the PR already pays for the
+review and the CI that fix needs, and only one outside it is filed, as a
+checklist item on the repository's one open `Low findings batch`.
+`gh-issue-batch.sh` takes the item, files the batch when none is open, and
+refuses an item whose file and line the batch already holds, ticked or not,
+so a finding two rounds or two runs raise is one item.
 
 **The ceiling files by hand, and the hand route has a fixed last line.**
 `gh-issue-hand.sh` takes the title, a blank line and the body on stdin, and
