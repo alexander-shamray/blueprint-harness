@@ -1053,6 +1053,32 @@ through `dispatch_board.py` would only preview what the night may hold. And
 the signal lags as step 6's does: the issue opens only once the push run has
 finished.
 
+## A GitHub outage
+
+On 2026-12-10 GitHub answered 503 and 504 for several minutes while a
+backend's conducted night launched two groups. Each `launch` read failed, each
+group went `tasks back` as any refused launch does, and its rows came back
+marked `OWNER`, though nothing about them waited on the owner; the conductor
+recorded a decision per issue to free them, and even then the two groups stayed
+`returned` for the rest of the night.
+
+So `dispatch_board.py` tells GitHub's failure from anyone's answer. A helper
+that only reads GitHub, and `main-red-open.sh`, is read again after 5 and then
+15 seconds while GitHub answers 5xx; a read past its bound, which has waited
+already, is not. A read still failing on GitHub's side is *waiting on GitHub*:
+`launch` says so in its refusal and keeps it on the moved group, and the `tasks
+back` the dispatcher owes it returns the rows as the move took them, adds no
+`OWNER` and no `sent back under --berserk`, keeps any hand-back record, and
+leaves the group `pending`, which the next `wake` launches as any ready group.
+A refusal a person answers still returns its rows marked, and every back of a
+group no executor ran keeps the refusal as the group's `reason`, which the
+report and the viewer show.
+
+Leaving the group moved for the next resume was the other answer; it is
+rejected for the reason *A red main* rejects it: no `wake` line launches a
+moved group. A helper that writes is never read again, since a 5xx there may
+have written.
+
 ## Issue text stays off the command line
 
 A group's task and a placed row's cells come from issue titles, and anyone can
