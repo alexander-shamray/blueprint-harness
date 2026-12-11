@@ -165,8 +165,8 @@ class TheHint(unittest.TestCase):
         self.assertEqual(set(_commands()), reached)
 
     def test_a_locate_question_asked_in_words_searches_full_text(self):
-        """As SKILL.md measures it: on worded questions `fts` finds about twice what
-        the default `hybrid` finds, which ranks symbol and path matches above
+        """As SKILL.md measures it: on worded questions `fts` finds more than
+        the default `hybrid`, which ranks symbol and path matches above
         the chunk whose words answer. An acronym names no symbol."""
         for prompt in ("where is the idempotency store?", "Where are the migrations kept",
                        "where is the PR body checked in CI", "where does an IPv6 client get its partition",
