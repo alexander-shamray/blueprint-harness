@@ -495,8 +495,9 @@ decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. A merge records no reason, so for a rest it left open the
-line names the decision that left it or the hold on that rest, and a row
+that has none since. For a rest a merge left open the line names the decision
+that left it or the hold on that rest, which the merge's own reason, none or
+`merged with no review round`, does not say, and a row
 nothing the run recorded held gets no line, its `OWNER` being its placement's:
 `no reason recorded` read as an owner wait where it was a night's part limit
 (blueprint-harness#1128). `tasks lift` leaves that row held, and with it one

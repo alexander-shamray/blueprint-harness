@@ -368,16 +368,16 @@ def _given_back(root, waiting, bodies, strict=False):
 
 
 def _held_why(groups, entry, number):
-    """Why the run held `number` for the owner after the group `entry`, or None where nothing it recorded did: the
-    group's reason, else, for a merge that left the issue open, the decision that left it or the hold on its rest. A
-    merge records no reason, so `no reason recorded` read as an owner wait where it was the part limit."""
-    if entry.get("reason"):
-        return reason_text(entry)
-    if entry.get("status") != "done":
-        return None
-    texts = (" ".join(d.split()) for d in entry.get("decisions") or () if isinstance(d, str))
-    left = next((text for text in texts if text.startswith(f"#{number} left open:")), None)
-    return one_line(left) if left else rest_held(left_open(groups, number), number)
+    """Why the run held `number` for the owner after the group `entry`, or None where nothing it recorded did: for a
+    merge that left the issue open, the decision that left it or the hold on its rest, which its own reason, empty or
+    `merged with no review round`, does not say; else the group's reason."""
+    if entry.get("status") == "done":
+        texts = (" ".join(d.split()) for d in entry.get("decisions") or () if isinstance(d, str))
+        left = next((text for text in texts if text.startswith(f"#{number} left open:")), None)
+        held = one_line(left) if left else rest_held(left_open(groups, number), number)
+        if held:
+            return held
+    return reason_text(entry) if entry.get("reason") else None
 
 
 def left_open(entries, issue):
