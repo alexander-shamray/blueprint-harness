@@ -280,7 +280,7 @@ class EachFilingJobRunsTheRecorder(unittest.TestCase):
                 self.assertIn('run: bash payload/.github/main-red/record.sh "$ISSUE"', text)
                 for name, glob in OWN_CODE.items():
                     self.assertRegex(text, rf"(?m)^          {name}: {re.escape(glob)}$")
-                for name in ("GH_REPO", "RUN_ID", "RUN_URL", "HEAD_SHA", "WORKFLOW"):
+                for name in ("GH_REPO", "RUN_ID", "RUN_URL", "HEAD_SHA", "WORKFLOW", "EVENT"):
                     self.assertRegex(text, rf"(?m)^          {name}: \S")
                 self.assertTrue(RECORDER.is_file())
 
@@ -398,6 +398,15 @@ class TheRecorder(unittest.TestCase):
                       "`Cause:`.\n", log)
 
     TRACKER = [{"number": 1150, "title": "Red main tracker"}]
+
+    def test_a_red_run_of_another_event_is_recorded_and_filed_as_that_event(self) -> None:
+        # A target's job may file on a scheduled or dispatched red run too, which is no push run.
+        code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3)],
+                                     env={"EVENT": "schedule"})
+        self.assertEqual(0, code, out)
+        self.assertIn("#1104: the `ci` schedule run on `main` was red at abc123: https://run/41", log)
+        self.assertIn(f"The test `{self.KEY}` failed in a red schedule run on `main` again: on #1104", log)
+        self.assertNotIn("push run", log)
 
     def test_it_says_how_each_failed_job_ended_on_the_pull_requests_own_head(self) -> None:
         code, log, out = self.record(self.TRACKER, "1104")

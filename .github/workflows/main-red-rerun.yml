@@ -150,6 +150,7 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           WORKFLOW: ci
+          EVENT: ${{ github.event.workflow_run.event }}
           ISSUE: ${{ steps.file.outputs.issue }}
           CODE_JOBS: sync-tool*
           CODE_TESTS: viewer.*
