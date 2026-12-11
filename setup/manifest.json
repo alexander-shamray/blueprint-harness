@@ -125,14 +125,17 @@
       "name": "codebase-index",
       "for": "The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it.",
       "os": ["windows", "macos", "linux"],
-      "check": {"windows": ["py", "-3.12", "-m", "pip", "show", "codebase-index"], "all": ["python3.12", "-m", "pip", "show", "codebase-index"]},
+      "optional": true,
+      "check": {"windows": ["py", "-3.12", "-m", "pip", "show", "codebase-index"], "all": ["pipx", "runpip", "codebase-index", "show", "codebase-index"]},
       "output": "Version: <version>",
-      "install": {"windows": "py -3.12 -m pip install codebase-index", "macos": "python3.12 -m pip install codebase-index", "linux": "python3.12 -m pip install codebase-index"}
+      "install": {"windows": "py -3.12 -m pip install codebase-index", "macos": "brew install pipx && pipx install --python python3.12 codebase-index", "linux": "sudo apt install pipx && pipx install --python python3.12 codebase-index"},
+      "steps": "On macOS and Linux the system's Python refuses a pip install outside a virtual environment (PEP 668), so pipx installs it into one of its own and puts the `codebase-index` command on PATH, which `cbx` runs first."
     },
     "dotnet-coverage": {
       "name": "dotnet-coverage",
       "for": "Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it.",
       "os": ["windows", "macos", "linux"],
+      "optional": true,
       "check": {"all": ["dotnet-coverage", "--version"]},
       "output": "<version>",
       "install": {"windows": "dotnet tool install --global dotnet-coverage", "macos": "dotnet tool install --global dotnet-coverage", "linux": "dotnet tool install --global dotnet-coverage"},

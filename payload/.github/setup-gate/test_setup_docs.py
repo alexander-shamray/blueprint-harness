@@ -276,6 +276,16 @@ class CheckToolsTests(Tree):
                                          runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
         self.assertEqual(rows[0][3:], ("missing", "Use the distribution's package manager."))
 
+    def test_a_missing_optional_tool_is_reported_and_leaves_the_check_passing(self) -> None:
+        body = manifest()
+        body["tools"]["git"]["optional"] = True
+        self.write_manifest(body)
+        rows, ok = setup_docs.check_tools(self.root, "developer", "linux",
+                                          runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+        self.assertEqual(rows[0][3:], ("missing, optional", "sudo apt install git"))
+        self.assertTrue(ok)
+        self.assertIn("| Git | Optional. Commits. |", setup_docs.documents(self.root)["docs/setup/developer.md"])
+
     def test_versions_compare_as_numbers(self) -> None:
         self.assertTrue(setup_docs.satisfies("2.100", "minimum", "2.31"))
         self.assertTrue(setup_docs.satisfies("2.31", "minimum", "2.31.0"))
