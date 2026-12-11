@@ -5,8 +5,8 @@
 # failed read exits non-zero and never reads as an empty list.
 set -euo pipefail
 # Each read bounded, so a GitHub that hangs ends as 124, which `dispatch_board.py` reads as GitHub down rather than
-# as a refusal a person answers. Both reads together stay under its 120-second child limit, which would cut a hang
-# in the second one with no such line.
+# as a refusal a person answers. Both reads together stay under its child limit, `CHILD_TIMEOUT`, which would cut a
+# hang in the second one with no such line.
 GH_READ_BOUND_SECONDS="${GH_READ_BOUND_SECONDS:-50}"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
