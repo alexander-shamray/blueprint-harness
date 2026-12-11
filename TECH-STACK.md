@@ -114,8 +114,9 @@ Which suites there are, how each runs and what CI runs them over are
 - **Tests in the shipped shape.** The payload's suites run in a tree the
   payload was applied to, so what is tested is what a target receives.
   [`ci.yml`](.github/workflows/ci.yml), `payload-suites`.
-- **Game day.** Every guard and gate is broken for real in a scratch
-  target, to check that it refuses.
+- **Game day.** Guards and the drift gate are broken for real in a
+  scratch target, to check that they refuse; what it covers is
+  [`README.md`](README.md)'s, *Tests*.
   [`harness_sync/game_day.py`](harness_sync/game_day.py).
 - **Parity and contract tests.** Suites hold the drift gate to the sync
   tool, the vendored renderer to the original, the workflows to their
