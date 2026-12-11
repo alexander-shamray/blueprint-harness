@@ -153,6 +153,13 @@ class TheWorkflows(unittest.TestCase):
                 job = self.ci[name]
                 self.assertEqual(job.count("uses: actions/checkout@"), job.count("ref: ${{ inputs.ref }}"))
 
+    def test_a_guards_call_has_a_concurrency_group_of_its_own(self) -> None:
+        # Dispatched on `main`, a call grouped by `github.ref` would queue behind `main`'s push run of that commit.
+        text = CI.read_text(encoding="utf-8")
+        group = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("inputs.ref && format('guard-{0}', inputs.ref) || github.ref", group)
+        self.assertIn("!inputs.ref && github.ref == 'refs/heads/main' && github.sha", group)
+
     def test_the_caller_grants_what_each_job_of_ci_asks(self) -> None:
         # A called job asking for more than its caller grants fails the guard's run before it starts.
         caller = _grants(self.guard["ci"])

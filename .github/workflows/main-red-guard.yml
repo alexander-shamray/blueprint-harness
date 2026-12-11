@@ -1,7 +1,7 @@
 name: Main red guard
 
-# What turned `main` red before, run once at merge time: `/ship` step 6 starts it through `main-red-guard.sh` on the
-# reviewed head and lands only on its green. On the merge ref it runs only the difference: `ci.yml` whole where the
+# What turned `main` red before, run once at merge time: `/ship` step 6 starts it on `main` through `main-red-guard.sh`
+# for the reviewed head and lands only on its green. On the merge ref it runs only the difference: `ci.yml` whole where the
 # pull request's own run skipped a leg `main`'s push runs, and each recurring cause's check in
 # `.github/main-red-guard/causes.json` whose paths it touches. `harness_sync/guard.py` decides, and
 # `harness_sync/tests/test_main_red_guard.py` holds this file to it.
@@ -86,8 +86,8 @@ jobs:
           set -euo pipefail
           python -m harness_sync guard --since "$SINCE" | tee -a "$GITHUB_OUTPUT"
 
-  # `ci.yml` itself, so the guard runs what `main`'s push runs and cannot fall behind it: called, it tests every leg,
-  # its event being this one's, and its `main-red` job, which files only on a push, is skipped.
+  # `main`'s own `ci.yml`, the run being dispatched there, so the guard runs what `main`'s push runs: called, it tests
+  # every leg, its event being this one's, and its `main-red` job, which files only on a push, is skipped.
   ci:
     needs: decide
     if: needs.decide.outputs.legs == 'true'
