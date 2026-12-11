@@ -51,17 +51,22 @@ def _since(root: Path, since: str) -> list[str] | None:
 
 
 def decide(root: Path, since: str = "") -> dict:
-    """The legs to run, and the causes, for the merge ref at `root`; `since` narrows both to what changed after it."""
+    """The legs to run, and the causes, for the merge ref at `root`; `since` narrows them to what changed after it."""
     paths = changed_paths(root)
     if paths is None:
         raise GuardError("HEAD is not a merge commit, so it is not a pull request's merge ref")
     # The pull request's own run decided its legs over the whole merge, so `since` narrows what is run, not whether
     # that run skipped them.
     skipped = not should_test("pull_request", root)
+    whole = paths
     if since:
         delta = _since(root, since)
         paths = paths if delta is None else delta
-    causes = [cause for cause in load_causes(root) if any(path.startswith(tuple(cause["paths"])) for path in paths)]
+    # A cause that reached `main` after the guard passed on `since` never ran on the commits before it, so the causes
+    # are narrowed only where `since` held the merge ref's.
+    same = not since or _git(root, "show", f"{since}:{CAUSES}") == _git(root, "show", f"HEAD:{CAUSES}")
+    reach = paths if same else whole
+    causes = [cause for cause in load_causes(root) if any(path.startswith(tuple(cause["paths"])) for path in reach)]
     return {"legs": bool(paths) and skipped, "causes": causes}
 
 
