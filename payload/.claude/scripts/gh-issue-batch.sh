@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Put one low finding on a repository's open `Low findings batch`, or file the
-# batch when none is open: the harness's for a payload finding a sync row
-# reads, or this checkout's own. The item is one line on stdin, opening with
-# its `file:line` in backticks, and a second item for that file and line is
-# refused. docs/harness/working-rules.md, *Issues and the task list*, states
-# the rule; docs/harness-boundaries.md, *Grant inventory and push helpers*,
+# Put one low finding on the harness's or this checkout's open `Low findings
+# batch`, filing it when none is open; a second item for one `file:line` is
+# refused. docs/harness-boundaries.md, *Grant inventory and push helpers*,
 # argues the helper.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
