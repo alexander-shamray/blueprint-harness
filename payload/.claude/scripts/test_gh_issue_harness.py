@@ -40,6 +40,7 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
                 #!/usr/bin/env bash
                 printf '%s\\n' "$*" >> {(d / 'argv').as_posix()!r}
                 case "$*" in
+                  *"repo view"*"--json visibility"*) echo PUBLIC; exit 0 ;;
                   *"issue list"*)
                     [ ! -e {(d / 'listfail').as_posix()!r} ] || {{ echo "stub gh: list failed" >&2; exit 1; }}
                     cat {(d / 'list').as_posix()!r} 2>/dev/null
@@ -120,9 +121,13 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertEqual("*", (d / "conv").read_text(encoding="utf-8").strip())
 
     def test_no_call_resolves_or_creates_anything_in_the_checkout(self):
-        # The harness is not the checkout's repository: no `repo view`, and no label sibling that would act there.
+        # The harness is not the checkout's repository: no `repo view` but a visibility read, and no label sibling
+        # that would act there.
         self.run_helper("test-gap", "low", "harness,test", body=self.stdin())
-        self.assertEqual(["issue list", "issue create"], [" ".join(c.split()[:2]) for c in self.calls()])
+        visibility = f"repo view {HARNESS_REPO} --json visibility --jq .visibility"
+        self.assertEqual(visibility, self.calls()[0])
+        calls = [c for c in self.calls() if not (c.startswith("repo view ") and c.endswith(visibility[-34:]))]
+        self.assertEqual(["issue list", "issue create"], [" ".join(c.split()[:2]) for c in calls])
         create = self.creates()[0]
         self.assertIn("--label harness --label test", create)
 
