@@ -271,11 +271,12 @@ finding's tree, as `docs/harness/working-rules.md` maps it: `.claude/` is
 round added, and the helper refuses, with exit 4, an item whose file and
 line the batch already holds; that low stays in the run's report, naming
 the batch, and under `--dispatched` in the result's `decisions`, since a
-dispatched merge's result has no other slot for it. A re-take that cannot find the citing line it raised gets the review
+dispatched merge's result has no other slot for it.
+A re-take that cannot find the citing line it raised gets the review
 diff's citations from main's tip and not the head's, because a sync never
 changes a local file and the head is not rebased, so its copy still holds a line
 the target's own fix removed. A hand-back for a low would be a stop, and the
-rule already sends lows to an issue.
+rule already sends lows to the batch.
 
 **Step 6 verifies again after a rebase, and that replaces the recheck.** A
 rebase rewrites the head, so what was proved is gone, and `verify` on the new

@@ -2368,8 +2368,8 @@ harness lacks fails the create rather than being made. Residual: `/ship` can
 file any text in the harness with it, which is its whole use.
 
 **`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`, and
-only /ship holds it.** `<harness|here> <harness|harness,test|documentation|code|code,test>`,
-with one item line on stdin that opens with its `file:line` in backticks and
+only /ship holds it.** `<harness|here>
+<harness|harness,test|documentation|code|code,test>`, with one item line on stdin that opens with its `file:line` in backticks and
 names the pull request as `#<n>`. `harness` is the same literal repository
 `gh-issue-harness.sh` holds; `here` is the checkout's, resolved by `gh repo
 view` as `gh-issue-create.sh` resolves it, so neither word names a repository

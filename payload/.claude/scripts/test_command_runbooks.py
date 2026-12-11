@@ -198,7 +198,7 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         self.assertRegex(ceiling, r"no further round beyond step 6's one recheck")
 
     def test_a_low_inside_the_touch_set_is_fixed_and_one_outside_it_goes_on_the_batch(self):
-        # A low filed alone cost a whole executor for a few lines (blueprint-harness#1150).
+        # A low filed alone cost a whole executor for a few lines.
         ship = collapsed(COMMANDS / "ship.md")
         ceiling = ship[ship.index("The seventh round is the ceiling"):ship.index("6. **Merge, then tear")]
         self.assertIn("whose fix stays inside the touch set is fixed and committed as in 2", ceiling)
