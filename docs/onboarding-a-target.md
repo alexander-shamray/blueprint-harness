@@ -101,7 +101,9 @@ All of it is the target's own: no sync writes or deletes any of these.
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may
   name, each made by `py -3.12 .claude/scripts/private_names.py hash
-  <word>`. `task_list` is
+  <word>`; a digest hides the word from a reader of the copy under
+  `targets/`, not from someone who guesses it and hashes the guess.
+  `task_list` is
   `.todo/<name>.md`. `local` names every file the target keeps for itself
   inside a managed directory, and `exclude` a managed path it does not take,
   as this repository and `blueprint-frontend` exclude
