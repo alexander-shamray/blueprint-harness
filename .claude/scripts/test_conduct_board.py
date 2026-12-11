@@ -26,6 +26,8 @@ from test_command_grants import bash_deny_matches, frontmatter_list, profiles
 ME = {"pid": 10, "started": 1000.0}
 # The real reader, which TheSleep's cases replace with the process table they set.
 CLAUDE_SESSIONS = cb.claude_sessions
+# The real mover, which every Workspace replaces with one that moves the row on the list it holds.
+SYNC_ROW = cb.sync_row
 REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "blueprint-admin", "darkstore-backend",
          "darkstore-frontend"]
 HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
@@ -75,7 +77,7 @@ class Workspace(unittest.TestCase):
         self.addCleanup(held.cleanup)
         self.parent = Path(held.name).resolve()
         self.root = self.parent / HARNESS
-        self.table, self.issues, self.owned, self.updated = {10: 1000.0}, {}, {}, {}
+        self.table, self.issues, self.owned, self.updated, self.synced = {10: 1000.0}, {}, {}, {}, []
         for name in REPOS:
             (self.parent / name / ".git").mkdir(parents=True)
             if name != "darkstore-frontend":
@@ -89,6 +91,7 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "owned_issues", self.owners),
                       mock.patch.object(cb, "open_issues", self.open_issues),
                       mock.patch.object(cb, "_held_issues", held_issues),
+                      mock.patch.object(cb, "sync_row", self.sync_row),
                       mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
                       mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1"})):
             patch.start()
@@ -112,6 +115,15 @@ class Workspace(unittest.TestCase):
         self.issues.setdefault(repo, {})[number] = db.Issue(number, title, is_open, labels)
         self.owned.setdefault(repo, set()).update({number} if owned else ())
         self.updated.setdefault(repo, {})[number] = updated
+
+    def sync_row(self, repo, number):
+        """The repository's own `tasks sync`, which moves the row by its issue's labels on the real list."""
+        self.synced.append((repo.name, int(number)))
+        issue = self.issues.get(repo.name, {}).get(int(number))
+        if issue is not None:
+            moved, _ = db.settle(repo.tasks.read_text(encoding="utf-8"), issue, owned=self.owners(repo.path))
+            if moved is not None:
+                self.put(repo.tasks, moved)
 
     def owners(self, path):
         return frozenset(self.owned.get(path.name, ()))
@@ -263,14 +275,40 @@ class TheSurvey(Workspace):
         self.assertEqual({BACKEND, ADMIN}, {name for name, found in cb.load(self.run_dir, "survey.json").items()
                                             if found["issues"]})
 
-    def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work(self):
-        # What `question answer --unblock paused` leaves until the next night moves the row.
+    def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work_and_moved(self):
+        # A label lifted on GitHub by anyone: the row left under Paused idled a running night until its next step 0.
         self.start()
         self.issue(BACKEND, 1)
         self.issue(BACKEND, 2, "question")
+        self.issue(BACKEND, 3, "paused")
         self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |",
-                                    "| 2 | Fix it | bug | The owner paused it | Asked |"])
-        self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#2 owner Title"], self.survey("--repos", BACKEND))
+                                    "| 2 | Fix it | bug | The owner paused it | Asked |",
+                                    "| 3 | Fix it | paused | The owner paused it | Asked |"])
+        self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#2 owner Title", f"{BACKEND}#3 paused Title"],
+                         self.survey("--repos", BACKEND))
+        self.assertEqual([(BACKEND, 1), (BACKEND, 2)], self.synced)
+        listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
+        self.assertEqual(([1, 2], [3]), ([r.number for r in listed.remaining], [r.number for r in listed.paused]))
+        self.assertEqual({}, cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
+        # Moved once: the next survey finds nothing left to move.
+        self.survey("--repos", BACKEND)
+        self.assertEqual(2, len(self.synced))
+
+    def test_a_lifted_row_that_did_not_move_is_said_and_kept(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |"])
+        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("tasks sync 1 exited 3: gh failed")):
+            self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#1 unmoved: tasks sync 1 exited 3: gh failed"],
+                             self.survey("--repos", BACKEND))
+        self.assertEqual({"1": "tasks sync 1 exited 3: gh failed"},
+                         cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
+
+    def test_a_dry_run_moves_no_lifted_row(self):
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |"])
+        self.assertEqual(0, self.main("survey", "--dry-run", "--repos", BACKEND)[0])
+        self.assertEqual([], self.synced)
 
     def test_a_group_the_owners_script_resumes_is_ready(self):
         self.start()
@@ -1472,17 +1510,55 @@ class TheQuestions(Workspace):
         self.ended("s1")
         self.assertEqual([], said(self.main("status", "--run", self.run_name)[1].splitlines()))
 
-    def test_an_answer_is_recorded_by_the_repositorys_own_script_and_never_its_task_list(self):
+    def test_an_answer_is_recorded_by_the_repositorys_own_script_marked_and_its_row_synced_unmarked(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
         self.assertEqual((0, "Q1"), self.ask("Что выбрать?", "--issue", f"{BACKEND}#7"))
         self.assertEqual((0, "released none"), self.answer("Q1", "The narrower one.", "--unblock", "question"))
         calls = (self.parent / BACKEND / "calls.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual([[["record", "7"], ["Что выбрать?\n", "The narrower one.\n"], "1"],
                           [["unblock", "7"], [], "1"]], [json.loads(line) for line in calls])
+        # The lift reaches the list now, through the repository's own `tasks sync`, not at its next night.
+        self.assertEqual([(BACKEND, 7)], self.synced)
         # What carries the files is a run `issue_decisions.py` reads and no /dispatch resumes.
         with mock.patch.object(cb.issue_decisions, "ROOT", self.parent / BACKEND):
             self.assertTrue(cb.issue_decisions.run_directory(self.run_name).is_dir())
         self.assertEqual((None, None), dr.open_run(self.parent / BACKEND, self.parent / ".todo" / f"{BACKEND}.md"))
+
+    def test_a_paused_answer_moves_the_row_out_of_paused_at_once(self):
+        self.issue(BACKEND, 7, "paused")
+        self.tasks(BACKEND, paused=["| 7 | Fix it | bug, paused | The owner paused it | Asked |"])
+        self.ask("May it run now?", "--issue", f"{BACKEND}#7")
+
+        def lifted(_repo, action, number, *_):
+            if action == "unblock":
+                self.issue(BACKEND, int(number))
+        with mock.patch.object(cb, "decide", lifted):
+            self.assertEqual(0, self.answer("Q1", "Yes.", "--unblock", "paused")[0])
+        listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
+        self.assertEqual(([7], [], [db.UNPLACED]), ([r.number for r in listed.remaining],
+                                                   [r.number for r in listed.paused],
+                                                   [r.cells[db.DEPENDS] for r in listed.remaining]))
+
+    def test_a_row_that_did_not_sync_leaves_the_question_open(self):
+        self.ask("May it run now?", "--issue", f"{BACKEND}#7")
+        with mock.patch.object(cb, "decide"), \
+                mock.patch.object(cb, "sync_row", side_effect=cb.Refusal(f"{BACKEND}'s tasks sync 7 exited 3: x")):
+            self.assertEqual((2, f"refused: {BACKEND}'s tasks sync 7 exited 3: x"),
+                             self.answer("Q1", "Yes.", "--unblock", "paused"))
+        self.assertEqual(["Q1"], cb._open(cb.load(self.run_dir, "questions.json")))
+
+    def test_the_sync_is_the_repositorys_own_helper_run_without_the_executors_mark(self):
+        repo = cb.Repo(BACKEND, self.parent / BACKEND)
+        ran = mock.Mock(return_value=(0, b"moved #7 from Paused to Remaining\n", b""))
+        with mock.patch.dict(os.environ, {db.DISPATCHED: "1"}), mock.patch.object(cb, "run_bounded", ran):
+            SYNC_ROW(repo, 7)
+        argv, cwd, _, env = ran.call_args.args
+        self.assertEqual(([sys.executable, str(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_board.py"),
+                           "tasks", "sync", "7"], self.parent / BACKEND), (argv, cwd))
+        self.assertNotIn(db.DISPATCHED, env)
+        ran.return_value = (2, b"", b"refused: not an issue\n")
+        with mock.patch.object(cb, "run_bounded", ran), self.assertRaisesRegex(cb.Refusal, "sync 7 exited 2: refused"):
+            SYNC_ROW(repo, 7)
 
     def test_a_refused_record_leaves_the_question_open_and_a_retry_records_once(self):
         self.ask("Which one?", "--issue", f"{BACKEND}#7")

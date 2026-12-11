@@ -18,6 +18,7 @@ from unittest import mock
 import conduct_board as cb
 import conduct_run as cr
 import conduct_watch
+import dispatch_board as db
 import dispatch_run as dr
 from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
 
@@ -465,6 +466,29 @@ class AListener(Runs):
         self.assertEqual((0, f"new {BACKEND}#2 ready Title\nnew {BACKEND}#3 ready Title"),
                          self.main("news", "--run", self.run_name))
         self.assertEqual(os.getpid(), cb.load(self.run_dir, "listener.json")["pid"])
+
+    def test_a_pause_lifted_on_github_by_anyone_moves_its_row_at_the_listeners_read(self):
+        # The owner's own lift, with no answer to the conductor: the row left under Paused idled the night.
+        self.issue(BACKEND, 2, "paused")
+        self.tasks(BACKEND, paused=["| 2 | Fix it | bug, paused | The owner paused it | Asked |"])
+        cb.survey(self.run_dir)
+
+        def lifted():
+            if len(self.slept) == 1:
+                self.issue(BACKEND, 2, updated="2026-12-02T00:00:00Z")
+        self.meanwhile = lifted
+        self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([(BACKEND, 2)], self.synced)
+        listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
+        self.assertEqual(([2], []), ([r.number for r in listed.remaining], [r.number for r in listed.paused]))
+
+    def test_a_lifted_row_that_did_not_move_is_read_again_at_the_next_poll(self):
+        self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |"])
+        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("gh failed")):
+            cb.survey(self.run_dir, told=False)
+        self.assertEqual([BACKEND], cr._stale(self.run_dir))
+        cb.survey(self.run_dir, [BACKEND], told=False)
+        self.assertEqual(([], [(BACKEND, 1)]), (cr._stale(self.run_dir), self.synced))
 
     def test_news_kept_from_before_a_restart_ends_it_at_once(self):
         self.issue(ADMIN, 2)

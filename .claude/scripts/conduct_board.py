@@ -25,7 +25,8 @@ import dispatch_run
 import issue_decisions
 from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, UNPLACED, Refusal,
                             _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
-                            issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded)
+                            issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded,
+                            where)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
@@ -480,9 +481,11 @@ def read_repo(repo, today):
         tasks = parse_tasks(_read(repo.tasks))
     except (OSError, ValueError) as error:
         raise Refusal(f"{repo.name}'s task list could not be read: {error}") from None
-    # A row in Tracking or Paused counts by its issue's label: one that has lost it is the next reconcile's to move.
+    # A row in Tracking or Paused counts by its issue's label: one that has lost it is moved by `survey`, at once.
     rows = {row.number: row for row in tasks.remaining + tasks.in_progress}
     current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
+    lifted = [row.number for row in tasks.paused + tasks.tracking
+              if row.number in current and where(current[row.number]) != row.section]
     try:
         # A group whose hand-back script the owner has run is judged as it read before it was sent back.
         cells = restored(resumes(repo.path, groups(tasks))[0])
@@ -498,7 +501,34 @@ def read_repo(repo, today):
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
     return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
-            "issues": issues}
+            "issues": issues, "lifted": sorted(lifted)}
+
+
+def sync_row(repo, number):
+    """Move the issue's row where its labels put it now, through the repository's own `tasks sync`, run from its
+    checkout without the executor's mark: a lift otherwise waited under Paused for the next night's step 0 while the
+    night it was made for ran idle. A Refusal where it did not."""
+    argv = [sys.executable, str(repo.path / ".claude" / "scripts" / "dispatch_board.py"), "tasks", "sync", str(number)]
+    env = {key: value for key, value in os.environ.items() if key != DISPATCHED}
+    try:
+        code, _, err = run_bounded(argv, repo.path, 5 * CHILD_TIMEOUT, env)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refusal(f"{repo.name}'s tasks sync {number} did not run: {one_line(error, 200)}") from None
+    if code:
+        said = one_line(err.decode("utf-8", errors="replace"), 200)
+        raise Refusal(f"{repo.name}'s tasks sync {number} exited {code}: {said}")
+
+
+def _move_lifted(repos, read):
+    """Move each row `read` found lifted, and keep under `unmoved` each that did not, with why."""
+    for repo in repos:
+        found, unmoved = read[repo.name], {}
+        for number in found.pop("lifted", []):
+            try:
+                sync_row(repo, number)
+            except Refusal as error:
+                unmoved[str(number)] = one_line(error, 200)
+        found["unmoved"] = unmoved
 
 
 def _title(issue, owned):
@@ -524,7 +554,9 @@ def _held_issues(repo):
 def survey_lines(name, found):
     if not found["issues"]:
         return [f"{name} no-harness {found['held']}"] if found["held"] else []
-    return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]]
+    # Only a run's survey moves a lifted row, so a dry run's names none.
+    return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]] + [
+        f"{name}#{number} unmoved: {why}" for number, why in found.get("unmoved", {}).items()]
 
 
 def read_each(repos, read):
@@ -536,16 +568,20 @@ def read_each(repos, read):
 
 
 def survey(directory=None, names=None, told=True):
-    """Read the run's repositories, or the `names` among them, and keep what was read and what changed since the last
-    read; with no run, keep nothing. What changed is news to the session but where it is `told` by these lines."""
+    """Read the run's repositories, or the `names` among them, move each row whose `paused` or `tracking` label was
+    lifted, and keep what was read and what changed since the last read; with no run, keep and move nothing. What
+    changed is news to the session but where it is `told` by these lines."""
     if directory is not None:
         inside = load(directory, "state.json").get("repos")
         outside = [name for name in names or () if name not in inside]
         if outside:
             raise Refusal(f"{', '.join(outside)} is not in this run's scope")
         names = names or inside
-    read = read_each(repositories(names), read_repo)
+    repos = repositories(names)
+    read = read_each(repos, read_repo)
     if directory is not None:
+        # Outside the lock: each is a child that reads GitHub, and the listener's next poll retries what did not move.
+        _move_lifted(repos, read)
         with state_lock(directory):
             before, inside = load(directory, "survey.json"), load(directory, "state.json")["repos"]
             # The listener reads beside the session, so a read begun before the one kept is older and is dropped.
@@ -1980,7 +2016,7 @@ def _decided_in(repo, run):
 
 def decide(repo, *args):
     """Run the repository's own issue_decisions.py, marked as an executor's: its GitHub write lands and its task-list
-    write refuses, so the list keeps its one writer and the next night's reconcile moves the row."""
+    write refuses, and `sync_row` moves the row where an unblock asks for it."""
     argv = [sys.executable, str(repo.path / ".claude" / "scripts" / "issue_decisions.py"), *args]
     try:
         code, _, err = run_bounded(argv, repo.path, 5 * CHILD_TIMEOUT, {**os.environ, DISPATCHED: "1"})
@@ -2008,6 +2044,8 @@ def _record(directory, qid, asked, text, unblock, close):
             save(directory, "questions.json", questions)
     if unblock:
         decide(repo, "unblock", number, unblock)
+        # Now, not at the next night's step 0: a night running there launches the row at its watch's next step.
+        sync_row(repo, number)
     if close:
         _write(place / f"{qid}.close.txt", text + "\n")
         decide(repo, "close", number, "--comment-file", str(place / f"{qid}.close.txt"), "--run", run)
