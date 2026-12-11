@@ -32,7 +32,7 @@ ROUTES = (
 )
 
 # The term picks the search mode, as SKILL.md measures it: words alone
-# take `fts`, which finds about twice what `hybrid` does on them, and a term
+# take `fts`, which finds more than `hybrid` does on them, and a term
 # naming a symbol keeps `hybrid`, which finds it where `fts` may not. A symbol
 # is a `CamelCase`, `IClock`, `snake_case` or `_private` word, read in the
 # prompt's own case; an acronym such as `CI`, `PRs` or `IPv6` is none.
@@ -74,9 +74,10 @@ def hint(prompt: str) -> str | None:
                 if SYMBOL.search(prompt[:CAP]):
                     command = NAMED_SEARCH
                 else:
-                    mode = (" Ask it in words with mode `fts`, which finds about "
-                            "twice what the default `hybrid` finds on a worded "
-                            "question; a term naming a symbol keeps `hybrid`.")
+                    mode = (" Ask it in words with mode `fts`, which finds more "
+                            "than the default `hybrid` on a worded question "
+                            "(the skill's *The term picks the mode*); a term "
+                            "naming a symbol keeps `hybrid`.")
             return (
                 f"This reads as a {kind} question, so query the code index "
                 f"before any Grep or Read of the tree: the MCP tool `{tool}`, "
