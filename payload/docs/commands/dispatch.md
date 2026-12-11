@@ -1072,18 +1072,18 @@ finished.
 A cause that has turned `main` red twice within seven days, or three times in
 all, is an issue of its own titled `A red main's cause recurs: <the cause>`
 (`docs/harness/working-rules.md`, *CI*), and `wake` launches a ready, free group
-holding one before every other but a resumed one (*Ready and free*), heavier
-groups and earlier waves included. Each time it recurs it holds a night's every
-launch at *A red main* above, so removing it frees more than any one merge
-does: the owner asked on 2026-12-11 that causes be removed, not only turned
-green (blueprint-harness#1113). The title is read from the issue's live text,
-and only for an issue `gh-issue-owned.sh` admits, so a workflow's issue moves
-up only under the recorder's own title and a stranger's never does. Unlike a
-red `main`'s fix it launches beside the rest: `main` is green while it waits,
-and holding the night for it would idle the pool for a fault that may not come
-back tonight. A conducted night is ordered the same way, and by its own `wake`
-alone, since a conductor starts a whole night and never names its issues
-(*The conducted token*).
+holding one before every other but a resumed or approved one (*Ready and
+free*), heavier groups and earlier waves included. Each time it recurs it holds
+a night's every launch at *A red main* above, so removing it frees more than
+any one merge does: the owner asked on 2026-12-11 that causes be removed, not
+only turned green (blueprint-harness#1113). The title is read from the
+issue's live text, and only for an issue `gh-issue-owned.sh` admits, so a
+workflow's issue moves up only under the recorder's own title and a stranger's
+never does. Unlike a red `main`'s fix it launches beside the rest: `main` is
+green while it waits, and holding the night for it would idle the pool for a
+fault that may not come back tonight. A conducted night is ordered the same
+way, and by its own `wake` alone, since a conductor starts a whole night and
+never names its issues (*The conducted token*).
 
 ## A GitHub outage
 
