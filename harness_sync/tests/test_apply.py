@@ -657,8 +657,17 @@ class SetupDocumentsTests(unittest.TestCase):
 
     def test_a_document_a_local_glob_names_is_the_targets(self) -> None:
         self.put(self.target, ".harness/config.json", json.dumps({**CONFIG, "local": ["docs/setup/**"]}).encode())
-        apply(self.payload, self.target, COMMIT)
+        result = apply(self.payload, self.target, COMMIT)
         self.assertFalse((self.target / "docs").exists())
+        # The site would serve documents the target keeps as its own, so it is not written either.
+        self.assertFalse((self.target / "mkdocs.yml").exists())
+        self.assertNotIn("mkdocs.yml", result.written)
+
+    def test_a_site_the_target_wrote_itself_refuses_the_apply(self) -> None:
+        self.put(self.target, "mkdocs.yml", b"site_name: the target's own\n")
+        with self.assertRaisesRegex(ApplyError, "mkdocs.yml is the repository's own"):
+            apply(self.payload, self.target, COMMIT)
+        self.assertEqual(b"site_name: the target's own\n", (self.target / "mkdocs.yml").read_bytes())
 
     def test_a_manifest_the_generator_refuses_is_an_apply_error_naming_it(self) -> None:
         self.setup_manifest({**SETUP, "roles": {"developer": {**SETUP["roles"]["developer"], "tools": ["node"]}}})
