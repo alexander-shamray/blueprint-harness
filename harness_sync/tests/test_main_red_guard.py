@@ -145,7 +145,7 @@ class TheWorkflows(unittest.TestCase):
         self.assertIn("if: needs.decide.outputs.legs == 'true'", job)
 
     def test_ci_is_callable_and_every_checkout_takes_the_ref(self) -> None:
-        # A checkout left on the event's ref would test the head alone, not its merge with `main`.
+        # A checkout left on the event's ref would test `main`'s own commit under the guard, not the merge ref.
         text = CI.read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^  workflow_call:\n    inputs:\n      ref:\n")
         for name in ("sync-tool", "payload-suites"):
