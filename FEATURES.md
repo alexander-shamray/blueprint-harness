@@ -42,10 +42,10 @@ below links to the file that owns its detail.
   where it is made rather than overwritten at the next sync.
   [`payload/.github/harness-drift/`](payload/.github/harness-drift/README.md).
 - **Self-hosting with a rendered root.** This repository is its own target:
-  its root `.claude/`, `docs/harness/` and gate directories are rendered
-  from `payload/` and reach `main` only through a sync, which keeps the
-  source and the running copy provably apart. `README.md`, *The rendered
-  root*.
+  the managed files at its root are rendered from `payload/` and reach
+  `main` only through a sync, which keeps the source and the running copy
+  apart; what `.harness/config.json` lists as `local` stays its own.
+  `README.md`, *The rendered root*.
 - **Target config mirrors.** A copy of each other target's config lives
   here so the suites judge the configs targets really have, and a sync leg
   turns red when a copy goes stale. [`targets/`](targets/).
