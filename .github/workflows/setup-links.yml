@@ -13,7 +13,7 @@ permissions: {}
 jobs:
   links:
     runs-on: ubuntu-latest
-    # Seven URLs at 90 s each at worst, two tries of 30 s with 30 s between them, fit inside this.
+    # Each URL takes two tries 30 s apart, each bounded per read rather than in total; this bound is for a hang.
     timeout-minutes: 15
     permissions:
       contents: read
