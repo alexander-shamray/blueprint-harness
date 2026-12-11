@@ -15,6 +15,9 @@
 # `stateReason` is kept only on an issue closed with nothing landed, which a
 # `/deps` night must not read as repaired; on the rest it costs every reader.
 set -euo pipefail
+# The read bounded, so a GitHub that hangs ends as 124 and a line naming the call, which `dispatch_board.py` reads as
+# GitHub down.
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 [ "$#" -eq 0 ] ||
   { echo "usage: gh-issue-list.sh   (no arguments)" >&2; exit 2; }
@@ -24,7 +27,7 @@ set -euo pipefail
 # see an issue reports a duplicate as new, so a list as long as the limit is
 # refused rather than read as whole.
 limit=5000
-list=$(gh issue list --state all --limit "$limit" --json number,title,state,labels,updatedAt,stateReason \
+list=$(gh_read issue list --state all --limit "$limit" --json number,title,state,labels,updatedAt,stateReason \
   --jq 'map(if .stateReason == "NOT_PLANNED" or .stateReason == "DUPLICATE" then . else del(.stateReason) end)')
 count=$(printf '%s\n' "$list" | jq length | tr -d '\r')
 [ "$count" -lt "$limit" ] ||

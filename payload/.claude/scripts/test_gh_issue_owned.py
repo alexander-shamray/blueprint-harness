@@ -4,30 +4,34 @@ import json
 import os
 import shutil
 import subprocess
+import re
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
+import dispatch_board as db
 from review_helpers import BASH, SCRIPTS, code_lines, setUpModule  # noqa: F401
 
 OWNED = SCRIPTS / "gh-issue-owned.sh"
 
 
 class OwnedIssues(unittest.TestCase):
-    def run_it(self, issues=(), *args, owner="ada", owner_code=0, list_code=0):
+    def run_it(self, issues=(), *args, owner="ada", owner_code=0, list_code=0, hang="", env=None):
         stub = Path(tempfile.mkdtemp(prefix="owned-stub-"))
         self.addCleanup(shutil.rmtree, stub, ignore_errors=True)
         (stub / "issues.json").write_text(json.dumps(list(issues)), encoding="utf-8")
         gh = stub / "gh"
         gh.write_text(textwrap.dedent(f"""\
             #!/usr/bin/env bash
+            [ "$1" != {hang!r} ] || exec sleep 30
             if [ "$1" = repo ]; then echo {owner!r}; exit {owner_code}; fi
             if [ "$1 $2" = "issue list" ]; then cat {(stub / 'issues.json').as_posix()!r}; exit {list_code}; fi
             echo "unexpected: $*" >&2; exit 99
             """), encoding="utf-8")
         gh.chmod(0o755)
-        env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
+        env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", **(env or {})}
         return subprocess.run([BASH, str(OWNED), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def test_only_the_owners_numbers_come_back(self):
@@ -115,6 +119,29 @@ class OwnedIssues(unittest.TestCase):
                 self.assertNotEqual(0, done.returncode)
                 self.assertIn("Child exited", done.stderr, "the stand-in jq was not the one the helper ran")
                 self.assertEqual("", done.stdout)
+
+    def test_a_read_github_does_not_answer_ends_as_the_bound_dispatch_calls_github_down(self):
+        # Unbounded, a hang was cut only by dispatch_board.py's child limit, a refusal that sent the row back
+        # on the owner. Under GNU `timeout` and under the watchdog a host without it runs; each read hangs in turn.
+        for hang in ("repo", "issue"):
+            for program in ("timeout", "no-such-timeout"):
+                with self.subTest(hang=hang, timeout=program):
+                    start = time.monotonic()
+                    done = self.run_it([{"number": 1, "author": {"login": "ada"}}], hang=hang,
+                                       env={"GH_READ_BOUND_SECONDS": "1", "GH_READ_TIMEOUT": program})
+                    self.assertLess(time.monotonic() - start, 20)
+                    self.assertEqual(124, done.returncode, done.stderr)
+                    self.assertIn(f"gh {hang} ", done.stderr)
+                    self.assertIn("did not answer within 1 s", done.stderr)
+                    self.assertEqual("", done.stdout)
+
+    def test_both_reads_bounded_stay_under_the_dispatchers_child_limit(self):
+        # Past the child limit the dispatcher cuts the helper itself, with no line that says GitHub hung.
+        text = OWNED.read_text(encoding="utf-8")
+        bound = re.search(r'^GH_READ_BOUND_SECONDS="\$\{GH_READ_BOUND_SECONDS:-(\d+)\}"$', text, re.M)
+        self.assertIsNotNone(bound)
+        self.assertEqual(2, sum("gh_read " in line for line in code_lines(text)))
+        self.assertLess(2 * int(bound.group(1)) + 10, db.CHILD_TIMEOUT)
 
     def test_it_takes_no_argument(self):
         self.assertEqual(2, self.run_it((), "--repo").returncode)
