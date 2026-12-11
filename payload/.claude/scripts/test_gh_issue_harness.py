@@ -236,7 +236,7 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
     def test_a_scoped_title_is_matched_by_a_list_that_carries_no_query(self):
         # GitHub reads `chore(harness):` in a search as a qualifier and finds nothing, so the helper
         # sends no title at all and compares the whole open list; the stub cannot tell a query from none.
-        title = "Low findings left by #140: chore(harness): sync to blueprint-harness 2dfe03d"
+        title = "A finding left by #140: chore(harness): sync to blueprint-harness 2dfe03d"
         self.open_issues((141, title), (150, "chore(harness): sync to blueprint-harness 2dfe03d"))
         result = self.run_helper("bug", "low", "harness", body=self.stdin(title=title))
         self.assertEqual(0, result.returncode, result.stderr)

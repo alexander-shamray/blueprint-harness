@@ -297,6 +297,16 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `gh issue edit` after filing. A severity in the body and the label both
   say it. `documentation` is an issue's kind only on one that carries no
   other.
+- **A low finding is fixed in place when its fix stays inside the pull
+  request's touch set**, whatever its size, and otherwise is a checklist
+  item on the repository's one open `Low findings batch`, labelled `bug`
+  and `low`: its `file:line`, the pull request that left it, how it was
+  found and the fix, put there by `gh-issue-batch.sh`, which files the
+  batch when none is open and refuses a second item for one file and line.
+  Batch issues titled `Low findings left by #<n>: …` already open are
+  drained as they are, not merged into the batch; a `nit` is not filed
+  (`docs/commands/ship.md`, *A low inside the touch set is fixed, and one
+  outside it goes on the batch*).
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
 - **A comment or review feed is read whole, never cut with `head` or
