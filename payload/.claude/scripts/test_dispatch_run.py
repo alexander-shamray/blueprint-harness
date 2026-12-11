@@ -182,8 +182,9 @@ def finished_pid():
 
 
 def kept_children():
-    """Popen patched to keep each child it starts as `finished_pid` keeps its own, so the pid file a fake executor's
-    `run` leaves names that dead executor for the rest of the case, never a process that took its number since."""
+    """Popen patched to keep each child it starts as `finished_pid` keeps its own, so on Windows the pid file a fake
+    executor's `run` leaves names that dead executor for the rest of the case, never a process that took its number
+    since; elsewhere a reaped pid is free again, and only the kernel's slow reuse keeps it so."""
     real = subprocess.Popen
 
     def popen(*args, **kwargs):
