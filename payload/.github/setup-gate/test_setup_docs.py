@@ -159,6 +159,16 @@ class GenerateTests(Tree):
         self.assertIn(f"py -3.12 {setup_docs.GENERATOR} check-tools --role developer", doc)
         self.assertIn(f"run `py -3.12 {setup_docs.GENERATOR}", " ".join(doc.split()))
 
+    def test_a_manifest_may_name_the_copy_its_documents_are_held_to(self) -> None:
+        self.write_manifest(manifest(generator="payload/.github/setup-gate/setup_docs.py"))
+        docs = setup_docs.documents(self.root)
+        for rel in ("docs/setup/developer.md", "docs/setup/README.md"):
+            with self.subTest(rel=rel):
+                self.assertIn("run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`",
+                              " ".join(docs[rel].split()))
+        self.assertIn("py -3.12 payload/.github/setup-gate/setup_docs.py check-tools", docs["docs/setup/developer.md"])
+        self.assertIn("payload/.github/setup-gate/setup_docs.py generate", self.main("check")[1])
+
     def test_check_is_red_until_generate_has_run(self) -> None:
         code, out = self.main("check")
         self.assertEqual(code, 1)
