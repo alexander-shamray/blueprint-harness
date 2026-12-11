@@ -198,6 +198,8 @@ jobs:
           set -euo pipefail
           pr=$(gh pr view "$PR" --repo "$REPO" \
             --json number,url,body,commits,closingIssuesReferences,headRefOid,author)
+          # `$url` is a GraphQL variable, not the shell's, so the query stays in single quotes.
+          # shellcheck disable=SC2016
           read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
             query($url: URI!) { resource(url: $url) { ... on PullRequest {
               closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }')
