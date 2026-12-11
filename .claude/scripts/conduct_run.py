@@ -227,13 +227,14 @@ def _probe(repo):
 
 
 def _stale(directory):
-    """The repositories of the scope where GitHub changed an issue after the last survey read it."""
+    """The repositories of the scope where GitHub changed an issue after the last survey read it, or whose lifted row
+    that survey could not move, which a survey moves."""
     kept = load(directory, "survey.json")
     stale = []
     for repo in scope(directory).values():
         known = kept.get(repo.name, {}).get("updated", {})
-        if not repo.held and any(number not in known or later(at, known[number])
-                                 for number, at in _probe(repo).items()):
+        if not repo.held and (kept.get(repo.name, {}).get("unmoved") or any(
+                number not in known or later(at, known[number]) for number, at in _probe(repo).items())):
             stale.append(repo.name)
     return stale
 

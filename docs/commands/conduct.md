@@ -78,8 +78,9 @@ owner <- Telegram --> the official channel plugin, inside that session
 ```
 
 Three levels, rather than the conductor calling each repository's dispatch
-helpers itself: that keeps one writer per task list, and keeps the conductor's
-context small. `/dispatch` changes by one token, `--conducted`, which
+helpers itself: that keeps one writer per task list, but for the `tasks sync`
+of a lifted row (*The survey*), and keeps the conductor's context small.
+`/dispatch` changes by one token, `--conducted`, which
 `docs/commands/dispatch.md` argues in *The conducted token*.
 
 `conduct_board.py` holds the state and `conduct_run.py` the processes. They
@@ -113,6 +114,18 @@ A title is printed only for an issue the repository owner opened: a stranger's
 is text the session would read as the owner's. `--repos` reads the named
 repositories again and keeps the rest, so one night's end is not a reading of
 all six. `--dry-run` keeps nothing, and is the one form that needs no run.
+
+**A lifted label moves its row at once.** A row under *Paused* or *Tracking*
+whose issue has lost the label that put it there is moved by the survey,
+through that repository's own `dispatch_board.py tasks sync <n>`, run from its
+checkout without `HARNESS_DISPATCHED`. Otherwise only a night's step 0 moved
+it, so a lift made while that repository's night ran idled the night: on
+2026-12-10 the owner's two lifts left the pool raised and nothing launched
+until the conductor ran `tasks reconcile` by hand (blueprint-harness#1102).
+The night's `watch` exits on the moved row (`docs/commands/dispatch.md`,
+*Waking*). One the sync could not move prints `<repo>#<n> unmoved: <why>`,
+is kept in `survey.json`, and is tried again at the listener's next poll,
+which reads its repository again for it.
 
 `issue <repo>#<n>` prints an issue's text through its repository's
 `gh-issue-text.sh`. The interview cannot describe an issue without it, and the
@@ -533,14 +546,15 @@ own run's name, with a report from the start and no groups: `start` reads it as
 a finished night and never resumes it.
 
 The script is run with `HARNESS_DISPATCHED` set. It edits the issue, lifts the
-label or closes it, and its task-list write refuses, so the list keeps its one
-writer. The next night's `tasks reconcile` moves a row whose `paused` label was
-lifted, and its rebuild reads the answers of a row in *Remaining* and takes the
-`OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
-token*), at its step 0.5 and at every `wake` after it, so an answer recorded
-while that repository's night runs frees a row `OWNER` or `question` holds at
-that night's next wake; a row whose `paused` label was lifted moves at the
-next night's reconcile.
+label or closes it, and its task-list write refuses. An `--unblock` then runs
+that repository's `tasks sync <n>` as the survey does (*The survey*), so a row
+whose `paused` label was lifted leaves *Paused* with the label, and a running
+night's `watch` exits on it; a sync that fails leaves the question open, to be
+answered again, which records nothing twice. A night's rebuild reads the
+answers of a row in *Remaining* and takes the `OWNER` off one they settle
+(`docs/commands/dispatch.md`, *The conducted token*), at its step 0.5 and at
+every `wake` after it, so an answer recorded while that repository's night
+runs frees a row `OWNER` or `question` holds at that night's next wake.
 A row whose `question` label was not lifted stays held, so an answer that
 settles the issue is given with `--unblock question`. An issue answered
 since its repository's last night counts to `wake` as work left rather than as

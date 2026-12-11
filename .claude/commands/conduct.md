@@ -55,7 +55,9 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    missing channel is no obstacle. (why: docs/commands/conduct.md, *Resume*)
 
 1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` for each open
-   issue. Where an issue's text decides an order, read it with
+   issue, and moves a row whose `paused` or `tracking` label was lifted;
+   `<repo>#<n> unmoved: <why>` is one it could not, which the listener tries
+   again: say it once. Where an issue's text decides an order, read it with
    `conduct_board.py issue <repo>#<n>`. (why: docs/commands/conduct.md, *The
    survey*) Then `scope look`, for the listed repositories outside the scope:
 
