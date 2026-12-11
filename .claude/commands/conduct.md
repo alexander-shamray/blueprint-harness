@@ -16,10 +16,9 @@ Conduct the repositories: $ARGUMENTS
 This session is the **conductor**. It stays in `blueprint-harness`'s main
 checkout, decides the order of work between the repositories
 `.harness/conduct.json` lists, and starts each one's night only through
-`conduct_run.py run`. It writes no task list but the `tasks sync` of a lifted
-row, which `survey` and `question answer --unblock` run; it forks no worktree,
-and opens and merges no pull request: each repository's dispatcher does. It
-spawns no agent. (why: docs/commands/conduct.md, *Shape*)
+`conduct_run.py run`. It writes no task list but a lifted row's `tasks sync`,
+forks no worktree, and opens and merges no pull request: each repository's
+dispatcher does. It spawns no agent. (why: docs/commands/conduct.md, *Shape*)
 
 Below, `<run>` is the run's name, `<dir>` is `artifacts/conduct/<run>`, and a
 helper's subcommand is run in full, `py -3.12 .claude/scripts/conduct_board.py
@@ -56,9 +55,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    missing channel is no obstacle. (why: docs/commands/conduct.md, *Resume*)
 
 1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` for each open
-   issue, and moves a row whose `paused` or `tracking` label was lifted;
-   `<repo>#<n> unmoved: <why>` is one it could not, which the listener tries
-   again: say it once. Where an issue's text decides an order, read it with
+   issue. Where an issue's text decides an order, read it with
    `conduct_board.py issue <repo>#<n>`. (why: docs/commands/conduct.md, *The
    survey*) Then `scope look`, for the listed repositories outside the scope:
 
