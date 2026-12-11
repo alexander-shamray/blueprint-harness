@@ -219,10 +219,10 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   keeps a `main-red-guard` workflow, `/ship` step 6 starts it once on the
   reviewed head, and it runs on the merge ref at least what `main`'s push
   runs and the pull request's own run skipped, and the check of each
-  recurring cause whose paths the pull request touches. A recurring cause's issue
-  adds its check there where it has one (a test, a gate, a grep) and
-  retires it once the cause is gone (`docs/commands/ship.md`, *Step 6: the
-  guard*).
+  recurring cause whose paths the pull request touches. A recurring
+  cause's issue adds its check there where it has one (a test, a gate, a
+  grep) and retires it once the cause is gone (`docs/commands/ship.md`,
+  *Step 6: the guard*).
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
