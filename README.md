@@ -76,8 +76,9 @@ tool renders them into each target through an ordinary pull request.
   comments on the one open, and says which on the record; one neither
   found nor filed turns the job red once the record is made. Only each
   failed job's first failure line is counted, and a gate, dependency or
-  runner cause has no id to count by, so whoever states a cause files the
-  recurrence of every one the record's `Recurs` section does not list, as
+  runner cause has no id to count by, so whoever states a cause files
+  nothing more for a test the record's `Recurs` section lists with its
+  issue filed or commented on, and counts and files every other cause, as
   `docs/harness/working-rules.md`, *CI*, says.
   A red push run of `rulesets.yml`, or a red `sync.yml` run, files none, on
   purpose: that issue stops every landing and opens by asking for a revert,
