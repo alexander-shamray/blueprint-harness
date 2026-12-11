@@ -574,10 +574,6 @@ class ApplyTests(unittest.TestCase):
         self.assertTrue(outside.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 GENERATOR = Path(__file__).resolve().parents[2] / "payload" / ".github" / "setup-gate" / "setup_docs.py"
 # The least manifest the generator documents, its Python pinned in a file the payload manages.
 SETUP = {
@@ -668,3 +664,7 @@ class SetupDocumentsTests(unittest.TestCase):
         self.setup_manifest({**SETUP, "roles": {"developer": {**SETUP["roles"]["developer"], "tools": ["node"]}}})
         with self.assertRaisesRegex(ApplyError, "refuses setup/manifest.json.*node"):
             apply(self.payload, self.target, COMMIT)
+
+
+if __name__ == "__main__":
+    unittest.main()
