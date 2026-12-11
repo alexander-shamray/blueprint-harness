@@ -53,7 +53,7 @@ class MergeRef(unittest.TestCase):
         self.git("commit", "-q", "-m", subject)
         return self.git("rev-parse", "HEAD")
 
-    def merge(self, *changes) -> list[str]:
+    def merge(self, *changes, on_main=lambda: None) -> list[str]:
         """HEAD becomes the merge ref of a branch committing each change in turn; returns each commit."""
         self.git("switch", "-q", "-c", "work")
         heads = []
@@ -61,6 +61,7 @@ class MergeRef(unittest.TestCase):
             change()
             heads.append(self.commit("work"))
         self.git("switch", "-q", "main")
+        on_main()
         self.write("base-moved.md", "other\n")
         self.commit("base moved")
         self.git("merge", "-q", "--no-ff", "-m", "merge", "work")
@@ -87,6 +88,14 @@ class MergeRef(unittest.TestCase):
                               lambda: self.write("README.md", "docs\n"))
         self.assertEqual([], decide(self.root, first)["causes"])
         self.assertEqual([CAUSE], decide(self.root)["causes"])
+
+    def test_a_cause_main_gained_after_since_runs_on_the_whole_pull_request(self) -> None:
+        # The guard passed on `since` without the cause, so the commits before it never ran it.
+        later = {**CAUSE, "issue": 8, "paths": ["payload/.claude/scripts/dispatch_sync"]}
+        first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
+                              lambda: self.write("README.md", "docs\n"),
+                              on_main=lambda: self.causes([CAUSE, later]))
+        self.assertEqual([CAUSE, later], decide(self.root, first)["causes"])
 
     def test_nothing_changed_since_the_guarded_head_runs_nothing(self) -> None:
         (head,) = self.merge(lambda: self.write("README.md", "docs\n"))
