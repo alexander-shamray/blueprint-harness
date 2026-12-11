@@ -7,6 +7,7 @@ every external URL in the manifest and the documents answers 2xx, and with `--fi
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -314,7 +315,7 @@ def probe(url: str, opener=urllib.request.urlopen, attempts: int = 2, wait=time.
             exc.close()
             reason = f"HTTP {exc.code}"
             continue
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
             reason = f"{type(exc).__name__}: {getattr(exc, 'reason', exc)}"
             continue
         if 200 <= status < 300:
