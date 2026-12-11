@@ -69,11 +69,12 @@ tool renders them into each target through an ordinary pull request.
   rendered `.github/main-red/record.sh`; its cases are in
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
-  failure line of its log, so a cause that recurs can be counted (#1113). It also says why that
-  pull request's own checks passed: how each failed job ended in its runs on
-  the head it merged at, and how many commits of `main` the newest of those
-  runs never saw, which counts a fault two pull requests made only together
-  apart from one a pull request carried alone. A failed test is counted
+  failure line of its log, so a cause that recurs can be counted (#1113).
+  It also says why that pull request's own checks passed: how each failed
+  job ended in its runs on the head it merged at, and how many commits of
+  `main` the newest of those runs never saw, which counts a fault two pull
+  requests made only together apart from one a pull request carried alone.
+  A failed test is counted
   there by its id, from the runner's `FAIL:` or `ERROR:` line, against the
   workflow's own earlier records: on two within seven days, or three in
   all, this one included, the recorder files a `bug` labelled `medium`,
