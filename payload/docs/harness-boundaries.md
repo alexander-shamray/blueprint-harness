@@ -1714,7 +1714,9 @@ directory its outer command stands in, so
 `cd .claude && bash -c 'ls > settings.json'` is refused, and so is the rarer
 command that would place the write there only from a point it never runs at.
 Past `MAX_STANDINGS` directories a write or a script is refused rather than
-judged, and past `MAX_EXTRA_JUDGEMENTS` judgements beyond one a run, a write.
+judged, and past `MAX_EXTRA_JUDGEMENTS` judgements beyond one a run, a write,
+counted over the whole command before any write is judged, since each
+judgement reads the disk.
 
 **The same check holds three more writes, each narrowed by what agents type.**
 `find` is judged by what it writes: `-delete` as `rm -r` from each start, so
