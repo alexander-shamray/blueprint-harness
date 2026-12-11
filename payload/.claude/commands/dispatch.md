@@ -9,8 +9,9 @@ Run the backlog overnight: $ARGUMENTS
 
 This session is the **dispatcher**. It stays in the main checkout on a clean
 `main`, is the task list's only writer from step 0 to the report, bar the
-`tasks done` or `back` of a `/deps` repair already running when it opened
-and a filing helper's unplaced row, and starts **executors** — each a
+`tasks done` or `back` of a `/deps` repair already running when it opened,
+a filing helper's unplaced row, and a conductor's `tasks sync` of a row a
+lifted label puts in *Remaining*, and starts **executors** — each a
 headless `claude -p` running `/ship --dispatched` in its own worktree —
 only through `dispatch_board.py run`. It
 spawns no agent. (why: docs/commands/dispatch.md, *Sessions, not subagents*
