@@ -27,6 +27,9 @@ ADMITTED=(
   "A sync run failed, so a target may be behind the payload"
   "drift pin is behind blueprint-backend's main"
 )
+# A recurring red main's title, which the red-main recorder writes with the failed test's id and nothing else: the
+# pattern holds the suffix to that id's characters, so no title it admits carries text from outside the code.
+RECURS="\\AA red main's cause recurs: (FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\)\\z"
 
 # `--state all`, so a closed issue's row reads as the owner's rather than a
 # stranger's; a cut list is refused as `gh-issue-list.sh` refuses one.
@@ -36,10 +39,10 @@ count=$(printf '%s\n' "$list" | jq length | tr -d '\r')
 [ "$count" -lt "$limit" ] ||
   { echo "gh-issue-owned: $count issues is the limit, so the list may be cut; raise it here" >&2; exit 3; }
 printf '%s\n' "$list" |
-  jq -c --arg owner "$owner" --arg bot "$BOT" '
+  jq -c --arg owner "$owner" --arg bot "$BOT" --arg recurs "$RECURS" '
     [.[] | (.title // "") as $title
      | select(.author.login == $owner or
               (.author.login == $bot and .author.is_bot == true and
                (($title | IN($ARGS.positional[])) or $title == "main is red" or
-                ($title | startswith("main is red: ")))))
+                ($title | startswith("main is red: ")) or ($title | test($recurs)))))
      | .number]' --args "${ADMITTED[@]}" | tr -d '\r'
