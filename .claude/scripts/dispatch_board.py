@@ -76,6 +76,16 @@ NOT_OWNERS = "not opened by the repository owner"
 PLACED = ("task", "labels", "depends", "model", "conflicts")
 BRANCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/()-]*")
 CHILD_TIMEOUT = 120
+# The helpers that only read GitHub, so a failure on GitHub's side may be read again; a helper that writes never is.
+READ_HELPERS = frozenset({"gh-issue-text.sh", "gh-issue-list.sh", "gh-issue-state.sh", "gh-issue-owned.sh",
+                          "gh-issue-closed.sh", "pr-for-branch.sh", "pr-state.sh", "pr-closure-input.sh"})
+# GitHub answering 5xx, as gh words it for REST and for GraphQL; such a read is made again after each pause here.
+GITHUB_5XX = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b")
+READ_RETRIES = (5, 15)
+RETRY_SLEEP = time.sleep
+# A read GitHub did not answer: a 5xx left after the retries, or gh-read-bound.sh's line past its bound, which has
+# waited long enough already and is not made again.
+GITHUB_DOWN = re.compile(rf"{GITHUB_5XX.pattern}|did not answer within|i/o timeout|TLS handshake timeout")
 # How long a timed-out child's output may take to close once its tree is ended.
 DRAIN_TIMEOUT = 10
 # The checkout this file is in, whose directory names say which backticked slash tokens are paths.
@@ -93,6 +103,10 @@ def __getattr__(name):
 
 class Refusal(Exception):
     pass
+
+
+class GitHubDown(Refusal):
+    """A GitHub read that failed on GitHub's side, after its retries: an outage, which nobody needs to answer."""
 
 
 @dataclass(frozen=True)
@@ -442,6 +456,10 @@ def model_problem(model):
     return None if model in MODELS else f"model {model!r} is not one of {', '.join(MODELS)}"
 
 
+# The labels that hold a launch whatever --berserk says; `question`, a human wait, is the one it lifts.
+HOLDING_LABELS = ("paused", "tracking")
+
+
 def _blocker(row, open_issues, today, berserk=False, restored=None):
     """Why a row cannot launch, or None. `berserk` lifts the human wait and nothing else; `restored`, for a
     row whose owner ran its hand-back script, is *Depends on* as it read before `tasks back` marked it, so the lift
@@ -453,9 +471,10 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     labels = {label.strip().casefold() for label in row.cells[LABELS].split(",")}
     # The helper rewrites the cell only when the row changes section; a label added on GitHub since still holds it.
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
-    if not berserk and ("question" in labels or OWNER.search(f"{row.cells[TASK]} {cell}")):
+    # *Depends on* alone carries the mark: *Task* is often the issue's title, which may name the word itself.
+    if not berserk and ("question" in labels or OWNER.search(cell)):
         return "waits on a human"
-    for label in ("paused", "tracking"):
+    for label in HOLDING_LABELS:
         if label in labels:
             return f"labelled {label}"
     if berserk and SENT_BACK in cell:
@@ -534,17 +553,146 @@ def _own_issues(group):
     return {r.number for r in group.rows if r.number is not None}
 
 
-def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=()):
-    """Up to `slots` group ids to launch. `candidates` is every group, running ones included, so a running
-    group's issues are known; a group in `first`, one the owner's script or approval resumed, goes before every
-    other, its work all but done; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends
-    the night on the riskier work, and table order breaks a tie."""
+# A recurring red main's title opens so, whether `.github/main-red/record.sh` filed it with a
+# test's id, under the pattern `gh-issue-owned.sh`'s `RECURS` admits, or whoever stated a cause filed it by hand
+# (`docs/harness/working-rules.md`, *CI*).
+RECURS = "A red main's cause recurs: "
+
+
+def recurring(groups, bodies, owned):
+    """The ids of the groups holding an issue `owned` admits whose live title, the first line of its text in
+    `bodies`, names a cause that has turned `main` red again: removing it is the work ahead of the rest. `owned` holds
+    a workflow's issue only under a title its helper admits, so no stranger's title moves a group up."""
+    def names_one(n):
+        title = bodies.get(n, "").split("\n", 1)[0]
+        return title.startswith(RECURS) and bool(title[len(RECURS):].strip())
+    return {g.id for g in groups if any(n in owned and names_one(n) for n in _own_issues(g))}
+
+
+# Weight: how much a row's merge unblocks
+
+# Open rows waiting on an issue, from which `to-place` asks for it to be split where its parts stand alone.
+HEAVY = 5
+
+
+@dataclass(frozen=True, order=True)
+class Weight:
+    """The open rows that wait on some rows, directly or through others: those of another repository, counted above
+    those of the rows' own, then the longest chain of rows behind them, the critical path, as the tie-break."""
+    cross: int = 0
+    same: int = 0
+    chain: int = 0
+
+    @property
+    def rank(self):
+        """The sort key that puts the heaviest first."""
+        return -self.cross, -self.same, -self.chain
+
+
+def _refs(cell, slug):
+    """(repository, number) of each issue a *Depends on* cell names, read as `_blocker` reads it: a bare #n is
+    `slug`'s, an `<owner>/<repo>#n` that repository's."""
+    elsewhere = {(repo.casefold(), int(number)) for repo, number in FOREIGN_REF.findall(cell)}
+    here = FOREIGN_REF.sub(" ; ", cell)
+    return elsewhere | {(slug, int("".join(found))) for found in ISSUE_REF.findall(DATE.sub(" ", here))}
+
+
+class Weights:
+    """The weights of the open rows of `lists`, {repository slug: Tasks}. A row waits on each issue its *Depends on*
+    names that is a row of some list, or one of `unplaced`, (slug, number) of open issues no list holds yet: a closed
+    issue is in none and holds nothing, and a part-landed issue, whose row is placed again for what is left, keeps the
+    rows behind it and so its weight."""
+
+    def __init__(self, lists, unplaced=()):
+        rows = {(slug.casefold(), row.number): row for slug, tasks in lists.items() for row in _rows(tasks)
+                if row.number is not None}
+        known = rows.keys() | {(slug.casefold(), number) for slug, number in unplaced}
+        self.waits = {key: {ref for ref in _refs(row.cells[DEPENDS], key[0]) if ref in known and ref != key}
+                      for key, row in rows.items() if row.section in ("Remaining", "Tracking")}
+        self.behind = collections.defaultdict(set)
+        for key, refs in self.waits.items():
+            for ref in refs:
+                self.behind[ref].add(key)
+        self.chains = {}
+
+    def dependents(self, keys):
+        """Every row that waits on one of `keys`, directly or through others, but `keys` themselves."""
+        seen, todo = set(), list(keys)
+        while todo:
+            for other in self.behind.get(todo.pop(), ()):
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+        return seen - set(keys)
+
+    def chain(self, key, path=frozenset()):
+        """The rows in the longest chain behind `key`. Rows that wait on each other in a ring are a list's mistake,
+        and the ring is cut where it closes, so the count stays finite."""
+        if key not in self.chains:
+            path = path | {key}
+            self.chains[key] = max((1 + self.chain(other, path) for other in self.behind.get(key, ())
+                                    if other not in path), default=0)
+        return self.chains[key]
+
+    def of(self, slug, numbers):
+        """The weight of `slug`'s rows `numbers` together: what the merge of all of them unblocks."""
+        slug = slug.casefold()
+        keys = {(slug, number) for number in numbers}
+        found = self.dependents(keys)
+        cross = sum(1 for other, _ in found if other != slug)
+        return Weight(cross, len(found) - cross, max((self.chain(key) for key in keys), default=0))
+
+    def freed(self, key):
+        """The rows that wait on `key` and on no other open row, which its close frees."""
+        return sorted(other for other in self.behind.get(key, ()) if self.waits[other] == {key})
+
+    def top(self, count):
+        """(key, weight) of the `count` heaviest rows any row waits on, heaviest first."""
+        weighed = [(key, self.of(key[0], [key[1]])) for key in self.behind]
+        return sorted(weighed, key=lambda each: (each[1].rank, each[0]))[:count]
+
+    def critical(self, slug, numbers):
+        """Whether one of `slug`'s rows `numbers` heads the longest chain of the lists: the critical path."""
+        longest = max((self.chain(key) for key in self.behind), default=0)
+        return longest > 0 and any(self.chain((slug.casefold(), number)) == longest for number in numbers)
+
+
+def scope_lists(root, tasks):
+    """(this repository's slug, {slug: Tasks}) over the task lists of the checkouts beside the main checkout, this
+    one's being `tasks`, the list as just read: the scope a weight is counted across. A checkout whose config or list
+    does not read adds nothing, since a weight orders work and holds none; outside a checkout the scope is `tasks`
+    alone, under the empty slug."""
+    try:
+        main = main_checkout(root)
+        own = json.loads(_read(main / ".harness" / "config.json"))["repo"].casefold()
+        beside = sorted(path for path in main.parent.iterdir() if path.is_dir() and path != main)
+    except (Refusal, OSError, ValueError, LookupError, TypeError, AttributeError):
+        return "", {"": tasks}
+    lists = {}
+    for path in beside:
+        try:
+            config = json.loads(_read(path / ".harness" / "config.json"))
+            lists[config["repo"].casefold()] = parse_tasks(_read(main.parent / config["task_list"]))
+        except (Refusal, OSError, ValueError, LookupError, TypeError, AttributeError):
+            continue
+    return own, {**lists, own: tasks}
+
+
+def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=()):
+    """Up to `slots` group ids to launch, of `candidates`, every group, running ones included: a group in `first`,
+    one the owner's script or approval resumed, its work all but done; then one in `urgent`, whose cause turns `main`
+    red and so holds every launch; then the heaviest by `weights`, {group id: Weight}, whose merge frees the most rows
+    elsewhere; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends the night on the
+    riskier work, and table order breaks a tie."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     chosen = []
+    weights = weights or {}
     order = sorted(range(len(candidates)),
-                   key=lambda i: (candidates[i].id not in first, candidates[i].wave, candidates[i].id in lifted, i))
+                   key=lambda i: (candidates[i].id not in first, candidates[i].id not in urgent,
+                                  weights.get(candidates[i].id, Weight()).rank,
+                                  candidates[i].wave, candidates[i].id in lifted, i))
     for i in order:
         group = candidates[i]
         if len(chosen) >= slots:
@@ -557,6 +705,25 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
         chosen.append(group.id)
         held.append((claim, group.id, issues))
     return chosen
+
+
+def held_back(candidates, ready_map, claims, running, taken, chosen):
+    """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
+    In progress row or chosen group whose claim its own overlaps, its own paths unknown, or no slot left."""
+    held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
+            if (g.id in running or g.id in chosen) and g.id in claims]
+    held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
+    unknown = Claim(frozenset(), frozenset(), frozenset(), True)
+    out = {}
+    for group in candidates:
+        if group.id in running or group.id in chosen or not ready_map.get(group.id, (False, ""))[0]:
+            continue
+        claim, issues = claims.get(group.id, unknown), _own_issues(group)
+        by = [oid or "an In progress row" for other, oid, oissues in held
+              if overlaps(claim, group.id, issues, other, oid, oissues)]
+        out[group.id] = ("no slot left" if not by else "its paths are unknown, so it runs beside nothing"
+                         if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
+    return out
 
 
 # Writes
@@ -650,8 +817,9 @@ def _owner_marked(cells, sent_back=False):
     return cells
 
 
-def return_to_remaining(text, rows, keys, sent_back=False):
-    """Put a stopped group's rows back in their wave, marked OWNER so no later pass relaunches them unseen."""
+def return_to_remaining(text, rows, keys, sent_back=False, marked=True):
+    """Put a stopped group's rows back in their wave, marked OWNER so no later pass relaunches them unseen; unmarked,
+    as the move took them, where nothing about the group waits on a person."""
     lines = _lines(text)
     cr = _cr(lines)
     returning = [_row("Remaining", r) for r in rows]
@@ -662,13 +830,13 @@ def return_to_remaining(text, rows, keys, sent_back=False):
         raise Refusal(f"{', '.join(clash)} is already in a table; a row lives in one table only")
     _remove(lines, "In progress", set(keys))
     for row in returning:
-        _place(lines, _line(_owner_marked(row.cells, sent_back), cr))
+        _place(lines, _line(_owner_marked(row.cells, sent_back) if marked else row.cells, cr))
     return "\n".join(lines)
 
 
 def lift(text, numbers):
     """`text` with each Remaining row of `numbers` freed of its human wait: OWNER and a --berserk send-back gone from
-    *Depends on*, `question` from *Labels* and OWNER from *Task*, since any one of them holds the row by itself."""
+    *Depends on* and `question` from *Labels*, since either holds the row by itself. *Task* holds nothing and is kept."""
     lines = _lines(text)
     for i in _table(lines, _scan(lines), "Remaining")[2]:
         row = _row("Remaining", lines[i])
@@ -679,7 +847,6 @@ def lift(text, numbers):
         cells[DEPENDS] = "; ".join(p.strip(" ,:.—–-") for p in rest if p.strip(" ,:.—–-")) or "none"
         kept = [label.strip() for label in cells[LABELS].split(",") if label.strip().casefold() != "question"]
         cells[LABELS] = ", ".join(label for label in kept if label) or "code"
-        cells[TASK] = " ".join(OWNER.sub(" ", cells[TASK]).split()).strip(" :;,—–-") or "Read the issue"
         lines[i] = _line(cells, _cr([lines[i]]))
     return "\n".join(lines)
 
@@ -954,12 +1121,11 @@ def unplaced(tasks):
     return [r for r in tasks.remaining if r.number is not None and UNPLACED in r.cells[DEPENDS]]
 
 
-def to_place(text, open_issues, holds=None):
+def to_place(text, open_issues, holds=None, scope=("", None)):
     """One line per issue a night places after an exit, by number: each open one with no row, and each row a filing
-    helper left unplaced but for a closed issue's. An issue filed after `open_issues` was read is in no list yet, so
-    its unplaced row is kept. One with no row that `holds` names is printed held, with the groups it waits on: a
-    still-running executor's filing has no row until its result is read, and placed now it could launch ahead of
-    the merge it builds on."""
+    helper left unplaced but for a closed issue's, which an issue filed after `open_issues` was read keeps. One with no
+    row that `holds` names prints held, with the groups it waits on, so it never launches ahead of the merge it builds
+    on. One `HEAVY` rows of `scope`, (slug, {slug: Tasks}) from `scope_lists`, wait on is flagged for splitting."""
     tasks = parse_tasks(text)
     known = getattr(open_issues, "known", None)
     closed = frozenset() if known is None else known - open_issues
@@ -967,6 +1133,13 @@ def to_place(text, open_issues, holds=None):
     found = {n: f"#{n}: held until {', '.join(holds[n])} exit" if n in holds else f"#{n}: no row"
              for n in set(open_issues) - {r.number for r in _rows(tasks)}}
     found.update({r.number: f"#{r.number}: unplaced as {r.group}" for r in unplaced(tasks) if r.number not in closed})
+    slug, lists = scope
+    weights = Weights({**(lists or {}), slug: tasks}, {(slug, number) for number in found})
+    for number in found:
+        weight = weights.of(slug, [number])
+        if weight.cross + weight.same >= HEAVY:
+            found[number] += (f"; heavy: {weight.cross + weight.same} open wait on it, {weight.cross} in other "
+                              f"repositories, chain {weight.chain}: split it where its parts stand alone")
     return [found[n] for n in sorted(found)]
 
 
@@ -1501,8 +1674,9 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (_close, _field, _note_placed, _record_move, _texts, answered, berserk, left_open,
-                              load_state, part_lines, record_handback, rest_held, reused, run_dir)
+    from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, _close, _field, _note_held, _note_placed, _record_move,
+                              _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
+                              record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1539,6 +1713,9 @@ def _tasks_command(args, today, open_from, bodies_from):
                 why = rest_held(merges, args.issue)
                 if why:
                     after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
+                    # Only the part limit: a merge that named no part left nothing for the conductor to read.
+                    if state.get("conducted") is True and why == parts_spent(merges, args.issue):
+                        after.append(lambda: _note_held(directory, args.issue, why))
                 # Left out over an obstacle, or its rest a human's, it is marked as `back` marks; else placed as given.
                 mark = why or OWNER.search(cells.get("depends") or "OWNER")
                 return place(text, args.wave, args.group, args.issue, sent_back=berserk(state)[0] if mark else None,
@@ -1577,9 +1754,22 @@ def _tasks_command(args, today, open_from, bodies_from):
             return delete_in_progress(text, keys)
         if status in ("verified", "merged-claimed"):
             raise Refusal(f"{args.group} is {status}: a claimed merge is verified and done, never sent back")
+        # A launch GitHub's outage refused waits on GitHub, not on a person: its rows go back as the move took them and
+        # the group stays pending, so the next wake launches it again; its hand-back record, if any, is kept.
+        pending = status is None and entry.get(GITHUB_WAIT) is True
+        reason = entry.get("launch_refused") or ("sent back before its launch, with no refusal recorded"
+                                                 if status is None else None)
+        after.append(lambda: _close(directory, args.group, "pending" if pending else "returned", reason))
+        if pending:
+            return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         # The In progress row no longer holds the wave, labels, depends, model or conflicts, so `back` needs these.
-        after.append(lambda: _close(directory, args.group, "returned"))
         returned.append(entry)
+        # An executor that ended with no reason recorded and no script for the owner asked nothing, so its rows go back
+        # ready: marked, they read as an owner wait nobody can answer. One still running is marked.
+        worktree = entry.get("worktree")
+        script = isinstance(worktree, str) and (Path(args.root) / worktree / RESUME_RECORD).exists()
+        if status != "running" and not (reason or entry.get("reason") or entry.get("verdict_sha256") or script):
+            return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         return _checked(return_to_remaining(text, rows, keys, berserk(state)[0]), text)
 
     # The file is read here, at the moment of the write, so another session's edit since `board` is kept. A move's
@@ -1782,11 +1972,29 @@ def _child(argv, cwd):
     return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
+def _read_github(argv, cwd, ok=(0,), child=None):
+    """`child`'s (code, out, err) for a read, `_child`'s by default, made again after each of READ_RETRIES while
+    GitHub answers 5xx."""
+    for pause in (*READ_RETRIES, None):
+        code, out, err = (child or _child)(argv, cwd)
+        if code in ok or pause is None or not GITHUB_5XX.search(f"{err}\n{out}"):
+            return code, out, err
+        RETRY_SLEEP(pause)
+
+
+def _failed(code, out, err, text):
+    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, a plain Refusal otherwise."""
+    return (GitHubDown if code == 124 or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
+
+
 def helper(root, script, *args):
     """A repository helper's stdout, run from the main checkout through Git's bash, as the grants name it."""
-    code, out, err = _child([git_bash(), f".claude/scripts/{script}", *args], root)
+    argv = [git_bash(), f".claude/scripts/{script}", *args]
+    reads = script in READ_HELPERS
+    code, out, err = _read_github(argv, root) if reads else _child(argv, root)
     if code:
-        raise Refusal(f"{' '.join((script, *args))} exited {code}: {one_line(err or out, 200)}")
+        text = f"{' '.join((script, *args))} exited {code}: {one_line(err or out, 200)}"
+        raise _failed(code, out, err, text) if reads else Refusal(text)
     return out
 
 
@@ -1906,11 +2114,11 @@ def owned_issues(root):
 
 def main_red(root):
     """Each open `main is red` line, none for a green `main`; a read that cannot say green is refused, never read so."""
-    code, out, err = _child([git_bash(), ".claude/scripts/main-red-open.sh"], root)
+    code, out, err = _read_github([git_bash(), ".claude/scripts/main-red-open.sh"], root, ok=(0, 3))
     lines = out.splitlines()
     if (code == 0 and not lines) or (code == 3 and lines):
         return lines
-    raise Refusal(f"main-red-open.sh exited {code}: {one_line(err or out, 200)}")
+    raise _failed(code, out, err, f"main-red-open.sh exited {code}: {one_line(err or out, 200)}")
 
 
 # Command line
@@ -2063,7 +2271,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             listed = OpenIssues.of(open_from())
             holds = dispatch_run.filing_holds(dispatch_run.load_state(dispatch_run.run_dir(root, args.run)),
                                               listed) if args.run else None
-            print("\n".join(to_place(_read(args.tasks), listed, holds) or ["none"]))
+            text = _read(args.tasks)
+            print("\n".join(to_place(text, listed, holds, scope_lists(root, parse_tasks(text))) or ["none"]))
         elif args.command == "held":
             lines = held_paths(_read(args.tasks or task_list(root)), args.group, args.paths, bodies_from, branch_from)
             print("\n".join(lines or ["free"]))

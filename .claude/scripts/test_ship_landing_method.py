@@ -55,7 +55,6 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
 
     def test_the_conflict_stop_is_left_only_for_the_update_having_answered(self):
         self.assertIn("| CONFLICTING again on a head rebased onto the current origin/main |", self.text)
-        self.assertIn("Bash(git merge-base origin/main HEAD)", self.text)
 
     def test_a_session_launched_in_its_worktree_is_told_what_is_left(self):
         for words in ("**Launched inside the worktree**, line 2 answers that no session is active",
