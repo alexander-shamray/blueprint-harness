@@ -215,6 +215,14 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   main's cause recurs` issue it filed or commented on for it: whoever
   states a cause files nothing more for a test listed there so, and counts
   and files every other cause.
+- **What turned `main` red before is run at merge time.** Where a target
+  keeps a `main-red-guard` workflow, `/ship` step 6 starts it once on the
+  reviewed head, and it runs on the merge ref what `main`'s push runs and
+  the pull request's own run skipped, and the check of each recurring
+  cause whose paths the pull request touches. A recurring cause's issue
+  adds its check there where it has one (a test, a gate, a grep) and
+  retires it once the cause is gone (`docs/commands/ship.md`, *Step 6: the
+  guard*).
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,

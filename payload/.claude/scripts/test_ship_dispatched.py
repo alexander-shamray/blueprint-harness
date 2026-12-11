@@ -38,7 +38,8 @@ GRANTS_BEFORE = (
     "Bash(bash .claude/scripts/gh-issue-hand.sh:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
 )
 DROP_GRANTS = ("Bash(bash .claude/scripts/git-branch-drop.sh:*)",)
-MAIN_RED_GRANTS = ("Bash(bash .claude/scripts/main-red-open.sh)",)
+# Step 6's red-main read, and its merge-time guard (test_main_red_guard.py), which a dispatched run starts too.
+MAIN_RED_GRANTS = ("Bash(bash .claude/scripts/main-red-open.sh)", "Bash(bash .claude/scripts/main-red-guard.sh:*)")
 # Step 1's index reads (test_index_query_hint.py), which a dispatched run needs its own grants to name too.
 INDEX_GRANTS = ("Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)",
                 "Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*)",

@@ -1411,6 +1411,44 @@ its own commit, as the gate above already says, and a verdict it cannot
 reach — no exit in the task's result — is the gate not having run, which
 stops the chain like any helper that did not.
 
+## Step 6: the guard
+
+**A pull request's own checks are selective, and `main`'s push run is not.**
+A target's pull request runs only the suites and legs its paths reach, so as
+not to spend much CI on every review round, while the push run on `main` runs
+them all: a fault only a skipped leg sees passes the pull request and turns
+`main` red after the merge, as `test_dispatch_sync` did on `windows-latest`
+in blueprint-harness#1104. The owner asked on 2026-12-11 that such a cause be
+removed before `main` goes red, in the pull request's own run, and at no cost
+per review round (#1113).
+
+**So the guard runs once, at merge time.** `main-red-guard.sh` starts the
+target's `main-red-guard` workflow by `workflow_dispatch` on the head the
+checks wait just read, finds the run by a nonce in its name, and waits for its
+conclusion. The workflow is the target's own, since what its pull request
+skips is its own CI's: on the pull request's merge ref it runs only the
+difference, the suites and legs `main`'s push runs that the pull request's run
+skipped, and the check of each recurring cause on the red main tracker whose
+paths the pull request touches. A pull request that needs neither passes at
+once. A head pushed after the guard passed runs it again with that head as
+`<guarded head>`, so only what changed since runs.
+
+**It runs after the `main is red` read and before the landing**, as the last
+gate: a red `main` stops the run anyway, and a guard started before the checks
+wait would test a head a red check may still move. A target whose default
+branch holds no such workflow, or holds it disabled, has nothing to guard and
+reads 0, so a target gains the gate when its own workflow lands, not when the
+sync delivers this line. Its exits: 3 is a red run, the CI-not-green stop
+whatever the cause, a flake included, since a merge onto a red guard is a merge
+onto a red check; 2 is a read or start that failed, or a run still going past
+the helper's own bound, under the two hours the background wait allows; 4 is
+the pull request's head moving between the read and the start, which returns
+to the top of the step as any moved head does.
+
+**It is not a required check**: a ruleset requiring it would hold every pull
+request a session did not start it on, and a ruleset is the owner's to change.
+The guard is this step's gate, as `main-red-open.sh` is.
+
 ## Step 6: the landing
 
 Then land the branch by rebase, which puts each of `/commit`'s commits on
