@@ -8,6 +8,7 @@ import json
 import re
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 import setup_docs
@@ -226,6 +227,120 @@ class CheckToolsTests(Tree):
             setup_docs.check_tools(self.root, "tester", "linux", runner=lambda argv: None)
 
 
+class Answer:
+    """What `urlopen` returns: a status, and the context manager it is used as."""
+
+    def __init__(self, status: int) -> None:
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+def opener(answers: dict):
+    """An `urlopen` that answers each URL from a list, one item a try: a status or an exception to raise."""
+    tries: dict[str, int] = {}
+
+    def urlopen(request, timeout):
+        url = request.full_url
+        answer = answers[url][min(tries.get(url, 0), len(answers[url]) - 1)]
+        tries[url] = tries.get(url, 0) + 1
+        if isinstance(answer, BaseException):
+            raise answer
+        return Answer(answer)
+
+    return urlopen
+
+
+def http_error(url: str, code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(url, code, "refused", {}, io.BytesIO(b""))
+
+
+class LinkTests(Tree):
+    def test_every_url_in_the_manifest_and_the_documents_is_found_once_with_the_files_naming_it(self) -> None:
+        self.main("generate")
+        self.write("docs/setup/extra.md", "See <https://example.com/page>, and https://brew.sh/.\n")
+        found = setup_docs.links(self.root)
+        self.assertEqual(found["https://brew.sh/"],
+                         ["setup/manifest.json", "docs/setup/developer.md", "docs/setup/extra.md"])
+        self.assertEqual(found["https://example.com/page"], ["docs/setup/extra.md"])
+        self.assertIn("https://github.com/owner/blueprint-harness.git", found)
+        self.assertNotIn("https://brew.sh/.", found)
+
+    def test_a_2xx_answers_and_anything_else_is_dead_after_a_second_try(self) -> None:
+        waits = []
+        urls = {"https://a/": [200], "https://b/": [http_error("https://b/", 404)],
+                "https://c/": [urllib.error.URLError("timed out"), 204], "https://d/": [301]}
+        urlopen = opener(urls)
+        self.assertEqual(setup_docs.probe("https://a/", urlopen, wait=waits.append), "")
+        self.assertEqual(waits, [])
+        self.assertEqual(setup_docs.probe("https://b/", urlopen, wait=waits.append), "HTTP 404")
+        self.assertEqual(waits, [30])
+        self.assertEqual(setup_docs.probe("https://c/", urlopen, wait=waits.append), "")
+        self.assertEqual(setup_docs.probe("https://d/", urlopen, wait=waits.append), "HTTP 301")
+
+    def test_each_dead_url_is_filed_once_and_one_already_open_is_not_filed_again(self) -> None:
+        calls = []
+
+        def runner(args, body=""):
+            calls.append((args, body))
+            if args[:2] == ["issue", "list"]:
+                return 0, json.dumps([{"title": setup_docs.DEAD.format(url="https://old/")}])
+            return 0, "https://github.com/owner/repo/issues/9\n"
+
+        dead = {"https://old/": ("HTTP 404", ["setup/manifest.json"]),
+                "https://new/": ("HTTP 410", ["setup/manifest.json", "docs/setup/developer.md"])}
+        filed, error = setup_docs.file_dead(dead, "https://run/1", runner)
+        self.assertEqual((filed, error), ([setup_docs.DEAD.format(url="https://new/")], ""))
+        created = [call for call in calls if call[0][:2] == ["issue", "create"]]
+        self.assertEqual(len(created), 1)
+        args, body = created[0]
+        self.assertEqual(args[args.index("--label") + 1], "bug,low,documentation")
+        self.assertIn("https://new/ does not answer 2xx after its redirects: HTTP 410", body)
+        self.assertIn("Where: `setup/manifest.json`, `docs/setup/developer.md`.", body)
+        self.assertIn("https://run/1", body)
+
+    def test_a_listing_that_fails_or_may_be_cut_files_nothing(self) -> None:
+        dead = {"https://new/": ("HTTP 404", ["setup/manifest.json"])}
+        for answer, said in (((1, "HTTP 401"), "cannot list"), ((0, "not json"), "cannot read"),
+                             ((0, json.dumps([{"title": "x"}] * setup_docs.LIMIT)), "may be cut")):
+            created = []
+
+            def runner(args, body=""):
+                if args[:2] == ["issue", "create"]:
+                    created.append(args)
+                return answer
+
+            filed, error = setup_docs.file_dead(dead, "", runner)
+            self.assertEqual((filed, created), ([], []))
+            self.assertIn(said, error)
+
+    def test_the_command_exits_1_on_a_dead_link_and_0_once_it_is_filed(self) -> None:
+        self.main("generate")
+        urls = {url: [200] for url in setup_docs.links(self.root)}
+        urls["https://brew.sh/"] = [http_error("https://brew.sh/", 404)]
+        filed = []
+
+        def runner(args, body=""):
+            if args[:2] == ["issue", "create"]:
+                filed.append(args[args.index("--title") + 1])
+            return 0, "[]"
+
+        def command(file: bool) -> int:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return setup_docs.check_link_command(self.root, file, "", opener(urls), lambda _: None, runner)
+
+        self.assertEqual(command(False), 1)
+        self.assertEqual(filed, [])
+        self.assertEqual(command(True), 0)
+        self.assertEqual(filed, ["Dead link in the setup documents: https://brew.sh/"])
+        urls["https://brew.sh/"] = [200]
+        self.assertEqual(command(False), 0)
+
+
 class ThisRepositoryTests(unittest.TestCase):
     """This repository's own manifest and the documents committed beside it."""
 
@@ -244,6 +359,18 @@ class ThisRepositoryTests(unittest.TestCase):
                     self.assertTrue(tool.get("install", {}).get(system) or tool.get("download") or tool.get("steps"))
             with self.subTest(tool=name):
                 self.assertIn("<version>", tool["output"])
+
+    def test_the_link_check_reads_every_download_page_and_runs_on_a_schedule(self) -> None:
+        # The scan's subject, not its findings: a URL pattern that stopped matching would pass every run.
+        found = setup_docs.links(setup_docs.ROOT)
+        for name, tool in setup_docs.load(setup_docs.ROOT)["tools"].items():
+            if "download" in tool:
+                with self.subTest(tool=name):
+                    named = found[tool["download"]]
+                    self.assertTrue(any(rel.startswith("docs/setup/") for rel in named), named)
+        workflow = (setup_docs.ROOT / ".github/workflows/setup-links.yml").read_text(encoding="utf-8")
+        self.assertIn("schedule:", workflow)
+        self.assertIn("python setup/setup_docs.py links --file", workflow)
 
     def test_the_documents_keep_prose_to_the_comment_gates_width(self) -> None:
         unwrappable = re.compile(r"^\s*(?:\||#|```)")

@@ -27,7 +27,9 @@ tool renders them into each target through an ordinary pull request.
   repository's first-time setup documents and the cross-repository index
   under `docs/setup/` from it and checks a machine's tools for a role; its
   suite holds the committed documents to what it writes, so a manifest or
-  pin change without them is red in `sync-tool`.
+  pin change without them is red in `sync-tool`. Its `links` command checks
+  that every external URL in the manifest and the documents answers 2xx, and
+  `setup-links.yml` runs it weekly, filing one issue per dead link.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
