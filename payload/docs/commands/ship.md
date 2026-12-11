@@ -246,8 +246,8 @@ unproved head's script. A finding is filed in the repository whose code it is
 about, citing the sync, or from a private target `a private target's sync`,
 since the harness is public, with the severity map the reviewer's words need
 for the filing helper, which takes `critical|high|medium|low`: a `bug` as
-`high`, a `medium` as itself. The sync then ends unmerged or is handed back. A payload
-finding is the harness's, so the fix's own sync supersedes this one. A
+`high`, a `medium` as itself. The sync then ends unmerged or is handed back. A
+payload finding is the harness's, so the fix's own sync supersedes this one. A
 target-local one, such as a local file citing a path the sync deletes, is fixed
 in the target, and this sync is taken again once that merges. The harness is not
 the checkout's repository, so a payload finding is filed with
