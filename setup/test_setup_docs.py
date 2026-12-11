@@ -19,7 +19,6 @@ GENERATE = "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`"
 
 
 class ThisRepositoryTests(unittest.TestCase):
-
     """This repository's own manifest and the documents committed beside it."""
 
     def test_the_committed_documents_are_what_generate_writes(self) -> None:
