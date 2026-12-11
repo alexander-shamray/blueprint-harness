@@ -92,8 +92,8 @@ the root holds `setup/manifest.json`.
 or every role's with no `--role`, and prints one row per tool: found,
 wanted, status and the line that fixes it. `--json` prints the same as one
 object, `system`, `ok` and each role's `ok` and `tools`, for a script or CI.
-It exits 0 when every role passes, 1 when a tool is missing, old or the
-wrong program, and 2 when the manifest cannot be read.
+It exits 0 when every role passes, 1 when a tool not marked optional is
+missing, old or the wrong program, and 2 when the manifest cannot be read.
 
 `setup-tools.yml` runs it on a clean hosted Ubuntu, Windows and macOS
 runner, on each push to `main` that changes the manifest or this directory,
