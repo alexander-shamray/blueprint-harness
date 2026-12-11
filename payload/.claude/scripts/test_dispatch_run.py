@@ -2853,6 +2853,11 @@ class WakeTests(InRoot):
         make_worktree(".claude/worktrees/dispatch-a1")
         moved = Path("todo.md").read_text(encoding="utf-8")
         self.assertEqual("launch: C1", self.wake(moved)[-1])
+        # `board` holds B1 on the recorded rows too, as `wake` did, though no In progress row names A1's file.
+        shown = run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", "--run", RUN],
+                        body_source=lambda n: self.BODIES.get(n, ""), open_source=lambda: {1440},
+                        branch_source=NO_BRANCH, resumes_source=lambda _: ({}, []))
+        self.assertIn("B1 | wave 1 | ready | taken by A1", shown)
         # Once the run's rows have left In progress, the claim goes with them.
         state["groups"]["A1"].update(status="done")
         dr.save_state(state_dir(), state)
