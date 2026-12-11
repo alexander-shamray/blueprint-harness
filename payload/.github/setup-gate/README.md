@@ -99,9 +99,9 @@ wrong program, and 2 when the manifest cannot be read.
 runner, on each push to `main` that changes the manifest or this directory,
 so the check is proved on each system a tool names rather than only
 written. It runs on no schedule: a scheduled run's event names no
-repository, so the job could not tell a private one. A clean runner may lack a tool, so exit 1 is
-printed and not judged; the job is red only when the check exits 2 or
-prints no JSON.
+repository, so the job could not tell a private one. A clean runner may
+lack a tool, so exit 1 is printed and not judged; the job is red only when
+the check exits 2 or prints no JSON.
 
 ## What it does not claim
 
