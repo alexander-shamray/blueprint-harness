@@ -530,7 +530,8 @@ class GateTests(unittest.TestCase):
         self.assertIn("shell: bash", text)
         self.assertIn('python "$gate/setup_docs.py" check-tools --json > setup-tools.json || [ $? -eq 1 ]', text)
         self.assertIn("python -m json.tool setup-tools.json", text)
-        for path in (f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**", ".github/setup-gate/**"):
+        for path in (f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**", ".github/setup-gate/**",
+                     "payload/.github/setup-gate/**"):
             with self.subTest(path=path):
                 self.assertIn(f"      - {path}\n", text)
 

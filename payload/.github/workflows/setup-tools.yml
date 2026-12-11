@@ -11,6 +11,7 @@ on:
     paths:
       - setup/**
       - .github/setup-gate/**
+      - payload/.github/setup-gate/**
       - .github/workflows/setup-tools.yml
   workflow_dispatch:
 
