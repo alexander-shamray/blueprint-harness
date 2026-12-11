@@ -658,6 +658,51 @@ class DependabotDescription(unittest.TestCase):
         self.assertEqual(len(check(legacy)), 1)
 
 
+class ARedMainsCause(unittest.TestCase):
+    """A pull request closing a `main is red` issue names the cause and a commit in a `| Cause |` row."""
+
+    TABLE = "| | |\n|---|---|\n| Closes | #7 (high) |\n"
+
+    def judge(self, body: str, title: str | None = "main is red: ci") -> list[str]:
+        data = payload(body=self.TABLE + body + "\nCloses #7\n", linked=(7,))
+        if title is not None:
+            data["closingIssuesReferences"][0]["title"] = title
+        return check(data)
+
+    def test_a_close_with_no_cause_row_is_refused(self):
+        problems = self.judge("")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("#7, a `main is red` issue, and no `| Cause |` row", problems[0])
+
+    def test_the_bare_title_is_a_red_main_too(self):
+        self.assertEqual(1, len(self.judge("", title="main is red")))
+
+    def test_a_cause_row_naming_no_commit_is_refused(self):
+        self.assertEqual(1, len(self.judge("| Cause | a flake |\n")))
+
+    def test_a_cause_row_naming_a_commit_passes(self):
+        self.assertEqual([], self.judge("| Cause | `test_dispatch_sync` reused a pid on Windows, at 5681a028 |\n"))
+
+    def test_a_cause_row_holding_a_whole_oid_passes(self):
+        self.assertEqual([], self.judge(f"| Cause | the runner image, at {oid(3)} |\n"))
+
+    def test_hex_inside_a_word_or_under_seven_digits_is_no_commit(self):
+        self.assertEqual(1, len(self.judge("| Cause | build5681a028, then 5681a0 |\n")))
+
+    def test_another_issue_asks_for_no_cause(self):
+        self.assertEqual([], self.judge("", title="main is redder than it was"))
+        self.assertEqual([], self.judge("", title="the main is red"))
+
+    def test_an_entry_with_no_title_asks_for_none(self):
+        # `gh pr view` carries none, so `pr-closure-input.sh` and an older workflow judge as before.
+        self.assertEqual([], self.judge("", title=None))
+
+    def test_a_red_main_only_named_left_open_asks_for_none(self):
+        data = payload(body="Refs #7\n", linked=())
+        data["closingIssuesReferences"] = []
+        self.assertEqual([], check(data))
+
+
 class TheInput(unittest.TestCase):
     """stdin is `gh`'s UTF-8 whatever the locale says, the local pipe included."""
 

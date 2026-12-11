@@ -598,6 +598,73 @@ def post_statuses(step_id: str, env: dict[str, str]) -> tuple[int, str, dict[str
     return rc, out, statuses
 
 
+CLOSURE_GH_STUB = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STUB_CALLS"
+case "$1 $2" in
+  "pr view") cat "$STUB_PR" ;;
+  "api graphql") [ -z "$STUB_FAIL" ] || exit 1; cat "$STUB_READ" ;;
+  *) exit 9 ;;
+esac
+"""
+# The gate itself is stood in for: what it is handed is the subject.
+PYTHON_STUB = """#!/usr/bin/env bash
+cat > "$STUB_JUDGED"
+"""
+
+
+class TheClosureInput(unittest.TestCase):
+    """The closure step, run as written beside a stub `gh` and gate: each of this repository's closing issues is handed
+    its title, which `closingIssuesReferences` lacks and a `main is red` issue's cause hangs on (the gate's README, *A
+    red main's cause*); a gate handed no title asks for no cause, so the step is what keeps the rule alive."""
+
+    LOCAL, SHOUTED, FOREIGN = ("https://github.com/O/R/issues/7", "https://github.com/o/r/issues/9",
+                               "https://github.com/o/other/issues/8")
+
+    def judge(self, entries: list[dict], nodes: list[dict], more: bool = False,
+              fail: bool = False) -> tuple[int, str, list[str], dict | None]:
+        read = {"data": {"resource": {"closingIssuesReferences": {"pageInfo": {"hasNextPage": more}, "nodes": nodes}}}}
+        with tempfile.TemporaryDirectory() as directory:
+            here = Path(directory)
+            for name, text in (("gh", CLOSURE_GH_STUB), ("python", PYTHON_STUB)):
+                (here / name).write_text(text, encoding="utf-8", newline="\n")
+                (here / name).chmod(0o755)
+            (here / "pr.json").write_text(json.dumps({"number": 5, "closingIssuesReferences": entries}),
+                                          encoding="utf-8")
+            (here / "read.json").write_text(json.dumps(read), encoding="utf-8")
+            (here / "calls").write_text("", encoding="utf-8")
+            rc, out, _ = run_step(step_script("closure"), {
+                "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_CALLS": (here / "calls").as_posix(),
+                "STUB_PR": (here / "pr.json").as_posix(), "STUB_READ": (here / "read.json").as_posix(),
+                "STUB_JUDGED": (here / "judged").as_posix(), "STUB_FAIL": "1" if fail else "",
+                "RUNNER_TEMP": directory, "PR": "5", "REPO": "O/R"})
+            calls = (here / "calls").read_text(encoding="utf-8").splitlines()
+            judged = here / "judged"
+            handed = json.loads(judged.read_text(encoding="utf-8")) if judged.is_file() and judged.stat().st_size \
+                else None
+        return rc, out, calls, handed
+
+    def test_each_local_closing_issue_is_handed_its_title_and_a_foreign_one_is_not(self) -> None:
+        entries = [{"number": 7, "url": self.LOCAL}, {"number": 8, "url": self.FOREIGN},
+                   {"number": 9, "url": self.SHOUTED}, {"number": 10}]
+        nodes = [{"url": url, "title": f"title of {url}"} for url in (self.LOCAL, self.FOREIGN, self.SHOUTED)]
+        rc, out, calls, handed = self.judge(entries, nodes)
+        self.assertEqual(0, rc, out)
+        self.assertEqual([{**entries[0], "title": f"title of {self.LOCAL}"}, entries[1],
+                          {**entries[2], "title": f"title of {self.SHOUTED}"}, entries[3]],
+                         handed["closingIssuesReferences"])
+        self.assertIn("url=https://github.com/O/R/pull/5", calls[1])
+
+    def test_a_read_with_a_second_page_fails_the_step(self) -> None:
+        rc, _, _, handed = self.judge([{"number": 7, "url": self.LOCAL}], [], more=True)
+        self.assertNotEqual(0, rc)
+        self.assertIsNone(handed)
+
+    def test_a_read_that_fails_fails_the_step(self) -> None:
+        rc, _, _, handed = self.judge([{"number": 7, "url": self.LOCAL}], [], fail=True)
+        self.assertNotEqual(0, rc)
+        self.assertIsNone(handed)
+
+
 class ThePending(unittest.TestCase):
     """The step marking every gate pending, run as written."""
 
