@@ -7,6 +7,7 @@ discovery too. Each way of reporting a pass over tests that never ran has a case
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import random
 import os
@@ -456,6 +457,79 @@ class TheRunItselfRefuses(unittest.TestCase):
                 "".join(f"{n}.0\tm.C{n}\n" for n in range(30)), encoding="utf-8")
             self.assertEqual(30, len(SHARD.slowest(work)))
             self.assertEqual((29.0, "m.C29"), SHARD.slowest(work)[0])
+
+
+class Stalling:
+    """A worker that runs for <turns> polls, then exits 0, doing <each> on every poll it is still running."""
+
+    def __init__(self, turns, each=lambda: None):
+        self.turns, self.each = turns, each
+
+    def poll(self):
+        if self.turns <= 0:
+            return 0
+        self.turns -= 1
+        self.each()
+        return None
+
+    def wait(self):
+        return 0
+
+
+class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
+    """A stalled worker names its classes while it stalls: a run that printed only its plan line until a watchdog
+    ended it left nobody knowing which test hung."""
+
+    def drain(self, units, workers, quiet=60.0):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out), \
+                mock.patch.object(SHARD.time, "sleep"):
+            work, names = queued(tmp, units)
+            codes = SHARD.drain(work, names, workers(work), time.monotonic(), poll=0, quiet=quiet)
+        return codes, out.getvalue()
+
+    def test_each_unit_is_printed_as_it_finishes_with_its_classes_times(self):
+        def workers(work):
+            def finish():
+                done = sorted(p.name for p in (work / "done").glob("*.ids"))
+                name = f"{len(done):04d}.ids"
+                if len(done) < 2:
+                    (work / "done" / f"{name}.times").write_text(f"{len(done) + 1}.5\ta.A{len(done)}\n",
+                                                                  encoding="utf-8")
+                    (work / "done" / name).write_bytes(b"")
+            return [Stalling(3, finish)]
+
+        codes, out = self.drain([["a.A0.x"], ["a.A1.x"]], workers)
+        self.assertEqual([0], codes)
+        self.assertIn("[1/2] unit 0000.ids finished", out)
+        self.assertIn("a.A0 1.5s", out)
+        self.assertIn("[2/2] unit 0001.ids finished", out)
+        self.assertIn("a.A1 2.5s", out)
+
+    def test_a_quiet_spell_names_the_claimed_unit_still_running_and_its_classes(self):
+        def workers(work):
+            (work / "taken" / "0001.ids").write_bytes(b"")
+            return [Stalling(2)]
+
+        with mock.patch.object(SHARD.time, "monotonic", side_effect=itertools.count(0, 100)):
+            codes, out = self.drain([["a.A.x"], ["b.Hangs.x", "b.Hangs.y", "c.Too.z"]], workers)
+        self.assertEqual([0], codes)
+        self.assertIn("claimed and not finished: unit 0001.ids (b.Hangs, c.Too)", out)
+        self.assertNotIn("0000.ids", out)
+
+    def test_a_unit_that_finishes_before_the_last_poll_is_still_printed(self):
+        def workers(work):
+            (work / "done" / "0000.ids").write_bytes(b"")
+            return [Worker(0)]
+
+        _, out = self.drain([["a.A.x"]], workers)
+        self.assertIn("[1/1] unit 0000.ids finished", out)
+        self.assertIn("a.A", out)
+
+    def test_a_worker_reads_nothing_from_the_runners_console(self):
+        with mock.patch.object(SHARD.subprocess, "Popen") as popen:
+            SHARD.spawn(["--queue", "w"], io.BytesIO())
+        self.assertIs(subprocess.DEVNULL, popen.call_args.kwargs["stdin"])
 
 
 class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):

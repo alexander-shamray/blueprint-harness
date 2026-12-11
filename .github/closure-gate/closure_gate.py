@@ -252,6 +252,35 @@ def group_problems(group: set[int], linked: set[int], body: str) -> list[str]:
     ]
 
 
+# A `main is red` issue as `main-red-open.sh` reads one: the bare title or `main is red: <workflow>`.
+RED_MAIN = "main is red"
+
+# The row a pull request closing one carries, `| Cause | <what turned main red> at <commit> |`: the README's *A red
+# main's cause*. The commit is seven to forty hex digits after `at`, so a run id in a URL is not taken for one.
+CAUSE_ROW = re.compile(r"^[ \t]*\|[ \t]*cause[ \t]*\|(?P<cell>[^|\n]*)(?:\||$)", re.IGNORECASE | re.MULTILINE)
+COMMIT = re.compile(r"(?<![\w])at[ \t]+`?[0-9a-f]{7,40}(?![0-9a-z])", re.IGNORECASE)
+
+
+def is_red_main(title: object) -> bool:
+    return isinstance(title, str) and (title == RED_MAIN or title.startswith(RED_MAIN + ": "))
+
+
+def cause_problems(entries: list[dict], linked: set[int], body: str) -> list[str]:
+    """Each `main is red` issue the merge closes while no `| Cause |` row names a commit.
+
+    Only an entry carrying its `title` can be told apart, which gates.yml adds and `gh pr view` does not."""
+    red = sorted({entry["number"] for entry in entries
+                  if entry["number"] in linked and is_red_main(entry.get("title"))})
+    if any(COMMIT.search(row.group("cell")) for row in CAUSE_ROW.finditer(body)):
+        return []
+    return [
+        f"merging closes #{number}, a `main is red` issue, and no `| Cause |` row in the table names a commit: add "
+        f"`| Cause | <the test, gate, dependency, runner or flake that turned main red> at <the commit on main that "
+        f"brought it, or the red run's head> |`, so a cause that recurs can be counted"
+        for number in red
+    ]
+
+
 def check_body(body: str, repository: str, group: set[int] = frozenset()) -> list[str]:
     """What `check` would refuse in a description before GitHub has it, and each issue of a dispatched `group` it
     passes over. With no `closingIssuesReferences` yet, this file's reading of the closing lines stands in for it,
@@ -382,7 +411,8 @@ def check(payload: dict) -> list[str]:
             f"before the merge with .claude/scripts/git-reword-pr.sh"
         )
 
-    return problems + row_problems(declared, linked)
+    return (problems + row_problems(declared, linked)
+            + cause_problems(payload["closingIssuesReferences"], linked, payload["body"] or ""))
 
 
 def main(argv: list[str]) -> int:
