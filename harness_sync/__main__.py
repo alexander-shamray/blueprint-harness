@@ -1,4 +1,4 @@
-"""Command line for the harness sync: `py -3.12 -m harness_sync apply|check|open-pr|legs ...`."""
+"""Command line for the harness sync: `py -3.12 -m harness_sync apply|check|open-pr|legs|guard ...`."""
 
 import argparse
 import importlib.util
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from harness_sync.apply import ApplyError, apply
 from harness_sync.config import ConfigError
+from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
 from harness_sync import render
@@ -34,6 +35,8 @@ def _build_parser() -> argparse.ArgumentParser:
     opr.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
     leg = sub.add_parser("legs", help="print whether payload-suites tests on its windows and macos legs")
     leg.add_argument("--event", required=True, help="the workflow event name")
+    grd = sub.add_parser("guard", help="print the legs and recurring causes main-red-guard runs on this merge ref")
+    grd.add_argument("--since", default="", help="the head the guard last passed on: run only what changed after it")
     exits = "exit 0: matches; 1: differs, one line per difference; 2: refused (repository outside the data, data below the floor, two matching rulesets) or a gh call failed"
     rck = sub.add_parser("ruleset-check", help="compare the live main ruleset of each repository with rulesets/main.json", epilog=exits)
     rck.add_argument("--effective", action="store_true", help="read the rules in force on main (any token; no bypass list) and compare rules and checks only")
@@ -87,6 +90,13 @@ def main(argv: list[str] | None = None) -> int:
         return _load_gate().main(argv, render_module=render)
     if args.command == "legs":
         print(f"test={str(should_test(args.event, Path.cwd())).lower()}")
+        return 0
+    if args.command == "guard":
+        try:
+            print(outputs(decide(Path.cwd(), args.since)))
+        except GuardError as exc:
+            print(f"harness_sync: {exc}", file=sys.stderr)
+            return 1
         return 0
     if args.command in ("ruleset-check", "ruleset-apply"):
         return _rulesets(args)

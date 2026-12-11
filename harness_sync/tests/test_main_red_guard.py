@@ -1,0 +1,186 @@
+"""The merge-time `main-red-guard`: what it decides on real merge refs, and the workflows as they are written."""
+
+import io
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from harness_sync.__main__ import main
+from harness_sync.guard import CAUSES, GuardError, decide, load_causes, outputs
+from harness_sync.tests.test_main_red_job import CI, ROOT, _jobs
+
+GUARD = ROOT / ".github" / "workflows" / "main-red-guard.yml"
+IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+CAUSE = {"issue": 7, "paths": ["payload/.claude/scripts/dispatch_"], "os": "windows-latest",
+         "run": "python -m unittest test_dispatch_sync"}
+
+
+def _grants(job: str) -> dict[str, str]:
+    block = re.search(r"^    permissions:\n((?:      [\w-]+: \w+\n)+)", job + "\n", re.MULTILINE)
+    return dict(re.findall(r"^      ([\w-]+): (\w+)$", block.group(1), re.MULTILINE)) if block else {}
+
+
+class MergeRef(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q", "-b", "main")
+        self.write("README.md", "base\n")
+        self.write("payload/.claude/scripts/dispatch_sync.py", "base\n")
+        self.causes([CAUSE])
+        self.commit("base")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True,
+                              env={**os.environ, **IDENTITY}).stdout.strip()
+
+    def write(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def causes(self, causes: object) -> None:
+        self.write(CAUSES, json.dumps({"causes": causes}))
+
+    def commit(self, subject: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def merge(self, *changes) -> list[str]:
+        """HEAD becomes the merge ref of a branch committing each change in turn; returns each commit."""
+        self.git("switch", "-q", "-c", "work")
+        heads = []
+        for change in changes:
+            change()
+            heads.append(self.commit("work"))
+        self.git("switch", "-q", "main")
+        self.write("base-moved.md", "other\n")
+        self.commit("base moved")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "work")
+        return heads
+
+    def test_a_pull_request_whose_own_run_skipped_the_legs_runs_them(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        self.assertEqual({"legs": True, "causes": []}, decide(self.root))
+
+    def test_a_pull_request_whose_own_run_tested_every_leg_runs_none(self) -> None:
+        self.merge(lambda: self.write("payload/.claude/hooks/guard.py", "new\n"))
+        self.assertFalse(decide(self.root)["legs"])
+
+    def test_a_cause_runs_where_the_pull_request_touches_its_paths(self) -> None:
+        self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"))
+        self.assertEqual([CAUSE], decide(self.root)["causes"])
+
+    def test_a_cause_whose_paths_are_untouched_is_left_out(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        self.assertEqual([], decide(self.root)["causes"])
+
+    def test_since_runs_only_what_changed_after_it(self) -> None:
+        first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
+                              lambda: self.write("README.md", "docs\n"))
+        self.assertEqual([], decide(self.root, first)["causes"])
+        self.assertEqual([CAUSE], decide(self.root)["causes"])
+
+    def test_nothing_changed_since_the_guarded_head_runs_nothing(self) -> None:
+        (head,) = self.merge(lambda: self.write("README.md", "docs\n"))
+        self.assertEqual({"legs": False, "causes": []}, decide(self.root, head))
+
+    def test_a_since_this_clone_lacks_runs_the_whole_pull_request(self) -> None:
+        # A rebase leaves the guarded head on no branch, so the narrowing it allowed would hide what the replay moved.
+        self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"))
+        self.assertEqual([CAUSE], decide(self.root, "1" * 40)["causes"])
+
+    def test_a_head_that_is_not_a_merge_is_refused(self) -> None:
+        self.write("README.md", "docs\n")
+        self.commit("not a merge")
+        with self.assertRaises(GuardError):
+            decide(self.root)
+
+    def test_an_entry_the_matrix_could_not_run_is_refused(self) -> None:
+        for bad in ({**CAUSE, "os": "self-hosted"}, {**CAUSE, "paths": []}, {**CAUSE, "issue": "7"},
+                    {**CAUSE, "run": " "}, {k: v for k, v in CAUSE.items() if k != "run"}, {**CAUSE, "extra": 1}):
+            with self.subTest(bad=bad):
+                self.causes([bad])
+                with self.assertRaises(GuardError):
+                    load_causes(self.root)
+
+    def test_the_outputs_are_one_line_each(self) -> None:
+        text = outputs({"legs": True, "causes": [CAUSE]})
+        self.assertEqual(2, len(text.splitlines()))
+        self.assertEqual([CAUSE], json.loads(text.splitlines()[1].removeprefix("causes=")))
+
+    def test_the_command_prints_the_outputs_and_refuses_with_1(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.root)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(0, main(["guard"]))
+        self.assertEqual("legs=true\ncauses=[]\n", out.getvalue())
+        self.causes("not a list")
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(1, main(["guard"]))
+
+
+class TheWorkflows(unittest.TestCase):
+    def setUp(self) -> None:
+        self.guard = _jobs(GUARD)
+        self.ci = _jobs(CI)
+
+    def test_the_committed_causes_load(self) -> None:
+        load_causes(ROOT)
+
+    def test_the_guard_calls_ci_on_the_merge_ref_when_the_legs_were_skipped(self) -> None:
+        job = self.guard["ci"]
+        self.assertIn("uses: ./.github/workflows/ci.yml", job)
+        self.assertIn("ref: ${{ needs.decide.outputs.ref }}", job)
+        self.assertIn("if: needs.decide.outputs.legs == 'true'", job)
+
+    def test_ci_is_callable_and_every_checkout_takes_the_ref(self) -> None:
+        # A checkout left on the event's ref would test the head alone, not its merge with `main`.
+        text = CI.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^  workflow_call:\n    inputs:\n      ref:\n")
+        for name in ("sync-tool", "payload-suites"):
+            with self.subTest(job=name):
+                job = self.ci[name]
+                self.assertEqual(job.count("uses: actions/checkout@"), job.count("ref: ${{ inputs.ref }}"))
+
+    def test_the_caller_grants_what_each_job_of_ci_asks(self) -> None:
+        # A called job asking for more than its caller grants fails the guard's run before it starts.
+        caller = _grants(self.guard["ci"])
+        for name, job in self.ci.items():
+            for scope, level in _grants(job).items():
+                with self.subTest(job=name, scope=scope):
+                    self.assertIn(caller.get(scope), (level, "write"))
+
+    def test_the_verdict_hears_every_other_job(self) -> None:
+        needs = re.search(r"^    needs: \[(.+)\]$", self.guard["verdict"], re.MULTILINE)
+        self.assertEqual(sorted(set(self.guard) - {"verdict"}), sorted(n.strip() for n in needs.group(1).split(",")))
+        self.assertIn("if: always()", self.guard["verdict"])
+
+    def test_the_inputs_reach_the_shell_through_the_environment(self) -> None:
+        # Anyone who can dispatch writes the inputs, so no `${{ }}` is spliced into a script.
+        scripts, lines = [], GUARD.read_text(encoding="utf-8").splitlines()
+        for n, line in enumerate(lines):
+            head = re.match(r"^(\s+)(?:- )?run: (.*)$", line)
+            if not head:
+                continue
+            indent, body = len(head.group(1)), [head.group(2)]
+            for after in lines[n + 1:]:
+                if after.strip() and len(after) - len(after.lstrip()) <= indent:
+                    break
+                body.append(after)
+            scripts.append("\n".join(body))
+        self.assertGreater(len(scripts), 3)
+        self.assertEqual([], [script for script in scripts if "${{" in script])
+
+if __name__ == "__main__":
+    unittest.main()
