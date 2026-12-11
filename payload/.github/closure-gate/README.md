@@ -46,8 +46,8 @@ group is known.
 ## A red main's cause
 
 A `main is red` issue closed with no word on what turned `main` red leaves the
-red main tracker nothing to count, so a cause that recurs reads each time as a
-new incident (blueprint-harness#1113). So a pull request whose merge closes
+red main tracker's record of it, which names the issue and keeps no cause,
+nothing to count by, so a cause that recurs reads each time as a new incident (blueprint-harness#1113). So a pull request whose merge closes
 one, titled `main is red` or `main is red: <workflow>` as `main-red-open.sh`
 reads it, carries a `| Cause |` row naming what turned it red — the test, gate,
 dependency, runner or flake — and, after `at`, the commit on `main` that
