@@ -366,6 +366,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.sha }}
           WORKFLOW: ci
+          EVENT: ${{ github.event_name }}
           ISSUE: ${{ steps.file.outputs.issue }}
           # This repository's own code: `sync-tool`'s suites, and the viewer's, which `payload-suites` runs.
           CODE_JOBS: sync-tool*
