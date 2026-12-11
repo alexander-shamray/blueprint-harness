@@ -2,9 +2,10 @@
 
 What the harness gives a repository, in one page. Each line names a
 capability and the file that owns it; the owner is the authority, and this
-page restates no limit, count or version it holds. Everything under
-`payload/` reaches each target `targets.json` lists through a sync pull
-request ([`README.md`](../README.md), *The sync workflow*).
+page restates no limit, count or version it holds. The payload reaches each
+target `targets.json` lists through a sync pull request, as far as that
+target's `.harness/config.json` allows ([`README.md`](../README.md), *The
+sync workflow*, *The rendered root*).
 
 ## Commands
 
