@@ -91,11 +91,11 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.assertFalse(self.published(), self.calls())
 
     def test_a_public_destination_refuses_a_private_targets_name_and_publishes_nothing(self):
-        for spelling in ("acme/secret-shop", "secret-shop#82", "Secret-Shop's sync"):
+        for spelling in ("acme/secret-shop", "secret-shop#82", "Secret-Shop's sync", "targets/secret-shop sync"):
             with self.subTest(spelling=spelling):
                 result = self.run_helper("gh-issue-harness.sh", "bug", "low", "harness",
                                          text=self.issue(f"found in {spelling} by CI"))
-                self.refused(result, spelling.split("#")[0].split("'")[0])
+                self.refused(result, spelling.split("#")[0].split("'")[0].split()[0].removeprefix("targets/"))
                 self.assertFalse([c for c in self.calls() if c.startswith("issue ")])
 
     def test_a_private_targets_name_in_the_title_is_refused_too(self):
