@@ -408,7 +408,8 @@ class AWait(Runs):
         self.run_step()
         self.assertEqual(["s1 done: sync-pr-open"], self.absorb())
         self.assertNotIn("unmet", self.entry())
-        # When it opened, which tells a sync a night never saw from one it did (conduct_board._brought).
+        # When it opened, which tells a sync opened after a night launched, one that night may not have seen
+        # (conduct_board._brought).
         self.assertEqual("2026-12-10T19:34:00Z", self.entry()["opened"])
 
     def test_a_sync_whose_date_does_not_read_still_ends_the_wait_with_no_change_recorded(self):
