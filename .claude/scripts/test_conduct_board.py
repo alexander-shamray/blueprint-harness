@@ -1552,8 +1552,19 @@ class TheQuestions(Workspace):
         def closed(_repo, action, number, *_):
             if action == "close":
                 self.issue(BACKEND, int(number), is_open=False)
-        with mock.patch.object(cb, "decide", closed):
+        calls = []
+
+        def closing(_repo, action, number, *rest):
+            calls.append(action)
+            closed(_repo, action, number, *rest)
+        # A sync that refuses leaves the question open, and the retry closes nothing twice.
+        with mock.patch.object(cb, "decide", closing), \
+                mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("sync failed")):
+            self.assertEqual(2, self.answer("Q1", "No: it was fixed elsewhere.", "--close")[0])
+        self.assertEqual(["Q1"], cb._open(cb.load(self.run_dir, "questions.json")))
+        with mock.patch.object(cb, "decide", closing):
             self.assertEqual(0, self.answer("Q1", "No: it was fixed elsewhere.", "--close")[0])
+        self.assertEqual(["record", "close"], calls)
         self.assertEqual([(BACKEND, 7)], self.synced)
         listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
         self.assertEqual([], [r.number for r in listed.remaining])
