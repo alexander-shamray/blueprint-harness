@@ -193,6 +193,17 @@ class CheckToolsTests(Tree):
         self.assertTrue(setup_docs.check_tools(self.root, "developer", "windows",
                                                runner=lambda argv: answers[argv[0]])[1])
 
+    def test_a_program_that_runs_and_fails_where_another_is_required_is_the_wrong_program(self) -> None:
+        body = manifest()
+        body["tools"]["git"]["require"] = {"windows": {"text": ".windows.", "fix": "Put Git for Windows first."}}
+        self.write_manifest(body)
+        answers = {"git": (1, "no distribution installed"), "py": (0, "Python 3.12.10")}
+        rows, _ = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
+        self.assertEqual(rows[0][3:], ("wrong", "Put Git for Windows first."))
+        answers["git"] = None
+        rows, _ = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
+        self.assertEqual(rows[0][3:], ("missing", "winget install --id Git.Git -e"))
+
     def test_a_missing_tool_with_only_steps_names_its_steps(self) -> None:
         body = manifest()
         body["tools"]["git"]["install"].pop("linux")
