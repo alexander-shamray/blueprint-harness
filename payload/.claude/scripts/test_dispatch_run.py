@@ -2888,7 +2888,7 @@ class WakeTests(InRoot):
             db.parse_tasks(tasks_of(a1, b1)), state_dir(), texts.get, stamps))
 
     def test_a_running_group_with_a_branch_holds_what_it_made_its_own_not_every_text_its_issue_named(self):
-        # A1's issue once named `src/shared/q.cs`, and its executor works in `src/a/` alone.
+        # A1's issue named `src/shared/q.cs` before an earlier part landed, and its executor works in `src/a/` alone.
         a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
         b1 = "| 1 | B1 | 1712 | Fix `src/shared/q.cs` | code | none | Opus | none |"
         texts, stamps = {1711: "and src/shared/q.cs", 1712: ""}, {1711: "t1", 1712: "t1"}
@@ -2911,15 +2911,20 @@ class WakeTests(InRoot):
         dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
         Path("todo.md").write_text(tasks_of(a1, b1), encoding="utf-8", newline="")
         self.assertEqual("launch: A1", wake())
+        texts[1711], stamps[1711] = "nothing shared", "t2"
+        self.assertEqual("launch: A1 B1", wake())
         self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
         branch = db.row_branch(db.parse_tasks(Path("todo.md").read_text("utf-8")).in_progress[-1])
         committed[branch] = frozenset({"src/a/x.cs"})
         tree = self.root / ".claude" / "worktrees" / "dispatch-a1"
         state = dr.load_state(state_dir())
-        state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
+        # The launch records what the text it launches on names, from the run's copy, and nothing without one.
+        group = dr._entry_group("A1", state["groups"]["A1"])
+        self.assertEqual([], dr.launch_paths(state_dir(), group))
+        self.assertIsNone(dr.launch_paths(self.root / "elsewhere", group))
+        state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1", launch_paths=[])
         dr.save_state(state_dir(), state)
         make_worktree(tree)
-        texts[1711], stamps[1711] = "nothing shared", "t2"
         # With no branch yet, every text the run read still holds, in `wake` and in `board` alike.
         self.assertEqual("launch: none", wake())
         self.assertEqual({"B1": "overlaps A1"}, dr.load_state(state_dir())["held_back"])
@@ -2935,6 +2940,12 @@ class WakeTests(InRoot):
         self.assertIn("B1 | wave 1 | ready | free", board())
         self.assertEqual("launch: B1", wake())
         self.assertEqual({}, dr.load_state(state_dir())["held_back"])
+        # What the text named as it launched stays held, whatever an edit since drops.
+        state["groups"]["A1"].update(launch_paths=["src/shared/q.cs"])
+        dr.save_state(state_dir(), state)
+        self.assertEqual("launch: none", wake())
+        state["groups"]["A1"].update(launch_paths=[])
+        dr.save_state(state_dir(), state)
         # What it holds uncommitted, or declares in its pull request's Touch set, holds as its commits do.
         (tree / "src" / "shared").mkdir(parents=True)
         (tree / "src" / "shared" / "q.cs").write_text("", encoding="utf-8")

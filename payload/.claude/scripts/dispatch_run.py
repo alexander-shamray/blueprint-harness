@@ -31,7 +31,8 @@ from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, M
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
                             pick, pr_merged, _read_github, recurring, released, row_branch, runnable, scope_lists,
-                            strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths)
+                            strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
+                            extract_paths)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -872,15 +873,26 @@ def _made_own(tree, branch, committed):
     return frozenset(committed) | {_normalise(path) for path in uncommitted} | touch_set(tree)
 
 
+def launch_paths(directory, group):
+    """The paths the run's copy of each of the group's issues names as its executor launches, the text it starts
+    from; None when a copy is missing, so nothing says what it started from."""
+    texts = [Path(directory) / "bodies" / f"{row.number}.txt" for row in group.rows]
+    if not all(path.is_file() for path in texts):
+        return None
+    return sorted(frozenset().union(*(extract_paths(_read(path)) for path in texts)))
+
+
 def executor_paths(root, entry, branch_source):
-    """What a launched group's executor has made its own, from its `state.json` entry: what its branch changed since it
-    left origin/main, read by `branch_source`, what its worktree holds uncommitted, and the Touch set its pull request
-    body declares. None before the executor has a branch in a worktree, so its claim stays every text the run read."""
-    branch, worktree = entry.get("branch"), entry.get("worktree")
-    if not (isinstance(branch, str) and BRANCH_NAME.fullmatch(branch) and _path_text(worktree)):
+    """What a launched group's executor has made its own, from its `state.json` entry: what its issues named as it
+    launched, what its branch changed since it left origin/main, read by `branch_source`, what its worktree holds
+    uncommitted, and its Touch set. None before the executor has a branch in a worktree, or with no record of what
+    it launched on, so its claim stays every text the run read."""
+    branch, worktree, start = entry.get("branch"), entry.get("worktree"), entry.get("launch_paths")
+    if not (isinstance(branch, str) and BRANCH_NAME.fullmatch(branch) and _path_text(worktree) and _texts(start)):
         return None
     tree = Path(root) / worktree
-    return _made_own(tree, branch, branch_source(branch)) if tree.is_dir() else None
+    own = _made_own(tree, branch, branch_source(branch)) if tree.is_dir() else None
+    return None if own is None else own | frozenset(start)
 
 
 def checked_out(root, branch):
@@ -1710,8 +1722,9 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
     # launch's session as read, so that launch's marker, result copy, record and pid go now, or this launch is
     # refused, rather than a later run meeting them beside its own and _refused holding the slot all night.
     _remove_stale(*(directory / f"{gid}{suffix}" for suffix in LAUNCH_FILES))
+    # What the issues named as the executor launches stays claimed, as the text it read, whatever a later edit drops.
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
-                 worktree=worktree, launched=now().isoformat(), crashes=0)
+                 worktree=worktree, launched=now().isoformat(), crashes=0, launch_paths=launch_paths(directory, group))
     # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
     # launch spends it too: left on, it would approve what this executor pushes next, which the owner has not seen.
     _spend_approval(root, _labelled(_own_issues(group), listed))
