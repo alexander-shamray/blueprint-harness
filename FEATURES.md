@@ -199,8 +199,10 @@ the reasons it is shaped as it is, under `docs/commands/`.
 ## Quality gates
 
 The closure, commit, drift, comment and locality gates run from one
-workflow, each taken from the base commit so a pull request cannot weaken the
-gate that judges it, with the duplication gate in a job of its own there;
+workflow, each judge taken from the base commit so head code cannot steer
+it by accident; the workflow's header states what that leaves, a pull
+request editing the workflow itself and a bootstrap judge on a base with no
+copy. The duplication gate runs in a job of its own there;
 every other gate runs where its own README says, in a target's CI or a
 workflow of its own. Each has its own suite.
 [`payload/.github/workflows/gates.yml`](payload/.github/workflows/gates.yml).

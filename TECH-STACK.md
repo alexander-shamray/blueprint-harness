@@ -151,8 +151,11 @@ the layout, the tests and the sync workflow.
 - **One owner per fact.** Every rule and value has one owning file and
   every other mention cites it; runbooks are split from the documents that
   argue them. [`payload/docs/commands/`](payload/docs/commands/).
-- **Gates judged from the base commit.** A pull request cannot weaken the
-  gate that judges it. [`gates.yml`](payload/.github/workflows/gates.yml).
+- **Gates judged from the base commit.** Each judge is the base commit's
+  copy, so head code cannot steer a verdict by accident; the workflow's
+  header states the residuals it accepts, a pull request editing the
+  workflow itself and a bootstrap judge that is head code.
+  [`gates.yml`](payload/.github/workflows/gates.yml).
 - **Fail closed.** A guard that cannot start blocks the call, a sweep
   without its mark reads in full, and a read that cannot complete fails.
   [`run-guard.sh`](payload/.claude/hooks/run-guard.sh),
