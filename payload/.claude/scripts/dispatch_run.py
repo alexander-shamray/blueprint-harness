@@ -340,14 +340,15 @@ def _given_back(root, waiting, bodies, strict=False):
     base, out = Path(root) / "artifacts" / "dispatch", {}
     for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
         try:
-            entries = load_state(path).get("groups", {}).values()
+            groups = load_state(path).get("groups", {})
         except (OSError, Refusal) as error:
             if strict:
                 out.update((n, f"held #{n}: run {path.name}'s state.json cannot be read: {one_line(error)}")
                            for n in waiting)
                 waiting.clear()
             continue
-        for entry in reversed([e for e in entries if isinstance(e, dict) and e.get("kind") != "sync"]):
+        groups = groups if isinstance(groups, dict) else {}
+        for entry in reversed([e for e in groups.values() if isinstance(e, dict) and e.get("kind") != "sync"]):
             for number in waiting & set(_entry_issues(entry)):
                 waiting.discard(number)
                 decided = entry.get("decided")
@@ -358,10 +359,25 @@ def _given_back(root, waiting, bodies, strict=False):
                         out[number] = (f"held #{number}: given back by run {path.name}, which kept no record of its "
                                        f"decisions, and no decision is dated after it")
                     continue
-                if not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
+                why = _held_why(groups, entry, number)
+                # With nothing on record holding it, its OWNER is a placement's, which no give-back of this run says.
+                if why and not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
                     out[number] = (f"unanswered #{number}: given back by run {path.name}, with no owner's decision "
-                                   f"since: {reason_text(entry)}")
+                                   f"since: {why}")
     return out
+
+
+def _held_why(groups, entry, number):
+    """Why the run held `number` for the owner after the group `entry`, or None where nothing it recorded did: the
+    group's reason, else, for a merge that left the issue open, the decision that left it or the hold on its rest. A
+    merge records no reason, so `no reason recorded` read as an owner wait where it was the part limit."""
+    if entry.get("reason"):
+        return reason_text(entry)
+    if entry.get("status") != "done":
+        return None
+    texts = (" ".join(d.split()) for d in entry.get("decisions") or () if isinstance(d, str))
+    left = next((text for text in texts if text.startswith(f"#{number} left open:")), None)
+    return one_line(left) if left else rest_held(left_open(groups, number), number)
 
 
 def left_open(entries, issue):

@@ -495,9 +495,13 @@ decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
 conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. `tasks lift` leaves that row held, and with it one a run
-gave back before it kept that record, unless a decision is dated after the
-run's day. A run whose `state.json` it cannot read could have given back any
+that has none since. A merge records no reason, so for a rest it left open the
+line names the decision that left it or the hold on that rest, and a row
+nothing the run recorded held gets no line, its `OWNER` being its placement's:
+`no reason recorded` read as an owner wait where it was a night's part limit
+(blueprint-harness#1128). `tasks lift` leaves that row held, and with it one
+a run gave back before it kept that record, unless a decision is dated after
+the run's day. A run whose `state.json` it cannot read could have given back any
 row, so from there it holds every answered row no newer run accounts for, one
 no run ever gave back included. Nor does an entry
 free a row beside a `question` or `paused` label still on the issue: the helper
@@ -669,7 +673,10 @@ filed, then asks `wake` what to launch; the outcome table is the spec's
 §6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
 not retried (spec §2), but once the owner has run its script (*Resume*) or
 approved its pull request (*An approved pull request*); a crash is relaunched
-once (spec §6.4).
+once (spec §6.4). A group whose executor ended with no reason recorded, no
+verdict and no hand-back script asked the owner nothing, so its rows go back
+as the move took them: marked, they read as an owner wait nobody could answer
+(blueprint-harness#1128). One whose executor still runs is marked as before.
 
 What it places is what `to-place` prints, not what the session works out. The
 rule once said every open issue with no row, but `gh-issue-create.sh` and the
