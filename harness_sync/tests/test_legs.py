@@ -205,6 +205,15 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
                           'python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}'], script)
         self.assertIn("SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}", step)
 
+    def test_the_viewer_suite_runs_against_the_payload(self) -> None:
+        # `sync-tool` runs it against the rendered root, a sync behind, so a payload change to what the viewer imports
+        # once reached `main` and broke only the next sync's local suites.
+        code = "\n".join(_code_lines(CI))
+        step = code.split("- name: Test the viewer against the payload", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: matrix.os == 'ubuntu-latest'", step)
+        self.assertIn("working-directory: ${{ runner.temp }}/rendered", step)
+        self.assertIn("run: python -m unittest discover -s viewer -t .", step)
+
     def test_the_decision_runs_with_the_parent_it_reads(self) -> None:
         code = "\n".join(_code_lines(CI))
         self.assertIn("id: reach", code)

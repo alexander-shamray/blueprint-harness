@@ -361,6 +361,11 @@ the `harness-timings-<os>` artefact, a Windows slice's suffixed
 `-slice-<i>-of-3`, which `harness_timings.py report` reads
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
+The Ubuntu leg runs the viewer suite in that tree too, as the line under
+*Tests* runs it here: the viewer imports `dispatch_board` and `dispatch_run`
+from the root beside it, a sync behind the payload, so only the rendered
+tree shows a payload change that breaks it.
+
 Two things the jobs do not cover or cannot promise:
 
 - **A case that reads one target's own tree is that target's.** The payload's

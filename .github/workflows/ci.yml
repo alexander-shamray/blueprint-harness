@@ -209,6 +209,14 @@ jobs:
           if [ "$ran" -eq 0 ]; then echo "no gate suite found under .github/" >&2; exit 1; fi
           exit "$failed"
 
+      # The viewer imports `dispatch_board` and `dispatch_run` from beside it, so `sync-tool` runs it against the
+      # rendered root, a sync behind; here it runs against the payload, so a payload change that breaks it is red in
+      # its own pull request rather than in the next sync's local suites.
+      - name: Test the viewer against the payload
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: ${{ runner.temp }}/rendered
+        run: python -m unittest discover -s viewer -t .
+
       # Windows alone, for its fixture rather than its subject: a cleanup meeting git's read-only objects fails
       # nowhere else, and the suite builds its own tree rather than reading `review_helpers.temp_root`'s. Its first
       # slice alone, since it is no part of the runner's list.
