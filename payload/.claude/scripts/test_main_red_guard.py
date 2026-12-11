@@ -1,0 +1,125 @@
+"""main-red-guard.sh: how `/ship` step 6 starts the target's merge-time guard and reads its verdict.
+
+Behind a stubbed `gh` that records each call: the helper's risks are a green read for a run it did not start or a head
+it was not asked about, and a wait that never ends.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+
+HELPER = SCRIPTS / "main-red-guard.sh"
+OID = "a" * 40
+SINCE = "b" * 40
+STUB = (
+    "#!/usr/bin/env bash\n"
+    'echo "$*" >> "$STUB_DIR/calls"\n'
+    'case "$1 $2" in\n'
+    '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
+    '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
+    '  "pr view") echo "${STUB_VIEW-feat/x ' + OID + '}" ;;\n'
+    '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
+    '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done ;;\n'
+    '  "run list") nonce=$(cat "$STUB_DIR/nonce")\n'
+    '    if [ -n "${STUB_NO_RUN:-}" ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
+    '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
+    '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
+    '  "run view") line=$(head -n 1 "$STUB_DIR/states"); tail -n +2 "$STUB_DIR/states" > "$STUB_DIR/rest"\n'
+    '    mv "$STUB_DIR/rest" "$STUB_DIR/states"; echo "${line:-${STUB_LAST-completed|success|https://run/9}}" ;;\n'
+    "  *) exit 9 ;;\n"
+    "esac\n"
+)
+
+
+class MainRedGuard(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="ghstub-"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        stub = self.dir / "gh"
+        stub.write_text(STUB, encoding="utf-8", newline="\n")
+        stub.chmod(0o755)
+
+    def run_helper(self, *args: str, states: tuple[str, ...] = (), **env_extra: str):
+        (self.dir / "states").write_text("".join(f"{s}\n" for s in states), encoding="utf-8", newline="\n")
+        env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
+               "MAIN_RED_GUARD_INTERVAL": "0", **env_extra}
+        return subprocess.run([BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8", env=env)
+
+    def calls(self) -> list[str]:
+        path = self.dir / "calls"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def dispatched(self) -> list[str]:
+        return [call for call in self.calls() if call.startswith("workflow run")]
+
+    def test_a_green_run_exits_0_and_was_started_on_the_reviewed_head(self) -> None:
+        result = self.run_helper("12", OID)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("https://run/9", result.stdout)
+        (call,) = self.dispatched()
+        nonce = (self.dir / "nonce").read_text(encoding="utf-8")
+        self.assertEqual(f"workflow run main-red-guard.yml --ref feat/x -f pr=12 -f head={OID} -f nonce={nonce}", call)
+        self.assertIn("run view 9 --json status,conclusion,url", "\n".join(self.calls()))
+
+    def test_the_guarded_head_is_passed_on(self) -> None:
+        self.assertEqual(0, self.run_helper("12", OID, SINCE).returncode)
+        self.assertTrue(self.dispatched()[0].endswith(f"-f since={SINCE}"))
+
+    def test_a_red_run_exits_3_naming_it(self) -> None:
+        result = self.run_helper("12", OID, states=("completed|failure|https://run/9",))
+        self.assertEqual(3, result.returncode)
+        self.assertIn("failure", result.stdout)
+        self.assertIn("https://run/9", result.stdout)
+
+    def test_a_cancelled_run_is_no_green(self) -> None:
+        self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
+
+    def test_a_running_guard_is_waited_for(self) -> None:
+        result = self.run_helper("12", OID, states=("queued||u", "in_progress||u", "completed|success|u"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, sum(call.startswith("run view") for call in self.calls()))
+
+    def test_a_guard_past_its_limit_cannot_say(self) -> None:
+        result = self.run_helper("12", OID, states=("in_progress||u",) * 3, MAIN_RED_GUARD_LIMIT="0",
+                                 STUB_LAST="in_progress||u")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("still in_progress", result.stderr)
+
+    def test_a_run_it_cannot_find_is_not_taken_for_another(self) -> None:
+        result = self.run_helper("12", OID, STUB_NO_RUN="1", MAIN_RED_GUARD_FIND="2")
+        self.assertEqual(2, result.returncode)
+        self.assertEqual(2, sum(call.startswith("run list") for call in self.calls()))
+        self.assertFalse(any(call.startswith("run view") for call in self.calls()))
+
+    def test_a_target_without_the_workflow_has_nothing_to_guard(self) -> None:
+        for listed in (".github/workflows/ci.yml active", ".github/workflows/main-red-guard.yml disabled_manually"):
+            with self.subTest(listed=listed):
+                result = self.run_helper("12", OID, STUB_WORKFLOWS=listed)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("nothing to guard", result.stdout)
+                self.assertEqual([], self.dispatched())
+
+    def test_a_moved_head_exits_4_and_starts_nothing(self) -> None:
+        result = self.run_helper("12", OID, STUB_VIEW=f"feat/x {'c' * 40}")
+        self.assertEqual(4, result.returncode)
+        self.assertEqual([], self.dispatched())
+
+    def test_a_failed_read_or_start_cannot_say(self) -> None:
+        for env in ({"STUB_LIST_FAIL": "1"}, {"STUB_RUN_FAIL": "1"}, {"STUB_VIEW": "nospace"}):
+            with self.subTest(env=env):
+                self.assertEqual(2, self.run_helper("12", OID, **env).returncode)
+
+    def test_a_malformed_argument_is_a_usage_error_before_any_call(self) -> None:
+        for args in ((), ("12",), ("x", OID), ("12", "abc"), ("12", OID, "zz"), ("12", OID, SINCE, "extra")):
+            with self.subTest(args=args):
+                self.assertEqual(2, self.run_helper(*args).returncode)
+        self.assertEqual([], self.calls())
+
+
+if __name__ == "__main__":
+    unittest.main()
