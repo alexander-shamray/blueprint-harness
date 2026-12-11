@@ -1,8 +1,8 @@
 """First-time setup documents generated from `setup/manifest.json`, and a check of the tools a role needs.
 
-`generate` writes each role's document and the cross-repository index under `docs/setup/`; `check` exits 1 when
-any differs from what `generate` would write; `check-tools --role <role>` checks this machine's tools for a role
-and prints the install line of each one missing."""
+`generate` writes each role's document and the index under `docs/setup/`, and `check` exits 1 when one is stale;
+`check-tools --role <role>` prints the install line of each tool the role misses on this machine; `links` checks
+every external URL in the manifest and the documents answers 2xx, and with `--file` files each dead one."""
 
 from __future__ import annotations
 
@@ -14,6 +14,9 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +33,18 @@ BANNER = (
     "those and run `py -3.12 setup/setup_docs.py generate`; a pull request whose documents differ from what it "
     "writes is red."
 )
+
+
+# An external URL as the manifest and the documents spell one: up to whitespace, a quote, a bracket or a backtick,
+# with the sentence's own trailing punctuation dropped.
+URL = re.compile(r"https?://[^\s<>()\[\]`'\"]+")
+# A browser's product token with a name of the check's own: some download pages refuse a bare `Python-urllib`.
+AGENT = "Mozilla/5.0 (compatible; setup-link-check)"
+DEAD = "Dead link in the setup documents: {url}"
+# The labels a dead link is filed under: a prose defect, low, in the documentation's area.
+LABELS = "bug,low,documentation"
+# The open issues read for one already filed; a page this long may be cut, so it is refused rather than trusted.
+LIMIT = 1000
 
 
 class SetupError(Exception):
@@ -270,6 +285,87 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
     return rows, ok
 
 
+def links(root: Path) -> dict[str, list[str]]:
+    """Each external URL the manifest and the setup documents name, with the files that name it, in file order."""
+    found: dict[str, list[str]] = {}
+    files = [MANIFEST, *sorted(path.relative_to(root).as_posix() for path in (root / DOCS).glob("*.md"))]
+    for rel in files:
+        path = root / rel
+        if not path.is_file():
+            continue
+        for url in URL.findall(path.read_text(encoding="utf-8")):
+            named = found.setdefault(url.rstrip(".,;:"), [])
+            if rel not in named:
+                named.append(rel)
+    return found
+
+
+def probe(url: str, opener=urllib.request.urlopen, attempts: int = 2, wait=time.sleep) -> str:
+    """Empty when the URL answers 2xx after its redirects; otherwise why not, from the last of `attempts` tries,
+    30 seconds apart, so one slow answer is not filed as a dead link."""
+    reason = ""
+    for attempt in range(attempts):
+        if attempt:
+            wait(30)
+        try:
+            with opener(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=30) as response:
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            reason = f"HTTP {exc.code}"
+            continue
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            reason = f"{type(exc).__name__}: {getattr(exc, 'reason', exc)}"
+            continue
+        if 200 <= status < 300:
+            return ""
+        reason = f"HTTP {status}"
+    return reason
+
+
+def gh(args: list[str], body: str = "") -> tuple[int, str]:
+    done = subprocess.run(["gh", *args], input=body, capture_output=True, text=True, encoding="utf-8")
+    return done.returncode, done.stdout + done.stderr
+
+
+def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
+    where = ", ".join(f"`{rel}`" for rel in named)
+    found = f"the scheduled link check, `setup-links.yml`, in {run_url}" if run_url else "`setup_docs.py links`"
+    return "\n".join([
+        f"{url} does not answer 2xx after its redirects: {reason}, on two tries 30 seconds apart.", "",
+        f"Where: {where}.", "",
+        f"How it was found: {found}.", "",
+        "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then run "
+        "`py -3.12 setup/setup_docs.py generate` and commit the documents it writes.", "",
+        "Filed by setup-links.yml.", ""])
+
+
+def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -> tuple[list[str], str]:
+    """File one issue per dead URL that no open issue is titled for: the titles filed, and an error or ''."""
+    code, out = runner(["issue", "list", "--state", "open", "--label", "documentation", "--limit", str(LIMIT),
+                        "--json", "title"])
+    if code != 0:
+        return [], f"cannot list the open issues: {out.strip()}"
+    try:
+        listed = json.loads(out)
+    except ValueError:
+        return [], f"cannot read the open issues: {out.strip()}"
+    if len(listed) >= LIMIT:
+        return [], f"the open documentation issues reached the limit of {LIMIT} and may be cut"
+    open_titles = {issue["title"] for issue in listed}
+    filed = []
+    for url, (reason, named) in dead.items():
+        title = DEAD.format(url=url)
+        if title in open_titles:
+            continue
+        code, out = runner(["issue", "create", "--title", title, "--label", LABELS, "--body-file", "-"],
+                           dead_body(url, reason, named, run_url))
+        if code != 0:
+            return filed, f"cannot file {title!r}: {out.strip()}"
+        filed.append(title)
+    return filed, ""
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -277,7 +373,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     sub.add_parser("check", help="exit 1 when a setup document differs from what generate writes")
     tools = sub.add_parser("check-tools", help="check this machine's tools for a role")
     tools.add_argument("--role", required=True)
+    check_links = sub.add_parser("links", help="check every external URL in the manifest and the documents")
+    check_links.add_argument("--file", action="store_true", help="file one issue per dead URL not already open")
+    check_links.add_argument("--run-url", default="", help="the run to name in a filed issue")
     args = parser.parse_args(argv)
+    if args.command == "links":
+        return check_link_command(root, args.file, args.run_url)
     try:
         if args.command == "check-tools":
             rows, ok = check_tools(root, args.role, system())
@@ -300,6 +401,30 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(docs[rel], encoding="utf-8", newline="\n")
         print(f"wrote {rel}")
+    return 0
+
+
+def check_link_command(root: Path, file: bool, run_url: str, opener=urllib.request.urlopen, wait=time.sleep,
+                       runner=gh) -> int:
+    """0 when every link answers, or `--file` filed each dead one; 1 when one is dead and not filed; 2 on a failure."""
+    found = links(root)
+    if not found:
+        print(f"setup_docs: no external URL in {MANIFEST} or {DOCS}/*.md", file=sys.stderr)
+        return 2
+    dead = {}
+    for url, named in found.items():
+        reason = probe(url, opener, wait=wait)
+        print(f"{'dead' if reason else 'ok':4}  {url}" + (f"  ({reason})" if reason else ""))
+        if reason:
+            dead[url] = (reason, named)
+    if not dead or not file:
+        return 1 if dead else 0
+    filed, error = file_dead(dead, run_url, runner)
+    for title in filed:
+        print(f"filed: {title}")
+    if error:
+        print(f"setup_docs: {error}", file=sys.stderr)
+        return 2
     return 0
 
 

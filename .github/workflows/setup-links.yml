@@ -1,0 +1,35 @@
+name: Setup links
+
+# Every external URL in `setup/manifest.json` and the documents under `docs/setup/`, download pages included, must
+# answer 2xx after its redirects. Each that does not on two tries is filed once, as an open issue titled for its
+# URL; a later run finding it still dead files nothing more.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    # Seven URLs at 90 s each at worst, two tries of 30 s with 30 s between them, fit inside this.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check every setup link, and file each dead one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python setup/setup_docs.py links --file --run-url "$RUN_URL"
