@@ -138,7 +138,7 @@ jobs:
       - if: steps.file.outputs.issue != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: tools/main-red
+          sparse-checkout: payload/.github/main-red
           persist-credentials: false
 
       - name: Record it on the red main tracker
@@ -151,4 +151,6 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           WORKFLOW: ci
           ISSUE: ${{ steps.file.outputs.issue }}
-        run: bash tools/main-red/record.sh "$ISSUE"
+          CODE_JOBS: sync-tool*
+          CODE_TESTS: viewer.*
+        run: bash payload/.github/main-red/record.sh "$ISSUE"

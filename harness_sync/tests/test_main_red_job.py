@@ -253,7 +253,9 @@ class TheMainRedStep(Stubbed):
         self.assertNotIn("issue=", output)
 
 
-RECORDER = ROOT / "tools" / "main-red" / "record.sh"
+RECORDER = ROOT / "payload" / ".github" / "main-red" / "record.sh"
+# What this repository's filing jobs name as its own code, which a target names in its own jobs or leaves unset.
+OWN_CODE = {"CODE_JOBS": "sync-tool*", "CODE_TESTS": "viewer.*"}
 
 
 class EachFilingJobRunsTheRecorder(unittest.TestCase):
@@ -265,10 +267,12 @@ class EachFilingJobRunsTheRecorder(unittest.TestCase):
                 text = _jobs(workflow)[job]
                 self.assertIn("id: file", text)
                 self.assertEqual(2, text.count("if: steps.file.outputs.issue != ''"), "the checkout and the record")
-                self.assertIn("sparse-checkout: tools/main-red", text)
+                self.assertIn("sparse-checkout: payload/.github/main-red", text)
                 self.assertIn("persist-credentials: false", text)
                 self.assertIn("ISSUE: ${{ steps.file.outputs.issue }}", text)
-                self.assertIn('run: bash tools/main-red/record.sh "$ISSUE"', text)
+                self.assertIn('run: bash payload/.github/main-red/record.sh "$ISSUE"', text)
+                for name, glob in OWN_CODE.items():
+                    self.assertRegex(text, rf"(?m)^          {name}: {re.escape(glob)}$")
                 for name in ("GH_REPO", "RUN_ID", "RUN_URL", "HEAD_SHA", "WORKFLOW"):
                     self.assertRegex(text, rf"(?m)^          {name}: \S")
                 self.assertTrue(RECORDER.is_file())
@@ -466,17 +470,18 @@ class TheRecorder(unittest.TestCase):
 
     @staticmethod
     def earlier(issue: int, days: float, line: str = "FAIL: test_x (test_dispatch_sync.Retake.test_x) (case='a')",
-                login: str = "github-actions[bot]", kind: str = "Bot") -> dict:
+                login: str = "github-actions[bot]", kind: str = "Bot", by: str = ".github/main-red") -> dict:
         """A record the recorder made `days` ago, whose failed job's first line is `line`."""
         stamp = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         body = (f"#{issue}: the `ci` push run on `main` was red at 0ld: https://run/1\n\n- Pull request: #1\n"
                 f"- Failed jobs:\n\n- `payload-suites (ubuntu-latest)` (failure): `{line}`\n"
-                f"- `payload-windows` (failure): `{line}`\n\nCommented by tools/main-red/record.sh.\n")
+                f"- `payload-windows` (failure): `{line}`\n\nCommented by {by}/record.sh.\n")
         return {"user": {"login": login, "type": kind}, "created_at": stamp, "body": body}
 
     def test_a_test_failed_before_within_seven_days_or_twice_before_is_filed_as_a_bug_of_its_own(self) -> None:
         cases = (([self.earlier(1090, 3)], "2 records in all, 2 within seven days, this one and #1090"),
-                 ([self.earlier(1080, 30), self.earlier(1090, 20)],
+                 # A record made before the recorder moved into the payload counts as well.
+                 ([self.earlier(1080, 30, by="tools/main-red"), self.earlier(1090, 20)],
                   "3 records in all, 1 within seven days, this one and #1080, #1090"))
         for comments, found in cases:
             with self.subTest(found=found):
@@ -499,10 +504,15 @@ class TheRecorder(unittest.TestCase):
                 jobs = json.dumps({"jobs": [{"id": 1, "name": job, "conclusion": "failure"}]})
                 logs = {"1": f"2026-12-10T21:00:01.0000000Z {line}\n"}
                 code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)],
-                                             logs=logs, env={"STUB_JOBS": jobs})
+                                             logs=logs, env={"STUB_JOBS": jobs, **OWN_CODE})
                 self.assertEqual(0, code, out)
                 self.assertIn(f"gh issue create --title A red main's cause recurs: {line} --label bug --label code "
                               "--label test --label medium --body-file -", log)
+                # A target that names no code of its own files every recurring test under the harness.
+                code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)],
+                                             logs=logs, env={"STUB_JOBS": jobs})
+                self.assertEqual(0, code, out)
+                self.assertIn(f"recurs: {line} --label bug --label harness --label test", log)
 
     def test_one_earlier_record_a_week_ago_others_comments_and_this_issue_are_no_recurrence(self) -> None:
         comments = [self.earlier(1090, 8), self.earlier(1091, 1, login="mallory", kind="User"),
