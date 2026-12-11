@@ -490,6 +490,20 @@ class AListener(Runs):
         cb.survey(self.run_dir, [BACKEND], told=False)
         self.assertEqual(([], [(BACKEND, 1)]), (cr._stale(self.run_dir), self.synced))
 
+    def test_a_list_written_after_the_read_is_not_folded_into_the_surveys_own_moves(self):
+        self.issue(BACKEND, 2)
+        self.tasks(BACKEND, paused=["| 2 | Fix it | bug | The owner paused it | Asked |"])
+        repo = cb.repositories([BACKEND])[0]
+        for read_at, kept in ((cb.listed_at(repo), "moved"), (cb.listed_at(repo) - 1, "older")):
+            with self.subTest(read=kept):
+                self.tasks(BACKEND, paused=["| 2 | Fix it | bug | The owner paused it | Asked |"])
+                read_at = cb.listed_at(repo) if kept == "moved" else read_at
+                read = {BACKEND: {"lifted": [2], "listed": read_at}}
+                cb._move_lifted([repo], read)
+                after = cb.listed_at(repo)
+                self.assertEqual(after if kept == "moved" else read_at, read[BACKEND]["listed"])
+                self.assertEqual(kept == "older", cr._rewritten(repo, read[BACKEND]))
+
     def test_news_kept_from_before_a_restart_ends_it_at_once(self):
         self.issue(ADMIN, 2)
         cb.survey(self.run_dir, told=False)
