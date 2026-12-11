@@ -4,20 +4,17 @@
 scripts, slash commands, read-only agent profiles, CI gates and working
 rules that let AI coding agents take work from an issue to a merged pull
 request in several repositories, safely and without a human in the middle.
-It is kept here once, in `payload/`, and rendered into every repository
-`targets.json` lists by an ordinary sync pull request, this repository
-included, so its own sessions run under the harness they develop. This file
-catalogues what it does for the repositories and developers using it;
-[`TECH-STACK.md`](TECH-STACK.md) is the technical profile behind it.
-`README.md` owns the layout, the tests and the sync workflow, and every item
-below links to the file that owns its detail.
+How it reaches each repository is `README.md`'s, which owns the layout, the
+tests and the sync workflow. This file catalogues what the harness does for
+the repositories and developers using it, and
+[`TECH-STACK.md`](TECH-STACK.md) the technical profile behind it; every item
+names the file or section that owns its detail, and states no value it owns.
 
 ## Sync and drift control across repositories
 
-- **Sync tool.** A Python 3.12, standard-library-only command line that
-  applies the payload to a target, renders its settings and records a
-  manifest, so one change here reaches every target the same way.
-  [`harness_sync/`](harness_sync/), entry point
+- **Sync tool.** The command line that applies the payload to a target,
+  renders its settings and records a manifest, so one change here reaches
+  every target the same way. `README.md`, *Layout so far*;
   [`harness_sync/__main__.py`](harness_sync/__main__.py).
 - **Manifest of managed files.** Each sync leaves the harness commit and a
   SHA-256 per managed file in the target's `.harness/manifest.json`, which
@@ -30,13 +27,12 @@ below links to the file that owns its detail.
   [`harness_sync/config.py`](harness_sync/config.py),
   [`payload/.harness/settings.base.json`](payload/.harness/settings.base.json),
   [`payload/.harness/render.py`](payload/.harness/render.py).
-- **Scheduled sync pull requests.** A workflow opens one sync pull request
-  per target from `main`'s tip on a schedule or on dispatch, closes the ones
-  it supersedes, refuses an older payload, and files an issue when a leg
-  fails; the README argues why a schedule replaced sync-on-merge.
+- **Sync pull requests.** A workflow opens the one sync pull request each
+  target is owed and closes the ones it supersedes; when it runs, what it
+  refuses, what a red run files, and why a schedule replaced sync-on-merge
+  are `README.md`'s, *The sync workflow*.
   [`.github/workflows/sync.yml`](.github/workflows/sync.yml),
-  [`harness_sync/pr.py`](harness_sync/pr.py), `README.md`, *The sync
-  workflow*.
+  [`harness_sync/pr.py`](harness_sync/pr.py).
 - **Drift gate.** Recomputes every managed file's hash on each pull request,
   so a hand edit to a synced file, or a stray file beside them, is refused
   where it is made rather than overwritten at the next sync.
@@ -47,12 +43,12 @@ below links to the file that owns its detail.
   apart; what `.harness/config.json` lists as `local` stays its own.
   `README.md`, *The rendered root*.
 - **Target config mirrors.** A copy of each other target's config lives
-  here so the suites judge the configs targets really have, and a sync leg
-  turns red when a copy goes stale. [`targets/`](targets/).
+  here so the suites judge the configs targets really have; how a stale copy
+  is caught is `README.md`'s, *The sync workflow*. [`targets/`](targets/).
 - **Branch rulesets as data.** `main`'s protection for every repository is
   declared in one file with a floor no repository may fall below; a command
   compares the live rulesets with it and applies it, and a workflow checks
-  them on every pull request and daily.
+  them, when `README.md`'s *Changes* says.
   [`rulesets/main.json`](rulesets/main.json),
   [`harness_sync/ruleset.py`](harness_sync/ruleset.py),
   [`.github/workflows/rulesets.yml`](.github/workflows/rulesets.yml).
@@ -114,13 +110,11 @@ the reasons it is shaped as it is, under `docs/commands/`.
 - **`/style-pass`.** Applies one code-style form across the corpus, then
   records it in the style guide and `.editorconfig` so it stays settled.
   [`payload/.claude/commands/style-pass.md`](payload/.claude/commands/style-pass.md).
-- **Run viewer.** A local, loopback-only page that follows `/conduct` and
-  `/dispatch` runs by their logs: each task's state, time, tokens and pull
-  request, and its transcript as it is written.
-  [`viewer/run_viewer.py`](viewer/run_viewer.py), `README.md`, *The run
-  viewer*.
-- **Conduct watchdog.** A scheduled check that messages the owner once when
-  a `/conduct` run has stopped with nothing alive, at no token cost.
+- **Run viewer.** A local page that follows `/conduct` and `/dispatch` runs
+  by their logs; what it shows and whom it serves are `README.md`'s, *The
+  run viewer*. [`viewer/run_viewer.py`](viewer/run_viewer.py).
+- **Conduct watchdog.** Tells the owner when a `/conduct` run has stopped;
+  `README.md`, *The conduct watchdog*.
   [`conduct_watch.py`](.claude/scripts/conduct_watch.py).
 
 ## Read-only agent profiles and the security model
@@ -155,10 +149,9 @@ the reasons it is shaped as it is, under `docs/commands/`.
   the command line. [`payload/.claude/scripts/`](payload/.claude/scripts/),
   e.g. [`gh-issue-create.sh`](payload/.claude/scripts/gh-issue-create.sh),
   [`git-worktree-fork.sh`](payload/.claude/scripts/git-worktree-fork.sh).
-- **Secrets kept out of reach of branches.** The sync token lives in a
-  deployment environment restricted to `main` and is not persisted after
-  checkout, so a branch that edits a workflow cannot use or print it.
-  `README.md`, *Why an environment*.
+- **Secrets kept out of reach of branches.** The sync token is scoped so a
+  branch that edits a workflow cannot use or print it; how is `README.md`'s,
+  *Why an environment*.
 
 ## Hooks and guards
 
@@ -293,19 +286,23 @@ workflow of its own. Each has its own suite.
 
 ## CI automation
 
-- **Cross-platform matrix.** The payload's suites run on Ubuntu, macOS and
-  Windows, Windows in slices, with a leg selector that skips the costly legs
-  for a pull request that reaches nothing they test.
+- **Cross-platform matrix.** The payload's suites run on every hosted
+  system, with a leg selector that skips the costly legs for a pull request
+  that reaches nothing they test; which hosts, and how they are split, are
+  `README.md`'s, *Layout so far* and *Tests*.
   [`.github/workflows/ci.yml`](.github/workflows/ci.yml),
   [`harness_sync/legs.py`](harness_sync/legs.py).
-- **Merge-time guard.** On the merge ref, reruns the skipped legs and the
-  checks of known recurring causes that a pull request touches.
+- **Merge-time guard.** On the merge ref, reruns what the pull request's own
+  run skipped and the checks of known recurring causes it touches;
+  [`docs/harness-local.md`](docs/harness-local.md), *Ship checks*.
   [`.github/workflows/main-red-guard.yml`](.github/workflows/main-red-guard.yml),
   [`harness_sync/guard.py`](harness_sync/guard.py).
-- **Red-`main` handling.** A failed push run on `main` is rerun once; a
-  second failure files `main is red`, which stops every `/ship` landing but
-  the run started to answer that issue, and a recorder counts recurring
-  failed tests and files a bug when one recurs.
+- **Red-`main` handling.** A red push run on `main` is rerun, then filed as
+  `main is red`, which stops `/ship` from landing over it, and a recorder
+  files a bug for a cause that recurs; the rules are `README.md`'s, *Layout
+  so far*, and the stop and its one exemption are in
+  [`payload/docs/commands/ship.md`](payload/docs/commands/ship.md), *Step 6:
+  the gates*.
   [`.github/workflows/main-red-rerun.yml`](.github/workflows/main-red-rerun.yml),
   [`payload/.github/main-red/record.sh`](payload/.github/main-red/record.sh),
   [`main-red-open.sh`](payload/.claude/scripts/main-red-open.sh).
