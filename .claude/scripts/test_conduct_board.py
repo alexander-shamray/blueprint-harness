@@ -281,14 +281,18 @@ class TheSurvey(Workspace):
         self.issue(BACKEND, 1)
         self.issue(BACKEND, 2, "question")
         self.issue(BACKEND, 3, "paused")
+        # Its labels put it under Tracking, which no night launches either: no lift, so the next reconcile's.
+        self.issue(BACKEND, 4, "tracking")
         self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |",
                                     "| 2 | Fix it | bug | The owner paused it | Asked |",
-                                    "| 3 | Fix it | paused | The owner paused it | Asked |"])
-        self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#2 owner Title", f"{BACKEND}#3 paused Title"],
+                                    "| 3 | Fix it | paused | The owner paused it | Asked |",
+                                    "| 4 | Fix it | tracking | The owner paused it | Asked |"])
+        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "ready"), (2, "owner"), (3, "paused"),
+                                                                       (4, "tracking"))],
                          self.survey("--repos", BACKEND))
         self.assertEqual([(BACKEND, 1), (BACKEND, 2)], self.synced)
         listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
-        self.assertEqual(([1, 2], [3]), ([r.number for r in listed.remaining], [r.number for r in listed.paused]))
+        self.assertEqual(([1, 2], [3, 4]), ([r.number for r in listed.remaining], [r.number for r in listed.paused]))
         self.assertEqual({}, cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
         # Moved once: the next survey finds nothing left to move.
         self.survey("--repos", BACKEND)
