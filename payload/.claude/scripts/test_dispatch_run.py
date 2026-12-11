@@ -542,15 +542,18 @@ class LaunchTests(InRoot):
                            body_source=lambda n: bodies.get(n, "docs/x.md"), open_source=lambda: {1440},
                            branch_source=lambda _branch: frozenset()).splitlines()
 
-    def back_over(self, gid, refusal, worktree=WORKTREE, branch=BRANCH):
-        """What `launch` printed for a moved group whose read raised `refusal`, after the `tasks back` it is owed."""
+    def back_over(self, gid, refusal, worktree=WORKTREE, branch=BRANCH, owned_source=OWNED):
+        """What `launch` printed for a moved group whose red-main read raised `refusal`, or whose `owned_source`
+        refused it, after the `tasks back` it is owed."""
         listed = f"worktree {(self.root / worktree).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{branch}\n\n"
 
         def read():
-            raise refusal
+            if refusal:
+                raise refusal
+            return []
         with mock.patch.object(dr, "git", lambda root, *args: listed):
             out = run_cli(["launch", RUN, gid, "--tasks", "todo.md", "--branch", branch, "--worktree", worktree],
-                          red_source=read)
+                          red_source=read, owned_source=owned_source)
         self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, gid]))
         return out
 
@@ -575,6 +578,19 @@ class LaunchTests(InRoot):
             self.assertEqual("", run_cli(["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH,
                                           "--worktree", WORKTREE]))
         self.assertEqual("running", group_state(RUN, "S1")["status"])
+
+    def test_a_launch_whose_owned_read_hangs_goes_back_unmarked(self):
+        # A GitHub that hangs rather than answering 5xx. gh-issue-owned.sh's bound ends its read as 124 with the
+        # bound's line, read by the real helper path here, so it is waiting on GitHub as a 5xx is, not on the owner.
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        stub(self.root, "gh-issue-owned.sh", 'echo "gh repo view did not answer within 50 s" >&2\nexit 124\n')
+        out = self.back_over("S1", None, owned_source=None)
+        self.assertIn("refused: S1 is not launched: waiting on GitHub: gh-issue-owned.sh exited 124: gh repo view did "
+                      "not answer within 50 s", out)
+        rows = [text for text in Path("todo.md").read_text(encoding="utf-8").splitlines() if "| S1 |" in text]
+        self.assertEqual(sorted(S1_ROWS), sorted(rows), "the rows did not go back as they were")
+        self.assertEqual("pending", group_state(RUN, "S1")["status"])
 
     def test_a_placed_row_a_github_outage_sends_back_keeps_the_depends_its_placement_gave(self):
         # The same night placed an issue's rest with `depends: none`, and its group's refused launch put it on OWNER.
