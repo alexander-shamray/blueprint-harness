@@ -653,9 +653,9 @@ target*)
    gh pr checks <n> --watch --fail-fast --interval 60
    bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
-   bash .claude/scripts/main-red-guard.sh <n> <headRefOid> [<guarded head>]
    git status --short --untracked-files=all   # empty
    git log <headRefOid>..HEAD      # empty: nothing extra here
+   bash .claude/scripts/main-red-guard.sh <n> <headRefOid> [<guarded head>]
    ```
 
    Fetch the branch first, so the oid exists here:
@@ -709,10 +709,6 @@ target*)
      `<n>` its leading tag's only number: its revert or fix is what turns
      `main` green. 2 is the read failing, and stops too. (why:
      docs/commands/ship.md, *Step 6: the gates*)
-   - **The guard runs last, once per head**: `main-red-guard.sh` in the
-     background, `timeout` 7200000. 0 passes; 3 is the CI-not-green stop, 2
-     stops too; 4 returns to the **top of this step**. A later head passes
-     the last guarded one. (why: docs/commands/ship.md, *Step 6: the guard*)
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
@@ -725,6 +721,10 @@ target*)
      added, or on a plan PR whatever *A plan is reviewed once, for
      contradiction* leaves it, then return to the **top of this step**, not
      to this gate.
+   - **The guard runs last, on a reviewed head**, once per head: `main-red-guard.sh` in the
+     background, `timeout` 7200000. 0 passes; 3 is the CI-not-green stop, 2
+     stops too; 4 returns to the **top of this step**. A later head passes
+     the last guarded one. (why: docs/commands/ship.md, *Step 6: the guard*)
    - A rebase landing refused after `MERGEABLE` read yes, GitHub's refusal,
      where the helper exits non-zero: report the refusal rather than reaching
      for another method. A refusal with no exit code is the refused-merge stop

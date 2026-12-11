@@ -1436,9 +1436,10 @@ check of each recurring cause on the red main tracker whose paths the pull
 request touches. A pull request that needs neither passes at once. A head pushed after the guard passed runs it again with that head as
 `<guarded head>`, so only what changed since runs.
 
-**It runs after the `main is red` read and before the landing**, as the last
-gate: a red `main` stops the run anyway, and a guard started before the checks
-wait would test a head a red check may still move. A target whose default
+**It runs last, after the reviewed-head and workspace reads and before the
+landing**: a red `main` stops the run anyway, a guard started before the checks
+wait would test a head a red check may still move, and one started before the
+reviewed-head read could test a head a recheck then replaces. A target whose default
 branch holds no such workflow, or holds it disabled, has nothing to guard and
 reads 0, so a target gains the gate when its own workflow lands, not when the
 sync delivers this line. Its exits: 3 is a red run, the CI-not-green stop
