@@ -24,7 +24,8 @@ the layout, the tests and the sync workflow.
   [`cbx.ps1`](payload/.claude/skills/codebase-index/scripts/cbx.ps1),
   [`conduct-watch-install.ps1`](.claude/scripts/conduct-watch-install.ps1).
 - **HTML and JavaScript.** The run viewer's single page, served by the
-  standard library's HTTP server on loopback.
+  standard library's HTTP server; where it listens is `README.md`'s, *The
+  run viewer*.
   [`viewer/page.html`](viewer/page.html),
   [`viewer/run_viewer.py`](viewer/run_viewer.py).
 - **YAML, JSON and Markdown as data.** Workflows and issue forms, the
@@ -52,12 +53,12 @@ the layout, the tests and the sync workflow.
   by a lockfile. [`duplication-gate/`](payload/.github/duplication-gate/README.md).
 - **actionlint and shellcheck.** Static checks of workflows and their
   `run:` blocks. [`workflow-lint/`](payload/.github/workflow-lint/README.md).
-- **MkDocs Material.** The generated setup site, built strict, with
-  hash-locked requirements.
+- **MkDocs Material.** The generated setup site; how it is built and its
+  requirements pinned are the setup gate's README's, *The site*.
   [`setup-gate/`](payload/.github/setup-gate/README.md),
   [`mkdocs.yml`](mkdocs.yml).
-- **Docker and Compose.** The self-hosted CI runner image, pinned by
-  digest. [`tools/ci-runner/`](tools/ci-runner/README.md).
+- **Docker and Compose.** The self-hosted CI runner's image and service.
+  [`tools/ci-runner/`](tools/ci-runner/README.md).
 - **The code index.** A local hybrid code index queried through a CLI and
   an MCP server, refreshed by hooks.
   [`codebase-index`](payload/.claude/skills/codebase-index/SKILL.md).
@@ -91,38 +92,29 @@ the layout, the tests and the sync workflow.
 
 ## CI/CD
 
-- **GitHub Actions.** Required checks on a cross-platform matrix (Ubuntu,
-  macOS, Windows in slices), reusable workflow calls at merge time,
-  scheduled and dispatched syncs, environment-scoped secrets, actions
-  pinned by commit SHA.
+- **GitHub Actions.** Required checks on a cross-platform matrix, a
+  reusable workflow called at merge time, scheduled and dispatched
+  workflows, environment-scoped secrets and actions pinned by commit SHA.
   [`.github/workflows/`](.github/workflows/),
   [`payload/.github/workflows/`](payload/.github/workflows/).
-- **Rulesets as code.** Branch protection declared in data and compared
-  with the live rulesets on every pull request and daily.
-  [`rulesets/main.json`](rulesets/main.json),
-  [`rulesets.yml`](.github/workflows/rulesets.yml).
-- **Self-hosted runner.** A containerised runner for private repositories
-  with a switch that moves their CI on and off it.
-  [`tools/ci-runner/`](tools/ci-runner/README.md).
-- **Automated failure triage.** Rerun-once on `main`, issue filing for a
-  red `main`, a red sync or a drifted ruleset, and counting of recurring
-  causes. [`main-red-rerun.yml`](.github/workflows/main-red-rerun.yml),
-  [`record.sh`](payload/.github/main-red/record.sh).
+- **Rulesets as code, a self-hosted runner and automated failure triage.**
+  What each does is [`FEATURES.md`](FEATURES.md)'s, *Sync and drift control
+  across repositories* and *CI automation*.
 
 ## Testing
 
-- **`unittest` throughout.** The sync tool, the measurement tools, the
-  viewer, the runner switch, the setup generator, each gate and each helper
-  and hook have suites. `README.md`, *Tests*;
-  [`harness_sync/tests/`](harness_sync/tests/),
+Which suites there are, how each runs and what CI runs them over are
+`README.md`'s, *Tests*; these are the techniques.
+
+- **`unittest` throughout**, for the sync tool, the measurement tools, the
+  viewer, the runner switch, the setup generator and each gate, helper and
+  hook. [`harness_sync/tests/`](harness_sync/tests/),
   [`payload/.claude/scripts/`](payload/.claude/scripts/).
-- **Tests in the shipped shape.** CI applies the payload to a worktree of
-  the commit, with a real target's config, and runs the suites there, so
-  what is tested is what a target receives.
+- **Tests in the shipped shape.** The payload's suites run in a tree the
+  payload was applied to, so what is tested is what a target receives.
   [`ci.yml`](.github/workflows/ci.yml), `payload-suites`.
-- **Game day.** Applies the payload to a scratch target and causes, for
-  real, each condition a guard or gate claims to catch, reporting any that
-  slips through or any wired guard with no scenario.
+- **Game day.** Every guard and gate is broken for real in a scratch
+  target, to check that it refuses.
   [`harness_sync/game_day.py`](harness_sync/game_day.py).
 - **Parity and contract tests.** Suites hold the drift gate to the sync
   tool, the vendored renderer to the original, the workflows to their
@@ -131,31 +123,24 @@ the layout, the tests and the sync workflow.
   [`test_vendored_render.py`](harness_sync/tests/test_vendored_render.py),
   [`test_gate_workflows.py`](harness_sync/tests/test_gate_workflows.py),
   [`test_destructive_classes.py`](payload/.claude/scripts/test_destructive_classes.py).
-- **Sharded and selective runs.** Parallel class shards, change-based
-  selection, and recorded timings.
-  [`shard-harness-suite.py`](payload/.claude/scripts/shard-harness-suite.py),
-  [`suite_select.py`](payload/.claude/scripts/suite_select.py).
+- **Sharded and selective runs.** [`FEATURES.md`](FEATURES.md), *Token and
+  cost management*.
 
 ## Architecture and engineering practices
 
 - **Single source, rendered copies, drift control.** One payload rendered
   into every repository, with hashes and a gate that refuse a hand edit;
-  the repository is its own target. `README.md`, *The rendered root*;
-  [`harness-drift/`](payload/.github/harness-drift/README.md).
-- **Security by construction.** Agents that read untrusted trees run under
-  read-only tool lists; grants buy one fixed operation each; denies,
-  token scope and server rulesets are layered, and destructive git
-  operations are snapshotted first.
-  [`payload/.claude/agents/`](payload/.claude/agents/),
-  [`harness-boundaries.md`](payload/docs/harness-boundaries.md).
+  [`FEATURES.md`](FEATURES.md), *Sync and drift control across
+  repositories*.
+- **Security by construction.** What untrusted input can reach is bounded by
+  tool lists, fixed grants and layers outside the session rather than by
+  prompts; [`FEATURES.md`](FEATURES.md), *Read-only agent profiles and the
+  security model* and *Hooks and guards*.
 - **One owner per fact.** Every rule and value has one owning file and
   every other mention cites it; runbooks are split from the documents that
   argue them. [`payload/docs/commands/`](payload/docs/commands/).
-- **Gates judged from the base commit.** Each judge is the base commit's
-  copy, so head code cannot steer a verdict by accident; the workflow's
-  header states the residuals it accepts, a pull request editing the
-  workflow itself and a bootstrap judge that is head code.
-  [`gates.yml`](payload/.github/workflows/gates.yml).
+- **Gates judged from the base commit**, with the residuals stated;
+  [`FEATURES.md`](FEATURES.md), *Quality gates*.
 - **Fail closed.** A guard that cannot start blocks the call, a sweep
   without its mark reads in full, and a read that cannot complete fails.
   [`run-guard.sh`](payload/.claude/hooks/run-guard.sh),
@@ -166,23 +151,27 @@ the layout, the tests and the sync workflow.
 
 ## AI-agent orchestration
 
-- **Issue to merged pull request, unattended.** `/ship` chains branch,
-  commit, pull request, review rounds, CI wait and merge.
-  [`ship.md`](payload/.claude/commands/ship.md).
-- **Parallel headless executors.** `/dispatch` runs `/ship` sessions on
-  non-overlapping groups, with hang detection and a resumable state file.
-  [`dispatch_run.py`](payload/.claude/scripts/dispatch_run.py),
-  [`hang_watch.py`](payload/.claude/scripts/hang_watch.py).
-- **A conductor across repositories.** `/conduct` plans across
-  repositories and reaches the owner through Telegram.
-  [`docs/commands/conduct.md`](docs/commands/conduct.md).
-- **Peer rounds to convergence.** `/team` runs independent read-only peers
-  over a shared board until a round changes nothing.
-  [`team_board.py`](payload/.claude/scripts/team_board.py).
-- **Cost control.** Model choice by who catches an error, briefed
-  subagents, a budget on always-loaded context, and index-first reads.
-  [`token-rules.md`](payload/docs/harness/token-rules.md),
-  [`test_always_loaded.py`](harness_sync/tests/test_always_loaded.py).
+What `/ship`, `/dispatch`, `/conduct` and `/team` do is
+[`FEATURES.md`](FEATURES.md)'s, *Slash commands and workflows*; these are
+the techniques under them.
+
+- **Headless sessions, not subagents, as executors.** An executor has to
+  wait on CI and spawn its own reviewer, which a subagent cannot.
+  [`payload/docs/commands/dispatch.md`](payload/docs/commands/dispatch.md),
+  *Sessions, not subagents*.
+- **State in files with one writer.** The task list, a night's run and a
+  `/team` board are files a single helper writes, so a stopped session
+  resumes from them.
+  [`dispatch.md`](payload/docs/commands/dispatch.md), *One writer of the
+  task list*; [`team.md`](payload/docs/commands/team.md), *Shared state is
+  files*.
+- **Independent readings to convergence.** Peers never see the owner's
+  conclusions, and the run ends on the first round that changes nothing,
+  or at a ceiling.
+  [`team.md`](payload/docs/commands/team.md), *Peers, not subagents* and
+  *Rounds and convergence*.
+- **Cost control.** [`FEATURES.md`](FEATURES.md), *Token and cost
+  management*.
 
 ## Skills demonstrated
 
