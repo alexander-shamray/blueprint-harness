@@ -19,8 +19,8 @@ from unittest import mock
 import dispatch_board as db
 import dispatch_run as dr
 from test_dispatch_board import FIXTURE, NO_BRANCH, line, stub, tasks_of
-from test_dispatch_run import (FAKE_CLAUDE, NOW, OID, RUN, SUCCESS, InRoot, finished_pid, group_state, record,
-                               run_cli, state_dir)
+from test_dispatch_run import (FAKE_CLAUDE, NOW, OID, RUN, SUCCESS, InRoot, finished_pid, group_state,
+                               kept_children, record, run_cli, state_dir)
 
 ROOT = Path(__file__).resolve().parents[2]
 DISPATCH = ROOT / ".claude" / "commands" / "dispatch.md"
@@ -135,6 +135,8 @@ class Bound(InRoot):
         super().setUp()
         # Through the environment, so the helpers under test run git under it as well.
         self.enterContext(mock.patch.dict(os.environ, QUIET))
+        # A fake executor's pid stays its own, so a re-take never reads a process that took its number as running.
+        self.enterContext(kept_children())
         git_in(".", "init", "-q", "-b", "main")
         # What the executor leaves under artifacts/ is ignored in a target, so it never reads as a dirty tree.
         Path(".gitignore").write_text("artifacts/\n", encoding="utf-8")
