@@ -541,7 +541,8 @@ def _move_lifted(repos, read):
             except Refusal as error:
                 unmoved[str(number)] = one_line(error, 200)
         found["unmoved"] = unmoved
-        # Its own moves are no news to the listener, but a write another made since the read still is.
+        # Its own moves are no news to the listener, but a write another made between the read and the moves still
+        # is; one made while a sync runs is taken for the sync's.
         if len(unmoved) < len(lifted) and before == found.get("listed"):
             found["listed"] = listed_at(repo)
     with ThreadPoolExecutor(max(1, len(repos))) as pool:
@@ -1574,11 +1575,12 @@ def free_change(directory):
         free = max(0, idle - sum(max(0, night.held - night.live) for night in held))
         why = _free_why(directory, steps, entries, questions, held, ready) if free else None
         kept = load(directory, "free.json")
-        save(directory, "free.json", {"why": why, "at": stamp()})
+        # A full pool keeps the reason before it, so executors freed again under it wake nobody.
+        save(directory, "free.json", {"why": why if why is not None else kept.get("why"), "at": stamp()})
     # The first pass of a run only records: the session read `status` before it started the listener. A count that
     # moves, as a night's merges move it, is no new reason.
     same = [COUNT.sub("<n>", text) for text in (why or "", kept.get("why") or "")]
-    return f"free {free}: {why}" if why and kept.get("why") and same[0] != same[1] else None
+    return f"free {free}: {why}" if why and "why" in kept and same[0] != same[1] else None
 
 
 def _held_back(night):
