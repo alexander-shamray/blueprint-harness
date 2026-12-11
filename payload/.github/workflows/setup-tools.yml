@@ -1,0 +1,56 @@
+name: Setup tools
+
+# The tool check on a clean hosted runner of each system, as a new machine
+# runs it: .github/setup-gate/README.md, *The tool check on each system*.
+# Its verdict is printed, not judged; the job is red when the check cannot
+# run. No pull request starts a job here, and a private repository, whose
+# hosted Windows and macOS minutes are billed, runs none.
+on:
+  push:
+    branches: [main]
+    paths:
+      - setup/**
+      - .github/setup-gate/**
+      - .github/workflows/setup-tools.yml
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+# None here: each job names its own, and a job added later inherits nothing.
+permissions: {}
+
+jobs:
+  tools:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: setup
+        if: ${{ hashFiles('setup/manifest.json') != '' }}
+        with:
+          python-version: '3.12'
+
+      # Exit 1 is a tool missing, the check's verdict; 2, or a crash's
+      # traceback in place of the JSON, is the check failing. In
+      # blueprint-harness the payload's generator, as in setup-links.yml.
+      - name: Check every role's tools, and print the JSON
+        if: ${{ steps.setup.outcome == 'success' }}
+        run: |
+          gate=.github/setup-gate
+          if [ -f "payload/$gate/setup_docs.py" ]; then gate="payload/$gate"; fi
+          python "$gate/setup_docs.py" check-tools --json > setup-tools.json || [ $? -eq 1 ]
+          python -m json.tool setup-tools.json

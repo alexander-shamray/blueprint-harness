@@ -44,18 +44,15 @@ class ThisRepositoryTests(unittest.TestCase):
             with self.subTest(tool=name):
                 self.assertIn("<version>", tool["output"])
 
-    def test_the_link_check_reads_every_download_page_and_runs_on_a_schedule(self) -> None:
-        # The scan's subject, not its findings: a URL pattern that stopped matching would pass every run.
+    def test_the_link_check_reads_every_download_page(self) -> None:
+        # The scan's subject, not its findings: a URL pattern that stopped matching would pass every run. The weekly
+        # workflow that runs it is the payload's, held by the gate's own suite.
         found = setup_docs.links(ROOT)
         for name, tool in setup_docs.load(ROOT)["tools"].items():
             if "download" in tool:
                 with self.subTest(tool=name):
                     named = found[tool["download"]]
                     self.assertTrue(any(rel.startswith("docs/setup/") for rel in named), named)
-        text = (ROOT / ".github/workflows/setup-links.yml").read_text(encoding="utf-8")
-        workflow = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-        self.assertIn("schedule:", workflow)
-        self.assertIn("python payload/.github/setup-gate/setup_docs.py links --file", workflow)
 
     def test_the_documents_keep_prose_to_the_comment_gates_width(self) -> None:
         unwrappable = re.compile(r"^\s*(?:\||#|```)")
