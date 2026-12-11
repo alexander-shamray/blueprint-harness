@@ -39,6 +39,7 @@ PYTHON_CALL = re.compile(r"(?:subprocess\.(?:run|Popen|call|check_call|check_out
 RUN = re.compile(r"^(\s*)(?:-\s+)?run:\s*(.*)$")
 SHELL_KEY = re.compile(r"^\s*(?:-\s+)?shell:\s*['\"]?([\w-]+)")
 STEP = re.compile(r"^(\s*)-\s")
+HARNESS_MANIFEST = ".harness/manifest.json"
 # Directories whose files are not the repository's own scripts.
 SKIPPED = frozenset({".git", "node_modules", "artifacts", "__pycache__", ".venv", "venv", "bin", "obj", "dist"})
 
@@ -337,10 +338,22 @@ def kind(root: Path, rel: str) -> str:
     return ""
 
 
+def managed(root: Path) -> set[str]:
+    """The files the harness's sync writes, which `.harness/manifest.json` names: the harness's own scan covers them
+    from its payload, and a sync pull request, never committed to, could not add a program they newly start to this
+    target's manifest."""
+    try:
+        listed = json.loads((root / HARNESS_MANIFEST).read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    return set(listed) if isinstance(listed, dict) else set()
+
+
 def programs(root: Path) -> dict[str, list[str]]:
-    """Each program the repository's scripts start, with the files that start it, and nothing a script of the
+    """Each program the repository's own scripts start, with the files that start it, and nothing a script of the
     repository defines as a function."""
     found: dict[str, list[str]] = {}
+    synced = managed(root)
     functions: set[str] = set()
 
     def add(names: set[str], rel: str) -> None:
@@ -350,7 +363,7 @@ def programs(root: Path) -> dict[str, list[str]]:
                 found[name].append(rel)
 
     for rel in files(root):
-        how = kind(root, rel)
+        how = "" if rel in synced else kind(root, rel)
         if not how:
             continue
         try:

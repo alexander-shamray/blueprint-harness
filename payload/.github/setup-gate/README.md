@@ -19,11 +19,13 @@ documents make builds with no warning.
   Elsewhere the home page names the target's roles and links the harness's
   published index.
 - For `setup_coverage.py`, every file the clone tracks that starts a
-  program: the shell scripts and hooks, by suffix or by a `sh` or `bash`
-  interpreter line; the bash `run:` steps of the workflows and of any
-  `action.yml`; each `package.json`'s scripts, less the programs its own
-  packages install; and the Python scripts' `subprocess` calls and
-  `shutil.which` lookups that open on a literal program name.
+  program, but the files `.harness/manifest.json` names, which the harness's
+  sync writes and the harness's own scan covers from its payload: the shell
+  scripts and hooks, by suffix or by a `sh` or `bash` interpreter line; the
+  bash `run:` steps of the workflows and of any `action.yml`; each
+  `package.json`'s scripts, less the programs its own packages install; and
+  the Python scripts' `subprocess` calls and `shutil.which` lookups that open
+  on a literal program name.
 
 ## The coverage scan
 
