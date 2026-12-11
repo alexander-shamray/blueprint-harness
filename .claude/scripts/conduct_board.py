@@ -534,15 +534,15 @@ def _move_lifted(repos, read):
     issue of its repository, so the repositories move side by side, as `read_each` reads them."""
     def move(repo):
         found, unmoved = read[repo.name], {}
-        lifted = found.pop("lifted", [])
+        lifted, before = found.pop("lifted", []), listed_at(repo)
         for number in lifted:
             try:
                 sync_row(repo, number)
             except Refusal as error:
                 unmoved[str(number)] = one_line(error, 200)
         found["unmoved"] = unmoved
-        if len(unmoved) < len(lifted):
-            # Its own moves are no news to the listener.
+        # Its own moves are no news to the listener, but a write another made since the read still is.
+        if len(unmoved) < len(lifted) and before == found.get("listed"):
             found["listed"] = listed_at(repo)
     with ThreadPoolExecutor(max(1, len(repos))) as pool:
         list(pool.map(move, repos))
