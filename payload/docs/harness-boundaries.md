@@ -3654,11 +3654,12 @@ author then rewrites. Work the owner wants from such an issue is filed as their
 own, in their words, which the interview offers.
 
 A workflow's issue counts by its author, `app/github-actions` flagged a bot,
-which only a workflow run in that repository writes as, and by its exact title,
-admitted once every workflow that files it, in the payload and in each target,
-was read for text an outside account controls and found to write none. No
-workflow in any of them runs on `pull_request_target` or an issue event, so a
-fork's own run holds a read-only token. blueprint-admin's `pin-gate.yml`, which
+which only a workflow run in that repository writes as, and by its title, exact
+or under the rule its admission below names, admitted once every workflow
+that files it, in the payload and in each target, was read for text an outside
+account controls and found to write none. No workflow in any of them runs on
+`pull_request_target` or an issue event, so a fork's own run holds a read-only
+token. blueprint-admin's `pin-gate.yml`, which
 first ran on `pull_request_target` and now runs on `workflow_run`, files no
 issue: its judging job holds `contents: read` and `packages: read` alone and
 refuses a fork's head before any checkout, and the two jobs holding
