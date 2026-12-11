@@ -2367,8 +2367,8 @@ the label sibling, which resolves the checkout's repository, so a label the
 harness lacks fails the create rather than being made. Residual: `/ship` can
 file any text in the harness with it, which is its whole use.
 
-**`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`, and
-only /ship holds it.** `<harness|here>
+**`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`; /ship
+holds it, and /team its `here` route alone.** `<harness|here>
 <harness|harness,test|documentation|code|code,test>`, with one item line on stdin that opens with its `file:line` in backticks and
 names the pull request as `#<n>`. `harness` is the same literal repository
 `gh-issue-harness.sh` holds; `here` is the checkout's, resolved by `gh repo
@@ -2380,9 +2380,11 @@ through `gh-issue-harness.sh` or `gh-issue-hand.sh`, whose checks and
 trailer then hold. Otherwise it reads the batch's body, refuses with exit 4
 an item whose file and line the body already holds, ticked or not, and
 writes the body back with the item before the trailer and the area's labels
-added, by `gh issue edit` under a timeout. `/ship`'s frontmatter names it,
-the settings do not allow it, and both sweeps deny it, as they deny
-`gh-issue-harness.sh`. Residual: the read and the write are two calls, so
+added, by `gh issue edit` under a timeout; its own `gh` calls are bounded,
+and those of the helpers it calls are as bounded as those helpers make them.
+`/ship`'s frontmatter names it, `/team`'s names `gh-issue-batch.sh here`,
+since a team's lows go on its checkout's batch, the settings do not allow it,
+and both sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the read and the write are two calls, so
 two sessions adding to one batch at once can lose the first item; and `/ship`
 can write any one line into the batch, which is its whole use.
 
