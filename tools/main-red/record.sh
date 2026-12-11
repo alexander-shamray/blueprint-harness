@@ -28,7 +28,8 @@ if [ -z "$tracker" ]; then
 fi
 
 # The pull requests the head commit was merged from, each with the head it was merged at; a push straight to `main`
-# has none.
+# has none. A read that fails here or below sets `why` for the record's last section.
+why=''
 if merged=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
     --jq '.[] | select(.merged_at != null) | "\(.number) \(.head.sha // "")"' 2>/dev/null); then
   prs=$(awk 'NF { printf "%s#%s", (n++ ? ", " : ""), $1 }' <<<"$merged")
@@ -36,6 +37,7 @@ if merged=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
 else
   merged=''
   prs='could not be read'
+  why='- the pull requests could not be read, so none to ask about'$'\n'
 fi
 
 # Each job of the run's latest attempt that ended and did not pass; a job still running, as main-red is, has no
@@ -69,19 +71,31 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
   done <<<"$jobs"
 else
   failed='- the run'"'"'s jobs could not be read'$'\n'
+  why+='- the run'"'"'s jobs could not be read, so no failed job to ask about'$'\n'
 fi
 [ -n "$failed" ] || failed='- no job of its latest attempt has ended unpassed yet'$'\n'
 
 # Why the pull request's own checks passed: how each failed job ended in its runs on the head it was merged at, and
-# how many commits of the `main` it landed on that head lacked. It lands by rebase, so of the commits `main` holds past
-# that head, as many as the head holds of its own are their copies, and the rest are the ones its runs never saw.
+# how many commits of `main` the newest of those runs never saw. That run tested the head merged with `main` as it
+# stood when the run was created; a rebase landing dates each commit it puts on `main`, so the commits past the head
+# dated after that are the head's own copies and the ones the run never saw. A push straight to `main` keeps its
+# author's dates, so its commit can read as seen.
+workflow=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '.workflow_id' 2>/dev/null) || workflow=''
 own_checks() {
-  local number=$1 head=$2 ids id ended='' counts unseen name state verdict='' jobs=''
+  local number=$1 head=$2 listed ids id since ended='' program counts unseen name state verdict='' jobs=''
   [ -n "$head" ] || { echo "- #$number: its head could not be read"; return; }
-  # Every `pull_request` run on that head, newest first, so a rerun's verdict on a job is the one kept.
-  ids=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
-    --jq '.workflow_runs[].id' 2>/dev/null) ||
-    { echo "- #$number: the runs on its head ${head:0:7} could not be read"; return; }
+  [[ $workflow =~ ^[0-9]+$ ]] || { echo "- #$number: the red run's workflow could not be read"; return; }
+  # The red run's workflow's `pull_request` runs on that head, newest first, so a rerun's verdict on a job is the one
+  # kept. Its first line is the total and the count listed, which differ when the list is cut.
+  local query="head_sha=$head&event=pull_request&per_page=100"
+  if ! listed=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?$query" \
+      --jq '"\(.total_count) \(.workflow_runs | length)", (.workflow_runs[] | "\(.id) \(.created_at)")' 2>/dev/null) ||
+      [ "$(awk 'NR == 1 { print ($1 == $2 ? "whole" : "cut") }' <<<"$listed")" != whole ]; then
+    echo "- #$number: the runs on its head ${head:0:7} could not be read"
+    return
+  fi
+  ids=$(awk 'NR > 1 { print $1 }' <<<"$listed")
+  since=$(awk 'NR == 2 { print $2 }' <<<"$listed")
   for id in $ids; do
     ended+=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
       --jq '.jobs[] | [.name, (.conclusion // "unfinished")] | @tsv' 2>/dev/null) ||
@@ -99,29 +113,32 @@ own_checks() {
       [ "$state" = success ] || verdict='its own: a failed job did not pass, or did not run, on its head'
     fi
   done <<<"$names"
-  if counts=$(gh api "repos/$GH_REPO/compare/$head...$HEAD_SHA" --jq '"\(.ahead_by) \(.behind_by)"' 2>/dev/null) &&
-      [[ $counts =~ ^([0-9]+)\ ([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
-    unseen=$((BASH_REMATCH[1] - BASH_REMATCH[2]))
-  else
-    unseen=''
+  # Ahead, behind, the commits listed, which the compare cuts at 250, and those of them dated after the run was created.
+  unseen=''
+  program='"\(.ahead_by) \(.behind_by) \(.commits | length) '
+  program+='\([.commits[] | select(.commit.committer.date > "'"$since"'")] | length)"'
+  if [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] &&
+      counts=$(gh api "repos/$GH_REPO/compare/$head...$HEAD_SHA" --jq "$program" 2>/dev/null) &&
+      [[ $counts =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] &&
+      [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ] && [ "${BASH_REMATCH[4]}" -ge "${BASH_REMATCH[2]}" ]; then
+    unseen=$((BASH_REMATCH[4] - BASH_REMATCH[2]))
   fi
-  # Every failed job passed on the head: what of `main` the head lacked is all that tells the cases apart.
+  # Every failed job passed on the head: what of `main` its run never saw is all that tells the cases apart.
   if [ -z "$verdict" ] && [ -z "$unseen" ]; then
-    verdict='unknown: each failed job passed on its head, and what of `main` it lacked could not be read'
+    verdict='unknown: each failed job passed on its head, and what of `main` its run never saw could not be read'
   elif [ -z "$verdict" ] && [ "$unseen" -gt 0 ]; then
-    verdict='together: each failed job passed on its head, so the fault came with the commits of `main` it lacked,'
-    verdict+=' or is a flake'
+    verdict='together: each failed job passed on its head, so the fault came with the commits of `main` its run'
+    verdict+=' never saw, or is a flake'
   elif [ -z "$verdict" ]; then
-    verdict='unexplained: each failed job passed on its head, which held all of `main`: a selection inside the job,'
-    verdict+=' or a flake'
+    verdict='unexplained: each failed job passed on its head, whose run saw all of `main`: a selection inside the'
+    verdict+=' job, or a flake'
   fi
-  printf -- '- #%s at %s, lacking %s commits of the `main` it landed on: %s\n%s' \
+  printf -- '- #%s at %s, whose newest run never saw %s commits of the `main` it landed on: %s\n%s' \
     "$number" "${head:0:7}" "${unseen:-an unread number of}" "$verdict" "$jobs"
 }
-why=''
-if [ -z "$names" ]; then
+if [ -z "$why" ] && [ -z "$names" ]; then
   why='- no failed job to ask about'$'\n'
-else
+elif [ -z "$why" ]; then
   while read -r number head; do
     [ -n "$number" ] || continue
     why+=$(own_checks "$number" "$head" </dev/null)$'\n'
