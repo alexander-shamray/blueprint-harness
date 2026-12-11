@@ -207,6 +207,10 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
                       "one open `Low findings batch`", ceiling)
         self.assertIn("bash .claude/scripts/gh-issue-batch.sh here <area>", ceiling)
         self.assertNotIn("in one issue for the PR", ceiling)
+        # Its exit 4 is no stop, and row one of the stop table, which stops on any other non-zero exit, says so.
+        self.assertIn("its exit 4, an item already there, is reported and is not a stop", ceiling)
+        row = ship[ship.index("| A helper or a guarded git command exits non-zero"):ship.index("| This branch's PR was closed")]
+        self.assertIn("`gh-issue-batch.sh`'s 4", row)
         hand = ceiling[ceiling.index("gh-issue-hand.sh"):]
         self.assertTrue(hand.startswith("gh-issue-hand.sh <bug|security> <high|medium> <area>"), hand[:80])
 
