@@ -6,6 +6,9 @@ the three Blueprint ones (`blueprint-backend`, `blueprint-frontend`,
 scripts, commands and workflows they have in common live here once, and a sync
 tool renders them into each target through an ordinary pull request.
 
+[`docs/features.md`](docs/features.md) lists what the harness gives a
+repository, each line with its owner.
+
 ## Layout so far
 
 - `targets.json` — the repositories a sync reaches.
