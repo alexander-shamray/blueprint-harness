@@ -2958,6 +2958,10 @@ class WakeTests(InRoot):
             encoding="utf-8")
         self.assertEqual("launch: none", wake())
         self.assertEqual({"B1": "overlaps A1"}, dr.load_state(state_dir())["held_back"])
+        # A glob over the whole tree names no directory, so it holds every path.
+        (tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `src/a/**`, `*.md` |\n", encoding="utf-8")
+        self.assertEqual("launch: none", wake())
+        self.assertIn("B1 | wave 1 | ready | taken by A1", board())
 
     def test_a_dispatched_widening_is_refused_a_path_another_executor_holds_uncommitted(self):
         quiet = {"capture_output": True, "check": True}
