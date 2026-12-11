@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import json
 import re
@@ -273,7 +274,8 @@ class LinkTests(Tree):
     def test_a_2xx_answers_and_anything_else_is_dead_after_a_second_try(self) -> None:
         waits = []
         urls = {"https://a/": [200], "https://b/": [http_error("https://b/", 404)],
-                "https://c/": [urllib.error.URLError("timed out"), 204], "https://d/": [301]}
+                "https://c/": [urllib.error.URLError("timed out"), 204], "https://d/": [301],
+                "https://e/": [http.client.BadStatusLine("junk")]}
         urlopen = opener(urls)
         self.assertEqual(setup_docs.probe("https://a/", urlopen, wait=waits.append), "")
         self.assertEqual(waits, [])
@@ -281,6 +283,7 @@ class LinkTests(Tree):
         self.assertEqual(waits, [30])
         self.assertEqual(setup_docs.probe("https://c/", urlopen, wait=waits.append), "")
         self.assertEqual(setup_docs.probe("https://d/", urlopen, wait=waits.append), "HTTP 301")
+        self.assertEqual(setup_docs.probe("https://e/", urlopen, wait=waits.append), "BadStatusLine: junk")
 
     def test_each_dead_url_is_filed_once_and_one_already_open_is_not_filed_again(self) -> None:
         calls = []
