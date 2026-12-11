@@ -47,8 +47,8 @@ repository, each line with its owner.
   `.claude/settings.json` is rendered from, and `payload/.harness/render.py`,
   a copy of `harness_sync/render.py` kept identical by a test, and
   `payload/.harness/agent-rules.md`, the working rules each target's
-  `CLAUDE.md` is to import (this repository's root `CLAUDE.md` does; backend's
-  gains the line in plan 2), whose always-loaded bytes
+  `CLAUDE.md` is to import (every target's does, this repository's root
+  `CLAUDE.md` included), whose always-loaded bytes
   `harness_sync/tests/test_always_loaded.py` holds to a budget. Not live here:
   the root is rendered from it (see *The rendered root*).
 - `targets/` — a copy of each other target's `.harness/config.json`, which
