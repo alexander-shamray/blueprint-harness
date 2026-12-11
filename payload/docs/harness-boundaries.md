@@ -2384,9 +2384,10 @@ added, by `gh issue edit` under a timeout; its own `gh` calls are bounded,
 and those of the helpers it calls are as bounded as those helpers make them.
 `/ship`'s frontmatter names it, `/team`'s names `gh-issue-batch.sh here`,
 since a team's lows go on its checkout's batch, the settings do not allow it,
-and both sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the read and the write are two calls, so
-two sessions adding to one batch at once can lose the first item; and `/ship`
-can write any one line into the batch, which is its whole use.
+and both sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the
+read and the write are two calls, so two sessions adding to one batch at once
+can lose the first item; and `/ship` can write any one line into the batch,
+which is its whole use.
 
 **The issue route is the entry point a command is granted, never an argument.**
 `gh-issue-create.sh` takes the route as its fourth word and so lets whoever
