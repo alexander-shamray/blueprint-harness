@@ -255,12 +255,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    which checks the hand-back or the pull request again and spends the record
    or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
    of the three launches nothing: once `tasks move` has run, `tasks back` the
-   group, and name the refusal in the report. A `launch` refused `waiting on
-   GitHub` goes back too, and `back` returns its rows as they were and leaves
-   it `pending` for the next wake. (why: docs/commands/dispatch.md, *A GitHub
-   outage*) A `pool:` refusal of `tasks
-   move` marks nothing; a fork refused on the unused worktree it left is
-   made. Then start **one background task** (`run_in_background`):
+   group, and name the refusal in the report; one refused `waiting on GitHub`
+   returns unmarked. A `pool:` refusal of `tasks move` marks nothing; a fork
+   refused on the unused worktree it left is made. Then start **one background task** (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
@@ -381,7 +378,7 @@ each line of
 | `wait <g>: the window resets …` | A background `wait`, then `run`; after `stop file: yes`, `tasks back` |
 | `wait <g>: the week resets …` | Nothing; `wake` ends the night |
 | `relaunch <g>` | A background `run`; after the stop file it refuses, and `result` sends the group back |
-| `launch <g>: moved, never launched` | Fork its worktree where none exists, then `launch`, with `--resumed` where `artifacts/dispatch/handbacks.json` records that worktree, or `--approved` where an issue of its carries `agent-merge-ok`, and a background `run`; `launch` refusing on a red `main` is `tasks back` of the group, as any refused launch: its rows return marked `OWNER` and its worktree stays for the owner, or, where it was refused `waiting on GitHub`, as they were, for the next wake |
+| `launch <g>: moved, never launched` | Fork its worktree where none exists, then `launch`, with `--resumed` where `artifacts/dispatch/handbacks.json` records that worktree, or `--approved` where an issue of its carries `agent-merge-ok`, and a background `run`; `launch` refusing on a red `main` is `tasks back` of the group, as any refused launch: its rows return marked `OWNER` and its worktree stays for the owner |
 | `verify <g>` | As `merged-claimed` |
 | `done <g>: …` | Pull, containment, `tasks done`, removal, then the drop, the branch read from `git worktree list` before the removal |
 | `back <g>: …` | `tasks back` |
