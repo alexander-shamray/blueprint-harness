@@ -35,8 +35,9 @@ when a step behaves unexpectedly.
   takes it.** `guard-git-argv.py` reads what a shell running a script gets
   on stdin as that script, and a body fails for a backtick, a `$(`, an odd
   count of apostrophes outside double quotes (a possessive) or a spelled-out
-  push. The five issue helpers (`gh-issue-create.sh`, `gh-issue-hand.sh`,
-  `gh-issue-harness.sh`, `gh-issue-mutation.sh`, `gh-issue-sweep.sh`) take it
+  push. The six issue helpers (`gh-issue-batch.sh`, `gh-issue-create.sh`,
+  `gh-issue-hand.sh`, `gh-issue-harness.sh`, `gh-issue-mutation.sh`,
+  `gh-issue-sweep.sh`) take it
   as data, but only spelled
   `bash .claude/scripts/<helper> <args> <<'DELIM'`,
   `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or, opening the
