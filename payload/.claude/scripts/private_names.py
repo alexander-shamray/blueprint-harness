@@ -11,7 +11,7 @@ from pathlib import Path
 
 WORD = re.compile(r"\w+")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-ADVICE = 'a public repository carries nothing about a private target: write "a private target" in its place'
+ADVICE = 'an issue, comment or batch item in a public repository names none: write "a private target"'
 
 
 def word_hash(word: str) -> str:
