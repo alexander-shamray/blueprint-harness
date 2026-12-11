@@ -53,7 +53,7 @@ brew install gh
 brew install jq
 brew install node
 brew install --cask claude-code
-brew install pipx && pipx install --python python3.12 codebase-index
+brew install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
 ```
 
@@ -69,7 +69,7 @@ sudo apt install gh
 sudo apt install jq
 sudo apt install nodejs npm
 curl -fsSL https://claude.ai/install.sh | bash
-sudo apt install pipx && pipx install --python python3.12 codebase-index
+sudo apt install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
 ```
 
@@ -92,7 +92,8 @@ dotnet tool install --global dotnet-coverage
   Download page: <https://code.claude.com/docs/en/setup>.
 - codebase-index: On macOS and Linux the system's Python refuses a pip install
   outside a virtual environment (PEP 668), so pipx installs it into one of its
-  own and puts the `codebase-index` command on PATH, which `cbx` runs first.
+  own; `pipx ensurepath` puts pipx's command directory on PATH, where `cbx`
+  looks for `codebase-index` first, once a new terminal opens.
 - dotnet-coverage: It is a .NET tool: install the .NET SDK the measured target
   pins first, then the line above, and open a new terminal.
 
