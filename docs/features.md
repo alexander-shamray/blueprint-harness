@@ -46,8 +46,9 @@ closure, comment, drift, locality, duplication and setup gates:
 - **workflow-lint**, **issue-form-gate**, **plan-size-gate**,
   **setup-gate** and **output-gate**: workflows, issue forms, plan files,
   setup documents and build output, each held to its own claim.
-- **main-red**: a red `main` is filed, recorded and, where a cause recurs,
-  guarded at merge time.
+- **main-red**: the payload ships `record.sh`, the recorder a target's red
+  `main` filing is to run; which targets call it yet, and the merge-time
+  guard, are [`README.md`](../README.md)'s, *Layout so far*.
 
 ## Hooks and guards
 
