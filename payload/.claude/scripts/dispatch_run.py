@@ -26,7 +26,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
-                            ROW_GROUP, SENT_BACK, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights, Refusal,
+                            ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights,
+                            Refusal,
                             _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues, _read, _row,
                             _without_owner, _write, git, git_bash, group_claim, groups, held_back, helper, lift,
                             model_problem, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, released,
@@ -66,6 +67,9 @@ FILING = ("running", "relaunch", "window")
 PRE_LAUNCH = "crashed-before-launch"
 # Each ends in `tasks back`, its worktree left for the owner, and the report's Needs a human.
 HANDED = ("handed-back", "stopped", "crash-hand-back", PRE_LAUNCH)
+# The flag a launch refused by a GitHub outage leaves on its moved group, and the words it says that in.
+GITHUB_WAIT = "github_down"
+WAITING_ON_GITHUB = "waiting on GitHub"
 # The mark `stop-group` leaves for a group a conductor or the owner stopped mid-run: its dead executor reads as stopped,
 # not as a crash, and no relaunch, window wait or resume takes it again; only a fresh launch of the group clears it.
 STOPPED_MARK = ".stopped"
@@ -276,13 +280,16 @@ def _record_move(directory, gid, moved):
     return undo
 
 
-def _close(directory, gid, status):
+def _close(directory, gid, status, reason=None):
     with state_lock(directory):
         state = load_state(directory)
         entry = state.get("groups", {}).get(gid)
         if entry is not None:
             # The report names how a group ended, which `done` and `back` would otherwise overwrite.
             entry.update(closed_from=entry.get("status"), status=status, decided=_decided(directory, entry))
+            # A group sent back before any executor gave a reason says why, for the report and the viewer.
+            if reason and not entry.get("reason"):
+                entry["reason"] = reason
             save_state(directory, state)
 
 
@@ -1565,10 +1572,35 @@ def answers_red(group, red):
 
 
 @_holding_state
-def launch(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False,
-           approved=False, open_source=None):
+def launch(root, run, gid, *args, **kwargs):
     """Record a moved group as running. `resumed` launches it on the owner's applied script, `approved` on the owner's
-    approval of its open pull request; either spends the label, which it reads from `open_source`."""
+    approval of its open pull request; either spends the label, which it reads from `open_source`.
+
+    A refusal is kept on the moved group for the `tasks back` that follows, so its record says why it went back; one a
+    GitHub outage made is said as waiting on GitHub, and that back leaves the group pending, not on the owner."""
+    try:
+        _launch_moved(root, run, gid, *args, **kwargs)
+    except Refusal as refused:
+        down = isinstance(refused, GitHubDown)
+        said = f"{gid} is not launched: {WAITING_ON_GITHUB}: {refused}" if down else str(refused)
+        _note_refused(run_dir(root, run), gid, said, down)
+        if down:
+            raise Refusal(said) from None
+        raise
+
+
+def _note_refused(directory, gid, said, down):
+    """Record a moved, unlaunched group's launch refusal; a group in any other state keeps its record as it is."""
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = state.get("groups", {}).get(gid)
+        if isinstance(entry, dict) and entry.get("status") is None and "rows" in entry:
+            entry.update({"launch_refused": said, GITHUB_WAIT: down})
+            save_state(directory, state)
+
+
+def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, red_source, resumed=False,
+                  approved=False, open_source=None):
     directory = run_dir(root, run)
     state = load_state(directory)
     entry = _entry(state, gid)
@@ -3456,7 +3488,8 @@ REPORT_SECTIONS = ("Merged", "Needs a human", "Interrupted", "Filed overnight", 
                    "Syncs")
 TOKEN_NAMES = ("input", "cache write", "cache read", "output")
 USAGE_SOURCES = {"modelUsage": "from modelUsage", "usage": "from usage, the last turn alone"}
-UNFINISHED = {None: "moved, never launched", "merged-claimed": "merge claimed, not yet verified"}
+UNFINISHED = {None: "moved, never launched", "merged-claimed": "merge claimed, not yet verified",
+              "pending": f"{WAITING_ON_GITHUB}: its launch met a GitHub outage, and its rows are back in Remaining"}
 DECIDED = "Decided without the owner"
 HUNG = "Hung commands"
 # How /ship opens a decision the issue left to the owner, so a group the flag did not release is listed for it too.

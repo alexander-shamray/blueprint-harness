@@ -2753,6 +2753,42 @@ class BoardTests(unittest.TestCase):
         with self.assertRaisesRegex(db.Refusal, "gh-issue-text.sh 1682 exited 4: gh: not logged in"):
             db.issue_body(str(root), 1682)
 
+    def test_a_read_github_answers_5xx_is_made_again_and_then_said_as_github_down(self):
+        # blueprint-backend's night of 2026-12-10: GitHub answered 503 and 504 for minutes, and each launch read that
+        # met one sent its group back onto the owner, as a refusal nobody but GitHub had made.
+        root = Path(self.tmp.name)
+        stub(root, "gh-issue-owned.sh", 'n=$(cat count 2> /dev/null || echo 0); echo $((n + 1)) > count\n'
+                                        '[ "$n" -lt 2 ] || { echo "[1682]"; exit 0; }\n'
+                                        'echo "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)" >&2\n'
+                                        'exit 1\n')
+        stub(root, "gh-issue-list.sh", 'echo "non-200 OK status code: 503 Service Unavailable body: x" >&2\nexit 1\n')
+        stub(root, "main-red-open.sh", 'echo "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2\nexit 2\n')
+        stub(root, "gh-issue-text.sh", 'echo "HTTP 404: Not Found" >&2\nexit 1\n')
+        stub(root, "gh-issue-state.sh", 'echo "gh issue view did not answer within 60 s" >&2\nexit 124\n')
+        stub(root, "git-branch-drop.sh", 'echo "HTTP 503: Service Unavailable" >&2\nexit 1\n')
+        pauses = []
+        with mock.patch.object(db, "RETRY_SLEEP", pauses.append):
+            self.assertEqual(frozenset({1682}), db.owned_issues(str(root)))
+            self.assertEqual([5, 15], pauses, "a 5xx was not read again after each pause")
+            for read, said in ((lambda: db.open_issues(str(root)), "gh-issue-list.sh exited 1: non-200 OK status "
+                                                                   "code: 503"),
+                               (lambda: db.main_red(str(root)), "main-red-open.sh exited 2: HTTP 502")):
+                pauses.clear()
+                with self.subTest(said=said), self.assertRaisesRegex(db.GitHubDown, said):
+                    read()
+                self.assertEqual([5, 15], pauses)
+            pauses.clear()
+            # GitHub's own answer that is no outage, a bound already waited out, and a helper that writes.
+            with self.assertRaises(db.Refusal) as refused:
+                db.issue_body(str(root), 1682)
+            self.assertNotIsInstance(refused.exception, db.GitHubDown)
+            with self.assertRaisesRegex(db.GitHubDown, "did not answer within 60 s"):
+                db.helper(str(root), "gh-issue-state.sh", "o/r", "1")
+            with self.assertRaises(db.Refusal) as refused:
+                db.helper(str(root), "git-branch-drop.sh", "fix/x")
+            self.assertNotIsInstance(refused.exception, db.GitHubDown)
+        self.assertEqual([], pauses, "a read that was no 5xx, or a write, was made again")
+
 
 class OnlyTheOwnersIssuesRun(unittest.TestCase):
     """The gate is what a stranger's issue meets, whatever the row says about itself."""

@@ -76,6 +76,16 @@ NOT_OWNERS = "not opened by the repository owner"
 PLACED = ("task", "labels", "depends", "model", "conflicts")
 BRANCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/()-]*")
 CHILD_TIMEOUT = 120
+# The helpers that only read GitHub, so a failure on GitHub's side may be read again; a helper that writes never is.
+READ_HELPERS = frozenset({"gh-issue-text.sh", "gh-issue-list.sh", "gh-issue-state.sh", "gh-issue-owned.sh",
+                          "gh-issue-closed.sh", "pr-for-branch.sh", "pr-state.sh", "pr-closure-input.sh"})
+# GitHub answering 5xx, as gh words it for REST and for GraphQL; such a read is made again after each pause here.
+GITHUB_5XX = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b")
+READ_RETRIES = (5, 15)
+RETRY_SLEEP = time.sleep
+# A read GitHub did not answer: a 5xx left after the retries, or gh-read-bound.sh's line past its bound, which has
+# waited long enough already and is not made again.
+GITHUB_DOWN = re.compile(rf"{GITHUB_5XX.pattern}|did not answer within|i/o timeout|TLS handshake timeout")
 # How long a timed-out child's output may take to close once its tree is ended.
 DRAIN_TIMEOUT = 10
 # The checkout this file is in, whose directory names say which backticked slash tokens are paths.
@@ -93,6 +103,10 @@ def __getattr__(name):
 
 class Refusal(Exception):
     pass
+
+
+class GitHubDown(Refusal):
+    """A GitHub read that failed on GitHub's side, after its retries: an outage, which nobody needs to answer."""
 
 
 @dataclass(frozen=True)
@@ -786,8 +800,9 @@ def _owner_marked(cells, sent_back=False):
     return cells
 
 
-def return_to_remaining(text, rows, keys, sent_back=False):
-    """Put a stopped group's rows back in their wave, marked OWNER so no later pass relaunches them unseen."""
+def return_to_remaining(text, rows, keys, sent_back=False, marked=True):
+    """Put a stopped group's rows back in their wave, marked OWNER so no later pass relaunches them unseen; unmarked,
+    as the move took them, where nothing about the group waits on a person."""
     lines = _lines(text)
     cr = _cr(lines)
     returning = [_row("Remaining", r) for r in rows]
@@ -798,7 +813,7 @@ def return_to_remaining(text, rows, keys, sent_back=False):
         raise Refusal(f"{', '.join(clash)} is already in a table; a row lives in one table only")
     _remove(lines, "In progress", set(keys))
     for row in returning:
-        _place(lines, _line(_owner_marked(row.cells, sent_back), cr))
+        _place(lines, _line(_owner_marked(row.cells, sent_back) if marked else row.cells, cr))
     return "\n".join(lines)
 
 
@@ -1642,9 +1657,9 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (_close, _field, _note_held, _note_placed, _record_move, _texts, answered, berserk,
-                              left_open, load_state, part_lines, parts_spent, record_handback, rest_held, reused,
-                              run_dir)
+    from dispatch_run import (GITHUB_WAIT, _close, _field, _note_held, _note_placed, _record_move, _texts, answered,
+                              berserk, left_open, load_state, part_lines, parts_spent, record_handback, rest_held,
+                              reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1722,8 +1737,15 @@ def _tasks_command(args, today, open_from, bodies_from):
             return delete_in_progress(text, keys)
         if status in ("verified", "merged-claimed"):
             raise Refusal(f"{args.group} is {status}: a claimed merge is verified and done, never sent back")
+        # A launch GitHub's outage refused waits on GitHub, not on a person: its rows go back as the move took them and
+        # the group stays pending, so the next wake launches it again; its hand-back record, if any, is kept.
+        pending = status is None and entry.get(GITHUB_WAIT) is True
+        reason = entry.get("launch_refused") or ("sent back before its launch, with no refusal recorded"
+                                                 if status is None else None)
+        after.append(lambda: _close(directory, args.group, "pending" if pending else "returned", reason))
+        if pending:
+            return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         # The In progress row no longer holds the wave, labels, depends, model or conflicts, so `back` needs these.
-        after.append(lambda: _close(directory, args.group, "returned"))
         returned.append(entry)
         return _checked(return_to_remaining(text, rows, keys, berserk(state)[0]), text)
 
@@ -1927,11 +1949,28 @@ def _child(argv, cwd):
     return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
+def _read_github(argv, cwd, ok=(0,)):
+    """`_child`'s (code, out, err) for a read, made again after each of READ_RETRIES while GitHub answers 5xx."""
+    for pause in (*READ_RETRIES, None):
+        code, out, err = _child(argv, cwd)
+        if code in ok or pause is None or not GITHUB_5XX.search(f"{err}\n{out}"):
+            return code, out, err
+        RETRY_SLEEP(pause)
+
+
+def _failed(code, out, err, text):
+    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, a plain Refusal otherwise."""
+    return (GitHubDown if code == 124 or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
+
+
 def helper(root, script, *args):
     """A repository helper's stdout, run from the main checkout through Git's bash, as the grants name it."""
-    code, out, err = _child([git_bash(), f".claude/scripts/{script}", *args], root)
+    argv = [git_bash(), f".claude/scripts/{script}", *args]
+    reads = script in READ_HELPERS
+    code, out, err = _read_github(argv, root) if reads else _child(argv, root)
     if code:
-        raise Refusal(f"{' '.join((script, *args))} exited {code}: {one_line(err or out, 200)}")
+        text = f"{' '.join((script, *args))} exited {code}: {one_line(err or out, 200)}"
+        raise _failed(code, out, err, text) if reads else Refusal(text)
     return out
 
 
@@ -2051,11 +2090,11 @@ def owned_issues(root):
 
 def main_red(root):
     """Each open `main is red` line, none for a green `main`; a read that cannot say green is refused, never read so."""
-    code, out, err = _child([git_bash(), ".claude/scripts/main-red-open.sh"], root)
+    code, out, err = _read_github([git_bash(), ".claude/scripts/main-red-open.sh"], root, ok=(0, 3))
     lines = out.splitlines()
     if (code == 0 and not lines) or (code == 3 and lines):
         return lines
-    raise Refusal(f"main-red-open.sh exited {code}: {one_line(err or out, 200)}")
+    raise _failed(code, out, err, f"main-red-open.sh exited {code}: {one_line(err or out, 200)}")
 
 
 # Command line
