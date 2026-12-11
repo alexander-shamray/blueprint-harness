@@ -34,10 +34,12 @@ so GitHub never runs it and the lint of the real workflows never meets it.
   a third-party action's version does what its name says.
 - It does not run on every pull request everywhere: the target's CI workflow
   decides when the job runs. A target that filters nothing lints every pull
-  request. One that filters it runs the job only for a change reaching a
-  workflow, a local action or this directory, and on any change its deciding
-  step cannot read, and a skipped job still reports the check a ruleset
-  requires.
+  request. One that filters it still runs the job for a change reaching a
+  workflow, a local action, this directory or `actionlint`'s config
+  (`.github/actionlint.yaml` or `.yml`), and on any change its deciding step
+  cannot read, and a skipped job still reports the check a ruleset requires.
+  A `.shellcheckrc` is not among them: `actionlint` runs `shellcheck` with
+  `--norc`, so the lint reads none.
 
 ## Moving the pin
 

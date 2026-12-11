@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -340,6 +341,25 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("Child exited", result.stderr, "the stand-in jq was not the one the helper ran")
         self.assertEqual("", result.stdout)
+
+    def test_a_listing_github_does_not_answer_ends_as_the_bound(self):
+        # A hang ends as 124 and the bound's line, which dispatch_board.py calls GitHub down, rather than at
+        # the dispatcher's child limit, which it calls a refusal for the owner.
+        stub_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, stub_dir, ignore_errors=True)
+        (stub_dir / "gh").write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8", newline="\n")
+        (stub_dir / "gh").chmod(0o755)
+        for program in ("timeout", "no-such-timeout"):
+            with self.subTest(timeout=program):
+                env = dict(os.environ, PATH=str(stub_dir) + os.pathsep + os.environ["PATH"],
+                           GH_READ_BOUND_SECONDS="1", GH_READ_TIMEOUT=program)
+                start = time.monotonic()
+                result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
+                                        env=env)
+                self.assertLess(time.monotonic() - start, 20)
+                self.assertEqual(124, result.returncode, result.stderr)
+                self.assertIn("gh issue list did not answer within 1 s", result.stderr)
+                self.assertEqual("", result.stdout)
 
     def test_the_text_helper_withholds_the_one_field_that_decides(self):
         # The field set is fixed, and `author` is the field it exists to

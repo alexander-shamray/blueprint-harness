@@ -28,8 +28,17 @@ ROUTES = (
     ("named-symbol", r"\bfind (?:the )?(?:class|method|handler)(?:es|s)?\b",
      f"{CBX} symbol 'X' --json"),
     ("locate", r"\bwhere (?:is|are|does)\b",
-     f"{CBX} search 'X' --limit 3 --session <tag> --json"),
+     f"{CBX} search 'X' --mode fts --limit 3 --session <tag> --json"),
 )
+
+# The term picks the search mode, as SKILL.md measures it: words take `fts`,
+# and a symbol keeps `hybrid`, which finds it where `fts` may not. A symbol is
+# a `CamelCase`, `IClock`, `OAuth`, `snake_case` or `_private` word, read in
+# the prompt's own case; an acronym such as `CI`, `PRs`, `OSes` or `IPv6` is
+# none, and nor is a Markdown `_italic_` word.
+NAMED_SEARCH = f"{CBX} search 'X' --limit 3 --session <tag> --json"
+SYMBOL = re.compile(r"\b(?:[A-Za-z][a-z0-9]+[A-Z]\w*|[A-Z]{2,}(?!e?s\b)[a-z]{2,}\w*"
+                    r"|[A-Za-z0-9]+_\w+|(?!_[A-Za-z0-9]+_\b)_+[A-Za-z]\w*)\b")
 
 # The MCP tool asking each route's question; `index-search-hint.py` keeps the
 # same map, and `test_index_query_hint.py` holds the two equal.
@@ -61,11 +70,20 @@ def hint(prompt: str) -> str | None:
     for kind, pattern, command in ROUTES:
         if re.search(pattern, text):
             tool = "mcp__codebase-index__" + TOOLS[command.split()[2]]
+            mode = ""
+            if "--mode fts" in command:
+                if SYMBOL.search(prompt[:CAP]):
+                    command = NAMED_SEARCH
+                else:
+                    mode = (" Ask it in words with mode `fts`, which finds more "
+                            "than the default `hybrid` on a worded question "
+                            "(the skill's *The term picks the mode*); a term "
+                            "naming a symbol keeps `hybrid`.")
             return (
                 f"This reads as a {kind} question, so query the code index "
                 f"before any Grep or Read of the tree: the MCP tool `{tool}`, "
                 "deferred, so load it with ToolSearch first, or the "
-                f"codebase-index skill and `{command}`. Pick one session tag for this "
+                f"codebase-index skill and `{command}`.{mode} Pick one session tag for this "
                 "conversation and pass it to every search and explain; start a "
                 "new one after a clear or compaction, and never hand it to a "
                 "subagent. Read only the recommended line ranges, and treat an "

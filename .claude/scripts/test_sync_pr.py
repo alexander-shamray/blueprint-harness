@@ -454,6 +454,79 @@ class VerifyTests(SyncCase):
                 self.refused("manifest path")
 
 
+class SetupDocumentsTests(SyncCase):
+    """apply regenerates a target's setup documents with the generator it writes; the setup gate judges them."""
+
+    GENERATOR = ".github/setup-gate/setup_docs.py"
+    DOCUMENT = "docs/setup/developer.md"
+
+    def setUp(self):
+        super().setUp()
+        self.write({"setup/manifest.json": "{}\n"})
+        git(self.root, "add", "-A")
+        git(self.root, *SEED, "commit", "-q", "-m", "a setup manifest")
+        git(self.root, "push", "-q", "origin", "main")
+        self.main = git(self.root, "rev-parse", "HEAD").strip()
+        self.payload = {**PAYLOAD, self.GENERATOR: "# the generator\n"}
+        self.head_files.update({self.GENERATOR: "# the generator\n", self.DOCUMENT: "# Developer setup\n",
+                                ".harness/manifest.json": manifest(NEW_H, [*HEAD_PATHS, self.GENERATOR])})
+
+    def test_a_document_the_managed_generator_writes_verifies(self):
+        self.start(payload=self.payload)
+        self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), self.cli("verify", "7"))
+
+    def test_review_diff_names_the_documents_and_holds_none_of_their_content(self):
+        self.start(payload=self.payload)
+        out_path = str(self.root / "artifacts/review/sync-7-r1.diff")
+        code, out, err = self.cli("review-diff", "7", out_path)
+        self.assertEqual(0, code, out + err)
+        text = Path(out_path).read_text(encoding="utf-8")
+        self.assertIn(f"## Setup documents regenerated (1), by name only; the setup gate judges them\n\n"
+                      f"- {self.DOCUMENT}\n", text)
+        self.assertNotIn("# Developer setup", text)
+
+    def test_a_document_beside_an_edited_setup_manifest_is_refused(self):
+        self.head_files["setup/manifest.json"] = '{"roles": {}}\n'
+        self.start(payload=self.payload)
+        out = self.refused(f"{self.DOCUMENT} is changed but is outside the manifest")
+        self.assertIn("setup/manifest.json is changed but is outside the manifest", out)
+
+    def test_a_document_without_the_generator_in_the_manifest_is_refused(self):
+        del self.head_files[self.GENERATOR]
+        self.head_files[".harness/manifest.json"] = manifest(NEW_H, HEAD_PATHS)
+        self.start()
+        self.refused(f"{self.DOCUMENT} is changed but is outside the manifest")
+
+    def test_a_document_in_a_target_without_a_setup_manifest_is_refused(self):
+        self.deleted.append("setup/manifest.json")
+        self.start(payload=self.payload)
+        self.refused(f"{self.DOCUMENT} is changed but is outside the manifest")
+
+    def test_the_site_the_generator_writes_verifies(self):
+        self.head_files["mkdocs.yml"] = "site_name: x setup\n"
+        self.start(payload=self.payload)
+        self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), self.cli("verify", "7"))
+
+    def test_only_a_document_the_generator_writes_is_admitted(self):
+        for path in ("docs/setup/deep/x.md", "docs/setup/x.txt", "docs/x.md", "docs/mkdocs.yml", "mkdocs.yaml"):
+            with self.subTest(path=path):
+                self.head_files[path] = "x\n"
+                self.start(payload=self.payload)
+                self.refused(f"{path} is changed but is outside the manifest")
+                del self.head_files[path]
+
+    def test_a_deleted_document_is_refused(self):
+        del self.head_files[self.DOCUMENT]
+        self.write({self.DOCUMENT: "# old\n"})
+        git(self.root, "add", "-A")
+        git(self.root, *SEED, "commit", "-q", "-m", "a document")
+        git(self.root, "push", "-q", "origin", "main")
+        self.main = git(self.root, "rev-parse", "HEAD").strip()
+        self.deleted.append(self.DOCUMENT)
+        self.start(payload=self.payload)
+        self.refused(f"{self.DOCUMENT} is changed but is outside the manifest")
+
+
 class RenderedSettingsTests(SyncCase):
     """The head's settings.json is what an executor in its worktree loads, before CI has judged it."""
 

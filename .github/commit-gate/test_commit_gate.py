@@ -279,7 +279,7 @@ def run_block(step: str) -> str:
 
 # Each gate directory gates.yml runs a suite in, in a job of their own after the judging job.
 SUITES_JOB = "gate-suites"
-SUITES = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
+SUITES = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate", "setup-gate"}
 # A judge sits outside the checkout; the comment gate holds its path in `$judge`, assigned under the same root.
 JUDGE = re.compile(r'(?<![-\w])python(?: -I)? "\$(?:RUNNER_TEMP/([\w./-]+\.py)|judge)"')
 JUDGE_SET = re.compile(r'(?m)^\s*judge=(.*)$')

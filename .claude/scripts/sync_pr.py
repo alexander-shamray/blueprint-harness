@@ -29,6 +29,11 @@ CONFIG = ".harness/config.json"
 SETTINGS = ".claude/settings.json"
 RENDER = ".harness/render.py"
 BASE_SETTINGS = ".harness/settings.base.json"
+# harness_sync apply regenerates a target's setup documents with the generator it writes: the setup gate's step on
+# the head judges their content, from inputs this proof holds to the payload or to the target's unchanged base.
+SETUP_GENERATOR = ".github/setup-gate/setup_docs.py"
+SETUP_MANIFEST = "setup/manifest.json"
+SETUP_DOCUMENT = re.compile(r"docs/setup/[^/]+\.md|mkdocs\.yml")
 MAIN = "refs/remotes/origin/main"
 REVIEW_DIR ="artifacts/review"
 ROOT = Path(__file__).resolve().parents[2]
@@ -403,6 +408,9 @@ def prove(number, pin=None):
             failures.append(f"{_name(path)} is local to this target; a sync neither writes nor deletes it")
         elif path in paths or path == MANIFEST:
             continue
+        elif (SETUP_DOCUMENT.fullmatch(path) and status != "D" and SETUP_GENERATOR in paths
+              and SETUP_MANIFEST in in_head and SETUP_MANIFEST not in changed):
+            continue
         elif path in old:
             if status != "D":
                 failures.append(f"{_name(path)} left the manifest but was changed, not deleted")
@@ -448,7 +456,9 @@ def review_text(number, head):
     oid, commit, paths = head["oid"], head["commit"], head["paths"]
     base, old_commit, old = head["base"], head["old_commit"], head["old"]
     managed = paths | old | {MANIFEST}
-    changed = {p: s for p, s in changed_paths(base, oid).items() if p in managed}
+    every = changed_paths(base, oid)
+    changed = {p: s for p, s in every.items() if p in managed}
+    setup = sorted(p for p, s in every.items() if p not in managed and SETUP_DOCUMENT.fullmatch(p) and s != "D")
     written = sorted(p for p, s in changed.items() if s != "D")
     deleted = sorted(p for p, s in changed.items() if s == "D")
     lines = [f"# Sync pull request #{number}, head {oid}", "", "## Harness commits", ""]
@@ -471,6 +481,9 @@ def review_text(number, head):
         if isinstance(total, int) and total > len(commits):
             lines.append(f"... and {total - len(commits)} more commits not listed (compare returns at most 250)")
     lines += ["", f"## Managed paths written ({len(written)}), by name only", ""] + [f"- {p}" for p in written]
+    if setup:
+        lines += ["", f"## Setup documents regenerated ({len(setup)}), by name only; the setup gate judges them", ""]
+        lines += [f"- {p}" for p in setup]
     lines += ["", f"## Managed paths deleted ({len(deleted)})", ""]
     for path in deleted:
         lines.append(f"- {path}")

@@ -9,8 +9,9 @@ Run the backlog overnight: $ARGUMENTS
 
 This session is the **dispatcher**. It stays in the main checkout on a clean
 `main`, is the task list's only writer from step 0 to the report, bar the
-`tasks done` or `back` of a `/deps` repair already running when it opened
-and a filing helper's unplaced row, and starts **executors** — each a
+`tasks done` or `back` of a `/deps` repair already running when it opened,
+a filing helper's unplaced row, and a conductor's `tasks sync` of a row a
+lifted label puts in *Remaining*, and starts **executors** — each a
 headless `claude -p` running `/ship --dispatched` in its own worktree —
 only through `dispatch_board.py run`. It
 spawns no agent. (why: docs/commands/dispatch.md, *Sessions, not subagents*
@@ -208,9 +209,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running
-   group, `free slots`, `watch: running` while a watch is alive, a `weekly`
-   line once the stop file is read as absent, `unplaced: <k>, #<n> …` while
-   rows wait for the placement below, and last one of:
+   group, `free slots`, `watch: running` while one lives, a `weekly`
+   line once the stop file reads absent, `unplaced: <k>, #<n> …` while
+   rows wait for the placement below, step 0.5's `freed` lines, and last
+   one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, and a `resumed <g>:` or
@@ -254,9 +256,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    which checks the hand-back or the pull request again and spends the record
    or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
    of the three launches nothing: once `tasks move` has run, `tasks back` the
-   group, and name the refusal in the report. A `pool:` refusal of `tasks
-   move` marks nothing; a fork refused on the unused worktree it left is
-   made. Then start **one background task** (`run_in_background`):
+   group, and name the refusal in the report; one refused `waiting on GitHub`
+   returns unmarked. A `pool:` refusal of `tasks move` marks nothing; a fork
+   refused on the unused worktree it left is made. Then start **one
+   background task** (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
@@ -271,8 +274,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …` or `pairs: <k> to <m>`, the loop again; `running: none` or
-   `stop file: yes`, nothing.
+   <s> s: …`, `pairs: <k> to <m>` or `ready: #<n> …`, the loop again;
+   `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which
@@ -320,13 +323,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
    a `/deps` night's for this run, `depends` `none`. One that needs a human,
-   or that a low batch left open, keeps `depends` at `OWNER`, and goes in the
-   report.
+   or that a low batch left open, keeps `depends` at `OWNER`; it, a `heavy:`
+   one, to split, and `waits on the owner` from `place` go in the report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
-   own, or `none`, and `task` names what is left, which you write to
+   own, or `none`, and `task` names what is left: write it to
    `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
-   A `place` refused for a row already there: leave it.
-   `waits on the owner` from `place` goes in the report. (why:
+   A `place` refused for a row already there: leave it. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)
@@ -378,7 +380,7 @@ each line of
 | `wait <g>: the window resets …` | A background `wait`, then `run`; after `stop file: yes`, `tasks back` |
 | `wait <g>: the week resets …` | Nothing; `wake` ends the night |
 | `relaunch <g>` | A background `run`; after the stop file it refuses, and `result` sends the group back |
-| `launch <g>: moved, never launched` | Fork its worktree where none exists, then `launch`, with `--resumed` where `artifacts/dispatch/handbacks.json` records that worktree, or `--approved` where an issue of its carries `agent-merge-ok`, and a background `run`; `launch` refusing on a red `main` is `tasks back` of the group, as any refused launch: its rows return marked `OWNER` and its worktree stays for the owner |
+| `launch <g>: moved, never launched` | Fork its worktree where none exists, then `launch`, with `--resumed` where `artifacts/dispatch/handbacks.json` records that worktree, or `--approved` where an issue of its carries `agent-merge-ok`, and a background `run`; `launch` refusing on a red `main` is `tasks back` of the group, as step 2 says of any refused launch |
 | `verify <g>` | As `merged-claimed` |
 | `done <g>: …` | Pull, containment, `tasks done`, removal, then the drop, the branch read from `git worktree list` before the removal |
 | `back <g>: …` | `tasks back` |

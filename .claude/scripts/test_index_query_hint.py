@@ -162,7 +162,31 @@ class TheHint(unittest.TestCase):
     def test_every_route_is_reached_by_a_case(self):
         reached = {emitted(context(ask(prompt))) for prompt in CASES}
 
-        self.assertEqual({row[2] for row in _module().ROUTES}, reached)
+        self.assertEqual(set(_commands()), reached)
+
+    def test_a_locate_question_asked_in_words_searches_full_text(self):
+        """As SKILL.md measures it: on worded questions `fts` finds more than
+        the default `hybrid`, which ranks symbol and path matches above
+        the chunk whose words answer. An acronym names no symbol."""
+        for prompt in ("where is the idempotency store?", "Where are the migrations kept",
+                       "where is the PR body checked in CI", "where does an IPv6 client get its partition",
+                       "where are the PRs a URL names listed", "where are the OSes and BIOSes listed",
+                       "where is the _outbox_ relay"):
+            with self.subTest(prompt=prompt):
+                text = context(ask(prompt))
+                self.assertIn("--mode fts", emitted(text))
+                self.assertIn("mode `fts`", text)
+
+    def test_a_locate_question_naming_a_symbol_keeps_the_hybrid_ranking(self):
+        """Where `hybrid` found all seven symbol-named questions and `fts` five."""
+        for prompt in ("where does Shipping publish ShipmentDispatched", "where is OutboxDispatcher implemented",
+                       "where is search_payload called", "/ship where is PlaceOrderHandler?",
+                       "where is IClock implemented", "where does HTTPClient retry",
+                       "where is _commands called", "where is __init__ defined"):
+            with self.subTest(prompt=prompt):
+                text = context(ask(prompt))
+                self.assertNotIn("--mode", emitted(text))
+                self.assertNotIn("mode `fts`", text)
 
     def test_a_phrase_that_is_not_the_question_is_silent(self):
         for prompt in NOT_QUESTIONS:
@@ -225,8 +249,9 @@ class TheHint(unittest.TestCase):
 
 class TheShipChainReadsTheIndex(unittest.TestCase):
     """`/ship` says it itself, because the hint cannot read an issue number as a
-    question, and a full pass starts from the diff's blast radius. No index must
-    stop nothing: a target may have none, and a merge does not wait on one."""
+    question; the review brief carries no index file, which a rerun of past
+    rounds found changing nothing that held. No index must stop nothing: a
+    target may have none, and a merge does not wait on one."""
 
     CBX = "bash .claude/skills/codebase-index/scripts/cbx"
 
@@ -242,20 +267,19 @@ class TheShipChainReadsTheIndex(unittest.TestCase):
             self.assertIn(line, self.body[step:])
         self.assertLess(search, self.body.find("`Grep`", step))
 
-    def test_a_full_pass_starts_from_the_blast_radius(self):
-        review = self.body.index("5. **The local review.**")
-        item = self.body.find("\n   1. **", review)
-        base = self.body.find("git merge-base origin/main HEAD", review)
-        impact = self.body.find(f"{self.CBX} diff-impact --base <that sha> --json", review)
-        written = self.body.find("artifacts/review/<slug>-r<N>.impact", review)
-        spawn = self.body.find("spawn `branch-reviewer`", review)
-        self.assertTrue(-1 < item < base < impact < written < spawn, (item, base, impact, written, spawn))
+    def test_the_review_brief_carries_no_index_file(self):
+        # Past full passes reran with and without `diff-impact`'s file: it changed nothing beyond the noise.
+        review = self.body[self.body.index("5. **The local review.**"):self.body.index("6. **Merge, then tear")]
+        self.assertIn("**The brief carries no index file**", review)
+        for gone in ("diff-impact", ".impact", "cbx"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, review)
+        self.assertNotIn("diff-impact", self.front)
 
     def test_each_line_the_chain_runs_is_granted(self):
         # A dispatched run's shell read is one command its grants name, and the skill's own grant holds only once loaded.
         grants = [grant.strip() for grant in re.search(r"^allowed-tools:(.*)$", self.front, re.M).group(1).split(",")]
-        self.assertIn("Bash(git merge-base origin/main HEAD)", grants)
-        for sub in ("search", "refs", "impact", "diff-impact"):
+        for sub in ("search", "refs", "impact"):
             with self.subTest(sub=sub):
                 self.assertIn(f"Bash({self.CBX} {sub}:*)", grants)
 
@@ -267,14 +291,11 @@ class TheShipChainReadsTheIndex(unittest.TestCase):
 
     def test_an_index_that_cannot_answer_is_not_a_stop(self):
         row = next(line for line in self.body.splitlines() if line.startswith("| A helper or a guarded git command"))
-        self.assertIn("`cbx` reads", row)
+        self.assertIn("step 1's `cbx` reads", row)
 
-    def test_the_reviewer_is_told_and_never_skips_it(self):
+    def test_the_reviewer_is_handed_no_index_file(self):
         profile = " ".join((CLAUDE / "agents" / "branch-reviewer.md").read_text(encoding="utf-8").split())
-        self.assertIn("**The impact file**", profile)
-        self.assertIn("names no absences", profile)
-        # `skipped` naming anything but locality stops the chain, so a file that may be absent is never in it.
-        self.assertIn("its absence is no check you skipped", profile)
+        self.assertNotIn("impact", profile)
 
 
 class TheSkillAgrees(unittest.TestCase):
@@ -286,15 +307,19 @@ class TheSkillAgrees(unittest.TestCase):
 
     def test_every_command_it_emits_is_a_row_of_the_route_table(self):
         rows = set(re.findall(r"^\|[^|]+\| `([^`]+)` \|$", self.skill, re.M))
-        for _kind, _pattern, command in _module().ROUTES:
+        for command in _commands():
             with self.subTest(command=command):
                 self.assertIn(command, rows)
 
     def test_search_carries_the_limit_the_skill_sets(self):
         self.assertIn("**`search` takes `--limit 3`**", self.skill)
-        search = [row[2] for row in _module().ROUTES if " search " in row[2]]
-        self.assertEqual(1, len(search))
-        self.assertIn("--limit 3", search[0])
+        search = [command for command in _commands() if " search " in command]
+        self.assertEqual(2, len(search))
+        for command in search:
+            self.assertIn("--limit 3", command)
+
+    def test_the_skill_routes_by_the_term_as_the_hint_does(self):
+        self.assertIn("**The term picks the mode.**", self.skill)
 
     def test_no_command_double_quotes_the_term(self):
         """Inside double quotes bash still runs a `$(…)`, a backtick or a
@@ -306,16 +331,16 @@ class TheSkillAgrees(unittest.TestCase):
                  for line in path.read_text(encoding="utf-8").splitlines()
                  if "scripts/cbx " in line or bare.search(line)]
         self.assertGreater(len(lines), 20, "found almost no cbx lines")
-        for line in [*lines, *(row[2] for row in _module().ROUTES)]:
+        for line in [*lines, *_commands()]:
             with self.subTest(line=line):
                 self.assertNotIn('"', line)
         # The positive control: the term is still there, single-quoted.
-        self.assertTrue(all("'X'" in row[2] for row in _module().ROUTES))
+        self.assertTrue(all("'X'" in command for command in _commands()))
         self.assertIn(QUOTE_RULE, self.skill)
 
     def test_every_subcommand_it_names_is_one_the_skill_approves(self):
         front = self.skill.split("---")[1]
-        for _kind, _pattern, command in _module().ROUTES:
+        for command in _commands():
             prefix = " ".join(command.split()[:3])
             with self.subTest(command=command):
                 self.assertIn(f"Bash({prefix}:*)", front)
@@ -333,6 +358,13 @@ def _module(path: Path = HINT):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _commands() -> list[str]:
+    """Every command the hint can emit: each route's, and the locate search a
+    term naming a symbol takes instead of the route's own."""
+    module = _module()
+    return [row[2] for row in module.ROUTES] + [module.NAMED_SEARCH]
 
 
 if __name__ == "__main__":

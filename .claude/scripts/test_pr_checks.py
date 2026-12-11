@@ -10,7 +10,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 
 HELPER = SCRIPTS / "pr-checks.sh"
 SHA = "c" * 40
@@ -22,7 +22,9 @@ STUB = """#!/usr/bin/env bash
 echo "$*" >> "$STUB_CALLS"
 case "$1 $2" in
   "repo view") printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
-  "pr view") printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
+  "pr view")
+    case "$*" in *mergeable*) printf '%s' "${STUB_MERGE-MERGEABLE CLEAN}"; exit "${STUB_MERGE_EXIT:-0}" ;; esac
+    printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
   "pr checks") echo "GraphQL: $STUB_REFUSAL" >&2; exit 1 ;;
   "api repos/"*"/check-runs"*) echo "gh: $STUB_REFUSAL (HTTP 403)" >&2; exit 1 ;;
   "api repos/"*"/actions/runs/"*"/jobs"*)
@@ -64,7 +66,7 @@ class StubbedChecks(unittest.TestCase):
         text = body if isinstance(body, str) else json.dumps(body)
         (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
 
-    def checks(self, *args, runs=None, jobs=None, statuses=(), **more):
+    def checks(self, *args, runs=None, jobs=None, statuses=(), cwd=None, **more):
         """Run the helper on one pull request. `runs` is one page of runs, `jobs` maps a run id to its jobs."""
         if runs is None:
             runs = [run()]
@@ -78,7 +80,7 @@ class StubbedChecks(unittest.TestCase):
                "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, "STUB_REFUSAL": REFUSAL,
                "PR_CHECKS_INTERVAL_SECONDS": "0", **more}
         return subprocess.run([BASH, str(HELPER), "7", *args], capture_output=True, text=True, encoding="utf-8",
-                              env=env)
+                              env=env, cwd=cwd)
 
     def rows(self, result):
         return [tuple(line.split("\t")) for line in result.stdout.splitlines()]
@@ -241,6 +243,86 @@ class TheWatchWaitsForAVerdict(StubbedChecks):
         self.assertEqual("1", (self.bin / "passes").read_text(encoding="utf-8").strip())
 
 
+class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
+    """A pull request in conflict gets no merge ref, so no workflow runs on it and the checks stay unreported."""
+
+    def merge_reads(self):
+        return self.called().count("mergeable,mergeStateStatus")
+
+    def test_a_pull_request_in_conflict_ends_the_watch_on_its_first_pass(self):
+        for state in ("CONFLICTING DIRTY", "CONFLICTING UNKNOWN", "UNKNOWN DIRTY"):
+            with self.subTest(state=state):
+                self.calls.unlink(missing_ok=True)
+                r = self.checks("--watch", runs=[], jobs={}, STUB_MERGE=state, PR_CHECKS_WATCH_SECONDS="0")
+                self.assertEqual(5, r.returncode, r.stderr)
+                self.assertIn("rebase the branch on main", r.stderr)
+                self.assertIn(state, r.stderr)
+                self.assertEqual("", r.stdout)
+                self.assertEqual(1, self.merge_reads())
+                self.assertFalse((self.bin / "passes").exists(), "the checks were read on a head they cannot reach")
+
+    def test_a_conflict_that_arrives_mid_watch_ends_it_on_that_pass(self):
+        # The stub answers the merge read from a file the second runs listing writes: main moved after pass one.
+        self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
+        stub = self.bin / "gh"
+        stub.write_text(stub.read_text(encoding="utf-8").replace(
+            '*mergeable*) printf', '*mergeable*) [ "$(cat "$STUB_DIR/passes" 2> /dev/null)" = 2 ] && STUB_MERGE="CONFLICTING DIRTY"; printf'),
+            encoding="utf-8", newline="\n")
+        r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
+                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="10")
+        self.assertEqual(5, r.returncode, r.stderr)
+        self.assertEqual(3, self.merge_reads())
+        self.assertEqual("2", (self.bin / "passes").read_text(encoding="utf-8").strip())
+
+    def test_no_check_on_a_mergeable_head_ends_the_watch_naming_its_workflows(self):
+        root = Path(temp_root(self))
+        flows = root / ".github" / "workflows"
+        flows.mkdir(parents=True)
+        (flows / "gates.yml").write_text("on:\n  pull_request:\n    branches: [main]\n", encoding="utf-8")
+        (flows / "ci.yaml").write_text("on: [push, pull_request]\n", encoding="utf-8")
+        (flows / "nightly.yml").write_text("on:\n  schedule: []\nenv:\n  N: ${{ github.event.pull_request.number }}\n",
+                                           encoding="utf-8")
+        r = self.checks("--watch", runs=[], jobs={}, cwd=root, PR_CHECKS_QUIET_PASSES="3",
+                        PR_CHECKS_WATCH_SECONDS="10")
+        self.assertEqual(6, r.returncode, r.stderr)
+        self.assertIn("in 3 passes", r.stderr)
+        self.assertIn("(gates.yml ci.yaml)", r.stderr)
+        self.assertEqual("", r.stdout)
+        self.assertEqual("3", (self.bin / "passes").read_text(encoding="utf-8").strip())
+
+    def test_no_check_while_mergeability_is_unknown_is_not_counted(self):
+        # GitHub answers UNKNOWN until it has computed the merge, so those passes say nothing about the workflows.
+        r = self.checks("--watch", runs=[], jobs={}, STUB_MERGE="UNKNOWN UNKNOWN", PR_CHECKS_QUIET_PASSES="1",
+                        PR_CHECKS_WATCH_SECONDS="0")
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertIn("still pending after 0 s", r.stderr)
+
+    def test_a_clean_pull_request_with_pending_checks_keeps_polling(self):
+        self.put("RUNS.1", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
+        self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
+        self.put("JOBS.2", page("jobs", [job()]))
+        r = self.checks("--watch", runs=[run(2, number=2)],
+                        jobs={1: [job(status="in_progress", conclusion=None)], 2: [job()]},
+                        PR_CHECKS_QUIET_PASSES="1")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("3", (self.bin / "passes").read_text(encoding="utf-8").strip())
+        self.assertEqual(3, self.merge_reads())
+
+    def test_a_merge_read_that_fails_or_is_not_its_shape_is_refused(self):
+        for more, message in (({"STUB_MERGE_EXIT": "1"}, "cannot read the mergeability"),
+                              ({"STUB_MERGE": "<html>"}, "did not arrive as the JSON expected")):
+            with self.subTest(more=more):
+                r = self.checks("--watch", **more)
+                self.assertEqual(3, r.returncode, r.stderr)
+                self.assertIn(message, r.stderr)
+                self.assertEqual("", r.stdout)
+
+    def test_a_single_read_asks_nothing_of_mergeability(self):
+        r = self.checks(runs=[], jobs={}, STUB_MERGE="CONFLICTING DIRTY")
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertEqual(0, self.merge_reads())
+
+
 class ShipWaitsThroughItWhereTheReadIsRefused(unittest.TestCase):
     SHIP = SCRIPTS.parent / "commands" / "ship.md"
 
@@ -251,6 +333,19 @@ class ShipWaitsThroughItWhereTheReadIsRefused(unittest.TestCase):
             "bash .claude/scripts/main-red-open.sh"))
         self.assertLess(wait, fallback)
         self.assertLess(fallback, red)
+
+    def test_step_six_sends_the_conflict_exit_to_its_rebase(self):
+        # The helper's comment owns the codes; the runbook must name the conflict's before the rebase it takes.
+        helper = HELPER.read_text(encoding="utf-8")
+        self.assertIn("5 a pull request in conflict with its", helper)
+        self.assertTrue(any("exit 5" in line for line in code_lines(helper)), "no line exits 5")
+        step = self.SHIP.read_text(encoding="utf-8").split("6. **Merge, then tear the workspace down.**")[1]
+        # The gate block names the code a conflict, and every CONFLICTING read takes the rebase.
+        mapped = step.index("bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is "
+                            "a conflict")
+        resolved = step.index("`CONFLICTING` read at any point, is a rebase:")
+        self.assertLess(mapped, resolved)
+        self.assertLess(resolved, step.index("bash .claude/scripts/git-rebase-onto-main.sh <branch> start"))
 
     def test_ship_is_granted_it(self):
         front = self.SHIP.read_text(encoding="utf-8").split("---")[1]

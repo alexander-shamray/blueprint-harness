@@ -11,7 +11,8 @@ bash .claude/skills/codebase-index/scripts/cbx explain '<topic or flow>' --sessi
 
 Useful search options:
 
-- `--mode hybrid|fts|symbol|vector`
+- `--mode hybrid|fts|symbol|vector`, picked by the term as `SKILL.md` says:
+  `fts` for words alone, `hybrid` for a term naming a symbol
 - `--token-budget <tokens>`
 - `--limit <count>`
 - `--offset <pagination offset>`
@@ -75,7 +76,8 @@ Low symbol counts or partial graph coverage can explain weak results.
 ## Query examples
 
 ```bash
-bash .claude/skills/codebase-index/scripts/cbx search 'auth token refresh' --limit 3 --session <tag> --json
+bash .claude/skills/codebase-index/scripts/cbx search 'where is an expired auth token refreshed' --mode fts --limit 3 --session <tag> --json
+bash .claude/skills/codebase-index/scripts/cbx search 'AuthService token refresh' --limit 3 --session <tag> --json
 bash .claude/skills/codebase-index/scripts/cbx search 'AuthService class' --mode symbol --limit 3 --session <tag> --json
 bash .claude/skills/codebase-index/scripts/cbx search 'connection reset by peer' --mode fts --limit 3 --session <tag> --json
 bash .claude/skills/codebase-index/scripts/cbx explain 'checkout flow' --session <tag> --json

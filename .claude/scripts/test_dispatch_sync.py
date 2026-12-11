@@ -19,8 +19,8 @@ from unittest import mock
 import dispatch_board as db
 import dispatch_run as dr
 from test_dispatch_board import FIXTURE, NO_BRANCH, line, stub, tasks_of
-from test_dispatch_run import (FAKE_CLAUDE, NOW, OID, RUN, SUCCESS, InRoot, finished_pid, group_state, record,
-                               run_cli, state_dir)
+from test_dispatch_run import (FAKE_CLAUDE, NOW, OID, RUN, SUCCESS, InRoot, finished_pid, group_state,
+                               kept_children, record, run_cli, state_dir)
 
 ROOT = Path(__file__).resolve().parents[2]
 DISPATCH = ROOT / ".claude" / "commands" / "dispatch.md"
@@ -135,6 +135,8 @@ class Bound(InRoot):
         super().setUp()
         # Through the environment, so the helpers under test run git under it as well.
         self.enterContext(mock.patch.dict(os.environ, QUIET))
+        # On Windows a fake executor's pid stays its own, so a re-take never reads its number's next holder as running.
+        self.enterContext(kept_children())
         git_in(".", "init", "-q", "-b", "main")
         # What the executor leaves under artifacts/ is ignored in a target, so it never reads as a dirty tree.
         Path(".gitignore").write_text("artifacts/\n", encoding="utf-8")
@@ -162,7 +164,8 @@ class Bound(InRoot):
 
     def run_group(self, *extra, gid=GID):
         with self.fake():
-            return run_cli(["run", RUN, gid, *extra])
+            # S1's issues open, as a relaunch reads them; a sync reads none.
+            return run_cli(["run", RUN, gid, *extra], open_source=lambda: {1682, 1683})
 
     def write_result(self, result, gid=GID):
         directory = Path(group_state(RUN, gid)["worktree"]) / "artifacts" / "dispatch" / RUN
@@ -648,6 +651,20 @@ class AMergeWithNoResult(Bound):
     def test_an_invalid_result_beside_a_merge_is_claimed_too(self):
         self.github()
         self.assertTrue(self.ended({"group": "S1"}).startswith("S1: merged-claimed pr #1690"))
+
+    def test_an_invalid_result_keeps_what_it_said_of_its_issues(self):
+        # A13 of backend run 20261210-055329: `rounds` in its own shape, so the part it landed was lost and `tasks
+        # place` held the rest on the owner. Only the lines about the group's own issues are kept.
+        self.github()
+        part = "#1683 part landed: the reader; left:\n the writer, which waits on nothing"
+        kept = [part, "#1682 left open: needs the owner's key"]
+        self.ended({"group": "S1", "rounds": [{"round": 1, "scope": "full"}],
+                    "decisions": ["a ProductUnits table, rejected: columns", *kept, "#99 left open: not ours", 7]})
+        entry = group_state(RUN, "S1")
+        self.assertEqual([dr.NO_RESULT_MERGED, *kept], entry["decisions"])
+        entry["keys"] = ["#1682", "#1683"]
+        self.assertEqual(["part landed #1683: the reader; left: the writer, which waits on nothing"],
+                         dr.part_lines(entry))
 
     def test_a_sync_keeps_its_own_pull_request(self):
         self.github(number=PR)

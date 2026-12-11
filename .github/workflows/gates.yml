@@ -36,9 +36,10 @@ concurrency:
 # runner keeps a suite's leftovers for later runs: blueprint-harness's
 # `tools/ci-runner/README.md`.
 
-# Nor against intent: a pull request can edit this file, and a bootstrap judge
-# (a base with no copy) is head code ahead of the verdicts. That risk is
-# accepted: docs/harness-boundaries.md, *Managed files*.
+# Nor against intent: a pull request can edit this file, a risk
+# docs/harness-boundaries.md, *Managed files*, accepts. A bootstrap judge (a
+# base with no copy) is head code ahead of the verdicts, as the commit, drift
+# and comment gates' READMEs say; the closure gate has none and fails instead.
 
 # The one write grant is `statuses: write`, held by the `gates` job alone, and
 # the env hands the token only to the steps that post a status and the base's
@@ -180,21 +181,35 @@ jobs:
           fi
           echo "enforcing with the gate as of $BASE_SHA"
 
-      # One `gh` call, the only network the gate needs; the deciding is pure
-      # and takes JSON on stdin. `closingIssuesReferences` is GitHub's own
-      # parse of the body. `shell: bash` for pipefail, so a failing `gh` is
-      # not masked by the gate's exit.
+      # The network the gate needs, read here; the deciding is pure. `gh pr
+      # view` gives `closingIssuesReferences`, GitHub's own parse, no title,
+      # so a GraphQL read hands each local entry its own, which a red main's
+      # cause hangs on (the gate's README). A second page fails the step, and
+      # pipefail keeps a failing `gh` from hiding behind the gate's exit.
       - name: What the PR says it closes matches what merging it closes
         id: closure
         if: ${{ !cancelled() && steps.closure_take.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
         run: |
-          gh pr view "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" \
-            --json number,url,body,commits,closingIssuesReferences,headRefOid,author |
-            python "$RUNNER_TEMP/closure-gate/closure_gate.py"
+          set -euo pipefail
+          pr=$(gh pr view "$PR" --repo "$REPO" \
+            --json number,url,body,commits,closingIssuesReferences,headRefOid,author)
+          # `$url` is a GraphQL variable, not the shell's, so the query stays in single quotes.
+          # shellcheck disable=SC2016
+          read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
+            query($url: URI!) { resource(url: $url) { ... on PullRequest {
+              closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }')
+          jq -e '.data.resource.closingIssuesReferences.pageInfo.hasNextPage == false' <<<"$read" > /dev/null
+          jq --argjson read "$read" --arg repo "$REPO" '
+            ([$read.data.resource.closingIssuesReferences.nodes[]
+              | select(.url | ascii_downcase | startswith("https://github.com/\($repo | ascii_downcase)/issues/"))
+              | {(.url): .title}] | add // {}) as $titles
+            | .closingIssuesReferences |= map(if $titles[.url // ""] then . + {title: $titles[.url]} else . end)' \
+            <<<"$pr" | python "$RUNNER_TEMP/closure-gate/closure_gate.py"
 
       # The commit gate: .github/commit-gate/README.md. The opener alone is
       # not enough to stand down: every commit's author and committer must be
@@ -635,6 +650,44 @@ jobs:
           && needs.gates.outputs.dependabot != 'true' && hashFiles('.github/locality-gate/locality_gate.py') != '' }}
         working-directory: .github/locality-gate
         run: python -m unittest
+
+      - name: Test the proposed setup gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: .github/setup-gate
+        run: python -m unittest
+
+      # The setup gate: .github/setup-gate/README.md. A target with a setup
+      # manifest keeps the documents generated from it, so a pin or manifest
+      # change without them is red. The head's generator, as the suites above.
+      # Not in the harness, whose documents its own suite holds to the
+      # payload's copy, a sync ahead of this one.
+      - name: The setup documents are what their generator writes
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != ''
+          && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
+        run: python .github/setup-gate/setup_docs.py check
+
+      # Every program the target's scripts, hooks, workflow steps and package
+      # scripts start is one its manifest names, so a new tool cannot arrive
+      # undocumented. Where the documents are checked, for the same reason.
+      - name: Every program the scripts start is in the setup manifest
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != ''
+          && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
+        run: python .github/setup-gate/setup_coverage.py
+
+      # The site over the documents, built with --strict, so a dead link, a
+      # missing anchor or a page left out of its navigation is red: the setup
+      # gate's README, *The site*. Its packages are hash-locked.
+      - name: Build the setup site, every warning an error
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('mkdocs.yml') != ''
+          && hashFiles('.github/setup-gate/site-requirements.txt') != '' }}
+        env:
+          NO_MKDOCS_2_WARNING: '1'
+        run: |
+          python -m pip install --require-hashes --no-deps -r .github/setup-gate/site-requirements.txt
+          python -m mkdocs build --strict
 
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
   # its check, which no ruleset requires. A job of its own, holding no write
