@@ -166,6 +166,10 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         result = self.run_helper("gh-issue-batch.sh", "harness", "harness",
                                  text="`b.py:2` a private target's sync, #7, found by review, the fix\n")
         self.assertEqual(0, result.returncode, result.stderr)
+        # The harness tracks the config's copy, so its path is a `file:line` like any other.
+        result = self.run_helper("gh-issue-batch.sh", "harness", "harness",
+                                 text="`targets/secret-shop.config.json:3` #7 left it, found by review, the fix\n")
+        self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(self.published())
 
 
