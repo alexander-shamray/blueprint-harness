@@ -162,7 +162,7 @@ def run_fake_claude(stdout=b"{}", code=0, description="Narrow the RabbitMQ read 
     if not (state_dir() / "state.json").is_file() or "S1" not in dr.load_state(state_dir())["groups"]:
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
     with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, str((fake / "claude.py").resolve())]), \
-            contextlib.redirect_stdout(io.StringIO()):
+            kept_children(), contextlib.redirect_stdout(io.StringIO()):
         task_text("S1", description)
         # S1's issues open and unlabelled, as a relaunch reads them before it starts.
         assert db.main(["run", RUN, "S1"], open_source=lambda: {1682, 1683}) == 0
@@ -179,6 +179,19 @@ def finished_pid():
     child.wait()
     _REAPED.append(child)
     return child.pid
+
+
+def kept_children():
+    """Popen patched to keep each child it starts as `finished_pid` keeps its own, so the pid file a fake executor's
+    `run` leaves names that dead executor for the rest of the case, never a process that took its number since."""
+    real = subprocess.Popen
+
+    def popen(*args, **kwargs):
+        child = real(*args, **kwargs)
+        _REAPED.append(child)
+        return child
+
+    return mock.patch.object(dr.subprocess, "Popen", popen)
 
 
 ABSENT = object()
