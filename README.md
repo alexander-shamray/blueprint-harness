@@ -28,10 +28,13 @@ tool renders them into each target through an ordinary pull request.
   target's, rendered with its gate (that directory's `README.md`); it also
   checks a machine's tools for a role, and its `links` command checks that
   every external URL in the manifest and the documents answers 2xx, which
-  `setup-links.yml` runs weekly, filing one issue per dead link. The same suite
-  runs the gate's coverage scan, `setup_coverage.py`, over this repository:
-  every program its scripts, hooks and workflow steps start is one the
-  manifest names.
+  `setup-links.yml` runs weekly, filing one issue per dead link. It writes
+  `mkdocs.yml` too, the MkDocs Material site over the documents, which
+  `setup-site.yml` publishes at
+  <https://alexander-shamray.github.io/blueprint-harness/>. The same suite runs
+  the gate's coverage scan, `setup_coverage.py`, over this repository: every
+  program its scripts, hooks and workflow steps start is one the manifest
+  names.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
@@ -122,7 +125,8 @@ its sessions run under the harness it develops.
   duplication gate, and `cache-cleanup.yml`, which deletes the Actions
   caches of a pull request closed in the repository itself by anyone but
   Dependabot, and each one on `main` that the workflow's own rule takes for
-  replaced by a newer version),
+  replaced by a newer version, and `setup-site.yml`, which publishes the
+  setup site from `main` where the repository is public),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.
@@ -333,9 +337,9 @@ py -3.12 -m unittest discover -s setup -t setup
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
 `py -3.12 payload/.github/setup-gate/setup_docs.py generate` and commit the
-documents it writes: the payload's copy, since the rendered root's is a sync
-behind it. A script that starts a program the manifest does not name
-fails the `setup` suite until the manifest names it.
+documents and the `mkdocs.yml` it writes: the payload's copy, since the
+rendered root's is a sync behind it. A script that starts a program the
+manifest does not name fails the `setup` suite until the manifest names it.
 
 Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.
 
@@ -448,13 +452,14 @@ the target's manifest, or than a sync already open, is refused.
 A target holding `setup/manifest.json` gets its setup documents with the
 generator that writes them: apply runs the rendered
 `.github/setup-gate/setup_docs.py` after the managed files land and commits
-each document under `docs/setup/` it rewrites. A sync is never committed to,
-so without them a generator whose output changed would leave the setup gate
-red on it (#1134). A manifest naming another copy as its generator, as this
-repository's names the payload's, keeps its documents, and so does a target
-whose config makes them local; a manifest the generator refuses refuses the
-apply. `sync_pr.py verify` admits those documents beside the managed paths,
-and the setup gate's step on the head judges their content.
+each document under `docs/setup/`, and the site's `mkdocs.yml`, it rewrites.
+A sync is never committed to, so without them a generator whose output
+changed would leave the setup gate red on it (#1134). A manifest naming
+another copy as its generator, as this repository's names the payload's,
+keeps its documents, and so does a target whose config makes them local; a
+manifest the generator refuses refuses the apply. `sync_pr.py verify` admits
+those documents beside the managed paths, and the setup gate's step on the
+head judges their content.
 
 A run opens nothing where it has nothing new. A target the payload leaves
 current gets no pull request, and any open sync there is closed as stale. An

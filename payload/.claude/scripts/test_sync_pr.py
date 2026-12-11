@@ -502,8 +502,13 @@ class SetupDocumentsTests(SyncCase):
         self.start(payload=self.payload)
         self.refused(f"{self.DOCUMENT} is changed but is outside the manifest")
 
+    def test_the_site_the_generator_writes_verifies(self):
+        self.head_files["mkdocs.yml"] = "site_name: x setup\n"
+        self.start(payload=self.payload)
+        self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), self.cli("verify", "7"))
+
     def test_only_a_document_the_generator_writes_is_admitted(self):
-        for path in ("docs/setup/deep/x.md", "docs/setup/x.txt", "docs/x.md"):
+        for path in ("docs/setup/deep/x.md", "docs/setup/x.txt", "docs/x.md", "docs/mkdocs.yml", "mkdocs.yaml"):
             with self.subTest(path=path):
                 self.head_files[path] = "x\n"
                 self.start(payload=self.payload)

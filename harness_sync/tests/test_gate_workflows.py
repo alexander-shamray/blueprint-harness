@@ -314,10 +314,13 @@ class TheGrants(unittest.TestCase):
                 jobs += 1
                 writes += [f"{path.name}:{job}:{grant}" for grant in WRITE.findall(
                     own if own is not None else inherited if inherited is not None else "write-all")]
+        # The setup site's deploy job publishes to Pages from `main`: it checks nothing out and runs only the Pages
+        # action, on the artifact its build job made from what was merged (test_setup_docs.py, payload side).
         self.assertEqual(["cache-cleanup.yml:closed-pull-request:actions", "cache-cleanup.yml:superseded:actions",
-                          "gates.yml:gates:statuses"], writes)
+                          "gates.yml:gates:statuses", "setup-site.yml:deploy:pages", "setup-site.yml:deploy:id-token"],
+                         writes)
         # A reader that found no job would pass the case above vacuously.
-        self.assertEqual(5, jobs)
+        self.assertEqual(7, jobs)
 
     def test_the_workflow_grants_nothing_a_job_could_inherit(self) -> None:
         self.assertEqual("{}", (permissions_of(GATES_YML.read_text(encoding="utf-8"), 0) or "").strip())

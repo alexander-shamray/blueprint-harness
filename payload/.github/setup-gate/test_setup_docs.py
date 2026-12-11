@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import io
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -138,12 +139,36 @@ class GenerateTests(Tree):
         self.assertNotIn("](https://github.com/owner/darkstore-backend", index)
         self.assertIn("from `setup/manifest.json`, `targets.json`", " ".join(index.split()))
 
-    def test_a_root_without_the_targets_list_writes_no_index(self) -> None:
+    def test_a_root_without_the_targets_list_writes_a_home_page_and_no_index(self) -> None:
         (self.root / setup_docs.TARGETS).unlink()
-        self.assertEqual(sorted(setup_docs.documents(self.root)), ["docs/setup/developer.md"])
+        docs = setup_docs.documents(self.root)
+        self.assertEqual(sorted(docs), ["docs/setup/README.md", "docs/setup/developer.md", "mkdocs.yml"])
+        home = docs["docs/setup/README.md"]
+        self.assertNotIn("## Order", home)
+        self.assertIn("- [Developer](developer.md): A developer.", home)
+        self.assertIn("<https://owner.github.io/blueprint-harness/>", home)
+        self.assertIn("  - 'blueprint-harness': README.md\n", docs["mkdocs.yml"])
         self.assertEqual(self.main("generate")[0], 0)
-        self.assertFalse((self.root / "docs/setup/README.md").exists())
         self.assertEqual(self.main("check"), (0, ""))
+
+    def test_the_site_serves_the_home_page_first_then_each_role_and_warns_on_every_fault(self) -> None:
+        site = setup_docs.documents(self.root)["mkdocs.yml"]
+        self.assertIn("site_url: https://owner.github.io/blueprint-harness/\n", site)
+        self.assertIn("docs_dir: docs/setup\nsite_dir: artifacts/site\n", site)
+        self.assertIn("  name: material\n", site)
+        self.assertIn("    - navigation.footer\n", site)
+        self.assertIn("nav:\n  - 'Setting up a machine': README.md\n  - 'Developer': developer.md\nvalidation:", site)
+        # --strict fails only on a warning: each fault the issue names is raised to one.
+        for key in ("omitted_files", "not_found", "anchors", "absolute_links", "unrecognized_links"):
+            with self.subTest(key=key):
+                self.assertIn(f"    {key}: warn\n", site)
+        self.assertTrue(all(len(line) <= 80 for line in site.splitlines()))
+
+    def test_each_page_the_site_names_is_a_document_generate_writes(self) -> None:
+        docs = setup_docs.documents(self.root)
+        named = re.findall(r"^  - '[^']+': (\S+)$", docs["mkdocs.yml"], flags=re.MULTILINE)
+        self.assertEqual(sorted(f"docs/setup/{page}" for page in named),
+                         sorted(rel for rel in docs if rel.startswith("docs/setup/")))
 
     def test_a_tool_lists_the_programs_it_brings(self) -> None:
         body = manifest()
@@ -382,8 +407,13 @@ class LinkTests(Tree):
         self.assertEqual(command(False), 0)
 
 
+REQUIREMENTS = ".github/setup-gate/site-requirements.txt"
+
+
 class GateTests(unittest.TestCase):
     """The step that runs the check, read from the workflow beside this directory: its subject, not its findings."""
+
+    workflows = Path(setup_docs.__file__).resolve().parents[1] / "workflows"
 
     def test_the_gates_workflow_checks_the_documents_wherever_a_manifest_is(self) -> None:
         workflow = Path(setup_docs.__file__).resolve().parents[1] / "workflows/gates.yml"
@@ -399,6 +429,33 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(scans), 1, "gates.yml runs the coverage scan once")
         self.assertIn(f"hashFiles('{setup_docs.MANIFEST}') != ''", scans[0])
         self.assertIn(f"hashFiles('payload/{setup_docs.GENERATOR}') == ''", scans[0])
+
+    def test_a_pull_request_builds_the_site_strictly_wherever_one_is(self) -> None:
+        steps = (self.workflows / "gates.yml").read_text(encoding="utf-8").split("\n      - ")
+        builds = [step for step in steps if "python -m mkdocs build --strict\n" in step]
+        self.assertEqual(len(builds), 1, "gates.yml builds the site once")
+        self.assertIn(f"hashFiles('{setup_docs.SITE}') != ''", builds[0])
+        self.assertIn(f"pip install --require-hashes --no-deps -r {REQUIREMENTS}\n", builds[0])
+
+    def test_the_site_is_published_from_a_public_main_alone(self) -> None:
+        text = "\n".join(line for line in (self.workflows / "setup-site.yml").read_text(encoding="utf-8").splitlines()
+                         if not line.lstrip().startswith("#"))
+        self.assertNotIn("pull_request", text)
+        self.assertIn("if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}", text)
+        self.assertIn(f"run: python -m pip install --require-hashes --no-deps -r {REQUIREMENTS}\n", text)
+        self.assertIn("run: python -m mkdocs build --strict\n", text)
+        self.assertIn(f"path: {setup_docs.SITE_DIR}\n", text)
+        for path in (setup_docs.SITE, f"{setup_docs.DOCS}/**"):
+            with self.subTest(path=path):
+                self.assertIn(f"      - {path}\n", text)
+
+    def test_the_site_requirements_pin_both_packages_and_hash_every_one(self) -> None:
+        text = (self.workflows.parents[1] / REQUIREMENTS).read_text(encoding="utf-8")
+        packages = re.findall(r"^([a-z0-9-]+)==\S+ \\$", text, flags=re.MULTILINE)
+        self.assertTrue({"mkdocs", "mkdocs-material"} <= set(packages), packages)
+        for block in re.split(r"\n(?=[a-z0-9-]+==)", text.split("\n\n", 1)[1]):
+            with self.subTest(package=block.split("==")[0]):
+                self.assertIn("--hash=sha256:", block)
 
 
 if __name__ == "__main__":

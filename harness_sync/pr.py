@@ -127,7 +127,8 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
     opening = textwrap.fill(
         f"A sync from the harness repository: this pull request rewrites the managed paths to the payload "
         f"released at blueprint-harness [`{_short(harness_commit)}`]({link}), re-renders `.claude/settings.json` "
-        "where it changed, regenerates the setup documents under `docs/setup/` where the target has a setup "
+        "where it changed, regenerates the setup documents under `docs/setup/` and their site's `mkdocs.yml` where "
+        "the target has a setup "
         "manifest and they changed, and records the commit and every managed file's hash in "
         "`.harness/manifest.json` (shared-harness spec 5.3). The sync workflow wrote it; the managed files were reviewed in the harness "
         "repository, so the review here is of what is specific to this target: "
