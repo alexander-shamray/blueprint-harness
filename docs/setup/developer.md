@@ -27,8 +27,8 @@ they say `py -3.12`.
 | jq | Merges the configs in the local run of the payload's suites and reads JSON in the workflows' steps. | any | nothing | Windows, macOS, Linux |
 | Node.js and npm | Runs jscpd, the duplication gate's counter, when the gate is run locally. It brings `npm`, `npx`. | 22.12.0 or newer | `payload/.github/duplication-gate/package-lock.json` | Windows, macOS, Linux |
 | Claude Code | The sessions the harness exists to run. | any | nothing | Windows, macOS, Linux |
-| codebase-index | The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
-| dotnet-coverage | Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
+| codebase-index | Optional. The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
+| dotnet-coverage | Optional. Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
 
 ### Windows
 
@@ -53,7 +53,7 @@ brew install gh
 brew install jq
 brew install node
 brew install --cask claude-code
-python3.12 -m pip install codebase-index
+brew install pipx && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
 ```
 
@@ -69,7 +69,7 @@ sudo apt install gh
 sudo apt install jq
 sudo apt install nodejs npm
 curl -fsSL https://claude.ai/install.sh | bash
-python3.12 -m pip install codebase-index
+sudo apt install pipx && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
 ```
 
@@ -90,6 +90,9 @@ dotnet tool install --global dotnet-coverage
 - Claude Code: A winget or Homebrew install does not update itself: run `winget
   upgrade Anthropic.ClaudeCode` or `brew upgrade claude-code` now and then.
   Download page: <https://code.claude.com/docs/en/setup>.
+- codebase-index: On macOS and Linux the system's Python refuses a pip install
+  outside a virtual environment (PEP 668), so pipx installs it into one of its
+  own and puts the `codebase-index` command on PATH, which `cbx` runs first.
 - dotnet-coverage: It is a .NET tool: install the .NET SDK the measured target
   pins first, then the line above, and open a new terminal.
 
@@ -116,7 +119,7 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role developer
 | jq | `jq --version` | `jq-<version>` |
 | Node.js and npm | `node --version` | `v<version>`, version 22.12.0 or newer |
 | Claude Code | `claude --version` | `<version> (Claude Code)` |
-| codebase-index | `py -3.12 -m pip show codebase-index` (Windows); `python3.12 -m pip show codebase-index` (macOS, Linux) | `Version: <version>` |
+| codebase-index | `py -3.12 -m pip show codebase-index` (Windows); `pipx runpip codebase-index show codebase-index` (macOS, Linux) | `Version: <version>` |
 | dotnet-coverage | `dotnet-coverage --version` | `<version>` |
 
 ## Clone

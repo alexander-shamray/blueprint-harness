@@ -160,7 +160,8 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
         kind, version, source = wanted(root, tool)
         names = ", ".join(label for key, label, _ in SYSTEMS if key in tool["os"])
         brings = ", ".join(f"`{name}`" for name in tool.get("provides", ()))
-        purpose = tool["for"] + (f" It brings {brings}." if brings else "")
+        purpose = ("Optional. " if tool.get("optional") else "") + tool["for"] + (
+            f" It brings {brings}." if brings else "")
         out.append(f"| {tool['name']} | {purpose} | {describe(kind, version)} | {source or 'nothing'} | {names} |")
     out.append("")
     for key, label, shell in SYSTEMS:
@@ -333,8 +334,10 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
             status = "wrong"  # the program is on PATH but is not the one this system requires
         fix = ""
         if status != "ok":
-            ok = False
-            fix = require["fix"] if status == "wrong" else (
+            # An optional tool is reported and its fix printed, but leaves the role's check passing.
+            ok = ok and bool(tool.get("optional"))
+            status += ", optional" if tool.get("optional") else ""
+            fix = require["fix"] if status.startswith("wrong") else (
                 tool.get("install", {}).get(system_name) or tool.get("download") or tool.get("steps", ""))
         rows.append((tool["name"], found or "-", describe(kind, version), status, fix))
     return rows, ok
