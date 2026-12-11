@@ -2083,9 +2083,15 @@ def _record(directory, qid, asked, text, unblock, close):
         decide(repo, "unblock", number, unblock)
         # Now, not at the next night's step 0: a night running there launches the row at its watch's next step.
         sync_row(repo, number)
-    if close:
+    if close and not asked.get("closed"):
         _write(place / f"{qid}.close.txt", text + "\n")
         decide(repo, "close", number, "--comment-file", str(place / f"{qid}.close.txt"), "--run", run)
+        # A retry after the sync below refuses must not post the closing comment twice.
+        with state_lock(directory):
+            questions = load(directory, "questions.json")
+            questions[qid]["closed"] = True
+            save(directory, "questions.json", questions)
+    if close:
         # Its row goes now, as `tasks reconcile` would drop it: left, the board read it as waiting on a human.
         sync_row(repo, number)
 
