@@ -3267,8 +3267,9 @@ def verdict_read(key, read):
 
 
 def real_path(path):
-    """`real_path(path)`, read once per verdict."""
+    """`os.path.realpath(path)`, read once per verdict."""
     return verdict_read(("realpath", path), lambda: os.path.realpath(path))
+
 
 WRITING_REDIRECTION = re.compile(
     r"^(?:\d+|\{\w+\})?(?P<operator>&>>|&>|>>|>&|>\||<>|>)[ \t]*(?P<target>.*)$",
