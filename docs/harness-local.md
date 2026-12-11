@@ -40,11 +40,13 @@ Beyond `docs/harness-boundaries.md`'s own, two:
 - **The action pins move by hand.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/gates.yml` name
   `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
-  by commit SHA, the tag in a trailing comment (#715), and no Dependabot or
+  by commit SHA, and `payload/.github/workflows/setup-site.yml` names
+  `actions/upload-pages-artifact` and `actions/deploy-pages` so too, each
+  with its tag in a trailing comment (#715), and no Dependabot or
   Renovate config moves them: a `/` entry would edit the rendered root
   `gates.yml`, which the drift gate refuses, and a `/payload` entry did not
   reach `payload/.github/workflows/`. They are moved at each security sweep
-  of this repository, and whenever an advisory names one of the three
+  of this repository, and whenever an advisory names one of those
   actions, by one pull request that moves every copy of a pin but the
   rendered root `gates.yml`, which the next sync renders from the payload's
   (#724).
@@ -53,6 +55,9 @@ Beyond `docs/harness-boundaries.md`'s own, two:
   everything it pulls in, and it is moved with the action pins, or when an
   advisory names a package in it. A new jscpd may count differently, so each
   target's baseline is recorded again after the sync that carries it.
+  `payload/.github/setup-gate/site-requirements.txt`, the setup site's MkDocs
+  and Material pins with every package they pull in, hash-locked, moves the
+  same way, compiled again as that directory's `README.md`, *The site*, says.
 
 ## Review examples
 

@@ -33,7 +33,7 @@ BASE_SETTINGS = ".harness/settings.base.json"
 # the head judges their content, from inputs this proof holds to the payload or to the target's unchanged base.
 SETUP_GENERATOR = ".github/setup-gate/setup_docs.py"
 SETUP_MANIFEST = "setup/manifest.json"
-SETUP_DOCUMENT = re.compile(r"docs/setup/[^/]+\.md")
+SETUP_DOCUMENT = re.compile(r"docs/setup/[^/]+\.md|mkdocs\.yml")
 MAIN = "refs/remotes/origin/main"
 REVIEW_DIR ="artifacts/review"
 ROOT = Path(__file__).resolve().parents[2]

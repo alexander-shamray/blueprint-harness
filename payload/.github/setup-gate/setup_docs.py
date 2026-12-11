@@ -1,8 +1,8 @@
 """First-time setup documents generated from `setup/manifest.json`, and a check of the tools a role needs.
 
-Every target's copy reads its own manifest under `--root`. `generate` writes each role's document under `docs/setup/`,
-and the index where the root holds `targets.json`; `check` exits 1 when one is stale; `check-tools --role <role>` and
-`links` check this machine's tools and every external URL, `--file` filing each dead one."""
+Each target's copy reads its manifest under `--root`. `generate` writes each role's document and a home page under
+`docs/setup/`, the index where the root holds `targets.json`, and the site's `mkdocs.yml`; `check` exits 1 on a stale
+one; `check-tools --role <role>` and `links` check this machine's tools and every external URL, `--file` filing each."""
 
 from __future__ import annotations
 
@@ -23,6 +23,10 @@ from pathlib import Path
 GENERATOR = ".github/setup-gate/setup_docs.py"
 MANIFEST = "setup/manifest.json"
 DOCS = "docs/setup"
+# The MkDocs Material site over the documents: built with --strict in CI, published with GitHub Pages where the
+# repository is public. Its output goes under the gitignored artifacts/.
+SITE = "mkdocs.yml"
+SITE_DIR = "artifacts/site"
 # The harness's list of its targets: only the root that holds it writes the cross-repository index.
 TARGETS = "targets.json"
 SYSTEMS = (("windows", "Windows", "powershell"), ("macos", "macOS", "bash"), ("linux", "Linux", "bash"))
@@ -242,11 +246,51 @@ def index_document(root: Path, manifest: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def pages_url(repo: str) -> str:
+    owner, name = repo.split("/")
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def home_document(manifest: dict) -> str:
+    """A target's home page: what the repository is, its roles, and the harness's index for the machine and the
+    order across the repositories."""
+    owner, name = manifest["repo"].split("/")
+    out = [f"# Setting up {name}", "", *wrap(BANNER.format(inputs="", generator=generator(manifest))), "",
+           *wrap(manifest["about"]), "", "## Roles", ""]
+    for role, spec in manifest["roles"].items():
+        out += wrap(f"- [{spec['title']}]({role}.md): {spec['who']}", "  ")
+    out += ["", *wrap(f"The machine itself, and the order to set the repositories up in, are in the harness's "
+                      f"index: <{pages_url(f'{owner}/{FIRST[0]}')}>.")]
+    return "\n".join(out) + "\n"
+
+
+def site_document(manifest: dict, home: str) -> str:
+    """The MkDocs Material site over the documents: the home page first, then each role, so the footer's previous
+    and next follow the setup order, and a page left out of the navigation, a dead link or a missing anchor fails
+    the strict build."""
+    owner, name = manifest["repo"].split("/")
+    banner = BANNER.format(inputs="", generator=generator(manifest))
+    comment = textwrap.wrap(banner, width=78, break_long_words=False, break_on_hyphens=False)
+    out = [*(f"# {line}" for line in comment), "",
+           f"site_name: {name} setup", f"site_url: {pages_url(manifest['repo'])}",
+           f"repo_url: https://github.com/{owner}/{name}", "edit_uri: ''", f"docs_dir: {DOCS}", f"site_dir: {SITE_DIR}",
+           "theme:", "  name: material", "  features:", "    - navigation.footer", "    - content.code.copy",
+           "    - search.highlight", "nav:", f"  - '{home}': README.md"]
+    out += [f"  - '{spec['title']}': {role}.md" for role, spec in manifest["roles"].items()]
+    out += ["validation:", "  nav:", "    omitted_files: warn", "    not_found: warn", "    absolute_links: warn",
+            "  links:", "    not_found: warn", "    anchors: warn", "    absolute_links: warn",
+            "    unrecognized_links: warn"]
+    return "\n".join(out) + "\n"
+
+
 def documents(root: Path) -> dict[str, str]:
     manifest = load(root)
-    docs = {f"{DOCS}/{role}.md": role_document(root, manifest, role) for role in manifest["roles"]}
     if (root / TARGETS).is_file():
-        docs[f"{DOCS}/README.md"] = index_document(root, manifest)
+        docs, home = {f"{DOCS}/README.md": index_document(root, manifest)}, "Setting up a machine"
+    else:
+        docs, home = {f"{DOCS}/README.md": home_document(manifest)}, manifest["repo"].split("/")[-1]
+    docs.update({f"{DOCS}/{role}.md": role_document(root, manifest, role) for role in manifest["roles"]})
+    docs[SITE] = site_document(manifest, home)
     return docs
 
 
