@@ -305,8 +305,7 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   batch when none is open and refuses a second item for one file and line.
   Batch issues titled `Low findings left by #<n>: …` already open are
   drained as they are, not merged into the batch; a `nit` is not filed
-  (`docs/commands/ship.md`, *A low inside the touch set is fixed, and one
-  outside it goes on the batch*).
+  (`docs/commands/ship.md`, *Step 5: the local review*).
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
 - **A comment or review feed is read whole, never cut with `head` or
