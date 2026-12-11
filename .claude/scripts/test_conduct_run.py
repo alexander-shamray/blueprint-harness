@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -32,12 +33,13 @@ class Runs(Workspace):
     def setUp(self):
         super().setUp()
         self.table[os.getpid()] = 500.0
-        self.spawned, self.slept, self.pulls, self.syncs = [], [], {}, set()
+        self.spawned, self.slept, self.pulls, self.syncs, self.opened = [], [], {}, set(), {}
         # What the child does while its waiter sleeps: by default it ends.
         self.meanwhile = lambda: self.table.pop(CHILD, None)
         for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
                             ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
                             ("_sync_open", lambda repo: repo.name in self.syncs),
+                            ("_sync_opened", lambda repo: self.opened.get(repo.name)),
                             ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))):
             patch = mock.patch.object(cr, name, value)
             patch.start()
@@ -402,9 +404,26 @@ class AWait(Runs):
     def test_a_condition_that_held_all_along_is_recorded_as_no_change(self):
         self.launched(wait("s1"))
         self.syncs.add(BACKEND)
+        self.opened[BACKEND] = "2026-12-10T19:34:00Z"
         self.run_step()
         self.assertEqual(["s1 done: sync-pr-open"], self.absorb())
         self.assertNotIn("unmet", self.entry())
+        # When it opened, which tells a sync a night never saw from one it did (conduct_board._brought).
+        self.assertEqual("2026-12-10T19:34:00Z", self.entry()["opened"])
+
+    def test_the_sync_a_wait_saw_open_is_dated_by_its_pull_request(self):
+        repo = cb.repositories([BACKEND])[0]
+        listed = (0, json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40},
+                                 "rest": []}), "")
+        viewed = (0, json.dumps({"createdAt": "2026-12-10T19:34:00Z"}), "")
+        with mock.patch.object(cr, "_child", side_effect=[listed, viewed]) as child:
+            self.assertEqual("2026-12-10T19:34:00Z", SYNC_OPENED(repo))
+        self.assertEqual(["pr", "view", "71", "--repo", f"o/{BACKEND}", "--json", "createdAt"],
+                         child.call_args.args[0][1:])
+        with mock.patch.object(cr, "_child", return_value=(0, json.dumps({"take": None, "rest": []}), "")):
+            self.assertIsNone(SYNC_OPENED(repo))
+        with mock.patch.object(cr, "_child", side_effect=[listed, (0, "{}", "")]):
+            self.assertRaises(cr.Refusal, SYNC_OPENED, repo)
 
     def test_a_condition_that_can_no_longer_come_fails_the_step(self):
         self.launched(wait("s1", cond="pr-merged", number=5), wait("s2", cond="sync-pr-open", until="2020-01-01"))
@@ -436,9 +455,10 @@ class AListener(Runs):
     def setUp(self):
         super().setUp()
         self.probes = []
-        probe = mock.patch.object(cr, "_probe", self.probe)
-        probe.start()
-        self.addCleanup(probe.stop)
+        for name, value in (("_probe", self.probe), ("sync_due", lambda directory: None)):
+            patch = mock.patch.object(cr, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.start(6, "--repos", f"{BACKEND},{ADMIN}")
         self.issue(BACKEND, 1)
         self.issue(ADMIN, 1)
@@ -589,6 +609,14 @@ class AListener(Runs):
             self.assertEqual((0, "ended listen: could not read: a night's lock is held"), self.listen())
         self.assertEqual([cr.POLL] * (cr.MISSES - 1), self.slept)
 
+    def test_a_sync_it_dispatched_ends_the_listener_for_the_session_to_plan_its_waits(self):
+        said = f"sync: dispatched sync.yml on main aaaaaaa: main moved and {cr.SYNC_WORKFLOW} has no run"
+        with mock.patch.object(cr, "sync_due", return_value=said):
+            self.assertEqual((0, said), self.listen())
+        self.assertEqual([], self.slept)
+        with mock.patch.object(cr, "sync_due", side_effect=cr.Refusal("no network")):
+            self.assertEqual((0, "ended listen: could not read: no network"), self.listen())
+
     def test_one_listener_at_a_time(self):
         self.table[77] = 7.0
         cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "x"})
@@ -616,6 +644,109 @@ class AListener(Runs):
 
 # The probe itself, which AListener puts a stand-in over.
 PROBE = cr._probe
+# The real date of a sync, which Runs puts a stand-in over.
+SYNC_OPENED = cr._sync_opened
+TIP, OLD = "a" * 40, "b" * 40
+
+
+def ago(hours):
+    return (dr.now() - timedelta(hours=hours)).isoformat()
+
+
+class TheSyncWorkflow(Runs):
+    """sync.yml dispatched where a sync waits on a fix that closed, or its schedule is overdue, once."""
+
+    def setUp(self):
+        super().setUp()
+        self.tip, self.runs, self.sent = TIP, [], []
+        patch = mock.patch.object(cr, "_gh", self.gh)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def gh(self, repo, *argv):
+        if argv[0] == "api":
+            self.assertEqual(("api", f"repos/o/{HARNESS}/commits/main", "--jq", ".sha"), argv)
+            return self.tip + "\n"
+        if argv[:2] == ("run", "list"):
+            return json.dumps(self.runs)
+        self.assertEqual(("workflow", "run", "sync.yml", "--repo", f"o/{HARNESS}", "--ref", "main"), argv)
+        self.sent.append(self.tip)
+        return ""
+
+    def due(self):
+        return cr.sync_due(self.run_dir)
+
+    def held_night(self):
+        """A night in the backend that hands back two syncs: one until a later sync from the fixed main, one until its
+        fix closes and a night takes the same head again."""
+        self.launched()
+
+        def meanwhile():
+            name = self.night(ended="night-end")
+            path = self.parent / BACKEND / "artifacts" / "dispatch" / name / "state.json"
+            state = json.loads(path.read_text(encoding="utf-8"))
+            held = {"kind": "sync", "status": "closed", "closed_from": "handed-back"}
+            state["groups"] = {"sync-71": {**held, "pr": 71, "held": {"until": "superseded", "issues": ["#7"]}},
+                               "sync-72": {**held, "pr": 72, "held": {"until": "closed", "issues": ["#8"]}}}
+            self.put(path, json.dumps(state))
+            self.table.pop(CHILD, None)
+        self.meanwhile = meanwhile
+        self.run_step()
+        self.absorb()
+
+    def test_a_sync_held_for_a_fix_is_cut_again_once_when_the_fix_closes(self):
+        self.held_night()
+        self.assertEqual({f"{BACKEND}#71": {"repo": BACKEND, "pr": 71, "issues": [f"o/{BACKEND}#7"],
+                                            "night": cb.load(self.run_dir, "s1.result.json")["run"],
+                                            "dispatched": None}}, cb.load(self.run_dir, "syncs.json"))
+        self.runs = [{"status": "completed", "createdAt": ago(1), "headSha": OLD}]
+        self.issue(BACKEND, 7)
+        self.assertIsNone(self.due())
+        self.issue(BACKEND, 7, is_open=False)
+        self.assertEqual(f"sync: dispatched sync.yml on main aaaaaaa: {BACKEND}#71 waited on o/{BACKEND}#7, closed",
+                         self.due())
+        self.assertIsNone(self.due())
+        # Main moves on while the stale sync is still open: the schedule's run takes it, not another dispatch.
+        self.tip = "c" * 40
+        self.assertIsNone(self.due())
+        self.assertEqual([TIP], self.sent)
+        # The new sync's opening closed the stale one, which is forgotten.
+        self.pulls[(BACKEND, 71)] = "CLOSED"
+        self.assertIsNone(self.due())
+        self.assertEqual({}, cb.load(self.run_dir, "syncs.json"))
+
+    def test_an_overdue_schedule_dispatches_once(self):
+        self.start()
+        self.runs = [{"status": "completed", "createdAt": ago(4), "headSha": OLD}]
+        self.assertIsNone(self.due())
+        self.runs = [{"status": "completed", "createdAt": ago(6), "headSha": OLD},
+                     {"status": "completed", "createdAt": ago(10), "headSha": OLD}]
+        said = self.due()
+        self.assertRegex(said, r"^sync: dispatched sync\.yml on main aaaaaaa: main moved and no run started since ")
+        # GitHub may list the dispatched run only later: what was sent for the tip is not sent again.
+        self.assertIsNone(self.due())
+        self.assertEqual([TIP], self.sent)
+        self.assertEqual(TIP, cb.load(self.run_dir, "sync.json")["tip"])
+
+    def test_a_run_waiting_running_or_made_for_mains_tip_dispatches_none(self):
+        self.held_night()
+        self.issue(BACKEND, 7, is_open=False)
+        for runs in ([{"status": "queued", "createdAt": ago(9), "headSha": OLD}],
+                     [{"status": "in_progress", "createdAt": ago(9), "headSha": OLD}],
+                     [{"status": "completed", "createdAt": ago(9), "headSha": TIP}]):
+            with self.subTest(runs=runs):
+                self.runs = runs
+                self.assertIsNone(self.due())
+        self.assertEqual([], self.sent)
+
+    def test_a_read_that_fails_dispatches_nothing(self):
+        self.start()
+        self.runs = [{"status": "completed", "createdAt": ago(9), "headSha": OLD}]
+        for tip, runs in (("main", self.runs), (TIP, {"runs": []}), (TIP, [{"status": "completed"}])):
+            with self.subTest(tip=tip, runs=runs):
+                self.tip, self.runs = tip, runs
+                self.assertRaises(cr.Refusal, self.due)
+        self.assertEqual([], self.sent)
 
 
 # A session that takes the prompt, opens a night in the directory it was started in and leaves its result there.
