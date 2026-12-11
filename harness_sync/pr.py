@@ -113,7 +113,7 @@ def _short(sha: str) -> str:
 def commit_message(harness_commit: str, written: list[str], deleted: list[str], unchanged: int) -> str:
     subject = f"chore(harness): sync to blueprint-harness {_short(harness_commit)}"
     body = textwrap.fill(
-        f"Takes the payload at blueprint-harness {harness_commit}: {len(written)} managed path(s) written, "
+        f"Takes the payload at blueprint-harness {harness_commit}: {len(written)} path(s) written, "
         f"{len(deleted)} deleted, {unchanged} unchanged, and `.harness/manifest.json` records the commit and "
         "every managed file's hash. Written by the harness repository's sync workflow (spec 5.3); the managed "
         "files were reviewed there.",
@@ -127,8 +127,9 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
     opening = textwrap.fill(
         f"A sync from the harness repository: this pull request rewrites the managed paths to the payload "
         f"released at blueprint-harness [`{_short(harness_commit)}`]({link}), re-renders `.claude/settings.json` "
-        "where it changed, and records the commit and every managed file's hash in `.harness/manifest.json` "
-        "(shared-harness spec 5.3). The sync workflow wrote it; the managed files were reviewed in the harness "
+        "where it changed, regenerates the setup documents under `docs/setup/` where the target has a setup "
+        "manifest and they changed, and records the commit and every managed file's hash in "
+        "`.harness/manifest.json` (shared-harness spec 5.3). The sync workflow wrote it; the managed files were reviewed in the harness "
         "repository, so the review here is of what is specific to this target: "
         "`sync_pr.py review-diff` writes what a round should be given, leaving out managed content but for the "
         "settings diff. A sync is taken by `/dispatch`, or by `/ship sync #<n>`.",
