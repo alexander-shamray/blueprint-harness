@@ -205,7 +205,7 @@ run there before it:
 
 | Spelling | Counts as a change when |
 |---|---|
-| `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, an `ask` was answered |
+| `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, a `sync-pr-open` wait's sync was opened, an `ask` was answered |
 | `Q<n>` | It was answered, or its merge approved, after that night started, or is open and in this step's `blocked_by` |
 | `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
 
