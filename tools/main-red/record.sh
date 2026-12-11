@@ -62,6 +62,7 @@ names=''
 # parameters after it are dropped.
 test_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \([A-Za-z0-9_.]+\))'
 keys=''
+own=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
     | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
     | [.id, .name, .conclusion] | @tsv'); then
@@ -75,7 +76,10 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
     fi
     failed+="- \`$name\` ($conclusion): $line"$'\n'
     names+="$name"$'\n'
-    if [[ $line =~ $test_key ]]; then keys+="${BASH_REMATCH[1]}"$'\n'; fi
+    if [[ $line =~ $test_key ]]; then
+      keys+="${BASH_REMATCH[1]}"$'\n'
+      [[ $name != sync-tool* ]] || own+="${BASH_REMATCH[1]}"$'\n'
+    fi
   done <<<"$jobs"
 else
   failed='- the run'"'"'s jobs could not be read'$'\n'
@@ -186,10 +190,10 @@ else
     fi
     found="\`$key\`: $total records in all, $recent within seven days, this one and $earlier on #$tracker"
     rtitle="A red main's cause recurs: $key"
-    # The suite's tree is the area: a bare `test_` module is the payload's, run from its scripts, and a dotted one
-    # is this repository's own code.
-    area=code
-    if [[ $key =~ \((test_[A-Za-z0-9_]*)\. ]]; then area=harness; fi
+    # The suite's tree is the area: `sync-tool` runs this repository's own code's suites, every other job the
+    # payload's.
+    area=harness
+    if grep -qxF -- "$key" <<<"$own"; then area=code; fi
     if [ -z "$open" ] &&
         ! open=$(gh issue list --state open --label bug --limit 1000 --json number,title </dev/null); then
       open=''
