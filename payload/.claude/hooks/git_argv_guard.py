@@ -2289,7 +2289,7 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 # `timeout` execs the shell it names as the run would.
 ISSUE_HELPER_RUN = re.compile(
     r"\s*(?:timeout[ \t]+[0-9.]+[smhd]?[ \t]+)?(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
-    r"gh-issue-(?:create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
+    r"gh-issue-(?:batch|create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
 
 # Reserved words the next word of a run is a command word after. `done`, `fi`
 # and `}` end a construct and lead nothing.
@@ -2309,7 +2309,7 @@ def leading_command(run):
     return ""
 
 
-ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:create|hand|harness|mutation|sweep)\.sh")
+ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:batch|create|hand|harness|mutation|sweep)\.sh")
 TIMEOUT_DURATION = re.compile(r"[0-9.]+[smhd]?")
 
 
