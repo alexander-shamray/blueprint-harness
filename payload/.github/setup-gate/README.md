@@ -23,6 +23,9 @@ red, so the documents follow the configuration with no hand step.
   changes it is judged by the copy it proposes; the gate holds the documents
   to the configuration, not to an earlier generator.
 - No ruleset requires it: it fails the `gate-suites` job.
+- In blueprint-harness, which holds the payload, the step does not run: the
+  rendered copy there is a sync behind the payload's, and the harness's own
+  suite holds its documents to the payload's copy instead.
 
 ## How it runs
 
