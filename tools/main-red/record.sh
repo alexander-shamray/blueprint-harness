@@ -70,7 +70,7 @@ printf '%s\n' \
   '- Failed jobs:' \
   '' \
   "$failed" \
-  'Cause: not yet stated.' \
+  "Cause: the line #$issue closes on, its pull request's \`| Cause |\` row or its closing comment's \`Cause:\`." \
   '' \
   'Commented by tools/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -
