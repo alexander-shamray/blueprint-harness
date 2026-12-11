@@ -3184,6 +3184,33 @@ class WatchTests(InRoot):
         self.assertEqual([dr.WATCH_STEP] * 2, self.slept)
         self.assertFalse((state_dir() / dr.WATCH_PID).exists(), "a watch that ended names no live one")
 
+    def lift(self, number, *labels):
+        """Move the fixture's row of `number` by its issue's labels, as the conductor's `tasks sync` does."""
+        text = Path("todo.md").read_text(encoding="utf-8")
+        moved, _ = db.settle(text, db.Issue(number, "Lifted", True, labels), owned={number})
+        Path("todo.md").write_text(moved, encoding="utf-8", newline="")
+
+    def test_a_pause_lifted_while_it_waits_ends_it_with_the_number(self):
+        # Both rows sat under Paused all night after the owner's lift, where `board` never looks.
+        self.assertEqual("to place: #1677", self.watch(lambda step: step == 2 and self.lift(1677, "bug")))
+        self.assertEqual([dr.WATCH_STEP] * 2, self.slept)
+
+    def test_a_grouped_tracking_row_lifted_while_it_waits_ends_it_ready(self):
+        # It keeps its group, so it is no unplaced row: the lift alone is what tells the night.
+        text = Path("todo.md").read_text(encoding="utf-8").replace("| 5 | — | 1406 |", "| 5 | T1 | 1406 |")
+        Path("todo.md").write_text(text, encoding="utf-8", newline="")
+        self.assertEqual("ready: #1406", self.watch(lambda step: step == 1 and self.lift(1406, "bug", "flaky")))
+        self.assertEqual("T1", next(r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining
+                                    if r.number == 1406).group)
+
+    def test_a_row_lifted_before_it_began_is_no_news(self):
+        # The wake that started it saw the row in Remaining and held it, or launched it, for a reason of its own.
+        text = Path("todo.md").read_text(encoding="utf-8").replace("| 5 | — | 1406 |", "| 5 | T1 | 1406 |")
+        Path("todo.md").write_text(text, encoding="utf-8", newline="")
+        self.lift(1406, "bug", "flaky")
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+
     def test_what_it_began_beside_is_no_news_and_it_ends_at_its_limit(self):
         # A row the night's own place refused is still unplaced, and must not wake the night every minute.
         self.list(line(depends="OWNER"), line(number=1702, gid="U1", depends=db.UNPLACED))
