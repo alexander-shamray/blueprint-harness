@@ -926,6 +926,27 @@ def narrowed(root, directory, tasks, branch_source):
     return {gid: paths for gid, paths in own.items() if paths is not None}
 
 
+def running_claims(root, directory, tasks, bodies, branch_source):
+    """(the running groups, {group id: claim} from the rows the run recorded, the narrowed map, every text the run
+    read): what `wake` and `board` both hold a ready group against."""
+    entries = load_state(directory).get("groups", {})
+    narrow = narrowed(root, directory, tasks, branch_source)
+    running = [_entry_group(gid, entries[gid]) for gid in running_ids(entries, tasks)]
+    # A running claim keeps the paths of every text the run read, since its executor may have started on any, until
+    # the executor has a branch: then it holds what it made its own, what it launched on and what its texts now
+    # name, and asks `held` before it reaches past that.
+    wide = _every_text(directory, bodies)
+    claims = {g.id: group_claim(g, bodies, narrow[g.id]) if g.id in narrow else group_claim(g, wide)
+              for g in running}
+    return running, claims, narrow, wide
+
+
+def running_holds(root, directory, tasks, bodies, branch_source):
+    """{group id: (claim, its issues)} for each running group, the rows the run recorded included, for `board`."""
+    running, claims = running_claims(root, directory, tasks, bodies, branch_source)[:2]
+    return {g.id: (claims[g.id], _own_issues(g)) for g in running}
+
+
 def _tree_paths(tree, paths):
     """Those of `paths` inside `tree`, as `git status` names them: a script may edit a file no checkout holds."""
     top, found = os.path.realpath(tree), set()
@@ -3460,14 +3481,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
-    running = [_entry_group(gid, entries[gid]) for gid in running_ids(entries, tasks)]
-    # A running claim keeps the paths of every text the run read, since its executor may have started on any, until
-    # the executor has a branch: then it holds what it made its own and what its texts now name, and asks `held`
-    # before it reaches past that.
-    wide = _every_text(directory, bodies)
-    narrow = narrowed(root, directory, tasks, branch_source)
-    claims.update({g.id: group_claim(g, bodies, narrow[g.id]) if g.id in narrow else group_claim(g, wide)
-                   for g in running})
+    running, held_claims, narrow, wide = running_claims(root, directory, tasks, bodies, branch_source)
+    claims.update(held_claims)
     taken = [claim for claim, _ in _held(tasks, wide, branch_source, narrow, bodies)]
     # Read each wake, since a sibling's night closes and places rows while this one runs.
     slug, lists = scope_lists(root, tasks)

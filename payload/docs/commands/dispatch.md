@@ -360,18 +360,23 @@ executor may have started on any of them: an edit can widen a running claim
 and never narrow it.
 
 That holds until the executor has its branch, checked out in the worktree
-its launch recorded. From then on the group claims what it has made its
-own: what the branch changed against `origin/main`, what the worktree holds
-uncommitted, the Touch set of the body `/pr` wrote there, and the paths its
-rows and its issues' bodies name as they now read. An issue split into parts
-kept every earlier part's paths in the wide claim, so on 2026-12-11 one
-executor working in one service held two ready groups in two others out of a
-night with five pairs idle (#1137). The narrow claim stays safe because an
+its launch recorded, which a launch made before the run recorded what its
+text named never has. From then on the group claims what its issues named as
+it launched, the text it started from, which a later edit cannot drop, and
+what it has made its own: what the branch changed against `origin/main`, what
+the worktree holds uncommitted, the Touch set of the body `/pr` wrote there,
+a glob over the whole tree holding every path, and the paths its rows and its
+issues' bodies name as they now read. An issue split into parts kept every
+earlier part's paths in the wide claim, so on 2026-12-11 one executor
+working in one service held two ready groups in two others out of a night
+with five pairs idle (#1137). The narrow claim stays safe because an
 executor asks `dispatch_board.py held` before it edits a path outside it
 (`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*), and
 `held` reads another executor's uncommitted files and Touch set as `wake`
-does. `board` reads the run's groups the same way, so a group it prints
-`ready | free` is the one the next `wake` with a free slot launches.
+does. `board --run` holds a group against the running ones as `wake` does,
+the rows the run recorded included, so where it prints `taken by` a group,
+`wake` records `overlaps` that group; which free group launches first is
+`wake`'s order, below.
 
 Another session's *In progress* row is left alone and its paths are taken,
 what its branch has changed counting with what its text names (spec §4). That

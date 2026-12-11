@@ -1631,12 +1631,12 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
 
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
-          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None):
+          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, then, from `resumed` (group id to its line and its worktree), a
     `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
     that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
-    is `_held`'s, so a running group whose executor has a branch holds here what `wake` holds it to."""
+    is `_held`'s and `running` `dispatch_run.running_holds`', so a running group holds here what `wake` holds it to."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
@@ -1644,8 +1644,11 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
         claim = group_claim(group, bodies)
         ok, why = runnable(group, owned, open_issues, today, berserk, kept, restored)
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
-        by = next((c.ident or r.key for c, r in held
-                   if overlaps(claim, group.id, _own_issues(group), c, c.ident or r.key, set(c.issues))), None)
+        own = _own_issues(group)
+        # A running group's recorded rows hold first, as `wake` reads them, then each In progress row.
+        holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
+        holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
+        by = next((who for c, who, issues in holders if overlaps(claim, group.id, own, c, who, issues)), None)
         # The line opens on which of the two it is, `resumed` or `approved`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
@@ -2292,9 +2295,11 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             found, holds = {**found, **approved}, holds + unapproved
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
+            running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)
+                       if directory is not None else None)
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
-                        narrow=narrow) + holds
+                        narrow=narrow, running=running) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:
