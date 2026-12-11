@@ -19,4 +19,4 @@
 *	^setup/	setup	the setup manifest, the generator of the setup documents and the local tool check, and its suite
 *	^docs/	samples	fenced code in `docs/`, audited as code but excerpt-aware; the closed records are owned and not read
 *	^.*/.*$	-	a directory no line above names: the run refuses until one owns it
-*	^[^/]+$	root	every tracked file at the repository root: `README.md`, `IMPORT.md`, `CLAUDE.md`, `targets.json` and the dotfiles
+*	^[^/]+$	root	every tracked file at the repository root
