@@ -3,8 +3,8 @@ name: Setup tools
 # The tool check on a clean hosted runner of each system, as a new machine
 # runs it: .github/setup-gate/README.md, *The tool check on each system*.
 # Its verdict is printed, not judged; the job is red when the check cannot
-# run. No pull request starts a job here, and a private repository, whose
-# hosted Windows and macOS minutes are billed, runs none.
+# run. No pull request or schedule starts a job here, since a schedule's
+# event names no repository to read as private, and a private one runs none.
 on:
   push:
     branches: [main]
@@ -12,8 +12,6 @@ on:
       - setup/**
       - .github/setup-gate/**
       - .github/workflows/setup-tools.yml
-  schedule:
-    - cron: '41 5 * * 1'
   workflow_dispatch:
 
 # None here: each job names its own, and a job added later inherits nothing.
