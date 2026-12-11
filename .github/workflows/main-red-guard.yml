@@ -105,7 +105,7 @@ jobs:
   cause:
     needs: decide
     if: needs.decide.outputs.causes != '[]'
-    name: cause #${{ matrix.issue }} (${{ matrix.os }})
+    name: 'cause #${{ matrix.issue }} (${{ matrix.os }})'
     strategy:
       fail-fast: false
       matrix:
