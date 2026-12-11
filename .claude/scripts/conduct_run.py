@@ -241,13 +241,14 @@ def _wait(directory, step):
         else:
             try:
                 outcome, misses = condition(repo, cond), 0
-                # A sync opened after a night's launch is a change that night never saw, though it was open before
-                # anyone waited for it (_brought).
-                if outcome == "met" and cond["type"] == "sync-pr-open":
-                    seen = {"opened": _sync_opened(repo)}
             except Refusal as error:
-                outcome, misses = None, misses + 1
+                misses += 1
                 outcome = f"could not be read: {one_line(error, 200)}" if misses >= MISSES else None
+            # A sync opened after a night launched is a change that night may not have seen, though it was open
+            # before anyone waited for it (_brought). A date that does not read leaves the wait judged as before.
+            if outcome == "met" and cond["type"] == "sync-pr-open":
+                with contextlib.suppress(Refusal):
+                    seen = {"opened": _sync_opened(repo)}
         if outcome is None and limit and now() >= limit:
             outcome = f"had not come by {cond['until']}"
         if outcome:

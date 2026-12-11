@@ -411,6 +411,15 @@ class AWait(Runs):
         # When it opened, which tells a sync a night never saw from one it did (conduct_board._brought).
         self.assertEqual("2026-12-10T19:34:00Z", self.entry()["opened"])
 
+    def test_a_sync_whose_date_does_not_read_still_ends_the_wait_with_no_change_recorded(self):
+        self.launched(wait("s1"))
+        self.syncs.add(BACKEND)
+        with mock.patch.object(cr, "_sync_opened", side_effect=cr.Refusal("no network")):
+            self.run_step()
+        self.assertEqual(["s1 done: sync-pr-open"], self.absorb())
+        self.assertEqual([], self.slept)
+        self.assertFalse({"unmet", "opened"} & set(self.entry()))
+
     def test_the_sync_a_wait_saw_open_is_dated_by_its_pull_request(self):
         repo = cb.repositories([BACKEND])[0]
         listed = (0, json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40},
