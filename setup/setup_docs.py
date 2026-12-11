@@ -257,6 +257,8 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
         require = tool.get("require", {}).get(system_name)
         if status == "ok" and require and require["text"] not in result[1]:
             status = "wrong"
+        if status == "missing" and require and result is not None:
+            status = "wrong"  # the program is on PATH but is not the one this system requires
         fix = ""
         if status != "ok":
             ok = False
