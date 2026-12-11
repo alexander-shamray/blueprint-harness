@@ -431,6 +431,29 @@ reason: ready rows with no night ahead are a night, and a give-back waiting on
 nothing of the owner's it answers itself, as it does a `held` line
 (*Questions*).
 
+**The listener cuts a sync nobody else would** (#1139). On 2026-12-11 a
+night closed sync #1111 to wait on its fix, #1115, and a later sync cut
+from the fixed `main`; the fix landed at 04:51 UTC and no sync was cut, and
+`sync.yml`'s four-hourly schedule had made no run for thirteen hours, since
+GitHub may delay or drop a scheduled run. Nothing noticed either until the
+owner asked. So `absorb` keeps, in `syncs.json`, each sync a night handed
+back `held until superseded` on named issues, and each pass of the listener
+reads the commit `main` is at and `sync.yml`'s newest runs. Where no run was
+made for that commit, none is queued or running, and nothing was dispatched
+for it before, it dispatches `sync.yml` on `main` and ends with `sync:
+dispatched sync.yml on main <sha7>: <why>` when either holds:
+
+- every issue a kept sync waits on has closed while its pull request is
+  still open, which is dispatched for once; or
+- the newest run started more than five hours ago, one schedule period and
+  an hour.
+
+A kept sync whose pull request is no longer open was superseded or settled,
+and is forgotten. The session plans, in each target with no night ahead, a
+`sync-pr-open` wait and a `run` after it whose trigger names the wait, then
+runs `wake`. A sync handed back `taken again once closed` needs no new cut:
+its issue's close is news, and a night takes the same head again.
+
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
 and its pid and start time are on record, so a second waiter finds it and
@@ -807,6 +830,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
+| `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
 | `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |
