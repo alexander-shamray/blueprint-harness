@@ -359,6 +359,20 @@ text it replaces is kept beside it, and a group already running, or an
 executor may have started on any of them: an edit can widen a running claim
 and never narrow it.
 
+That holds until the executor has its branch, checked out in the worktree
+its launch recorded. From then on the group claims what it has made its
+own: what the branch changed against `origin/main`, what the worktree holds
+uncommitted, the Touch set of the body `/pr` wrote there, and the paths its
+rows and its issues' bodies name as they now read. An issue split into parts
+kept every earlier part's paths in the wide claim, so on 2026-12-11 one
+executor working in one service held two ready groups in two others out of a
+night with five pairs idle (#1137). The narrow claim stays safe because an
+executor asks `dispatch_board.py held` before it edits a path outside it
+(`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*), and
+`held` reads another executor's uncommitted files and Touch set as `wake`
+does. `board` reads the run's groups the same way, so a group it prints
+`ready | free` is the one the next `wake` with a free slot launches.
+
 Another session's *In progress* row is left alone and its paths are taken,
 what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files

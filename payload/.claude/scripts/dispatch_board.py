@@ -367,8 +367,10 @@ def _numbers(text):
     return {int("".join(groups)) for groups in NUMBER.findall(DATE.sub(" ", text))}
 
 
-def group_claim(group, bodies):
-    paths, named, issues, unknown = set(), set(), set(), False
+def group_claim(group, bodies, own=frozenset()):
+    """What a group may touch: what its rows and their issues' `bodies` name, and `own`, what a running group's executor
+    has made its own (`dispatch_run.executor_paths`)."""
+    paths, named, issues, unknown = set(own), set(), set(), False
     own = {r.number for r in group.rows}
     for row in group.rows:
         paths |= extract_paths(f"{row.cells[TASK]} {row.cells[CONFLICTS]}")
@@ -401,6 +403,27 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
     return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths, ident)
+
+
+# The pull request body `/pr` writes in a checkout before it opens or edits the pull request.
+PR_BODY = Path("artifacts") / "pr" / "body.md"
+TOUCH_ROW = re.compile(r"^\| *Touch set *\|(.*)$", re.MULTILINE)
+
+
+def touch_set(tree):
+    """The paths the Touch set row of the body `/pr` wrote in `tree` declares, none before it wrote one. A glob is cut
+    at its first wildcard segment, so it claims the whole directory it ranges over, which errs towards exclusive."""
+    body = Path(tree) / PR_BODY
+    if not body.is_file():
+        return frozenset()
+    found = set()
+    for row in TOUCH_ROW.findall(_read(body)):
+        for piece in (piece for span in re.findall(r"`([^`]+)`", row) for piece in span.split()):
+            parts = _normalise(piece).split("/")
+            cut = next((i for i, part in enumerate(parts) if re.search(r"[*?\[]", part)), len(parts))
+            found.add("/".join(parts[:cut]))
+    found.discard("")
+    return frozenset(found)
 
 
 def held_paths(text, group, paths, bodies_from, branch_source):
@@ -1590,22 +1613,29 @@ def _low(row, open_issues):
     return "low" in ({label.strip().casefold() for label in row.cells[LABELS].split(",")} if live is None else live)
 
 
-def _held(tasks, bodies, branch_source):
-    claims = []
+def _held(tasks, bodies, branch_source, narrow=None, current=None):
+    """Each In progress row's claim, with the row. A row of a group in `narrow`, {group id: paths}, whose executor has
+    a branch, claims those paths and what `current`, the bodies as they read now, name, rather than `bodies`, which
+    keep every earlier text a running claim was read from before its executor had a branch."""
+    claims, narrow = [], narrow or {}
     for row in tasks.in_progress:
+        if row.group in narrow:
+            claims.append((in_progress_claim(row, bodies if current is None else current, narrow[row.group]), row))
+            continue
         branch = row_branch(row)
         claims.append((in_progress_claim(row, bodies, branch_source(branch) if branch else frozenset()), row))
     return claims
 
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
-          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None):
+          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, then, from `resumed` (group id to its line and its worktree), a
     `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
-    that is not: one a restored question still holds is the interview's, as any row waiting on a human is."""
+    that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
+    is `_held`'s, so a running group whose executor has a branch holds here what `wake` holds it to."""
     tasks = parse_tasks(text)
-    held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source)
+    held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
     for group in groups(tasks):
         claim = group_claim(group, bodies)
@@ -2258,8 +2288,10 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
             found, holds = {**found, **approved}, holds + unapproved
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
+            narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
-                        restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies)) + holds
+                        restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
+                        narrow=narrow) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:
@@ -2274,7 +2306,9 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             text = _read(args.tasks)
             print("\n".join(to_place(text, listed, holds, scope_lists(root, parse_tasks(text))) or ["none"]))
         elif args.command == "held":
-            lines = held_paths(_read(args.tasks or task_list(root)), args.group, args.paths, bodies_from, branch_from)
+            # What another executor holds uncommitted, or declared in its Touch set, is held as its commits are.
+            held_from = branch_source or (lambda branch: dispatch_run.checked_out(root, branch))
+            lines = held_paths(_read(args.tasks or task_list(root)), args.group, args.paths, bodies_from, held_from)
             print("\n".join(lines or ["free"]))
             return 1 if lines else 0
         elif args.command == "tasks" and getattr(args, "run", None) is None:
