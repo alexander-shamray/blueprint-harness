@@ -80,6 +80,12 @@ class WorkflowTests(unittest.TestCase):
         late = "jobs:\n  a:\n    steps:\n      - run: Get-Item x\ndefaults:\n  run:\n    shell: pwsh\n"
         self.assertEqual(setup_coverage.workflow_scripts(late), [])
 
+    def test_a_job_s_own_default_wins_over_a_workflow_default_written_after_it(self) -> None:
+        text = ("jobs:\n  a:\n    defaults:\n      run:\n        shell: bash\n# a note at the margin\n"
+                "    steps:\n      - run: git status\n  b:\n    steps:\n      - run: Get-Item x\n"
+                "defaults:\n  run:\n    shell: pwsh\n")
+        self.assertEqual(setup_coverage.workflow_scripts(text), ["git status"])
+
 
 class Repository(unittest.TestCase):
     """A built tree, read without git, against the generator suite's manifest."""
