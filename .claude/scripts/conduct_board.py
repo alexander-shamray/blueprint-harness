@@ -477,6 +477,8 @@ def read_repo(repo, today):
                 "issues": [{"number": issue.number, "class": "no-harness", "title": _title(issue, owned),
                             "why": repo.held} for issue in listed.values() if issue.open]}
     listed, owned, open_set = all_issues(repo.path), owned_issues(repo.path), open_issues(repo.path)
+    # Before the read, so a write the read misses is one the listener's next poll finds.
+    at_listed = listed_at(repo)
     try:
         tasks = parse_tasks(_read(repo.tasks))
     except (OSError, ValueError) as error:
@@ -501,7 +503,15 @@ def read_repo(repo, today):
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
     return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
-            "issues": issues, "lifted": sorted(lifted)}
+            "issues": issues, "lifted": sorted(lifted), "listed": at_listed}
+
+
+def listed_at(repo):
+    """When the repository's task list was last written, in nanoseconds, or None where it cannot be read."""
+    try:
+        return os.stat(repo.tasks).st_mtime_ns
+    except (OSError, TypeError, ValueError):
+        return None
 
 
 def sync_row(repo, number):
@@ -524,12 +534,16 @@ def _move_lifted(repos, read):
     issue of its repository, so the repositories move side by side, as `read_each` reads them."""
     def move(repo):
         found, unmoved = read[repo.name], {}
-        for number in found.pop("lifted", []):
+        lifted = found.pop("lifted", [])
+        for number in lifted:
             try:
                 sync_row(repo, number)
             except Refusal as error:
                 unmoved[str(number)] = one_line(error, 200)
         found["unmoved"] = unmoved
+        if len(unmoved) < len(lifted):
+            # Its own moves are no news to the listener.
+            found["listed"] = listed_at(repo)
     with ThreadPoolExecutor(max(1, len(repos))) as pool:
         list(pool.map(move, repos))
 
@@ -626,7 +640,8 @@ def _changes(old, found):
 def _record_news(directory, before, read, told):
     """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
-    and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes."""
+    and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
+    is a row the night moved to the owner."""
     records, at = load(directory, "news.json", list), stamp()
     running = running_nights(plan(directory))
     for name, found in read.items():
@@ -636,8 +651,9 @@ def _record_news(directory, before, read, told):
             continue
         for kind, issue, was in _changes(old, found):
             during = running.get(name)
-            quiet = told or (kind, issue["class"]) == ("new", "closed") or (
-                during and not (kind == "new" and issue["class"] in ASKED))
+            # A row the night moved to the owner is a give-back the session may answer while the night still runs.
+            asks = issue["class"] in ASKED if kind == "new" else (kind, issue["class"]) == ("changed", "owner")
+            quiet = told or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
             records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
                             "title": issue["title"], "at": at, "during": during, "told": at if quiet else None})
     save(directory, "news.json", records)
@@ -1539,6 +1555,24 @@ def idle_line(directory, steps, entries, questions):
     if left:
         parts.append(f"{left} free: {_free_why(directory, steps, entries, questions, held, ready)}")
     return one_line(f"idle {idle}: {'; '.join(parts)}")
+
+
+def free_change(directory):
+    """`free <k>: <why>` where executors are free in the pool and why no night takes them is not what the last pass
+    found, else None. A night that frees an executor or moves a row to the owner wakes nobody, so a free reason that
+    changes is the listener's to report: one the session could act on otherwise waited until the owner asked."""
+    with state_lock(directory):
+        if stopped(directory):
+            return None
+        steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
+        held = holding(directory, steps, entries)
+        idle, _, ready = idle_counts(directory, held)
+        free = max(0, idle - sum(max(0, night.held - night.live) for night in held))
+        why = _free_why(directory, steps, entries, questions, held, ready) if free else None
+        kept = load(directory, "free.json")
+        save(directory, "free.json", {"why": why, "at": stamp()})
+    # The first pass of a run only records: the session read `status` before it started the listener.
+    return f"free {free}: {why}" if why and "why" in kept and kept["why"] != why else None
 
 
 def _held_back(night):

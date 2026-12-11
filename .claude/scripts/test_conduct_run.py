@@ -502,13 +502,44 @@ class AListener(Runs):
 
         def night():
             if len(self.slept) == 2:
-                self.issue(BACKEND, 1, "question", updated="2026-12-02T00:00:00Z")
+                self.issue(BACKEND, 1, "paused", updated="2026-12-02T00:00:00Z")
             if len(self.slept) == 4:
                 self.main("stop", "--run", self.run_name)
         self.meanwhile = night
-        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        # The free reason is another wake's, below.
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
         self.assertEqual([cr.POLL, cr.POLL, cr.SETTLE, cr.POLL], self.slept)
         self.assertEqual((0, "none"), self.main("news", "--run", self.run_name))
+
+    def test_a_row_a_running_night_moves_to_the_owner_wakes_the_session_with_github_unchanged(self):
+        # A night's `tasks back` or `place` writes only its task list, which GitHub's times never show.
+        self.tasks(BACKEND, task_row(1))
+        cb.survey(self.run_dir)
+        self.planned(step("s1"))
+        self.wake()
+
+        def given_back():
+            if len(self.slept) == 1:
+                self.tasks(BACKEND, task_row(1, "OWNER"))
+        self.meanwhile = given_back
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([cr.POLL, cr.SETTLE], self.slept)
+        self.assertEqual((0, f"changed {BACKEND}#1 owner (was ready; s1 runs there) Title"),
+                         self.main("news", "--run", self.run_name))
+
+    def test_a_free_executor_whose_reason_changes_wakes_the_session_once(self):
+        self.planned(step("s1"))
+        self.wake()
+        reasons = iter(["one", "one", "two"])
+        with mock.patch.object(cb, "_free_why", side_effect=lambda *_: next(reasons)):
+            # The first pass records what `status` already showed the session.
+            self.assertEqual((0, "free 5: two"), self.listen())
+            self.assertEqual([cr.POLL, cr.POLL], self.slept)
+        with mock.patch.object(cb, "_free_why", return_value="two"), \
+                mock.patch.object(cr, "SLEEP", side_effect=lambda _: self.main("stop", "--run", self.run_name)):
+            self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
 
     def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))

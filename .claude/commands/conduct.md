@@ -134,10 +134,14 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
 5. **On each wake**, `status`, then by what woke it:
 
    - **A task was stopped before it printed `ended <step>`**: start the same
-     task again. The night goes on without its waiter.
+     task again.
    - **The listener ended on `start: <steps>`**: those nights can start now,
      on an executor the pool has free; step 4. (why: docs/commands/conduct.md,
      *Waking*)
+   - **The listener ended on `free <k>: <why>`**: ready rows with no night
+     ahead are a night, as below; a give-back waiting on nothing of the
+     owner's is answered as a `held` line is; then step 4. (why:
+     docs/commands/conduct.md, *Waking*)
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
      class.
@@ -159,7 +163,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      `filed` issues included; then `scope look`, as step 1.
    - **The owner asks for another number of executors**, 1 to 12, in the
      terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`,
-     which prints the number and how many are free, then step 4. A lower one
+     then step 4. A lower one
      stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
      on|off` and `automerge on|off`.
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
@@ -177,8 +181,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      A script of its own, and each text it publishes, is a file under `<dir>`
      or `artifacts/handoff/`; the script reads its texts from those files and
      writes `<script>.receipt` beside itself, in the shape
-     `docs/harness/working-rules.md` *Hand-back scripts* gives. `--publishes`
-     names the repositories it files in, `--paths` the files it edits. It is
+     `docs/harness/working-rules.md` *Hand-back scripts* gives. It is
      put to the owner this way, never as a line for the terminal first.
 
      With `automerge` on, a merge's `question add` answers it where the helper
@@ -241,8 +244,7 @@ was running:
 | `done <step>` | `absorb <step>`, as step 5 |
 
 Every question still open is asked again by the next `wake`. With no plan yet,
-go on at step 1; otherwise `news`, as step 5 reads it, and then step 4, whose
-listener reads first what was filed while no session held the run. (why:
+go on at step 1; otherwise `news`, as step 5 reads it, and then step 4. (why:
 docs/commands/conduct.md, *Resume*)
 
 The frontmatter's grants auto-approve and its denies refuse: a tool it does not

@@ -2467,15 +2467,19 @@ class TheNews(Workspace):
         cb.survey(self.run_dir)
         self.assertEqual(["none"], self.news())
 
-    def test_a_running_nights_repository_wakes_nobody_but_for_a_new_issue_waiting_on_the_owner(self):
+    def test_a_running_nights_repository_wakes_nobody_but_for_an_issue_newly_waiting_on_the_owner(self):
         self.planned(step("s1"))
         self.wake()
         for number, labels in ((4, ()), (5, ("question",)), (6, ("paused",))):
             self.issue(BACKEND, number, *labels)
         self.issue(BACKEND, 1, is_open=False)
         self.issue(BACKEND, 2, "question")
+        self.issue(BACKEND, 3, "paused")
         cb.survey(self.run_dir, told=False)
-        self.assertEqual([f"new {BACKEND}#5 owner (s1 runs there) Title", f"new {BACKEND}#6 paused (s1 runs there) Title"],
+        # A row the night moved to the owner is a give-back the session may answer while the night runs;
+        # one it paused, closed or filed ready is the night's own.
+        self.assertEqual([f"changed {BACKEND}#2 owner (was ready; s1 runs there) Title",
+                          f"new {BACKEND}#5 owner (s1 runs there) Title", f"new {BACKEND}#6 paused (s1 runs there) Title"],
                          self.news())
 
     def test_an_issue_opened_and_closed_between_two_reads_wakes_nobody_and_is_reported(self):
