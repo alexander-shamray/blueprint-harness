@@ -38,7 +38,7 @@ class Runs(Workspace):
         self.meanwhile = lambda: self.table.pop(CHILD, None)
         for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
                             ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
-                            ("_sync_open", lambda repo: repo.name in self.syncs),
+                            ("_sync_open", lambda repo, other=None: repo.name in self.syncs),
                             ("_sync_opened", lambda repo: self.opened.get(repo.name)),
                             ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))):
             patch = mock.patch.object(cr, name, value)
@@ -425,6 +425,16 @@ class AWait(Runs):
         with mock.patch.object(cr, "_child", side_effect=[listed, (0, "{}", "")]):
             self.assertRaises(cr.Refusal, SYNC_OPENED, repo)
 
+    def test_a_wait_with_a_number_waits_for_a_sync_other_than_that_one(self):
+        # The sync a night held for a later one stays open until that later one opens, and is no sync to wait for.
+        repo = cb.repositories([BACKEND])[0]
+        listed = (0, json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40},
+                                 "rest": []}), "")
+        with mock.patch.object(cr, "_child", return_value=listed):
+            self.assertEqual([True, True, False], [SYNC_OPEN(repo), SYNC_OPEN(repo, 70), SYNC_OPEN(repo, 71)])
+        with mock.patch.object(cr, "_sync_open", SYNC_OPEN), mock.patch.object(cr, "_sync_take", return_value=None):
+            self.assertIsNone(cr.condition(repo, {"type": "sync-pr-open", "number": 71, "until": None}))
+
     def test_a_condition_that_can_no_longer_come_fails_the_step(self):
         self.launched(wait("s1", cond="pr-merged", number=5), wait("s2", cond="sync-pr-open", until="2020-01-01"))
         self.pulls[(BACKEND, 5)] = "CLOSED"
@@ -645,7 +655,7 @@ class AListener(Runs):
 # The probe itself, which AListener puts a stand-in over.
 PROBE = cr._probe
 # The real date of a sync, which Runs puts a stand-in over.
-SYNC_OPENED = cr._sync_opened
+SYNC_OPENED, SYNC_OPEN = cr._sync_opened, cr._sync_open
 TIP, OLD = "a" * 40, "b" * 40
 
 

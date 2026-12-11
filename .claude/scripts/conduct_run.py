@@ -172,8 +172,11 @@ def _sync_take(repo):
     raise Refusal("sync_pr.py list did not print its list")
 
 
-def _sync_open(repo):
-    return _sync_take(repo) is not None
+def _sync_open(repo, other=None):
+    """Whether a night there has a sync to take; with `other`, one that is not that pull request, the sync a night
+    handed back to wait on a later one, which stays open until that later one's opening closes it."""
+    take = _sync_take(repo)
+    return take is not None and take["number"] != other
 
 
 def _gh(repo, *argv):
@@ -210,7 +213,7 @@ def condition(repo, cond):
     if kind == "pr-merged":
         return {"MERGED": "met", "CLOSED": f"PR #{number} was closed unmerged"}.get(_pull(repo, number))
     if kind == "sync-pr-open":
-        return "met" if _sync_open(repo) else None
+        return "met" if _sync_open(repo, number) else None
     if kind == "issue-closed":
         state = foreign_state(repo.path, repo.slug, number)
         if state not in ("OPEN", "CLOSED"):
