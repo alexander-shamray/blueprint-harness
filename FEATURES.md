@@ -124,9 +124,10 @@ the reasons it is shaped as it is, under `docs/commands/`.
   their tool list to reading; the tree they read is untrusted input, so the
   profile, not a prompt, is what stops a prompt-injected file from acting.
   [`payload/.claude/agents/`](payload/.claude/agents/).
-- **Review rounds by a separate reviewer.** Every pull request is reviewed
-  in rounds by one `branch-reviewer`, handed the diff and the review bar
-  but never the author's conclusions, so no session reviews its own work.
+- **Review rounds by a separate reviewer.** A pull request `/ship` lands,
+  or one reviewed outside it, is reviewed in rounds of one `branch-reviewer`,
+  handed the diff and the review bar but never the author's conclusions, so
+  no session reviews its own work.
   [`branch-reviewer.md`](payload/.claude/agents/branch-reviewer.md),
   [`review_brief.py`](payload/.claude/scripts/review_brief.py),
   [`payload/docs/harness/working-rules.md`](payload/docs/harness/working-rules.md),
@@ -307,8 +308,8 @@ workflow of its own. Each has its own suite.
   [`payload/.github/main-red/record.sh`](payload/.github/main-red/record.sh),
   [`main-red-open.sh`](payload/.claude/scripts/main-red-open.sh).
 - **Pinned actions and cache hygiene.** Actions are pinned by commit SHA,
-  and a workflow deletes the caches of closed pull requests and superseded
-  ones on `main`.
+  and a workflow deletes Actions caches nothing will restore again; which
+  ones is its header's, and `README.md`'s *The rendered root*.
   [`payload/.github/workflows/cache-cleanup.yml`](payload/.github/workflows/cache-cleanup.yml),
   [`docs/harness-local.md`](docs/harness-local.md), *Residuals*.
 - **Self-hosted runner for private targets.** A containerised runner on
