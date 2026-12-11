@@ -520,8 +520,9 @@ def sync_row(repo, number):
 
 
 def _move_lifted(repos, read):
-    """Move each row `read` found lifted, and keep under `unmoved` each that did not, with why."""
-    for repo in repos:
+    """Move each row `read` found lifted, and keep under `unmoved` each that did not, with why. Each sync lists every
+    issue of its repository, so the repositories move side by side, as `read_each` reads them."""
+    def move(repo):
         found, unmoved = read[repo.name], {}
         for number in found.pop("lifted", []):
             try:
@@ -529,6 +530,8 @@ def _move_lifted(repos, read):
             except Refusal as error:
                 unmoved[str(number)] = one_line(error, 200)
         found["unmoved"] = unmoved
+    with ThreadPoolExecutor(max(1, len(repos))) as pool:
+        list(pool.map(move, repos))
 
 
 def _title(issue, owned):
