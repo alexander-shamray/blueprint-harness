@@ -61,6 +61,36 @@ jobs:
           [ "$(jq length <<<"$labels")" -lt 1000 ] || { echo "::error::the label list reached its limit and may be cut"; exit 1; }
           printf '%s\n' "$labels" | python payload/.github/issue-form-gate/issue_form_gate.py
 
+      # The payload's workflows, linted as a target's `workflow-lint` job lints them once a sync renders them
+      # (payload/.github/workflow-lint/README.md), so a lint finding is red here before a sync carries it.
+      # The pin is backend's; `ubuntu-latest` carries the `shellcheck` actionlint runs over each `run:` block.
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf actionlint.tar.gz actionlint
+          command -v shellcheck
+
+      - name: The linter fails a broken reference
+        working-directory: payload
+        run: |
+          if "$RUNNER_TEMP/actionlint" .github/workflow-lint/broken-reference.yml > "$RUNNER_TEMP/fixture.out"; then
+            echo "::error::actionlint passed the broken fixture"
+            exit 1
+          fi
+          grep -F 'property "absent" is not defined' "$RUNNER_TEMP/fixture.out"
+
+      - name: Lint the payload's workflows
+        working-directory: payload
+        run: |
+          "$RUNNER_TEMP/actionlint"
+
   # The payload's own suites, run where a target runs them: in a worktree of
   # this commit with the payload applied over it under backend's draft config,
   # from the worktree root (shared-harness spec 5.1, *Tests*). The payload is

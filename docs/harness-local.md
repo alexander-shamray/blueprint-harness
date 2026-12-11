@@ -24,7 +24,8 @@ but for those its *What the user's settings load* holds.
 ## Ship checks
 
 None. CI runs every check the repository has: `sync-tool` over
-`harness_sync/` and the payload's issue forms, `payload-suites` over the
+`harness_sync/`, the payload's issue forms and, by `actionlint` with
+`shellcheck`, the payload's workflows, `payload-suites` over the
 payload applied to a worktree, and the gates the sync renders.
 
 The required checks, which `/ship` step 6's wait holds the list to: `sync-tool`,
