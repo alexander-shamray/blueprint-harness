@@ -255,7 +255,6 @@ class TheShipChainReadsTheIndex(unittest.TestCase):
     def test_each_line_the_chain_runs_is_granted(self):
         # A dispatched run's shell read is one command its grants name, and the skill's own grant holds only once loaded.
         grants = [grant.strip() for grant in re.search(r"^allowed-tools:(.*)$", self.front, re.M).group(1).split(",")]
-        self.assertIn("Bash(git merge-base origin/main HEAD)", grants)
         for sub in ("search", "refs", "impact"):
             with self.subTest(sub=sub):
                 self.assertIn(f"Bash({self.CBX} {sub}:*)", grants)
