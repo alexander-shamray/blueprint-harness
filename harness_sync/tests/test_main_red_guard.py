@@ -168,6 +168,13 @@ class TheWorkflows(unittest.TestCase):
                 with self.subTest(job=name, scope=scope):
                     self.assertIn(caller.get(scope), (level, "write"))
 
+    def test_no_unquoted_value_holds_a_comment_marker(self) -> None:
+        # In a plain YAML scalar ` #` starts a comment, which cut the cause jobs' names to `cause`.
+        lines = [line for line in GUARD.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
+        cut = [line for line in lines if re.match(r"^\s*[\w-]+: [^'\"|>].* #", line)
+               and not re.search(r"# v\d", line)]
+        self.assertEqual([], cut)
+
     def test_the_verdict_hears_every_other_job(self) -> None:
         needs = re.search(r"^    needs: \[(.+)\]$", self.guard["verdict"], re.MULTILINE)
         self.assertEqual(sorted(set(self.guard) - {"verdict"}), sorted(n.strip() for n in needs.group(1).split(",")))
