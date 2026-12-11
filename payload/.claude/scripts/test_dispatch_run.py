@@ -2473,6 +2473,18 @@ class WakeTests(InRoot):
         self.assertEqual("end: stop-file", self.wake(tasks_of(a5, beside))[-1])
         self.assertEqual({}, dr.load_state(state_dir())["held_back"])
 
+    def test_a_recurring_red_mains_cause_launches_ahead_of_the_nights_other_work(self):
+        # A cause that turns `main` red again is removed before the rest of the night.
+        a1 = line(number=1685, gid="A1", task="Do `a.cs`")
+        b1 = line(number=1686, gid="B1", task="Do `b.cs`", wave=2)
+        self.assertEqual("launch: A1", self.wake(tasks_of(a1, b1), pairs=1)[-1])
+        # The run keeps the text it read; a fresh one reads the recurrence's title.
+        shutil.rmtree(state_dir() / "bodies")
+        recurs = {**self.BODIES, 1686: "A red main's cause recurs: FAIL: test_x (m.C)\nb.cs"}
+        with mock.patch.object(self, "BODIES", recurs):
+            self.assertEqual("launch: B1", self.wake(tasks_of(a1, b1), pairs=1)[-1])
+            self.assertEqual({"A1": "no slot left"}, dr.load_state(state_dir())["held_back"])
+
     def test_an_open_main_is_red_issue_holds_what_would_have_launched(self):
         # blueprint-backend's run 20261109-093606: `launch: J2` beside the issue that had just stopped J1 at step 6.
         self.assertEqual("launch: S1 S3", self.wake()[-1])
