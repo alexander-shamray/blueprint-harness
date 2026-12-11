@@ -20,7 +20,7 @@ they say `py -3.12`.
 | Homebrew | Installs every other tool on macOS. | any | nothing | macOS |
 | apt | Installs every other tool on Debian and Ubuntu. | any | nothing | Linux |
 | Git | Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in. | 2.31 or newer | The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added. | Windows, macOS, Linux |
-| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sleep`, `sort`, `tail`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
+| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `curl`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sha256sum`, `sleep`, `sort`, `tail`, `tar`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
 | PowerShell 7 | The shell Claude Code's PowerShell tool and the CI runner's commands run in on Windows. | 7.1 or newer | The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added. | Windows |
 | Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. It brings `python3`. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
 | GitHub CLI | Every pull request, issue and check read the commands and helpers make. | any | nothing | Windows, macOS, Linux |
@@ -29,6 +29,8 @@ they say `py -3.12`.
 | Claude Code | The sessions the harness exists to run. | any | nothing | Windows, macOS, Linux |
 | codebase-index | Optional. The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
 | dotnet-coverage | Optional. Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
+| actionlint | Optional. Lints the payload's workflows as CI's `sync-tool` job does, when the lint is run locally from `payload/`. | any | nothing | Windows, macOS, Linux |
+| ShellCheck | Optional. The shell linter actionlint runs over each workflow `run:` block; without it on PATH the lint skips the shell and still passes. | any | nothing | Windows, macOS, Linux |
 
 ### Windows
 
@@ -42,6 +44,8 @@ winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Anthropic.ClaudeCode -e
 py -3.12 -m pip install codebase-index
 dotnet tool install --global dotnet-coverage
+winget install --id rhysd.actionlint -e
+winget install --id koalaman.shellcheck -e
 ```
 
 ### macOS
@@ -55,6 +59,8 @@ brew install node
 brew install --cask claude-code
 brew install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
+brew install actionlint
+brew install shellcheck
 ```
 
 - Bash: Ships with macOS; the helpers run on its Bash 3.2.
@@ -71,6 +77,7 @@ sudo apt install nodejs npm
 curl -fsSL https://claude.ai/install.sh | bash
 sudo apt install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index
 dotnet tool install --global dotnet-coverage
+sudo apt install shellcheck
 ```
 
 ### Download pages and steps
@@ -96,6 +103,9 @@ dotnet tool install --global dotnet-coverage
   looks for `codebase-index` first, once a new terminal opens.
 - dotnet-coverage: It is a .NET tool: install the .NET SDK the measured target
   pins first, then the line above, and open a new terminal.
+- actionlint: On Linux, take the `linux_amd64` archive of the version
+  `.github/workflows/ci.yml` pins from the releases page and put `actionlint` on
+  PATH. Download page: <https://github.com/rhysd/actionlint/releases>.
 
 ## Check
 
@@ -122,6 +132,8 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role developer
 | Claude Code | `claude --version` | `<version> (Claude Code)` |
 | codebase-index | `py -3.12 -m pip show codebase-index` (Windows); `pipx runpip codebase-index show codebase-index` (macOS, Linux) | `Version: <version>` |
 | dotnet-coverage | `dotnet-coverage --version` | `<version>` |
+| actionlint | `actionlint -version` | `<version>` |
+| ShellCheck | `shellcheck --version` | `version: <version>` |
 
 ## Clone
 
