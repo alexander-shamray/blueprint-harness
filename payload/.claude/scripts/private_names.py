@@ -36,9 +36,11 @@ def named(text: str, repo: str, words: set[str]) -> str | None:
     """The first spelling of `repo` or of one of its words in `text`, or None; a hyphen joins a name, as in repos.
     The harness's own path to the config's copy, `targets/<name>.config.json`, is a `file:line`, not a naming."""
     for name in (repo, repo.rsplit("/", 1)[-1]):
-        found = re.search(r"(?<![\w-])(?<!targets/)" + re.escape(name) + r"(?![\w-])", text, re.IGNORECASE)
-        if found:
-            return found.group(0)
+        for found in re.finditer(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.IGNORECASE):
+            start, end = found.span()
+            path = text[max(0, start - 8):start].lower() == "targets/" and text[end:end + 12] == ".config.json"
+            if not path:
+                return found.group(0)
     return next((w for w in WORD.findall(text) if word_hash(w) in words), None)
 
 
