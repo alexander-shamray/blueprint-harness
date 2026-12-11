@@ -181,14 +181,11 @@ jobs:
           fi
           echo "enforcing with the gate as of $BASE_SHA"
 
-      # The network the gate needs, read here; the deciding is pure and takes
-      # JSON on stdin. `closingIssuesReferences` is GitHub's own parse of the
-      # body, and `gh pr view` gives it no title, so one GraphQL read hands
-      # each of this repository's entries its own: a `main is red` issue's
-      # closer must name its cause (the gate's README, *A red main's cause*).
-      # A read with a second page fails rather than leave an entry untitled.
-      # `set -euo pipefail`, so a failing `gh` is not masked by the gate's
-      # exit.
+      # The network the gate needs, read here; the deciding is pure. `gh pr
+      # view` gives `closingIssuesReferences`, GitHub's own parse, no title,
+      # so a GraphQL read hands each local entry its own, which a red main's
+      # cause hangs on (the gate's README). A second page fails the step, and
+      # pipefail keeps a failing `gh` from hiding behind the gate's exit.
       - name: What the PR says it closes matches what merging it closes
         id: closure
         if: ${{ !cancelled() && steps.closure_take.outcome == 'success' }}
