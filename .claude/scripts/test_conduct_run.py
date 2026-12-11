@@ -552,11 +552,17 @@ class AListener(Runs):
             # The first pass records what `status` already showed the session, and a count that moves is no news.
             self.assertEqual((0, f"free 5: {held}"), self.listen())
             self.assertEqual([cr.POLL, cr.POLL], self.slept)
-        # Once told, the same reason wakes nobody again, nor do executors freed under a reason they had before.
+        # Once told, the same reason wakes nobody again. A full pool keeps it, so executors freed again under it wake
+        # nobody either, and freed under another they do.
         with mock.patch.object(cb, "_free_why", return_value=held):
             self.assertIsNone(cb.free_change(self.run_dir))
-            cb.save(self.run_dir, "free.json", {"why": None})
+            with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {})):
+                self.assertIsNone(cb.free_change(self.run_dir))
             self.assertIsNone(cb.free_change(self.run_dir))
+        with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {})):
+            self.assertIsNone(cb.free_change(self.run_dir))
+        with mock.patch.object(cb, "_free_why", return_value="b has 1 ready and no step planned"):
+            self.assertEqual("free 5: b has 1 ready and no step planned", cb.free_change(self.run_dir))
 
     def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
