@@ -17,8 +17,8 @@ from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401  setUpModule
 import private_names
 
 HARNESS = "alexander-shamray/blueprint-harness"
-SECRET = "acme/secret-shop"
-OPEN = "acme/open-shop"
+PRIVATE_REPO = "acme/secret-shop"
+PUBLIC_REPO = "acme/open-shop"
 HELPERS = ("gh-issue-harness.sh", "gh-issue-create.sh", "gh-issue-batch.sh", "gh-issue-hand.sh",
            "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh", "private-names.sh", "private_names.py")
 HAND = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
@@ -35,9 +35,9 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.scripts = scripts
         self.stub = self.root / "stub"
         self.stub.mkdir()
-        self.visibility = {HARNESS: "PUBLIC", SECRET: "PRIVATE", OPEN: "PUBLIC"}
-        self.checkout = SECRET
-        self.config(SECRET)
+        self.visibility = {HARNESS: "PUBLIC", PRIVATE_REPO: "PRIVATE", PUBLIC_REPO: "PUBLIC"}
+        self.checkout = PRIVATE_REPO
+        self.config(PRIVATE_REPO)
         stub = self.stub
         (stub / "gh").write_text(textwrap.dedent(f"""\
             #!/usr/bin/env bash
@@ -100,8 +100,8 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
 
     def test_a_private_targets_name_in_the_title_is_refused_too(self):
         result = self.run_helper("gh-issue-harness.sh", "bug", "low", "harness",
-                                 text=f"Low findings left by {SECRET}#82: a title\n\nthe body\n\n{HAND}\n")
-        self.refused(result, SECRET)
+                                 text=f"Low findings left by {PRIVATE_REPO}#82: a title\n\nthe body\n\n{HAND}\n")
+        self.refused(result, PRIVATE_REPO)
 
     def test_a_comment_on_the_owners_open_issue_is_refused_the_same_way(self):
         (self.stub / "list").write_text("41\talexander-shamray\ta title\n", encoding="utf-8")
@@ -117,7 +117,7 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(self.published())
         # The destination's visibility is the one read: a private one takes any text, so no target is looked up.
-        self.assertEqual([f"repo view {SECRET} --json visibility --jq .visibility"],
+        self.assertEqual([f"repo view {PRIVATE_REPO} --json visibility --jq .visibility"],
                          [c for c in self.calls() if "visibility" in c])
 
     def test_a_public_destination_accepts_a_text_without_the_name(self):
@@ -130,15 +130,15 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         # The harness's own checkout: its config is public, and a private target is known from `targets/` alone.
         self.checkout = HARNESS
         self.config(HARNESS)
-        self.config(SECRET, path="targets/secret-shop.config.json")
-        self.config(OPEN, path="targets/open-shop.config.json")
+        self.config(PRIVATE_REPO, path="targets/secret-shop.config.json")
+        self.config(PUBLIC_REPO, path="targets/open-shop.config.json")
         self.refused(self.run_helper("gh-issue-hand.sh", "bug", "low", "code", text=self.issue("in secret-shop")),
                      "secret-shop")
         self.assertEqual(0, self.run_helper("gh-issue-hand.sh", "bug", "low", "code",
                                             text=self.issue("in open-shop")).returncode)
 
     def test_a_word_the_private_config_lists_as_its_own_is_refused(self):
-        self.config(SECRET, words=("Bluefin",))
+        self.config(PRIVATE_REPO, words=("Bluefin",))
         self.refused(self.run_helper("gh-issue-harness.sh", "bug", "low", "harness",
                                      text=self.issue("the bluefin flow fails")), "bluefin")
         # The digest, not the word, is what the config holds, so a public copy of it names nothing.
