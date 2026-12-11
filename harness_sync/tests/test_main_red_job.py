@@ -521,6 +521,37 @@ class TheRecorder(unittest.TestCase):
                 self.assertEqual(0, code, out)
                 self.assertIn(f"recurs: {line} --label bug --label harness --label test", log)
 
+    def test_a_dotnet_runners_failed_line_is_counted_by_its_tests_id(self) -> None:
+        # Microsoft.Testing.Platform's line and VSTest's: the runner's line wins over the exit line, its indent goes,
+        # and a theory's arguments are dropped from the key as a subtest's are. CODE_TESTS reads the same id.
+        for line, key in (("failed Blueprint.Api.Tests.Orders.Creates (12ms)",
+                           "failed Blueprint.Api.Tests.Orders.Creates"),
+                          ("  Failed Blueprint.Api.Tests.Orders+Nested.Creates(count: 2) [3 ms]",
+                           "Failed Blueprint.Api.Tests.Orders+Nested.Creates")):
+            with self.subTest(line=line):
+                jobs = json.dumps({"jobs": [{"id": 1, "name": "backend", "conclusion": "failure"}]})
+                logs = {"1": "2026-12-10T21:00:00.0000000Z Build succeeded.\n"
+                             f"2026-12-10T21:00:01.0000000Z {line}\n"
+                             "2026-12-10T21:00:02.0000000Z ##[error]Process completed with exit code 1.\n"}
+                code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line.strip())],
+                                             logs=logs, env={"STUB_JOBS": jobs, "CODE_TESTS": "Blueprint.Api.*"})
+                self.assertEqual(0, code, out)
+                self.assertIn(f"- `backend` (failure): `{line.strip()}`\n", log)
+                self.assertIn(f"gh issue create --title A red main's cause recurs: {key} --label bug --label code "
+                              "--label test --label medium --body-file -", log)
+                self.assertIn(f"- `{key}`: 2 records in all, 2 within seven days, this one and #1090", log)
+
+    def test_a_dotnet_summary_or_a_bare_method_name_is_no_tests_id(self) -> None:
+        for line in ("Failed!  - Failed:     1, Passed:    10, Skipped:     0", "  failed: 1",
+                     "Build failed with 1 error", "  Failed Creates [3 ms]", "failed to build Blueprint.Api"):
+            with self.subTest(line=line):
+                logs = {"2": f"2026-12-10T21:00:01.0000000Z {line}\n"}
+                code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)],
+                                             logs=logs)
+                self.assertEqual(0, code, out)
+                self.assertNotIn("issue create", log)
+                self.assertIn("- Recurs:\n\n- no failed test to count\n", log)
+
     def test_a_recurring_test_neither_glob_matches_is_filed_under_the_harness(self) -> None:
         jobs = json.dumps({"jobs": [{"id": 1, "name": "payload-suites (ubuntu-latest)", "conclusion": "failure"}]})
         logs = {"1": f"2026-12-10T21:00:01.0000000Z {self.KEY}\n"}
@@ -607,23 +638,30 @@ class TheHelperReadsWhatTheJobFiles(unittest.TestCase):
     def test_a_recurrence_the_recorder_files_is_one_dispatch_may_launch(self) -> None:
         # Filed by the workflow, it is launchable only under a title `gh-issue-owned.sh` admits, which its pattern
         # holds to the test id the recorder writes.
+        # A .NET runner's id as well as unittest's.
         recorder = TheRecorder()
-        code, log, out = recorder.record(TheRecorder.TRACKER, "1104", comments=[TheRecorder.earlier(1090, 3)])
-        self.assertEqual(0, code, out)
-        title = re.search(r"gh issue create --title (A red main's cause recurs: .*) --label bug", log).group(1)
-        bash = shutil.which("bash")
-        self.assertIsNotNone(bash, "bash is what the helper runs under")
-        with tempfile.TemporaryDirectory() as directory:
-            stub = Path(directory) / "gh"
-            stub.write_text('#!/usr/bin/env bash\n[ "$1" != repo ] || { echo own; exit 0; }\n'
-                            'printf "%s" "$STUB_ROWS"\n', encoding="utf-8", newline="\n")
-            stub.chmod(0o755)
-            env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
-                   "STUB_ROWS": json.dumps([{"number": 8, "title": title,
-                                             "author": {"login": "app/github-actions", "is_bot": True}}])}
-            result = subprocess.run([bash, str(OWNED)], capture_output=True, text=True, encoding="utf-8", env=env)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([8], json.loads(result.stdout))
+        dotnet = "  Failed Blueprint.Api.Tests.Orders+Nested.Creates(count: 2) [3 ms]"
+        for kwargs in ({"comments": [TheRecorder.earlier(1090, 3)]},
+                       {"comments": [TheRecorder.earlier(1090, 3, line=dotnet.strip())],
+                        "logs": {"2": f"2026-12-10T21:00:01.0000000Z {dotnet}\n"}}):
+            with self.subTest(**{key: str(value)[:60] for key, value in kwargs.items()}):
+                code, log, out = recorder.record(TheRecorder.TRACKER, "1104", **kwargs)
+                self.assertEqual(0, code, out)
+                title = re.search(r"gh issue create --title (A red main's cause recurs: .*) --label bug", log).group(1)
+                bash = shutil.which("bash")
+                self.assertIsNotNone(bash, "bash is what the helper runs under")
+                with tempfile.TemporaryDirectory() as directory:
+                    stub = Path(directory) / "gh"
+                    stub.write_text('#!/usr/bin/env bash\n[ "$1" != repo ] || { echo own; exit 0; }\n'
+                                    'printf "%s" "$STUB_ROWS"\n', encoding="utf-8", newline="\n")
+                    stub.chmod(0o755)
+                    env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
+                           "STUB_ROWS": json.dumps([{"number": 8, "title": title,
+                                                     "author": {"login": "app/github-actions", "is_bot": True}}])}
+                    result = subprocess.run([bash, str(OWNED)], capture_output=True, text=True, encoding="utf-8",
+                                            env=env)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([8], json.loads(result.stdout))
 
 
 if __name__ == "__main__":

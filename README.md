@@ -87,7 +87,8 @@ tool renders them into each target through an ordinary pull request.
   `main` the newest of those runs never saw, which counts a fault two pull
   requests made only together apart from one a pull request carried alone.
   A failed test is counted
-  there by its id, from the runner's `FAIL:` or `ERROR:` line, against the
+  there by its id, from unittest's `FAIL:` or `ERROR:` line or a .NET
+  runner's `failed` or `Failed` line, against the
   workflow's own earlier records: on two within seven days, or three in
   all, this one included, the recorder files a `bug` labelled `medium`,
   `A red main's cause recurs: <id>`, whose work is to remove the cause, or
