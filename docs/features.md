@@ -23,9 +23,11 @@ request ([`README.md`](../README.md), *The sync workflow*).
   one goal over a shared board.
 - **`/dispatch`** drains a backlog overnight with headless `/ship` executors
   on work that does not collide, and writes a morning report.
-- **`/conduct`** orders work across several repositories, runs each one's
-  `/dispatch` and reaches the owner in Telegram, with a watchdog beside it
-  ([`README.md`](../README.md), *The conductor*, *The conduct watchdog*).
+- **`/conduct`**, this repository's own and not rendered into a target,
+  orders work across several repositories, runs each one's `/dispatch` and
+  reaches the owner in Telegram, with a watchdog beside it
+  ([`README.md`](../README.md), *The conductor*, *The conduct watchdog*,
+  *The rendered root*).
 
 ## Gates
 
