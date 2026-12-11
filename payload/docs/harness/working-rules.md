@@ -208,7 +208,10 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   whoever states one reads the causes of the tracker's earlier records,
   and a cause found twice within seven days, or three times in all, is a
   `bug` issue of its own, `medium` at least, whose work is to remove it,
-  as a recurring flake is.
+  as a recurring flake is. Where the record carries a `Recurs` section, its
+  recorder has counted each failed test by its id and filed or commented
+  on that test's `A red main's cause recurs` issue, so whoever states a
+  test's cause files nothing more for it and counts only the rest.
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
