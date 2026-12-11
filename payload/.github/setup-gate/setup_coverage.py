@@ -285,10 +285,12 @@ def _default_shells(lines: list[str]) -> list[str]:
         found = [SHELL_KEY.match(other).group(1) for other in lines[n + 1:end] if SHELL_KEY.match(other)]
         if not found:
             continue
+        # The whole mapping `defaults` sits in, before the key as after it: from its parent's line to its end.
+        first = next((k for k in range(n - 1, -1, -1) if lines[k].strip() and _indent(lines[k]) < indent), -1) + 1
         scope = end
         while scope < len(lines) and (not lines[scope].strip() or _indent(lines[scope]) >= indent):
             scope += 1
-        shells[n:scope] = [found[0]] * (scope - n)
+        shells[first:scope] = [found[0]] * (scope - first)
     return shells
 
 
