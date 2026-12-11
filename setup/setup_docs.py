@@ -337,8 +337,7 @@ def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
         "Severity: low. A setup step's page is gone, and the step still names the tool and its install line.", "",
         f"How it was found: {found}.", "",
         "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then run "
-        "`py -3.12 setup/setup_docs.py generate` and commit the documents it writes.", "",
-        "Filed by setup-links.yml.", ""])
+        "`py -3.12 setup/setup_docs.py generate` and commit the documents it writes.", ""])
 
 
 def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -> tuple[list[str], str]:
