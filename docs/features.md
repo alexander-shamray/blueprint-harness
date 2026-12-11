@@ -85,8 +85,8 @@ closure, comment, drift, locality, duplication and setup gates:
 
 ## CI and setup
 
-- The payload's suites run on every host before a sync delivers them
-  ([`README.md`](../README.md), *Tests*, *Changes*).
+- The payload's suites run in CI before a sync delivers them, on the hosts
+  and legs [`README.md`](../README.md) names (*Tests*, *Changes*).
 - A self-hosted runner with an on/off switch serves the private targets
   ([`tools/ci-runner/README.md`](../tools/ci-runner/README.md)).
 - First-time setup documents and their site are generated from
