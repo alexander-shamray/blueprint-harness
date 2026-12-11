@@ -33,10 +33,10 @@ the layout, the tests and the sync workflow.
 
 ## Frameworks, libraries and tools
 
-- **Claude Code.** Hooks on `PreToolUse`, `PostToolUse`,
-  `PostToolUseFailure`, `SessionStart` and `UserPromptSubmit`; slash
-  commands; subagent profiles with restricted tool lists; skills; permission
-  allow, ask and deny rules; headless `claude -p` sessions with JSON output.
+- **Claude Code.** Hooks on the tool, prompt and session events the
+  settings base's `hooks` wire; slash commands; subagent profiles with
+  restricted tool lists; skills; permission allow, ask and deny rules;
+  headless `claude -p` sessions with JSON output.
   [`payload/.harness/settings.base.json`](payload/.harness/settings.base.json),
   [`payload/.claude/`](payload/.claude/),
   [`dispatch_run.py`](payload/.claude/scripts/dispatch_run.py).
