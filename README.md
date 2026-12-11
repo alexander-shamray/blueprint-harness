@@ -441,6 +441,17 @@ comment naming the new one, and its branch deleted. A rerun for the same
 commit finds its own pull request and opens no second one. A commit older than
 the target's manifest, or than a sync already open, is refused.
 
+A target holding `setup/manifest.json` gets its setup documents with the
+generator that writes them: apply runs the rendered
+`.github/setup-gate/setup_docs.py` after the managed files land and commits
+each document under `docs/setup/` it rewrites. A sync is never committed to,
+so without them a generator whose output changed would leave the setup gate
+red on it (#1134). A manifest naming another copy as its generator, as this
+repository's names the payload's, keeps its documents, and so does a target
+whose config makes them local; a manifest the generator refuses refuses the
+apply. `sync_pr.py verify` admits those documents beside the managed paths,
+and the setup gate's step on the head judges their content.
+
 A run opens nothing where it has nothing new. A target the payload leaves
 current gets no pull request, and any open sync there is closed as stale. An
 open sync for an older commit on `main` whose manifest maps every managed file

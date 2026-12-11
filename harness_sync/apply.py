@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import types
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,9 @@ BASE = ".harness/settings.base.json"
 RENDER = ".harness/render.py"
 MANIFEST = ".harness/manifest.json"
 CONFIG = ".harness/config.json"
+# The setup generator as a target holds it, and the manifest it writes a target's setup documents from.
+SETUP_GENERATOR = ".github/setup-gate/setup_docs.py"
+SETUP_MANIFEST = "setup/manifest.json"
 # The target owns its config and apply owns the manifest; a payload copy of either would fork them silently.
 _RESERVED = (MANIFEST, CONFIG)
 # What the drift gate needs delivered to judge a target. Excluded or local, the target stays green and is never checked
@@ -37,7 +41,8 @@ _HOOK_TOKEN = re.compile(
 
 
 class ApplyError(Exception):
-    """The payload and target cannot be reconciled; nothing has been written."""
+    """The payload and target cannot be reconciled; nothing has been written, but for a setup generator's refusal,
+    which comes after the managed files and the manifest are written."""
 
 
 @dataclass(frozen=True)
@@ -337,4 +342,35 @@ def apply(
     else:
         write(target / SETTINGS, rendered)
         written.append(SETTINGS)
+    if SETUP_GENERATOR in managed:
+        written += _regenerate_setup(target, cfg, managed[SETUP_GENERATOR], write)
     return ApplyResult(sorted(written), deleted, sorted(unchanged))
+
+
+def _regenerate_setup(target: Path, cfg: Config, source: bytes, write: Callable[[Path, bytes], None]) -> list[str]:
+    """The setup documents the just-written generator makes of the target's manifest, written where they differ:
+    a sync is never committed to, so it carries them. Run after the writes, since a managed file may pin a version.
+    A manifest naming another copy as generator, as the harness's names the payload's, keeps its documents, and a
+    document a local or exclude glob names is the target's."""
+    if not (target / SETUP_MANIFEST).is_file():
+        return []
+    module = types.ModuleType("_setup_docs")
+    try:
+        exec(compile(source, SETUP_GENERATOR, "exec"), module.__dict__)
+        if module.generator(module.load(target)) != SETUP_GENERATOR:
+            return []
+        docs = module.documents(target)
+    except Exception as exc:
+        raise ApplyError(f"{SETUP_GENERATOR} refuses {SETUP_MANIFEST}, so the setup documents are not written "
+                         f"(the managed files are): {exc}") from exc
+    written = []
+    for rel, text in sorted(docs.items()):
+        _check_canonical(rel, SETUP_GENERATOR)
+        if _first_match((*cfg.local, *cfg.exclude), rel, ignore_case=True) is not None:
+            continue
+        _check_inside(target, rel)
+        data = text.encode("utf-8")
+        if not _is_current(target / rel, data):
+            write(target / rel, data)
+            written.append(rel)
+    return written
