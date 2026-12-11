@@ -193,6 +193,15 @@ class CheckToolsTests(Tree):
         self.assertTrue(setup_docs.check_tools(self.root, "developer", "windows",
                                                runner=lambda argv: answers[argv[0]])[1])
 
+    def test_a_missing_tool_with_only_steps_names_its_steps(self) -> None:
+        body = manifest()
+        body["tools"]["git"]["install"].pop("linux")
+        body["tools"]["git"]["steps"] = "Use the distribution's package manager."
+        self.write_manifest(body)
+        rows, _ = setup_docs.check_tools(self.root, "developer", "linux",
+                                         runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+        self.assertEqual(rows[0][3:], ("missing", "Use the distribution's package manager."))
+
     def test_versions_compare_as_numbers(self) -> None:
         self.assertTrue(setup_docs.satisfies("2.100", "minimum", "2.31"))
         self.assertTrue(setup_docs.satisfies("2.31", "minimum", "2.31.0"))

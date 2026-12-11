@@ -261,7 +261,7 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
         if status != "ok":
             ok = False
             fix = require["fix"] if status == "wrong" else (
-                tool.get("install", {}).get(system_name) or tool.get("download", ""))
+                tool.get("install", {}).get(system_name) or tool.get("download") or tool.get("steps", ""))
         rows.append((tool["name"], found or "-", describe(kind, version), status, fix))
     return rows, ok
 
