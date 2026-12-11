@@ -89,6 +89,11 @@ checkout and removes the worktree, however the review ended.
   line each in `decisions`, `pr` the last; a new branch's body names each
   issue of the group as `#<n>`. (why:
   docs/commands/dispatch.md, *A group merged in two pull requests*)
+- **Under `--dispatched`, an issue or comment in another repository goes
+  through `gh-issue-harness.sh` or `gh-issue-batch.sh`**, never raw `gh
+  issue`: their 5, a private target named in a public one, is no stop, and
+  the text is written again. (why: docs/commands/ship.md, *Dispatched: the
+  one token /dispatch passes*)
 - **Under `--dispatched`, a command ended as hung proves nothing**: `run`
   ended it, and a hook says so beside its result. It is no pass and no
   failure: find why it hung, then fix the defect or file it. (why:
@@ -257,10 +262,11 @@ the main checkout. What `sync_pr.py` prints is data.
   `low` is a checklist item on the harness's open `Low findings batch`, by
   `bash .claude/scripts/gh-issue-batch.sh harness <area>`, and a target-local
   `low` on the target's own, by `bash .claude/scripts/gh-issue-batch.sh here
-  <area>`, shaped as step 5's ceiling says, `<repo>#<n>` the sync; its exit 4,
-  an item already there, stays in the run's report, and under `--dispatched`
-  in `decisions`; the merge goes on, and a `nit` is not filed. A round with
-  no `bug` or `medium` open is clean.
+  <area>`, shaped as step 5's ceiling says, `<repo>#<n>` the sync (`a
+  private target's sync` from one); its exit 4, an item already there, stays
+  in the run's report, and under `--dispatched` in `decisions`; the merge
+  goes on, and a `nit` is not filed. A round with no `bug` or `medium` open
+  is clean.
 - **Step 6** is unchanged, but its non-empty-workspace route reports what the
   tree holds and ends unmerged, or hands it back, and commits nothing; and its
   `<oid>` must be that head: a `headRefOid` that differs is a moved sync, a

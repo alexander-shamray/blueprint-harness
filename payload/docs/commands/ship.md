@@ -1816,6 +1816,19 @@ the only guard: the dispatcher marks each executor's environment, every
 run-less `tasks` write refuses under the mark, and the filing helper, which
 otherwise places the row it files, places none (`docs/harness/task-list.md`).
 
+**An issue or comment in another repository goes through a helper.** On
+2026-12-11 two executors, one in a private target, filed issues in the public
+harness naming that target's repository, once in a batch title and once in a
+body (#1143); GitHub keeps each earlier text in the issue's history, so a
+rewrite hides nothing. The owner's rule that a public repository carries
+nothing about a private target lived only in the owner's instructions, which a
+session in a target never loads. `gh-issue-harness.sh`, `gh-issue-batch.sh` and
+`gh-issue-create.sh` now read the destination's visibility before publishing
+and, in any repository GitHub does not read as private, refuse with exit 5 a
+title, body or item naming a private target's repository or a word its config
+lists under `own_words`; a raw `gh issue create` or `gh issue comment` holds no
+such check, so the runbook sends every cross-repository text through them.
+
 **The workspace is the worktree the session starts in**, and nothing new
 makes it so: the branch there is clean and holds nothing `origin/main` lacks,
 which is step 0's *unused* row, so step 0 stays and step 1 skips `/branch`. A
