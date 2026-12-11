@@ -553,7 +553,7 @@ def _own_issues(group):
     return {r.number for r in group.rows if r.number is not None}
 
 
-# A recurring red main's title opens so, whether blueprint-harness's `tools/main-red/record.sh` filed it with a
+# A recurring red main's title opens so, whether `.github/main-red/record.sh` filed it with a
 # test's id, under the pattern `gh-issue-owned.sh`'s `RECURS` admits, or whoever stated a cause filed it by hand
 # (`docs/harness/working-rules.md`, *CI*).
 RECURS = "A red main's cause recurs: "

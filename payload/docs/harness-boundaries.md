@@ -3675,7 +3675,7 @@ repository's file and whose body holds a commit, a run link and job names; the
 failed `Sync` run's, a commit and a run link; and blueprint-admin's drift pin, a
 commit, the backend's tip and a fixed verdict. Admitted on 2026-12-11 (#1113):
 a recurring red main's title, `A red main's cause recurs: ` and a failed test's
-id, which blueprint-harness's `tools/main-red/record.sh` files with a commit, a
+id, which `.github/main-red/record.sh` files with a commit, a
 run link, issue numbers and that id, counted from the workflow's own comments on
 the *Red main tracker* alone; `gh-issue-owned.sh` admits it by a pattern that
 holds the suffix to an id's characters, so a subtest's parameters, which a test
