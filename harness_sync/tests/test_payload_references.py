@@ -43,6 +43,9 @@ CODE_NAMES = {
     ".claude/scripts/sweep-slices.sh": {"docs/pr-decision-log.md", "docs/lessons.md"},
     # The locality gate's suite, run only where the head carries the gate: a target's own, beside its contract.
     ".github/workflows/gates.yml": {".github/locality-gate/locality_gate.py"},
+    # The documents the setup gate writes from a target's own manifest: a target without one has none.
+    ".github/setup-gate/setup_docs.py": {"docs/setup/"},
+    ".github/setup-gate/README.md": {"docs/setup/", "docs/setup/README.md"},
 }
 # A path a target creates as it runs, never one it holds in its tree.
 RUNTIME = (".claude/worktrees/", ".claude/projects/", ".claude/cache/")

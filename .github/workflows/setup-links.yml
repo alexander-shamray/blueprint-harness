@@ -27,9 +27,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The payload's generator: the rendered root's copy is a sync behind this commit.
       - name: Check every setup link, and file each dead one
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python setup/setup_docs.py links --file --run-url "$RUN_URL"
+        run: python payload/.github/setup-gate/setup_docs.py links --file --run-url "$RUN_URL"
