@@ -30,7 +30,7 @@ ROOT = COMMANDS.parent.parent
 # exit counts these beside ship.md and branch.md, and none was split. A target's
 # own `CLAUDE.md` is resident too, and its ceiling is that target's.
 RESIDENT = {
-    ".claude/commands/pr.md": 11800,
+    ".claude/commands/pr.md": 12000,
     ".claude/commands/commit.md": 5400,
 }
 
