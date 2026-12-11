@@ -381,7 +381,7 @@ def group_claim(group, bodies, own=frozenset()):
                 paths |= extract_paths(bodies[row.number])
             else:
                 unknown = True
-    return Claim(frozenset(paths), frozenset(named), frozenset(issues), unknown or not paths)
+    return Claim(frozenset(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
 
 
 def row_branch(row):
@@ -402,17 +402,21 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
             unknown = True
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
-    return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths, ident)
+    return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths or EVERYWHERE in paths,
+                 ident)
 
 
 # The pull request body `/pr` writes in a checkout before it opens or edits the pull request.
 PR_BODY = Path("artifacts") / "pr" / "body.md"
 TOUCH_ROW = re.compile(r"^\| *Touch set *\|(.*)$", re.MULTILINE)
+# A Touch set glob that ranges over the whole tree, as `*.md` does: a claim holding it overlaps every other.
+EVERYWHERE = ""
 
 
 def touch_set(tree):
     """The paths the Touch set row of the body `/pr` wrote in `tree` declares, none before it wrote one. A glob is cut
-    at its first wildcard segment, so it claims the whole directory it ranges over, which errs towards exclusive."""
+    at its first wildcard segment, so it claims the whole directory it ranges over, and one cut at the root is
+    `EVERYWHERE`, which errs towards exclusive."""
     body = Path(tree) / PR_BODY
     if not body.is_file():
         return frozenset()
@@ -422,7 +426,6 @@ def touch_set(tree):
             parts = _normalise(piece).split("/")
             cut = next((i for i, part in enumerate(parts) if re.search(r"[*?\[]", part)), len(parts))
             found.add("/".join(parts[:cut]))
-    found.discard("")
     return frozenset(found)
 
 
