@@ -431,7 +431,9 @@ launch again on the next wake, a refused launch would be refused all night, and
 a row whose PR was closed on purpose would be reopened. Every return gets the
 words, an executor having run or not, since the wake after it must not launch
 that row either; they say where the row has been, and an owner who wants it
-tried again removes them. A plain night's hand-back reads `OWNER` alone, which
+tried again removes them. A launch refused waiting on GitHub is the one return
+that gets neither, since the next wake is meant to launch it (*A GitHub
+outage*). A plain night's hand-back reads `OWNER` alone, which
 is the row the flag is for. `tasks place` writes `OWNER` as the cautious value:
 lifted, whatever opened during the night, or a follow-up an executor filed,
 would launch unread and could feed itself, so a row in `state.json`'s `placed`
@@ -1072,12 +1074,15 @@ back` the dispatcher owes it returns the rows as the move took them, adds no
 leaves the group `pending`, which the next `wake` launches as any ready group.
 A refusal a person answers still returns its rows marked, and every back of a
 group no executor ran keeps the refusal as the group's `reason`, which the
-report and the viewer show.
+report and the viewer show. A pending group holds no row, so it keeps no run
+open, and its next move keeps where an earlier back sent it from, which a
+resumed or approved launch checks.
 
 Leaving the group moved for the next resume was the other answer; it is
 rejected for the reason *A red main* rejects it: no `wake` line launches a
 moved group. A helper that writes is never read again, since a 5xx there may
-have written.
+have written; so a 5xx while the merge label comes off still sends the group
+back on `OWNER`.
 
 ## Issue text stays off the command line
 
@@ -1465,8 +1470,10 @@ label at that launch too, or it would approve what that executor pushes next.
 The issue's timeline keeps who added it and when.
 
 **A launch refused before the label is taken off leaves it**, and that run does
-not name the group again; a later night does. Every check comes before that, and
-three failures after it refuse the launch with a label already gone:
+not name the group again; a later night does. A launch refused waiting on
+GitHub is named again by the same run's next wake (*A GitHub outage*). Every
+check comes before that, and three failures after it refuse the launch with a
+label already gone:
 
 - `gh` takes the label off one issue at a time, so a failure on a labelled
   issue after a group's first leaves the label on the one that failed and on
