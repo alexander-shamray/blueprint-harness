@@ -18,8 +18,8 @@ checkout, decides the order of work between the repositories
 `.harness/conduct.json` lists, and starts each one's night only through
 `conduct_run.py run`. It writes no task list but the `tasks sync` of a lifted
 row, which `survey` and `question answer --unblock` run; it forks no worktree,
-and opens and merges no pull request: each repository's dispatcher does. It spawns no agent.
-(why: docs/commands/conduct.md, *Shape*)
+and opens and merges no pull request: each repository's dispatcher does. It
+spawns no agent. (why: docs/commands/conduct.md, *Shape*)
 
 Below, `<run>` is the run's name, `<dir>` is `artifacts/conduct/<run>`, and a
 helper's subcommand is run in full, `py -3.12 .claude/scripts/conduct_board.py
