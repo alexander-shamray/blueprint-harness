@@ -28,7 +28,9 @@ tool renders them into each target through an ordinary pull request.
   target's, rendered with its gate (that directory's `README.md`); it also
   checks a machine's tools for a role, and its `links` command checks that
   every external URL in the manifest and the documents answers 2xx, which
-  `setup-links.yml` runs weekly, filing one issue per dead link. It writes
+  `setup-links.yml` runs weekly in every target with a manifest, filing one
+  issue per dead link, and `setup-tools.yml` runs the tool check on a clean
+  Ubuntu, Windows and macOS runner of each public one. It writes
   `mkdocs.yml` too, the MkDocs Material site over the documents, which
   `setup-site.yml` publishes at
   <https://alexander-shamray.github.io/blueprint-harness/>. The same suite runs
@@ -128,8 +130,10 @@ its sessions run under the harness it develops.
   duplication gate, and `cache-cleanup.yml`, which deletes the Actions
   caches of a pull request closed in the repository itself by anyone but
   Dependabot, and each one on `main` that the workflow's own rule takes for
-  replaced by a newer version, and `setup-site.yml`, which publishes the
-  setup site from `main` where the repository is public),
+  replaced by a newer version, `setup-site.yml`, which publishes the
+  setup site from `main` where the repository is public, `setup-links.yml`,
+  the weekly check of the setup documents' links, and `setup-tools.yml`, the
+  tool check on each hosted system),
   `.harness/render.py`,
   `.harness/settings.base.json`, `.harness/agent-rules.md` and
   `.harness/manifest.json`.

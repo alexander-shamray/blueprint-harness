@@ -49,18 +49,18 @@ removes it.
 Beyond `docs/harness-boundaries.md`'s own, two:
 
 - **The action pins move by hand.** The workflows under
-  `.github/workflows/` and `payload/.github/workflows/gates.yml` name
+  `.github/workflows/` and `payload/.github/workflows/` name
   `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
   by commit SHA, and `payload/.github/workflows/setup-site.yml` names
   `actions/upload-pages-artifact` and `actions/deploy-pages` so too, each
   with its tag in a trailing comment (#715), and no Dependabot or
   Renovate config moves them: a `/` entry would edit the rendered root
-  `gates.yml` and `setup-site.yml`, which the drift gate refuses, and a
+  workflows, which the drift gate refuses, and a
   `/payload` entry did not reach `payload/.github/workflows/`. They are moved
   at each security sweep of this repository, and whenever an advisory names
   one of those actions, by one pull request that moves every copy of a pin
-  but the rendered root `gates.yml` and `setup-site.yml`, which the next sync
-  renders from the payload's (#724).
+  but the rendered root workflows, which the next sync renders from the
+  payload's (#724).
 - **The jscpd pin moves by hand too.**
   `payload/.github/duplication-gate/package-lock.json` names jscpd and
   everything it pulls in, and it is moved with the action pins, or when an

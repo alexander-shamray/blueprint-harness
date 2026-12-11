@@ -47,6 +47,7 @@ CODE_NAMES = {
     ".github/setup-gate/setup_docs.py": {"docs/setup/"},
     ".github/setup-gate/README.md": {"docs/setup/", "docs/setup/README.md"},
     ".github/workflows/setup-site.yml": {"docs/setup/"},
+    ".github/workflows/setup-links.yml": {"docs/setup/"},
     # The documents a sync's apply regenerates, admitted beside the managed paths where a target has them.
     ".claude/scripts/sync_pr.py": {"docs/setup/"},
 }
