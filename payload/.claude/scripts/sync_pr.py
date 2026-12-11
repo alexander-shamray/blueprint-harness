@@ -29,6 +29,11 @@ CONFIG = ".harness/config.json"
 SETTINGS = ".claude/settings.json"
 RENDER = ".harness/render.py"
 BASE_SETTINGS = ".harness/settings.base.json"
+# harness_sync apply regenerates a target's setup documents with the generator it writes: the setup gate's step on
+# the head judges their content, from inputs this proof holds to the payload or to the target's unchanged base.
+SETUP_GENERATOR = ".github/setup-gate/setup_docs.py"
+SETUP_MANIFEST = "setup/manifest.json"
+SETUP_DOCUMENT = re.compile(r"docs/setup/[^/]+\.md")
 MAIN = "refs/remotes/origin/main"
 REVIEW_DIR ="artifacts/review"
 ROOT = Path(__file__).resolve().parents[2]
@@ -402,6 +407,9 @@ def prove(number, pin=None):
         elif local is not None and folded(local, path):
             failures.append(f"{_name(path)} is local to this target; a sync neither writes nor deletes it")
         elif path in paths or path == MANIFEST:
+            continue
+        elif (SETUP_DOCUMENT.fullmatch(path) and status != "D" and SETUP_GENERATOR in paths
+              and SETUP_MANIFEST in in_head and SETUP_MANIFEST not in changed):
             continue
         elif path in old:
             if status != "D":

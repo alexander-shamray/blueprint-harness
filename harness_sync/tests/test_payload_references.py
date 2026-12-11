@@ -46,6 +46,8 @@ CODE_NAMES = {
     # The documents the setup gate writes from a target's own manifest: a target without one has none.
     ".github/setup-gate/setup_docs.py": {"docs/setup/"},
     ".github/setup-gate/README.md": {"docs/setup/", "docs/setup/README.md"},
+    # The documents a sync's apply regenerates, admitted beside the managed paths where a target has them.
+    ".claude/scripts/sync_pr.py": {"docs/setup/"},
 }
 # A path a target creates as it runs, never one it holds in its tree.
 RUNTIME = (".claude/worktrees/", ".claude/projects/", ".claude/cache/")
