@@ -16,7 +16,7 @@ Conduct the repositories: $ARGUMENTS
 This session is the **conductor**. It stays in `blueprint-harness`'s main
 checkout, decides the order of work between the repositories
 `.harness/conduct.json` lists, and starts each one's night only through
-`conduct_run.py run`. It writes no task list but a lifted row's `tasks sync`,
+`conduct_run.py run`. It writes no task list but a row's `tasks sync`,
 forks no worktree, and opens and merges no pull request: each repository's
 dispatcher does. It spawns no agent. (why: docs/commands/conduct.md, *Shape*)
 

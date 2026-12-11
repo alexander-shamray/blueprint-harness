@@ -1543,6 +1543,21 @@ class TheQuestions(Workspace):
                                                    [r.number for r in listed.paused],
                                                    [r.cells[db.DEPENDS] for r in listed.remaining]))
 
+    def test_an_answer_that_closes_the_issue_drops_its_row_at_once(self):
+        # The row stayed until a hand-run reconcile, and the board read it as waiting on a human.
+        self.issue(BACKEND, 7)
+        self.tasks(BACKEND, task_row(7, "OWNER"))
+        self.ask("Is it still needed?", "--issue", f"{BACKEND}#7")
+
+        def closed(_repo, action, number, *_):
+            if action == "close":
+                self.issue(BACKEND, int(number), is_open=False)
+        with mock.patch.object(cb, "decide", closed):
+            self.assertEqual(0, self.answer("Q1", "No: it was fixed elsewhere.", "--close")[0])
+        self.assertEqual([(BACKEND, 7)], self.synced)
+        listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
+        self.assertEqual([], [r.number for r in listed.remaining])
+
     def test_a_row_that_did_not_sync_leaves_the_question_open(self):
         self.ask("May it run now?", "--issue", f"{BACKEND}#7")
         with mock.patch.object(cb, "decide"), \
