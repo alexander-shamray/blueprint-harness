@@ -1427,12 +1427,13 @@ target's `main-red-guard` workflow by `workflow_dispatch` for the head the
 checks wait just read, finds the run by a nonce in its name, and waits for its
 conclusion. It dispatches on the default branch, whose workflow files then
 run: a branch forked before the guard landed holds none to start, and one
-behind `main` holds an older CI than `main`'s push runs. The workflow is the target's own, since what its pull request
-skips is its own CI's: on the pull request's merge ref it runs only the
-difference, the suites and legs `main`'s push runs that the pull request's run
-skipped, and the check of each recurring cause on the red main tracker whose
-paths the pull request touches. A pull request that needs neither passes at
-once. A head pushed after the guard passed runs it again with that head as
+behind `main` holds an older CI than `main`'s push runs. The workflow is the
+target's own, since what its pull request skips is its own CI's: on the pull
+request's merge ref it runs at least the suites and legs `main`'s push runs
+that the pull request's run skipped, and may run its whole CI where any was
+skipped, rather than keep a second list of legs beside it; and it runs the
+check of each recurring cause on the red main tracker whose paths the pull
+request touches. A pull request that needs neither passes at once. A head pushed after the guard passed runs it again with that head as
 `<guarded head>`, so only what changed since runs.
 
 **It runs after the `main is red` read and before the landing**, as the last
