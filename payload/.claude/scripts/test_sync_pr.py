@@ -475,6 +475,16 @@ class SetupDocumentsTests(SyncCase):
         self.start(payload=self.payload)
         self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), self.cli("verify", "7"))
 
+    def test_review_diff_names_the_documents_and_holds_none_of_their_content(self):
+        self.start(payload=self.payload)
+        out_path = str(self.root / "artifacts/review/sync-7-r1.diff")
+        code, out, err = self.cli("review-diff", "7", out_path)
+        self.assertEqual(0, code, out + err)
+        text = Path(out_path).read_text(encoding="utf-8")
+        self.assertIn(f"## Setup documents regenerated (1), by name only; the setup gate judges them\n\n"
+                      f"- {self.DOCUMENT}\n", text)
+        self.assertNotIn("# Developer setup", text)
+
     def test_a_document_beside_an_edited_setup_manifest_is_refused(self):
         self.head_files["setup/manifest.json"] = '{"roles": {}}\n'
         self.start(payload=self.payload)
