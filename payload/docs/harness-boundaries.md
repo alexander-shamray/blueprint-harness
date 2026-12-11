@@ -2361,8 +2361,8 @@ do not allow it, and both sweeps deny it by the same key as the force-push
 helpers, for the day someone allows it globally. It first refuses with exit 5
 a title or body naming a private target, as `private-names.sh` judges after
 reading the harness's visibility (`docs/harness/working-rules.md`, *Issues
-and the task list*), then searches the open issues for that exact title and comments on a match the repository owner
-opened instead of creating, as `gh-issue-suppresses.sh` judges authorship, so
+and the task list*), then searches the open issues for that exact title and
+comments on a match the repository owner opened instead of creating, as `gh-issue-suppresses.sh` judges authorship, so
 an issue anyone else opened under a sync row's predictable title takes nothing;
 every `gh` call is under a timeout, and a failed search files nothing. It skips
 the label sibling, which resolves the checkout's repository, so a label the
