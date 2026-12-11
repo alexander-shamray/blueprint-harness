@@ -211,6 +211,10 @@ run there before it:
 
 The last is judged from the night's end because a dispatcher reads its issues
 until then, and from the survey, so one is owed before the plan is rewritten.
+A sync is judged from the night's launch instead (#1139): one opened during
+the night may be one it never read, and missing it leaves a target behind
+with nothing to wake it. The cost is one idle night where the night did read
+it and handed it back.
 Everything around the spellings is free text.
 
 A step that has not ended may yet bring something, so a plan may name it, and

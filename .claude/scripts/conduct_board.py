@@ -818,8 +818,8 @@ def facts(directory, steps, entries, questions):
 
 def _brought(known, named, since):
     """Whether a finished step brought something after `since`. Its end alone is no change: a night may merge nothing,
-    and a wait's condition may have held before anyone waited. A sync opened after `since` did not, though it was open
-    before the wait began: the night launched then never saw it."""
+    and a wait's condition may have held before anyone waited. A sync opened after `since` counts, though it was open
+    before the wait began: the night launched then may not have seen it, and one it merged is no longer open."""
     entry = known.entries.get(named["id"], {})
     if named["kind"] == "wait":
         return later(entry.get("unmet"), since) or later(entry.get("opened"), since)
