@@ -1557,9 +1557,13 @@ def idle_line(directory, steps, entries, questions):
     return one_line(f"idle {idle}: {'; '.join(parts)}")
 
 
+# A count in a free reason; a step's or an issue's number is part of the reason.
+COUNT = re.compile(r"(?<![#\w])\d+")
+
+
 def free_change(directory):
     """`free <k>: <why>` where executors are free in the pool and why no night takes them is not what the last pass
-    found, else None. A night that frees an executor or moves a row to the owner wakes nobody, so a free reason that
+    found with some free, counts aside, else None. A night that frees an executor wakes nobody, so a free reason that
     changes is the listener's to report: one the session could act on otherwise waited until the owner asked."""
     with state_lock(directory):
         if stopped(directory):
@@ -1571,8 +1575,10 @@ def free_change(directory):
         why = _free_why(directory, steps, entries, questions, held, ready) if free else None
         kept = load(directory, "free.json")
         save(directory, "free.json", {"why": why, "at": stamp()})
-    # The first pass of a run only records: the session read `status` before it started the listener.
-    return f"free {free}: {why}" if why and "why" in kept and kept["why"] != why else None
+    # The first pass of a run only records: the session read `status` before it started the listener. A count that
+    # moves, as a night's merges move it, is no new reason.
+    same = [COUNT.sub("<n>", text) for text in (why or "", kept.get("why") or "")]
+    return f"free {free}: {why}" if why and kept.get("why") and same[0] != same[1] else None
 
 
 def _held_back(night):

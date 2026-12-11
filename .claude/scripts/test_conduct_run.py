@@ -546,14 +546,17 @@ class AListener(Runs):
     def test_a_free_executor_whose_reason_changes_wakes_the_session_once(self):
         self.planned(step("s1"))
         self.wake()
-        reasons = iter(["one", "one", "two"])
+        held = "what is ready is held by the nights running"
+        reasons = iter(["a has 3 ready and no step planned", "a has 2 ready and no step planned", held])
         with mock.patch.object(cb, "_free_why", side_effect=lambda *_: next(reasons)):
-            # The first pass records what `status` already showed the session.
-            self.assertEqual((0, "free 5: two"), self.listen())
+            # The first pass records what `status` already showed the session, and a count that moves is no news.
+            self.assertEqual((0, f"free 5: {held}"), self.listen())
             self.assertEqual([cr.POLL, cr.POLL], self.slept)
-        with mock.patch.object(cb, "_free_why", return_value="two"), \
-                mock.patch.object(cr, "SLEEP", side_effect=lambda _: self.main("stop", "--run", self.run_name)):
-            self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        # Once told, the same reason wakes nobody again, nor do executors freed under a reason they had before.
+        with mock.patch.object(cb, "_free_why", return_value=held):
+            self.assertIsNone(cb.free_change(self.run_dir))
+            cb.save(self.run_dir, "free.json", {"why": None})
+            self.assertIsNone(cb.free_change(self.run_dir))
 
     def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
