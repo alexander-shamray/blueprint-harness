@@ -186,6 +186,10 @@ else
     fi
     found="\`$key\`: $total records in all, $recent within seven days, this one and $earlier on #$tracker"
     rtitle="A red main's cause recurs: $key"
+    # The suite's tree is the area: a bare `test_` module is the payload's, run from its scripts, and a dotted one
+    # is this repository's own code.
+    area=code
+    if [[ $key =~ \((test_[A-Za-z0-9_]*)\. ]]; then area=harness; fi
     if [ -z "$open" ] &&
         ! open=$(gh issue list --state open --label bug --limit 1000 --json number,title </dev/null); then
       open=''
@@ -220,7 +224,8 @@ else
       'comment here.' \
       '' \
       'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
-      gh issue create --title "$rtitle" --label bug --label harness --label medium --body-file -) || url=''
+      gh issue create --title "$rtitle" --label bug --label "$area" --label test --label medium \
+        --body-file -) || url=''
     if [[ ${url##*/} =~ ^[0-9]+$ ]]; then
       recurs+="- $found: filed #${url##*/}"$'\n'
     else

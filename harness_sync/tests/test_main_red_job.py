@@ -483,10 +483,19 @@ class TheRecorder(unittest.TestCase):
                 self.assertEqual(0, code, out)
                 self.assertIn("gh api repos/o/r/issues/1150/comments?per_page=100 --paginate", log)
                 self.assertIn(f"gh issue create --title A red main's cause recurs: {self.KEY} --label bug "
-                              "--label harness --label medium --body-file -", log)
+                              "--label harness --label test --label medium --body-file -", log)
                 self.assertIn(f"The test `{self.KEY}` failed in a red push run on `main` again: on #1104", log)
                 self.assertIn("medium\n", log)
                 self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: {found} on #1150: filed #1200\n", log)
+
+    def test_a_recurring_test_of_this_repositorys_own_code_is_filed_under_code(self) -> None:
+        # A payload suite runs from its scripts as a bare `test_` module; the sync tool's carries its package.
+        line = "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"
+        logs = {"2": f"2026-12-10T21:00:01.0000000Z {line}\n"}
+        code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)], logs=logs)
+        self.assertEqual(0, code, out)
+        self.assertIn(f"gh issue create --title A red main's cause recurs: {line} --label bug --label code "
+                      "--label test --label medium --body-file -", log)
 
     def test_one_earlier_record_a_week_ago_others_comments_and_this_issue_are_no_recurrence(self) -> None:
         comments = [self.earlier(1090, 8), self.earlier(1091, 1, login="mallory", kind="User"),
