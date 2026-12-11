@@ -90,9 +90,8 @@ where `site-requirements.in` holds the two `name==version` lines.
 - A tool marked `"optional": true` is checked and its fix printed, but its
   absence leaves the role's check passing; the documents mark it optional.
 - A repository whose own `mkdocs.yml` serves anything but `docs/setup/` is
-  refused rather than overwritten: rename it, or keep it and the setup
-  documents both under the sync config's `local`, where the sync writes
-  neither.
+  refused rather than overwritten, by the gate's check and by a sync's apply
+  alike, until it is renamed.
 - Material for MkDocs announces its end of life for May 2027, with Zensical,
   which reads the same `mkdocs.yml`, as its successor; the pin holds until a
   pull request moves it.
