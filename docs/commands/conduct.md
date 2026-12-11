@@ -415,7 +415,9 @@ while a night's give-back that waited on nothing sat on `OWNER`, and nothing
 woke the conductor until the owner asked why so few ran. So each pass that
 starts nothing also keeps, in `free.json`, why the executors free in the pool
 idle, and the listener ends with `free <k>: <why>` where some are free and the
-reason differs from the last pass's. A run's first pass only records it, since
+reason differs from that of the last pass that found some free. A count in it
+is no new reason, since a night's merges move counts all night and none of
+them is the session's to act on. A run's first pass only records it, since
 the session read `status` before it started the listener, and news ends the
 listener first, since every wake reads `status`. The session acts on the
 reason: ready rows with no night ahead are a night, and a give-back waiting on
