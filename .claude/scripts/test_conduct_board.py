@@ -409,6 +409,7 @@ class ThePlan(Workspace):
                           ("blocked by Q1", step("s1", blocked_by=["Q1"])), ("has no why", step("s1", why=" ")),
                           ("no question in blocked_by", step("s1", kind="ask")),
                           ("pr-merged with no number", wait("s1", cond="pr-merged")),
+                          ("no pull request number", wait("s1", number="#71")),
                           ("date with no until", wait("s1", cond="date")),
                           ("no ISO date", wait("s1", cond="date", until="soon")),
                           ("has no type of", wait("s1", cond="later")), ("is a run with a cond", step("s1", cond={}))):
