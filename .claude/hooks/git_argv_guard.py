@@ -4473,16 +4473,19 @@ def write_offence(command, starts):
 def _write_offence(command, starts):
     """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES`."""
     global JUDGED_STAGES
-    extra = 0
+    # The whole budget is counted before any write is judged: each judgement reads the disk, so a count kept as the
+    # judging went spent nearly the budget's whole time only to refuse.
+    writes, extra = [], 0
     for run, directories in stances(command, starts):
         if run is None:
             break
-        words, written = run
-        if not may_write(words, written):
+        if not may_write(*run):
             continue
         extra += len(directories) - 1
         if len(directories) > MAX_STANDINGS or extra > MAX_EXTRA_JUDGEMENTS:
             return TOO_MANY_STANDINGS
+        writes.append((run, directories))
+    for (words, written), directories in writes:
         JUDGED_STAGES = run_stages(words, written)
         for cwd in directories:
             for text in written:

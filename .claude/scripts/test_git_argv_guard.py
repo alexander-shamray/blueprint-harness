@@ -4948,6 +4948,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         # So is a command whose writes would be judged from too many directories in all.
         writes = "; ".join(f"cp x y{n}" for n in range(300))
         self.assertIn("changes directory more often", self.assertRefused(f"cd a; cd b; cd c; {writes}"))
+        # Counted before any write is judged, so a first write onto a deny is refused for the count, not judged.
+        self.assertIn("changes directory more often",
+                      self.assertRefused(f"cd a; cd b; cd c; cp x .claude/settings.json; {writes}"))
         # A loop's second walk carries no more than saturates it, however many subshells cd.
         subshells = ";".join(f"(cd a{n};:)" for n in range(6000))
         self.assertIn("changes directory more often", self.assertRefused(f"{subshells}; echo do; ls > out.md"))

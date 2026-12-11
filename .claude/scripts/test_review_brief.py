@@ -53,11 +53,17 @@ class BriefCase(unittest.TestCase):
 class TheBriefsPathsAreChecked(BriefCase):
 
     def test_a_sound_brief_prints_the_absolute_paths_in_order(self):
+        locality = "artifacts/review/x-r1.locality"
+        self.write(locality, "")
+        expected = [(self.root / name).resolve().as_posix() for name in (DIFF, BAR, locality)]
+        self.assertEqual((0, expected, []), self.check(DIFF, BAR, locality))
+        self.assertEqual(0, self.check(str(self.root / DIFF), str(self.root / BAR))[0])
+
+    def test_an_index_file_is_no_part_of_the_brief(self):
+        # The diff-impact file was measured changing nothing that held, so the brief carries none.
         impact = "artifacts/review/x-r1.impact"
         self.write(impact, "{}")
-        expected = [(self.root / name).resolve().as_posix() for name in (DIFF, BAR, impact)]
-        self.assertEqual((0, expected, []), self.check(DIFF, BAR, impact))
-        self.assertEqual(0, self.check(str(self.root / DIFF), str(self.root / BAR))[0])
+        self.assertEqual((1, [], [f"{impact}: not a .locality file"]), self.check(DIFF, BAR, impact))
 
     def test_the_checkouts_own_working_rules_are_no_bar(self):
         # The brief that lost a night: the text is the bar's, and the reviewer refuses the path.

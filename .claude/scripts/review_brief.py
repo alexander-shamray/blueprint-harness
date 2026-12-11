@@ -1,6 +1,6 @@
 """The paths of a review round's brief, checked before `/ship` step 5 spawns the reviewer, and its bar written.
 
-`review_brief.py <diff> <bar> [<impact>] [<locality>]` prints each path as the brief names it; 1 names every fault to
+`review_brief.py <diff> <bar> [<locality>]` prints each path as the brief names it; 1 names every fault to
 mend. `review_brief.py bar <out>` writes origin/main's bar to a .md directly under artifacts/review/ and prints it. 2 is
 a bad argument or an `origin/main` it could not read (docs/harness-boundaries.md)."""
 
@@ -12,7 +12,7 @@ from pathlib import Path
 import sync_pr
 
 BAR = "docs/harness/working-rules.md"
-BESIDE = (".impact", ".locality")
+BESIDE = (".locality",)
 
 
 def placed(raw):
@@ -83,7 +83,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="review_brief.py", description=__doc__.split("\n", 1)[0])
     parser.add_argument("diff")
     parser.add_argument("bar")
-    parser.add_argument("beside", nargs="*", help="the round's .impact and .locality files, where it has them")
+    parser.add_argument("beside", nargs="*", help="the round's .locality file, where it has one")
     args = parser.parse_args(argv)
     try:
         paths, found = faults(args.diff, args.bar, args.beside)

@@ -195,6 +195,26 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   names only a group whose one issue it is, the fix a night may launch, its sync
   launches refuse, and on a night the rerun and the close are the owner's
   (`docs/commands/dispatch.md`, *A red main*).
+- **A red `main` closes on its cause, and a cause that recurs is removed.**
+  Each `main is red` filing is a record on the open `Red main tracker`
+  issue, where the target's main-red job keeps one. Whoever closes it states
+  the cause in one line: the test, gate, dependency, runner or flake that
+  turned `main` red, at the commit on `main` that brought it, or the red
+  run's head where none did. A pull request closing it carries that line
+  as its `| Cause |` row, which `closure-gate` refuses it without
+  (`.github/closure-gate/README.md`, *A red main's cause*); a close by hand
+  carries it as a `Cause:` line in its closing comment. Each record names
+  its issue, whose closing pull request or comment keeps the cause, so
+  whoever states one reads the causes of the tracker's earlier records,
+  and a cause found twice within seven days, or three times in all, is a
+  `bug` issue of its own, `medium` at least, titled `A red main's cause
+  recurs: <the cause>`, whose work is to remove it, as a recurring flake is,
+  and which a night launches ahead of its other work
+  (`docs/commands/dispatch.md`, *A recurring cause*). A record's `Recurs`
+  section names each failed test its recorder counted, and the `A red
+  main's cause recurs` issue it filed or commented on for it: whoever
+  states a cause files nothing more for a test listed there so, and counts
+  and files every other cause.
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
