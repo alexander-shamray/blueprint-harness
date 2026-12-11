@@ -141,7 +141,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    - **The listener ended on `sync: dispatched sync.yml …`**: it cut the
      sync a fix or a missed schedule owed. In each target with no night
      ahead, plan a `sync-pr-open` wait and a `run` after it whose `trigger`
-     names the wait; then step 4. (why: docs/commands/conduct.md, *Waking*)
+     names the wait, the wait's `number` the pull request the line names as
+     waiting there; then step 4. (why: docs/commands/conduct.md, *Waking*)
    - **The listener ended on `free <k>: <why>`**: ready rows with no night
      ahead are a night, as below; a give-back waiting on nothing of the
      owner's is answered as a `held` line is; then step 4. (why:
