@@ -539,6 +539,23 @@ class TheWake(Workspace):
         self.planned(*self.steps().values(), step("s7", after=["s2"], trigger="s2 filed #61"))
         self.assertEqual([f"launch s7 {BACKEND} --pairs 1"], self.wake())
 
+    def test_a_sync_opened_after_the_last_night_launched_is_a_change_though_it_was_never_unmet(self):
+        # 2026-12-11: three syncs opened by hand before their waits began, and wake skipped every run behind them.
+        self.start()
+        self.planned(step("s1"), step("s2", ADMIN), wait("s3", after=["s1"]), wait("s4", ADMIN, after=["s2"]),
+                     step("s5", after=["s3"], trigger="s3: the sync opened"),
+                     step("s6", ADMIN, after=["s4"], trigger="s4: the sync opened"))
+        self.wake()
+        before = cb.stamp()
+        self.ended("s1", launched=cb.stamp())
+        self.ended("s2", launched=cb.stamp())
+        self.assertEqual(["wait s3 sync-pr-open", "wait s4 sync-pr-open"], self.wake())
+        # s3's sync was open before its night launched, which saw it; s4's opened after its night launched.
+        self.ended("s3", opened=before)
+        self.ended("s4", opened=cb.stamp())
+        self.assertEqual([f"skip s5 {BACKEND}: nothing its trigger names changed", f"launch s6 {ADMIN} --pairs 4"],
+                         self.wake())
+
     def test_wake_holds_step_blocked_by_open_question_and_launches_the_rest(self):
         self.start()
         self.planned(step("s1"), step("s2", ADMIN))
