@@ -199,7 +199,8 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   Each `main is red` filing is a record on the open `Red main tracker`
   issue, where the target's main-red job keeps one. Whoever closes it states
   the cause in one line: the test, gate, dependency, runner or flake that
-  turned `main` red, and the commit that caused or fixes it. A pull request
+  turned `main` red, at the commit on `main` that brought it, or the red
+  run's head where none did. A pull request
   closing it carries that line as its `| Cause |` row, which `closure-gate`
   refuses it without (`.github/closure-gate/README.md`, *A red main's
   cause*); a close by hand carries it as a `Cause:` line in its closing
