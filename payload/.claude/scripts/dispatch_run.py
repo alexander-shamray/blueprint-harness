@@ -27,11 +27,11 @@ from pathlib import Path
 
 from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
                             ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights,
-                            Refusal,
-                            _blocker, _bodies, _checked, _child, _every_text, _held, _number, _own_issues, _read, _row,
-                            _without_owner, _write, git, git_bash, group_claim, groups, held_back, helper, lift,
-                            model_problem, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, released,
-                            row_branch, runnable, scope_lists, strangers, task_list, to_place, unplaced)
+                            Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
+                            _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
+                            held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
+                            pick, pr_merged, _read_github, released, row_branch, runnable, scope_lists, strangers,
+                            task_list, to_place, unplaced)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -1480,9 +1480,9 @@ def read_approval(root, group, open_issues):
     worktree, branch, pr, oid = pulls[-1]
     _worktree_on(root, worktree, branch)
     _bound_to(root, worktree, oid, f"PR #{pr}'s head")
-    code, _, _ = _child([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root)
+    code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root, child=_child)
     if code:
-        raise Refusal(f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
+        raise _failed(code, out, err, f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
     return Approved(worktree, branch, pr,
                     {row.key: _without_sent_back(_without_owner(row.cells[DEPENDS])) for row in group.rows})
 

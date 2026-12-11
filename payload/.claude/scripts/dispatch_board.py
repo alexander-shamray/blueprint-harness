@@ -1949,10 +1949,11 @@ def _child(argv, cwd):
     return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
-def _read_github(argv, cwd, ok=(0,)):
-    """`_child`'s (code, out, err) for a read, made again after each of READ_RETRIES while GitHub answers 5xx."""
+def _read_github(argv, cwd, ok=(0,), child=None):
+    """`child`'s (code, out, err) for a read, `_child`'s by default, made again after each of READ_RETRIES while
+    GitHub answers 5xx."""
     for pause in (*READ_RETRIES, None):
-        code, out, err = _child(argv, cwd)
+        code, out, err = (child or _child)(argv, cwd)
         if code in ok or pause is None or not GITHUB_5XX.search(f"{err}\n{out}"):
             return code, out, err
         RETRY_SLEEP(pause)

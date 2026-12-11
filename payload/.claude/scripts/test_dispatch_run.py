@@ -4512,6 +4512,7 @@ class ApprovedTests(InRoot):
             (lambda: setattr(self, "trees", {}), f"{RESUMED_TREE} is not a worktree on {RESUMED_BRANCH}"),
             (lambda: setattr(self, "checks", 1), "PR #1750's checks are not green: pr-checks.sh exited 1"),
             (lambda: setattr(self, "checks", 8), "PR #1750's checks are not green: pr-checks.sh exited 8"),
+            (lambda: setattr(self, "checks", 2), "PR #1750's checks are not green: pr-checks.sh exited 2"),
             (lambda: (self.trees.update({f"{RESUMED_TREE}-2": "fix/again"}), self.pulls.update({"fix/again": other}),
                       self.returned("20261030-220000", branch="fix/again", tree=f"{RESUMED_TREE}-2")),
              "PR #1751, PR #1750 are open for #1700, and the label names neither"),
@@ -4580,6 +4581,20 @@ class ApprovedTests(InRoot):
         self.assertIn(f"refused: {dr.MERGE_OK} was not taken off #1700, gh exited 1: HTTP 500",
                       self.launch(NEXT, "--approved"))
         self.assertIsNone(group_state(NEXT, "Z1").get("status"), "a label left on would launch the group again")
+
+    def test_an_approved_launch_whose_checks_read_github_fails_waits_on_github(self):
+        self.returned()
+        self.night()
+        self.assertEqual("", self.move())
+        child = self.child
+        self.child = lambda argv, cwd: (2, "", "HTTP 503: Service Unavailable") if "pr-checks.sh" in argv[1] \
+            else child(argv, cwd)
+        pauses = []
+        with mock.patch.object(dr, "_child", self.child), mock.patch.object(db, "RETRY_SLEEP", pauses.append):
+            out = self.launch(NEXT, "--approved")
+        self.assertIn("refused: Z1 is not launched: waiting on GitHub: PR #1750's checks are not green", out)
+        self.assertEqual([5, 15], pauses)
+        self.assertIs(True, group_state(NEXT, "Z1")[dr.GITHUB_WAIT])
 
     def test_a_label_left_on_a_groups_second_issue_is_enough_for_a_later_night(self):
         self.labels[1701] = {dr.MERGE_OK}
