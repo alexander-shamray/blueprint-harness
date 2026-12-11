@@ -96,9 +96,10 @@ It exits 0 when every role passes, 1 when a tool is missing, old or the
 wrong program, and 2 when the manifest cannot be read.
 
 `setup-tools.yml` runs it on a clean hosted Ubuntu, Windows and macOS
-runner, on each push to `main` that changes the manifest or this directory
-and every Monday, so the check is proved on each system a tool names
-rather than only written. A clean runner may lack a tool, so exit 1 is
+runner, on each push to `main` that changes the manifest or this directory,
+so the check is proved on each system a tool names rather than only
+written. It runs on no schedule: a scheduled run's event names no
+repository, so the job could not tell a private one. A clean runner may lack a tool, so exit 1 is
 printed and not judged; the job is red only when the check exits 2 or
 prints no JSON.
 

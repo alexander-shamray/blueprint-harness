@@ -520,7 +520,9 @@ class GateTests(unittest.TestCase):
 
     def test_the_tool_check_runs_on_each_system_and_is_red_only_when_it_cannot_run(self) -> None:
         text = self.workflow("setup-tools.yml")
-        self.assertNotIn("pull_request", text)
+        # A schedule's event carries no repository, so the privacy test below would pass a private one.
+        for trigger in ("pull_request", "schedule"):
+            self.assertNotIn(trigger, text)
         self.assertIn("if: ${{ !github.event.repository.private }}", text)
         systems = {"ubuntu-latest": "linux", "windows-latest": "windows", "macos-latest": "macos"}
         self.assertIn(f"os: [{', '.join(systems)}]", text)
