@@ -73,7 +73,10 @@ tool renders them into each target through an ordinary pull request.
   workflows run the payload's copy rather than the rendered one, so a
   change to it is live here before a sync renders it; a target's own
   filing job runs the rendered `.github/main-red/record.sh` once it is
-  changed to call it, which none is yet; its cases are in
+  changed to call it, which none is yet: that change, and each target's own
+  merge-time `main-red-guard` workflow, are blueprint-admin#1177,
+  blueprint-backend#2706, blueprint-frontend#889, darkstore-backend#87 and
+  darkstore-frontend#86; its cases are in
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
   failure line of its log, so a cause that recurs can be counted (#1113).
