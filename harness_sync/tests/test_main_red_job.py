@@ -122,7 +122,9 @@ class AFirstAttemptIsRerunBeforeAnythingIsFiled(unittest.TestCase):
     def test_each_job_holds_the_grants_it_needs_and_no_more(self) -> None:
         self.assertRegex(_code(RERUN), r"(?m)^permissions: \{\}$")
         self.assertEqual(["actions:", "write", "issues:", "write"], _grants(self.jobs["rerun"]))
-        self.assertEqual(["issues:", "write"], _grants(self.jobs["file"]))
+        self.assertEqual(["actions:", "read", "contents:", "read", "issues:", "write", "pull-requests:", "read"],
+                         _grants(self.jobs["file"]))
+        self.assertEqual(_grants(_jobs()["main-red"]), _grants(self.jobs["file"]))
 
     def test_the_rerun_sits_in_no_group_a_newer_job_could_cancel_it_from(self) -> None:
         # GitHub cancels a group's pending job when a newer one queues; a cancelled rerun would leave a red first
@@ -144,7 +146,7 @@ class Stubbed(unittest.TestCase):
     """A job's own script, run under a `gh` stub that answers what GitHub would."""
 
     def run_job(self, job: str, env: dict[str, str], rerun_exit: int = 0, tracker: list | None = None,
-                bugs: list | None = None) -> tuple[int, str, str, str]:
+                bugs: list | None = None, workflow: Path = RERUN) -> tuple[int, str, str, str]:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         self.assertIsNotNone(shutil.which("jq"), "jq is what the step reads with")
@@ -157,7 +159,8 @@ class Stubbed(unittest.TestCase):
                 '  "run view") while [ $# -gt 0 ]; do [ "$1" != --jq ] || { jq -r "$2" <<<"$STUB_JOBS"; exit; }; shift; done ;;\n'
                 '  "run rerun") exit "$STUB_RERUN" ;;\n'
                 '  "issue list") case "$*" in *flaky*) printf "%s" "$STUB_TRACKER" ;; *) printf "%s" "$STUB_BUGS" ;; esac ;;\n'
-                '  "issue comment"|"issue create") cat >> "$STUB_LOG" ;;\n'
+                '  "issue comment") cat >> "$STUB_LOG" ;;\n'
+                '  "issue create") cat >> "$STUB_LOG"; echo https://github.com/o/r/issues/99 ;;\n'
                 "esac\n", encoding="utf-8", newline="\n")
             stub.chmod(0o755)
             log, output = Path(directory) / "log", Path(directory) / "output"
@@ -167,7 +170,7 @@ class Stubbed(unittest.TestCase):
                    "GITHUB_OUTPUT": output.as_posix(), "STUB_RERUN": str(rerun_exit),
                    "STUB_TRACKER": json.dumps(tracker or []), "STUB_BUGS": json.dumps(bugs or []),
                    "RUN_ID": "41", "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "CONCLUSION": "failure", **env}
-            done = subprocess.run([bash, "-c", _script(_jobs(RERUN)[job])], capture_output=True, text=True,
+            done = subprocess.run([bash, "-c", _script(_jobs(workflow)[job])], capture_output=True, text=True,
                                   encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
             return (done.returncode, log.read_text(encoding="utf-8"), output.read_text(encoding="utf-8"),
                     done.stdout + done.stderr)
@@ -216,17 +219,158 @@ class TheRerunStep(Stubbed):
 
 class TheFileStep(Stubbed):
     def test_it_files_main_is_red_with_the_failed_jobs_the_rerun_read(self) -> None:
-        code, log, _, out = self.run_job("file", {"FAILED": "- `payload-suites (macos-latest)` (failure): `Run`"})
+        code, log, output, out = self.run_job("file", {"FAILED": "- `payload-suites (macos-latest)` (failure): `Run`"})
         self.assertEqual(0, code, out)
         self.assertIn("gh issue create --title main is red: ci --label bug", log)
         self.assertIn("were not rerun: https://run/41", log)
         self.assertIn("- `payload-suites (macos-latest)` (failure): `Run`", log)
+        self.assertIn("issue=99", output.splitlines(), "the record step reads the number the filing wrote")
 
     def test_it_comments_on_an_open_main_is_red_rather_than_filing_a_second(self) -> None:
-        code, log, _, out = self.run_job("file", {"FAILED": ""}, bugs=[{"number": 7, "title": "main is red: ci"}])
+        code, log, output, out = self.run_job("file", {"FAILED": ""}, bugs=[{"number": 7, "title": "main is red: ci"}])
         self.assertEqual(0, code, out)
         self.assertIn("gh issue comment 7 --body Red again at abc123", log)
         self.assertNotIn("issue create", log)
+        self.assertNotIn("issue=", output, "a comment on an open issue is the same red main, not a new record")
+
+
+class TheMainRedStep(Stubbed):
+    def test_a_filing_writes_its_number_for_the_record_step(self) -> None:
+        env = {"GITHUB_SHA": "abc123", "GITHUB_RUN_ATTEMPT": "2"}
+        code, log, output, out = self.run_job("main-red", env, workflow=CI)
+        self.assertEqual(0, code, out)
+        self.assertIn("gh issue create --title main is red: ci --label bug", log)
+        self.assertIn("issue=99", output.splitlines())
+
+    def test_a_comment_on_an_open_issue_writes_no_number(self) -> None:
+        env = {"GITHUB_SHA": "abc123", "GITHUB_RUN_ATTEMPT": "2"}
+        code, log, output, out = self.run_job("main-red", env, bugs=[{"number": 7, "title": "main is red: ci"}],
+                                              workflow=CI)
+        self.assertEqual(0, code, out)
+        self.assertIn("gh issue comment 7 --body Red again at abc123", log)
+        self.assertNotIn("issue=", output)
+
+
+RECORDER = ROOT / "tools" / "main-red" / "record.sh"
+
+
+class EachFilingJobRunsTheRecorder(unittest.TestCase):
+    """What the jobs hand the recorder: a filing that skipped it would leave the tracker blind to that red main."""
+
+    def test_both_filing_jobs_check_out_the_recorder_and_run_it_on_the_number_they_filed(self) -> None:
+        for workflow, job in ((CI, "main-red"), (RERUN, "file")):
+            with self.subTest(workflow=workflow.name):
+                text = _jobs(workflow)[job]
+                self.assertIn("id: file", text)
+                self.assertEqual(2, text.count("if: steps.file.outputs.issue != ''"), "the checkout and the record")
+                self.assertIn("sparse-checkout: tools/main-red", text)
+                self.assertIn("persist-credentials: false", text)
+                self.assertIn("ISSUE: ${{ steps.file.outputs.issue }}", text)
+                self.assertIn('run: bash tools/main-red/record.sh "$ISSUE"', text)
+                for name in ("GH_REPO", "RUN_ID", "RUN_URL", "HEAD_SHA", "WORKFLOW"):
+                    self.assertRegex(text, rf"(?m)^          {name}: \S")
+                self.assertTrue(RECORDER.is_file())
+
+
+class TheRecorder(unittest.TestCase):
+    """`record.sh` under a `gh` stub that answers what GitHub would."""
+
+    JOBS = json.dumps({"jobs": [
+        {"id": 1, "name": "sync-tool", "conclusion": "success"},
+        {"id": 2, "name": "payload-suites (windows-latest)", "conclusion": "failure"},
+        {"id": 3, "name": "payload-windows", "conclusion": "failure"},
+        {"id": 4, "name": "payload-suites (macos-latest)", "conclusion": "cancelled"},
+        {"id": 5, "name": "main-red", "conclusion": None}]})
+    LOGS = {
+        "2": "2026-12-10T21:00:00.1234567Z Ran 40 tests\n"
+             "2026-12-10T21:00:01.0000000Z FAIL: test_x (test_dispatch_sync.Retake.test_x) has a `tick`\n"
+             "2026-12-10T21:00:02.0000000Z ##[error]Process completed with exit code 1.\n",
+        "3": "2026-12-10T21:00:00.0000000Z ##[error]Process completed with exit code 1.\n"
+             "2026-12-10T21:00:01.0000000Z ##[error]payload-suites (windows-latest): failure\n",
+    }
+
+    def record(self, tracker: list, *args: str, pulls: str = '[{"number": 1100, "merged_at": "2026"}]',
+               env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash, "bash is what the step runs under")
+        self.assertIsNotNone(shutil.which("jq"), "jq is what the step reads with")
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / "gh"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "gh %s\\n" "$*" >> "$STUB_LOG"\n'
+                # gh's own jq writes bare newlines; a Windows jq writes CRLF, which `read` would keep.
+                'jqarg() { while [ $# -gt 0 ]; do [ "$1" != --jq ] || { jq -r "$2" | tr -d "\\r"; return; }; shift;'
+                ' done; cat; }\n'
+                'case "$1 $2" in\n'
+                '  "issue list") printf "%s" "$STUB_TRACKER" ;;\n'
+                '  "issue comment") cat >> "$STUB_LOG" ;;\n'
+                '  "issue create") cat >> "$STUB_LOG"; echo https://github.com/o/r/issues/1200 ;;\n'
+                '  "api "*) case "$2" in\n'
+                '    */pulls) [ "$STUB_PULLS" != fail ] || exit 1; printf "%s" "$STUB_PULLS" | jqarg "$@" ;;\n'
+                '    */jobs"?"*) printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
+                '    */jobs/*/logs) id=${2%/logs}; id=${id##*/}; f="$STUB_DIR/log$id";'
+                ' [ -f "$f" ] || exit 1; cat "$f" ;;\n'
+                '  esac ;;\n'
+                "esac\n", encoding="utf-8", newline="\n")
+            stub.chmod(0o755)
+            for job, text in self.LOGS.items():
+                (Path(directory) / f"log{job}").write_text(text, encoding="utf-8", newline="\n")
+            log = Path(directory) / "log"
+            log.write_text("", encoding="utf-8")
+            full = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
+                    "STUB_DIR": Path(directory).as_posix(), "STUB_TRACKER": json.dumps(tracker),
+                    "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "GH_REPO": "o/r", "RUN_ID": "41",
+                    "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "WORKFLOW": "ci", **(env or {})}
+            done = subprocess.run([bash, str(RECORDER), *args], capture_output=True, text=True, encoding="utf-8",
+                                  env=full, stdin=subprocess.DEVNULL)
+            return done.returncode, log.read_text(encoding="utf-8"), done.stdout + done.stderr
+
+    def test_it_comments_the_run_the_pull_request_and_each_failed_job_with_its_first_failure_line(self) -> None:
+        code, log, out = self.record([{"number": 1150, "title": "Red main tracker"}], "1104")
+        self.assertEqual(0, code, out)
+        self.assertNotIn("issue create", log)
+        self.assertIn("gh issue comment 1150 --body-file -", log)
+        self.assertIn("#1104: the `ci` push run on `main` was red at abc123: https://run/41", log)
+        self.assertIn("- Pull request: #1100", log)
+        # The runner's verdict wins over the exit line, a backtick in it cannot end the span, the timestamp goes.
+        self.assertIn("- `payload-suites (windows-latest)` (failure): "
+                      "`FAIL: test_x (test_dispatch_sync.Retake.test_x) has a 'tick'`", log)
+        self.assertIn("- `payload-windows` (failure): `##[error]payload-suites (windows-latest): failure`", log)
+        self.assertIn("- `payload-suites (macos-latest)` (cancelled): its log could not be read", log)
+        self.assertNotIn("`sync-tool`", log)
+        self.assertNotIn("`main-red`", log, "a job still running has not failed")
+        self.assertIn("Cause: not yet stated; it is written when #1104 closes.", log)
+
+    def test_no_open_tracker_files_one_labelled_tracking_and_records_on_it(self) -> None:
+        code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker"}], "1104")
+        self.assertEqual(0, code, out)
+        self.assertIn("gh issue create --title Red main tracker --label tracking --label agent-skip --body-file -",
+                      log)
+        self.assertIn("gh issue comment 1200 --body-file -", log)
+
+    def test_a_listing_at_its_limit_is_refused_rather_than_filing_a_second_tracker(self) -> None:
+        rows = [{"number": n, "title": "t"} for n in range(1000)]
+        code, log, out = self.record(rows, "1104")
+        self.assertEqual(1, code, out)
+        self.assertNotIn("issue create", log)
+        self.assertNotIn("issue comment", log)
+
+    def test_unread_pull_requests_and_a_direct_push_are_written_not_dropped(self) -> None:
+        tracker = [{"number": 1150, "title": "Red main tracker"}]
+        code, log, out = self.record(tracker, "1104", pulls="fail")
+        self.assertEqual(0, code, out)
+        self.assertIn("- Pull request: could not be read", log)
+        code, log, out = self.record(tracker, "1104", pulls="[]")
+        self.assertEqual(0, code, out)
+        self.assertIn("- Pull request: none: the commit reached `main` by no merged pull request", log)
+
+    def test_an_argument_that_is_not_one_issue_number_is_refused_before_gh_runs(self) -> None:
+        for args in ((), ("x",), ("1", "2")):
+            with self.subTest(args=args):
+                code, log, out = self.record([], *args)
+                self.assertEqual(2, code, out)
+                self.assertEqual("", log)
 
 
 class TheHelperReadsWhatTheJobFiles(unittest.TestCase):

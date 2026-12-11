@@ -19,6 +19,9 @@ tool renders them into each target through an ordinary pull request.
   (*The run viewer*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
   private targets, its switch and its tests; its `README.md` owns them.
+- `tools/main-red/` — `record.sh`, which writes each `main is red` issue
+  this repository's workflows file on the *Red main tracker*; its cases are
+  in `harness_sync/tests/test_main_red_job.py`.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
@@ -50,7 +53,12 @@ tool renders them into each target through an ordinary pull request.
   cannot rerun itself while its own jobs run, so that is a workflow of its own.
   Only a later attempt that is red too has the `main-red` job file
   `main is red: ci`, the issue `/ship` step 6 stops on, and a rerun that
-  does not start files it from the rerun workflow instead.
+  does not start files it from the rerun workflow instead. Each filing, and
+  not a comment on one already open, is then a comment on the open
+  *Red main tracker*, labelled `tracking`, which `tools/main-red/record.sh`
+  files when none is open: the run, the head commit, the pull request it
+  was merged from, and each failed job with the first failure line of its
+  log, so a cause that recurs can be counted (#1113).
   A red push run of `rulesets.yml`, or a red `sync.yml` run, files none, on
   purpose: that issue stops every landing and opens by asking for a revert,
   which does not answer a ruleset changed by hand or a failure on a target's

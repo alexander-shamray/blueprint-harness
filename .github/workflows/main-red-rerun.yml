@@ -88,10 +88,15 @@ jobs:
     concurrency:
       group: main-red
       cancel-in-progress: false
+    # The recorder below reads the run's jobs and logs, the head's pull request and its own file.
     permissions:
+      actions: read
+      contents: read
       issues: write
+      pull-requests: read
     steps:
       - name: A red main that was not rerun is an issue
+        id: file
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -125,5 +130,25 @@ jobs:
               'lands only a run started for this issue. Close it once main is green.' \
               '' \
               'Filed by main-red-rerun.yml, not by hand or by a sweep.' |
-              gh issue create --title "$title" --label bug --label harness --label high --body-file -
+              gh issue create --title "$title" --label bug --label harness --label high --body-file - |
+              sed -n 's|.*/issues/\([0-9][0-9]*\)$|issue=\1|p' | tee -a "$GITHUB_OUTPUT"
           fi
+
+      # As `ci.yml`'s `main-red` job records its own filing. The checkout is `main`'s, the branch this event runs on.
+      - if: steps.file.outputs.issue != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/main-red
+          persist-credentials: false
+
+      - name: Record it on the red main tracker
+        if: steps.file.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW: ci
+          ISSUE: ${{ steps.file.outputs.issue }}
+        run: bash tools/main-red/record.sh "$ISSUE"
