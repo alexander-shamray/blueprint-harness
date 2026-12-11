@@ -299,8 +299,8 @@ def documents(root: Path) -> dict[str, str]:
     site = root / SITE
     # A site this generator wrote serves `docs/setup/`, whatever its banner said then; any other is the repository's.
     if site.is_file() and f"\ndocs_dir: {DOCS}\n" not in site.read_text(encoding="utf-8", errors="replace"):
-        raise SetupError(f"{SITE} is the repository's own, not one this generator wrote; rename it, or name it in "
-                         f"the sync config's `local` and keep the setup documents there too")
+        raise SetupError(f"{SITE} is the repository's own, not one this generator wrote; rename it, so the setup "
+                         f"site can take that name")
     docs[SITE] = site_document(manifest, home)
     return docs
 
