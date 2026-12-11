@@ -289,8 +289,18 @@ class TheRecorder(unittest.TestCase):
              "2026-12-10T21:00:01.0000000Z ##[error]payload-suites (windows-latest): failure\n",
     }
 
-    def record(self, tracker: list, *args: str, pulls: str = '[{"number": 1100, "merged_at": "2026"}]',
+    PULLS = '[{"number": 1100, "merged_at": "2026", "head": {"sha": "def4567890"}}]'
+    # The pull request's runs on its head, newest first: the rerun's verdict on the Windows suite is the one kept.
+    HEAD_RUNS = {"77": [{"name": "payload-suites (windows-latest)", "conclusion": "success"}],
+                 "76": [{"name": "payload-suites (windows-latest)", "conclusion": "failure"},
+                        {"name": "payload-suites (macos-latest)", "conclusion": "skipped"}]}
+    PASSED = {"77": [{"name": name, "conclusion": "success"} for name in
+                     ("payload-suites (windows-latest)", "payload-windows", "payload-suites (macos-latest)")]}
+
+    def record(self, tracker: list, *args: str, pulls: str = PULLS, runs: dict | str | None = None,
+               compare: str = '{"ahead_by": 5, "behind_by": 2}',
                env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        runs = self.HEAD_RUNS if runs is None else runs
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         self.assertIsNotNone(shutil.which("jq"), "jq is what the step reads with")
@@ -308,7 +318,11 @@ class TheRecorder(unittest.TestCase):
                 '  "issue create") cat >> "$STUB_LOG"; echo https://github.com/o/r/issues/1200 ;;\n'
                 '  "api "*) case "$2" in\n'
                 '    */pulls) [ "$STUB_PULLS" != fail ] || exit 1; printf "%s" "$STUB_PULLS" | jqarg "$@" ;;\n'
-                '    */jobs"?"*) printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
+                '    */runs/41/jobs"?"*) printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
+                '    */runs/*/jobs"?"*) id=${2%/jobs\\?*}; id=${id##*/}; f="$STUB_DIR/jobs$id";'
+                ' [ -f "$f" ] || exit 1; jqarg "$@" < "$f" ;;\n'
+                '    */runs"?"*) [ "$STUB_RUNS" != fail ] || exit 1; printf "%s" "$STUB_RUNS" | jqarg "$@" ;;\n'
+                '    */compare/*) [ "$STUB_COMPARE" != fail ] || exit 1; printf "%s" "$STUB_COMPARE" | jqarg "$@" ;;\n'
                 '    */jobs/*/logs) id=${2%/logs}; id=${id##*/}; f="$STUB_DIR/log$id";'
                 ' [ -f "$f" ] || exit 1; cat "$f" ;;\n'
                 '  esac ;;\n'
@@ -316,11 +330,18 @@ class TheRecorder(unittest.TestCase):
             stub.chmod(0o755)
             for job, text in self.LOGS.items():
                 (Path(directory) / f"log{job}").write_text(text, encoding="utf-8", newline="\n")
+            listed = "fail"
+            if runs != "fail":
+                # A run listed with no jobs file is one whose jobs cannot be read.
+                for run, jobs in ((run, jobs) for run, jobs in runs.items() if jobs is not None):
+                    (Path(directory) / f"jobs{run}").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+                listed = json.dumps({"workflow_runs": [{"id": int(run)} for run in runs]})
             log = Path(directory) / "log"
             log.write_text("", encoding="utf-8")
             full = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
                     "STUB_DIR": Path(directory).as_posix(), "STUB_TRACKER": json.dumps(tracker),
-                    "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "GH_REPO": "o/r", "RUN_ID": "41",
+                    "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "STUB_RUNS": listed, "STUB_COMPARE": compare,
+                    "GH_REPO": "o/r", "RUN_ID": "41",
                     "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "WORKFLOW": "ci", **(env or {})}
             done = subprocess.run([bash, str(RECORDER), *args], capture_output=True, text=True, encoding="utf-8",
                                   env=full, stdin=subprocess.DEVNULL)
@@ -342,6 +363,50 @@ class TheRecorder(unittest.TestCase):
         self.assertNotIn("`main-red`", log, "a job still running has not failed")
         self.assertIn("Cause: the line #1104 closes on, its pull request's `| Cause |` row or its closing comment's "
                       "`Cause:`.\n", log)
+
+    TRACKER = [{"number": 1150, "title": "Red main tracker"}]
+
+    def test_it_says_how_each_failed_job_ended_on_the_pull_requests_own_head(self) -> None:
+        code, log, out = self.record(self.TRACKER, "1104")
+        self.assertEqual(0, code, out)
+        # A rebase merge copies the head's 2 commits onto `main`, so 5 ahead and 2 behind is 3 it never saw.
+        self.assertIn("- Why its own checks passed:\n\n- #1100 at def4567, lacking 3 commits of the `main` it landed "
+                      "on: its own: a failed job did not pass, or did not run, on its head\n", log)
+        self.assertIn("  - `payload-suites (windows-latest)`: success on its head\n", log)
+        self.assertIn("  - `payload-windows`: did not run on its head\n", log)
+        self.assertIn("  - `payload-suites (macos-latest)`: skipped on its head\n", log)
+        self.assertIn("gh api repos/o/r/actions/runs?head_sha=def4567890&event=pull_request&per_page=100", log)
+        self.assertIn("gh api repos/o/r/compare/def4567890...abc123", log)
+
+    def test_every_failed_job_passed_on_the_head_tells_two_together_from_a_flake_by_what_main_it_lacked(self) -> None:
+        cases = (('{"ahead_by": 5, "behind_by": 2}', "lacking 3 commits of the `main` it landed on: together: each "
+                  "failed job passed on its head, so the fault came with the commits of `main` it lacked, or is a "
+                  "flake\n"),
+                 ('{"ahead_by": 2, "behind_by": 2}', "lacking 0 commits of the `main` it landed on: unexplained: each "
+                  "failed job passed on its head, which held all of `main`: a selection inside the job, or a flake\n"),
+                 ("fail", "lacking an unread number of commits of the `main` it landed on: unknown: each failed job "
+                  "passed on its head, and what of `main` it lacked could not be read\n"))
+        for compare, line in cases:
+            with self.subTest(compare=compare):
+                code, log, out = self.record(self.TRACKER, "1104", runs=self.PASSED, compare=compare)
+                self.assertEqual(0, code, out)
+                self.assertIn(f"- #1100 at def4567, {line}", log)
+                self.assertIn("  - `payload-windows`: success on its head\n", log)
+
+    def test_an_unread_head_or_run_is_written_and_the_record_still_made(self) -> None:
+        code, log, out = self.record(self.TRACKER, "1104", runs="fail")
+        self.assertEqual(0, code, out)
+        self.assertIn("- #1100: the runs on its head def4567 could not be read\n", log)
+        code, log, out = self.record(self.TRACKER, "1104", runs={"77": None})
+        self.assertEqual(0, code, out)
+        self.assertIn("- #1100: the jobs of run 77 on its head def4567 could not be read\n", log)
+        code, log, out = self.record(self.TRACKER, "1104", pulls='[{"number": 1100, "merged_at": "2026"}]')
+        self.assertEqual(0, code, out)
+        self.assertIn("- #1100: its head could not be read\n", log)
+        code, log, out = self.record(self.TRACKER, "1104", pulls="[]")
+        self.assertEqual(0, code, out)
+        self.assertIn("- Why its own checks passed:\n\n- no merged pull request to ask about\n", log)
+        self.assertIn("gh issue comment 1150 --body-file -", log)
 
     def test_no_open_tracker_files_one_labelled_tracking_and_records_on_it(self) -> None:
         code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker"}], "1104")
