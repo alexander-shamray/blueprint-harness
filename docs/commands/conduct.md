@@ -176,6 +176,13 @@ night starts. An issue that must wait for another repository's says so in its
 row's *Depends on*, which the dispatcher holds by itself
 (`docs/harness/task-list.md`, *Placing a row in Remaining*).
 
+Order inside a repository is its night's. An issue whose cause turned that
+repository's `main` red again, `A red main's cause recurs: …`, is planned ahead
+of its other work by the night's own `wake`, which launches its group before
+every other but a resumed one (`docs/commands/dispatch.md`, *A recurring
+cause*), as a red `main`'s fix is launched alone (*A red main* there); the
+plan writes no step for either (blueprint-harness#1113).
+
 **`after` on a night does not wait for the whole night.** A pending `run`
 whose `after` holds nights still running, and steps done, starts as soon as
 the last survey shows an issue of its repository ready now: ready, or blocked
