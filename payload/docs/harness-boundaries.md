@@ -3668,12 +3668,17 @@ refuses a fork's head before any checkout, and the two jobs holding
 `statuses: write` check out and run nothing of the head. The red-main filers
 that run on `workflow_run`, which holds a write token whatever run it heard,
 and whose `branches: [main]` also matches a fork's pull request from a branch
-named `main`, file only for a heard run whose event is `push`, directly or
-through the rerun job they need; that condition is what the red-main admission
-rests on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
-(#741): the red-main
-titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
-repository's file and whose body holds a commit, a run link and job names; the
+named `main`, file only for a heard run whose event is `push`, `schedule` or
+`workflow_dispatch`, directly or through the rerun job they need. A filer hears
+the last two only where its target's CI runs some jobs on a schedule or by hand,
+whose red runs it reruns too; neither can come from a fork, and a `pull_request`
+run stays out. That condition is what the red-main admission rests on, and a
+filer that hears any other event reopens the reading. Admitted on 2026-12-01
+(#741), and read again for the two added events on 2026-12-11 (#1151): the
+red-main titles by `main-red-open.sh`'s own rule, whose suffix is a workflow
+name in the repository's file and whose body holds a commit, a run link, the
+job and step names of the default branch's workflow and the run's event and
+conclusion; the
 failed `Sync` run's, a commit and a run link; and blueprint-admin's drift pin, a
 commit, the backend's tip and a fixed verdict. Admitted on 2026-12-11 (#1113):
 a recurring red main's title, `A red main's cause recurs: ` and a failed test's
