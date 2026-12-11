@@ -1,8 +1,7 @@
 """private-names.sh and private_names.py: a public repository takes no issue, comment or batch item naming a private target.
 
-Each case copies the filing helpers into a scratch checkout whose `.harness/config.json` and `targets/` it writes, so the
-configs read are the case's own, and a refusing `gh` stub sits first on PATH, answering each repository's visibility
-from the case's table. The names are invented: this file is in a public repository too.
+Each case copies the helpers into a scratch checkout whose configs it writes, and a refusing `gh` stub first on PATH
+answers each repository's visibility from the case's table. The names are invented: this file is public too.
 """
 
 import os
