@@ -855,16 +855,26 @@ told what the author thinks is a second copy of the author. Step 6 refuses a
 head no round read, so each round's `git rev-parse HEAD` is recorded when its
 input is written.
 
-**A full pass starts from the diff's blast radius.** `diff-impact` names the
-symbols and files the diff reaches through the graph, beyond the lines a
-reviewer quotes, and a contradiction outside the changed lines lives there. It
-is read against the merge base, which `git merge-base origin/main HEAD` answers
-under an exact grant, because its default of `HEAD` compares nothing on a clean
-branch. It names no absences, so a file it omits may still depend on the change.
-A recheck reads the diff and the findings and nothing else, so it writes none,
-which nobody would read. The reviewer never names it in `skipped`, whose other
-entries stop the chain, since an index a target lacks is not a round that did
-not run.
+**The brief carries no index file.** A full pass used to hand the reviewer
+`cbx diff-impact`'s answer, the files the diff reaches through the index's
+graph, as `<slug>-r<N>.impact`. On 2026-12-11 (#1107) eight past full passes
+from four targets, each a tree extracted at the round's reviewed head with its
+saved diff, bar and locality verdict, were reviewed twice, with the file and
+without it. Of the 54 `.impact` files then kept in the targets' checkouts, 38
+named no file outside the diff, so the file told those reviewers nothing the
+diff's own paths did not; the sample took seven of the other sixteen and one
+of the 38 as a control. The two arms raised 17 findings and 15, 10 in common.
+One finding only the file's arm raised rested on a file only the file named,
+a page spec with no list test, a `low`; and the noise between two runs was
+larger than that: the control's arms differed by a `low`, and each arm raised
+a `bug` the other missed and that held, each fixed on its branch later (the
+file's arm on blueprint-admin's mail tally, the other on this repository's
+coverage plan, where the file's arm spent its reads on a file the graph linked
+by a shared function name). The file's arm read about 14 % more tokens. So the
+file is dropped: a reviewer reads the files the diff names and follows the
+callers it needs with `Grep`, which it does already, and one arm without the
+file opened a file only the graph had named. The index stays for `/ship` step
+1's reads.
 
 **The bar comes from `origin/main`, never from the branch.** A change under
 `docs/harness/` is ordinary here, so a reviewer taking its bar from the

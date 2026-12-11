@@ -41,16 +41,12 @@ review you were given.
   is final;
   with no verdict file, or an empty one, skip that check and name
   `locality` in `skipped`.
-- **The impact file**, beside the diff on a full pass where the caller wrote
-  one: the symbols and files the diff reaches through the graph. It names no
-  absences, so a file it omits may still depend on the change. With none, read
-  on: its absence is no check you skipped.
 - **The symbols the diff touches**, named by the parent.
 
 ## How you read
 
 - **Open each input with `Read` at the path the brief gives**, the diff,
-  the bar, the verdict and the impact file alike; never look for one with
+  the bar and the verdict alike; never look for one with
   `Glob` or `Grep`. `artifacts/` is gitignored and both skip a gitignored
   path, so a search finds nothing there and the round reads as not run.
 - All the reads a step needs go in one message.

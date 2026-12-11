@@ -39,12 +39,12 @@ GRANTS_BEFORE = (
 )
 DROP_GRANTS = ("Bash(bash .claude/scripts/git-branch-drop.sh:*)",)
 MAIN_RED_GRANTS = ("Bash(bash .claude/scripts/main-red-open.sh)",)
-# Steps 1 and 5's index reads (test_index_query_hint.py), which a dispatched run needs its own grants to name too.
+# Step 1's index reads (test_index_query_hint.py), which a dispatched run needs its own grants to name too, and the
+# merge-base read the CONFLICTING stop row rests on (test_ship_landing_method.py).
 INDEX_GRANTS = ("Bash(git merge-base origin/main HEAD)",
                 "Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)",
                 "Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*)",
-                "Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*)",
-                "Bash(bash .claude/skills/codebase-index/scripts/cbx diff-impact:*)")
+                "Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*)")
 # The sync row's grants (test_ship_sync.py): a dispatched sync's reads and its one filing must be named by the
 # run's own grants, since an ungranted command is the auto classifier's to refuse. The shard runner sits among them
 # for its place in the frontmatter: it serves a target's *Ship checks*, not the sync.
