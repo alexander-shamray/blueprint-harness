@@ -489,13 +489,17 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: {found} on #1150: filed #1200\n", log)
 
     def test_a_recurring_test_of_this_repositorys_own_code_is_filed_under_code(self) -> None:
-        # A payload suite runs from its scripts as a bare `test_` module; the sync tool's carries its package.
-        line = "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"
-        logs = {"2": f"2026-12-10T21:00:01.0000000Z {line}\n"}
-        code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)], logs=logs)
-        self.assertEqual(0, code, out)
-        self.assertIn(f"gh issue create --title A red main's cause recurs: {line} --label bug --label code "
-                      "--label test --label medium --body-file -", log)
+        # `sync-tool` runs this repository's own suites, some by a bare module as the payload's run; the job decides.
+        jobs = json.dumps({"jobs": [{"id": 1, "name": "sync-tool", "conclusion": "failure"}]})
+        for line in ("FAIL: test_y (harness_sync.tests.test_render.Render.test_y)",
+                     "FAIL: test_y (test_ci_runner.Runner.test_y)"):
+            with self.subTest(line=line):
+                logs = {"1": f"2026-12-10T21:00:01.0000000Z {line}\n"}
+                code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3, line=line)],
+                                             logs=logs, env={"STUB_JOBS": jobs})
+                self.assertEqual(0, code, out)
+                self.assertIn(f"gh issue create --title A red main's cause recurs: {line} --label bug --label code "
+                              "--label test --label medium --body-file -", log)
 
     def test_one_earlier_record_a_week_ago_others_comments_and_this_issue_are_no_recurrence(self) -> None:
         comments = [self.earlier(1090, 8), self.earlier(1091, 1, login="mallory", kind="User"),
