@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Writes a `main is red` issue just filed on the open `Red main tracker`, filing it when none is open, so a cause that
-# recurs is counted, and a test the tracker holds often enough is filed as a `bug`. Usage: record.sh <issue-number>,
-# with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA and WORKFLOW set; a recurring test is filed under `code` where its job's name
-# matches the glob CODE_JOBS or its id's dotted name the glob CODE_TESTS, else `harness`. A failed read is written, not
-# dropped; a tracker, or a recurrence's issue, neither found nor filed turns the job red.
+# Writes a `main is red` issue just filed on the open `Red main tracker`, filing it when none is open, and files a test
+# it holds often enough as a `bug`. Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA, WORKFLOW
+# set; a recurring test is `code` where its job's name matches the glob CODE_JOBS or its id's dotted name CODE_TESTS,
+# else `harness`. A failed read is written, not dropped; a tracker or recurrence neither found nor filed turns it red.
 set -euo pipefail
 
 [ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || { echo "usage: record.sh <issue-number>" >&2; exit 2; }
