@@ -12,7 +12,7 @@ harness it develops.
   and its suites; **`measure/`** the stop counter; **`viewer/`** the
   local page that follows runs; **`targets/`** a copy of each other target's
   config; **`tools/ci-runner/`** the private targets' self-hosted runner and
-  its switch.
+  its switch; **`tools/main-red/`** the recorder of each red `main`.
 - **`README.md`** owns the layout, the tests and the sync workflow;
   **`IMPORT.md`** what was taken from backend and why; and
   **`docs/harness-local.md`** what the payload's commands name by role here.
