@@ -135,7 +135,7 @@ class Bound(InRoot):
         super().setUp()
         # Through the environment, so the helpers under test run git under it as well.
         self.enterContext(mock.patch.dict(os.environ, QUIET))
-        # A fake executor's pid stays its own, so a re-take never reads a process that took its number as running.
+        # On Windows a fake executor's pid stays its own, so a re-take never reads its number's next holder as running.
         self.enterContext(kept_children())
         git_in(".", "init", "-q", "-b", "main")
         # What the executor leaves under artifacts/ is ignored in a target, so it never reads as a dirty tree.
