@@ -457,8 +457,9 @@ and is forgotten. The session plans, in each target with no night ahead, a
 `sync-pr-open` wait and a `run` after it whose trigger names the wait, then
 runs `wake`. In a target whose kept sync the line names, the wait's `number`
 is that pull request: it stays open until the new sync's opening closes it,
-and would otherwise meet the wait at once. A sync handed back `taken again once closed` needs no new cut:
-its issue's close is news, and a night takes the same head again.
+and would otherwise meet the wait at once. A sync handed back `taken again
+once closed` needs no new cut: its issue's close is news, and a night takes
+the same head again.
 
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
