@@ -273,24 +273,33 @@ def _parent(lines: list[str], n: int) -> str:
     return ""
 
 
+def _blank(line: str) -> bool:
+    """A line that ends no mapping: empty, or only a comment."""
+    return not line.strip() or line.lstrip().startswith("#")
+
+
 def _default_shells(lines: list[str]) -> list[str]:
     """The shell `defaults: run: shell:` sets for each line, the workflow's or the job's, the innermost winning."""
-    shells = [""] * len(lines)
+    scopes = []
     for n, line in enumerate(lines):
         if line.strip() != "defaults:":
             continue
         indent, end = _indent(line), n + 1
-        while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) > indent):
+        while end < len(lines) and (_blank(lines[end]) or _indent(lines[end]) > indent):
             end += 1
         found = [SHELL_KEY.match(other).group(1) for other in lines[n + 1:end] if SHELL_KEY.match(other)]
         if not found:
             continue
         # The whole mapping `defaults` sits in, before the key as after it: from its parent's line to its end.
-        first = next((k for k in range(n - 1, -1, -1) if lines[k].strip() and _indent(lines[k]) < indent), -1) + 1
+        first = next((k for k in range(n - 1, -1, -1) if not _blank(lines[k]) and _indent(lines[k]) < indent), -1) + 1
         scope = end
-        while scope < len(lines) and (not lines[scope].strip() or _indent(lines[scope]) >= indent):
+        while scope < len(lines) and (_blank(lines[scope]) or _indent(lines[scope]) >= indent):
             scope += 1
-        shells[first:scope] = [found[0]] * (scope - first)
+        scopes.append((indent, first, scope, found[0]))
+    shells = [""] * len(lines)
+    # Outermost first, so a job's own default is written over the workflow's, wherever each is spelt.
+    for _, first, scope, shell in sorted(scopes):
+        shells[first:scope] = [shell] * (scope - first)
     return shells
 
 
@@ -440,7 +449,8 @@ def missing(root: Path) -> dict[str, list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path("."), help="the clone's root, the current directory by default")
+    parser.add_argument("--root", type=Path, default=Path("."),
+                        help="the clone's root, the current directory by default")
     args = parser.parse_args(argv)
     try:
         gaps = missing(args.root)
