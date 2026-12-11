@@ -15,7 +15,8 @@ tracker=$(jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // emp
 if [ -z "$tracker" ]; then
   url=$(printf '%s\n' \
     "One comment per \`main is red\` issue filed in this repository: the workflow, the run, the head commit, the" \
-    'pull request that brought it, and each failed job with the first failure line of its log.' \
+    'pull request that brought it, each failed job with the first failure line of its log, and how each failed job' \
+    "ended on that pull request's own head, which says why its checks passed." \
     '' \
     'A cause that recurs, two records within seven days or three in all, is worth an issue of its own whose' \
     'work is to remove it (blueprint-harness#1113).' \
@@ -26,10 +27,16 @@ if [ -z "$tracker" ]; then
   [[ $tracker =~ ^[0-9]+$ ]] || { echo "::error::the tracker was not filed: $url"; exit 1; }
 fi
 
-# The pull requests the head commit was merged from; a push straight to `main` has none.
-prs=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
-  --jq 'map(select(.merged_at != null) | "#\(.number)") | join(", ")' 2>/dev/null) || prs='could not be read'
-[ -n "$prs" ] || prs='none: the commit reached `main` by no merged pull request'
+# The pull requests the head commit was merged from, each with the head it was merged at; a push straight to `main`
+# has none.
+if merged=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
+    --jq '.[] | select(.merged_at != null) | "\(.number) \(.head.sha // "")"' 2>/dev/null); then
+  prs=$(awk 'NF { printf "%s#%s", (n++ ? ", " : ""), $1 }' <<<"$merged")
+  [ -n "$prs" ] || prs='none: the commit reached `main` by no merged pull request'
+else
+  merged=''
+  prs='could not be read'
+fi
 
 # Each job of the run's latest attempt that ended and did not pass; a job still running, as main-red is, has no
 # conclusion yet.
@@ -45,6 +52,7 @@ first_line() {
   printf '`%s`' "${line:0:200}"
 }
 failed=''
+names=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
     | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
     | [.id, .name, .conclusion] | @tsv'); then
@@ -57,11 +65,69 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
       line='its log could not be read'
     fi
     failed+="- \`$name\` ($conclusion): $line"$'\n'
+    names+="$name"$'\n'
   done <<<"$jobs"
 else
   failed='- the run'"'"'s jobs could not be read'$'\n'
 fi
 [ -n "$failed" ] || failed='- no job of its latest attempt has ended unpassed yet'$'\n'
+
+# Why the pull request's own checks passed: how each failed job ended in its runs on the head it was merged at, and
+# how many commits of the `main` it landed on that head lacked. It lands by rebase, so of the commits `main` holds past
+# that head, as many as the head holds of its own are their copies, and the rest are the ones its runs never saw.
+own_checks() {
+  local number=$1 head=$2 ids id ended='' counts unseen name state verdict='' jobs=''
+  [ -n "$head" ] || { echo "- #$number: its head could not be read"; return; }
+  # Every `pull_request` run on that head, newest first, so a rerun's verdict on a job is the one kept.
+  ids=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
+    --jq '.workflow_runs[].id' 2>/dev/null) ||
+    { echo "- #$number: the runs on its head ${head:0:7} could not be read"; return; }
+  for id in $ids; do
+    ended+=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+      --jq '.jobs[] | [.name, (.conclusion // "unfinished")] | @tsv' 2>/dev/null) ||
+      { echo "- #$number: the jobs of run $id on its head ${head:0:7} could not be read"; return; }
+    ended+=$'\n'
+  done
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    state=$(awk -F'\t' -v n="$name" '$1 == n { print $2; exit }' <<<"$ended")
+    if [ -z "$state" ]; then
+      jobs+="  - \`$name\`: did not run on its head"$'\n'
+      verdict='its own: a failed job did not pass, or did not run, on its head'
+    else
+      jobs+="  - \`$name\`: $state on its head"$'\n'
+      [ "$state" = success ] || verdict='its own: a failed job did not pass, or did not run, on its head'
+    fi
+  done <<<"$names"
+  if counts=$(gh api "repos/$GH_REPO/compare/$head...$HEAD_SHA" --jq '"\(.ahead_by) \(.behind_by)"' 2>/dev/null) &&
+      [[ $counts =~ ^([0-9]+)\ ([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
+    unseen=$((BASH_REMATCH[1] - BASH_REMATCH[2]))
+  else
+    unseen=''
+  fi
+  # Every failed job passed on the head: what of `main` the head lacked is all that tells the cases apart.
+  if [ -z "$verdict" ] && [ -z "$unseen" ]; then
+    verdict='unknown: each failed job passed on its head, and what of `main` it lacked could not be read'
+  elif [ -z "$verdict" ] && [ "$unseen" -gt 0 ]; then
+    verdict='together: each failed job passed on its head, so the fault came with the commits of `main` it lacked,'
+    verdict+=' or is a flake'
+  elif [ -z "$verdict" ]; then
+    verdict='unexplained: each failed job passed on its head, which held all of `main`: a selection inside the job,'
+    verdict+=' or a flake'
+  fi
+  printf -- '- #%s at %s, lacking %s commits of the `main` it landed on: %s\n%s' \
+    "$number" "${head:0:7}" "${unseen:-an unread number of}" "$verdict" "$jobs"
+}
+why=''
+if [ -z "$names" ]; then
+  why='- no failed job to ask about'$'\n'
+else
+  while read -r number head; do
+    [ -n "$number" ] || continue
+    why+=$(own_checks "$number" "$head" </dev/null)$'\n'
+  done <<<"$merged"
+  [ -n "$why" ] || why='- no merged pull request to ask about'$'\n'
+fi
 
 printf '%s\n' \
   "#$issue: the \`$WORKFLOW\` push run on \`main\` was red at $HEAD_SHA: $RUN_URL" \
@@ -70,6 +136,9 @@ printf '%s\n' \
   '- Failed jobs:' \
   '' \
   "$failed" \
+  '- Why its own checks passed:' \
+  '' \
+  "$why" \
   "Cause: the line #$issue closes on, its pull request's \`| Cause |\` row or its closing comment's \`Cause:\`." \
   '' \
   'Commented by tools/main-red/record.sh.' |
