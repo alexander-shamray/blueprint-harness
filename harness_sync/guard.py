@@ -51,7 +51,10 @@ def _since(root: Path, since: str) -> list[str] | None:
 
 
 def decide(root: Path, since: str = "") -> dict:
-    """The legs to run, and the causes, for the merge ref at `root`; `since` narrows them to what changed after it."""
+    """The legs to run, and the causes, for the merge ref at `root`.
+
+    `since` narrows the legs, and the causes where its `causes.json` is the merge ref's, to what changed after it.
+    """
     paths = changed_paths(root)
     if paths is None:
         raise GuardError("HEAD is not a merge commit, so it is not a pull request's merge ref")
