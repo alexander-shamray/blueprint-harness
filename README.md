@@ -28,7 +28,10 @@ tool renders them into each target through an ordinary pull request.
   target's, rendered with its gate (that directory's `README.md`); it also
   checks a machine's tools for a role, and its `links` command checks that
   every external URL in the manifest and the documents answers 2xx, which
-  `setup-links.yml` runs weekly, filing one issue per dead link.
+  `setup-links.yml` runs weekly, filing one issue per dead link. The same suite
+  runs the gate's coverage scan, `setup_coverage.py`, over this repository:
+  every program its scripts, hooks and workflow steps start is one the
+  manifest names.
 - `payload/` — the managed files, laid out as a target repository is
   (`payload/.claude/…`, `payload/docs/commands/…`, `payload/docs/harness/…`,
   `payload/.github/…`),
@@ -331,7 +334,8 @@ After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
 `py -3.12 payload/.github/setup-gate/setup_docs.py generate` and commit the
 documents it writes: the payload's copy, since the rendered root's is a sync
-behind it.
+behind it. A script that starts a program the manifest does not name
+fails the `setup` suite until the manifest names it.
 
 Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.
 

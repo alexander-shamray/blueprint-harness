@@ -15,17 +15,20 @@ they say `py -3.12`.
 
 | Tool | For | Version | Set by | Systems |
 |---|---|---|---|---|
+| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
 | winget | Installs every other tool on Windows. | any | nothing | Windows |
 | Homebrew | Installs every other tool on macOS. | any | nothing | macOS |
 | apt | Installs every other tool on Debian and Ubuntu. | any | nothing | Linux |
 | Git | Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in. | 2.31 or newer | The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added. | Windows, macOS, Linux |
-| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. | any | nothing | Windows, macOS, Linux |
+| Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sleep`, `sort`, `tail`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
 | PowerShell 7 | The shell Claude Code's PowerShell tool and the CI runner's commands run in on Windows. | 7.1 or newer | The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added. | Windows |
-| Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
+| Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. It brings `python3`. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
 | GitHub CLI | Every pull request, issue and check read the commands and helpers make. | any | nothing | Windows, macOS, Linux |
 | jq | Merges the configs in the local run of the payload's suites and reads JSON in the workflows' steps. | any | nothing | Windows, macOS, Linux |
-| Node.js and npm | Runs jscpd, the duplication gate's counter, when the gate is run locally. | 22.12.0 or newer | `payload/.github/duplication-gate/package-lock.json` | Windows, macOS, Linux |
+| Node.js and npm | Runs jscpd, the duplication gate's counter, when the gate is run locally. It brings `npm`, `npx`. | 22.12.0 or newer | `payload/.github/duplication-gate/package-lock.json` | Windows, macOS, Linux |
 | Claude Code | The sessions the harness exists to run. | any | nothing | Windows, macOS, Linux |
+| codebase-index | The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
+| dotnet-coverage | Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
 
 ### Windows
 
@@ -37,6 +40,8 @@ winget install --id GitHub.cli -e
 winget install --id jqlang.jq -e
 winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Anthropic.ClaudeCode -e
+py -3.12 -m pip install codebase-index
+dotnet tool install --global dotnet-coverage
 ```
 
 ### macOS
@@ -48,6 +53,8 @@ brew install gh
 brew install jq
 brew install node
 brew install --cask claude-code
+python3.12 -m pip install codebase-index
+dotnet tool install --global dotnet-coverage
 ```
 
 - Bash: Ships with macOS; the helpers run on its Bash 3.2.
@@ -62,10 +69,14 @@ sudo apt install gh
 sudo apt install jq
 sudo apt install nodejs npm
 curl -fsSL https://claude.ai/install.sh | bash
+python3.12 -m pip install codebase-index
+dotnet tool install --global dotnet-coverage
 ```
 
 ### Download pages and steps
 
+- Windows: Windows 10 version 2004 or later, or Windows 11, with its updates
+  installed; nothing here needs a newer edition than Home.
 - winget: Install or update App Installer from the Microsoft Store page, which
   carries winget, then open a new terminal. Download page:
   <https://apps.microsoft.com/detail/9nblggh4nns1>.
@@ -79,6 +90,8 @@ curl -fsSL https://claude.ai/install.sh | bash
 - Claude Code: A winget or Homebrew install does not update itself: run `winget
   upgrade Anthropic.ClaudeCode` or `brew upgrade claude-code` now and then.
   Download page: <https://code.claude.com/docs/en/setup>.
+- dotnet-coverage: It is a .NET tool: install the .NET SDK the measured target
+  pins first, then the line above, and open a new terminal.
 
 ## Check
 
@@ -91,6 +104,7 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role developer
 
 | Tool | Command | Expected output |
 |---|---|---|
+| Windows | `cmd /c ver` | `Microsoft Windows [Version <version>]`, version 10.0.19041 or newer |
 | winget | `winget --version` | `v<version>` |
 | Homebrew | `brew --version` | `Homebrew <version>` |
 | apt | `apt --version` | `apt <version>` |
@@ -102,6 +116,8 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role developer
 | jq | `jq --version` | `jq-<version>` |
 | Node.js and npm | `node --version` | `v<version>`, version 22.12.0 or newer |
 | Claude Code | `claude --version` | `<version> (Claude Code)` |
+| codebase-index | `py -3.12 -m pip show codebase-index` (Windows); `python3.12 -m pip show codebase-index` (macOS, Linux) | `Version: <version>` |
+| dotnet-coverage | `dotnet-coverage --version` | `<version>` |
 
 ## Clone
 
