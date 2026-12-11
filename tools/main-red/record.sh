@@ -70,7 +70,7 @@ printf '%s\n' \
   '- Failed jobs:' \
   '' \
   "$failed" \
-  "Cause: not yet stated; it is written when #$issue closes." \
+  'Cause: not yet stated.' \
   '' \
   'Commented by tools/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -

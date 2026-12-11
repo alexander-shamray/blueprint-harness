@@ -340,7 +340,7 @@ class TheRecorder(unittest.TestCase):
         self.assertIn("- `payload-suites (macos-latest)` (cancelled): its log could not be read", log)
         self.assertNotIn("`sync-tool`", log)
         self.assertNotIn("`main-red`", log, "a job still running has not failed")
-        self.assertIn("Cause: not yet stated; it is written when #1104 closes.", log)
+        self.assertIn("Cause: not yet stated.\n", log)
 
     def test_no_open_tracker_files_one_labelled_tracking_and_records_on_it(self) -> None:
         code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker"}], "1104")
