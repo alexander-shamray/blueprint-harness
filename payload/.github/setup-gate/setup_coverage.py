@@ -261,14 +261,46 @@ def shell_commands(text: str) -> tuple[set[str], set[str]]:
     return found, functions
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _parent(lines: list[str], n: int) -> str:
+    """The key the line `n` sits under: the nearest line above it at a smaller indent."""
+    for other in reversed(lines[:n]):
+        if other.strip() and not other.lstrip().startswith("#") and _indent(other) < _indent(lines[n]):
+            return other.strip()
+    return ""
+
+
+def _default_shells(lines: list[str]) -> list[str]:
+    """The shell `defaults: run: shell:` sets for each line, the workflow's or the job's, the innermost winning."""
+    shells = [""] * len(lines)
+    for n, line in enumerate(lines):
+        if line.strip() != "defaults:":
+            continue
+        indent, end = _indent(line), n + 1
+        while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) > indent):
+            end += 1
+        found = [SHELL_KEY.match(other).group(1) for other in lines[n + 1:end] if SHELL_KEY.match(other)]
+        if not found:
+            continue
+        scope = end
+        while scope < len(lines) and (not lines[scope].strip() or _indent(lines[scope]) >= indent):
+            scope += 1
+        shells[n:scope] = [found[0]] * (scope - n)
+    return shells
+
+
 def workflow_scripts(text: str) -> list[str]:
-    """The bash `run:` steps of a workflow or an action, the default shell's included; a step in another shell is
-    not read."""
+    """The bash `run:` steps of a workflow or an action, a step the workflow's or job's `defaults` put in bash
+    included; a step in another shell is not read."""
     lines = text.splitlines()
+    defaults = _default_shells(lines)
     scripts = []
     for n, line in enumerate(lines):
         match = RUN.match(line)
-        if not match:
+        if not match or _parent(lines, n) == "defaults:":
             continue
         indent, value = len(match.group(1)), match.group(2).strip()
         start = n
@@ -279,7 +311,8 @@ def workflow_scripts(text: str) -> list[str]:
         while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > step_indent):
             end += 1
         shells = [SHELL_KEY.match(other).group(1) for other in lines[start:end] if SHELL_KEY.match(other)]
-        if shells and shells[0] not in ("bash", "sh"):
+        shells.append(defaults[n])
+        if shells[0] not in ("", "bash", "sh"):
             continue
         if value[:1] in "|>":
             body = []
