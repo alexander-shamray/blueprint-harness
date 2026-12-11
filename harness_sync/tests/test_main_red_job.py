@@ -514,6 +514,14 @@ class TheRecorder(unittest.TestCase):
                 self.assertEqual(0, code, out)
                 self.assertIn(f"recurs: {line} --label bug --label harness --label test", log)
 
+    def test_a_recurring_test_neither_glob_matches_is_filed_under_the_harness(self) -> None:
+        jobs = json.dumps({"jobs": [{"id": 1, "name": "payload-suites (ubuntu-latest)", "conclusion": "failure"}]})
+        logs = {"1": f"2026-12-10T21:00:01.0000000Z {self.KEY}\n"}
+        code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3)], logs=logs,
+                                     env={"STUB_JOBS": jobs, **OWN_CODE})
+        self.assertEqual(0, code, out)
+        self.assertIn(f"recurs: {self.KEY} --label bug --label harness --label test", log)
+
     def test_one_earlier_record_a_week_ago_others_comments_and_this_issue_are_no_recurrence(self) -> None:
         comments = [self.earlier(1090, 8), self.earlier(1091, 1, login="mallory", kind="User"),
                     self.earlier(1092, 1, login="github-actions[bot]", kind="User"), self.earlier(1104, 1),
