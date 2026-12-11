@@ -299,7 +299,8 @@ workflow of its own. Each has its own suite.
   [`.github/workflows/main-red-guard.yml`](.github/workflows/main-red-guard.yml),
   [`harness_sync/guard.py`](harness_sync/guard.py).
 - **Red-`main` handling.** A red push run on `main` is rerun once and
-  filed as `main is red` only if it is red again, which stops `/ship` from
+  filed as `main is red` if it is red again or the rerun does not start,
+  which stops `/ship` from
   landing over it, and a recorder files a bug for a cause that recurs; the
   rules are `README.md`'s, *Layout so far*, and the stop and its one
   exemption are in [`payload/docs/commands/ship.md`](payload/docs/commands/ship.md), *Step 6:
