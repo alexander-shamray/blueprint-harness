@@ -22,8 +22,12 @@ FIND=${MAIN_RED_GUARD_FIND:-10}
 LIMIT=${MAIN_RED_GUARD_LIMIT:-5400}
 
 # `workflow_dispatch` starts only a workflow the default branch holds, so a target without one has no guard yet.
-listed=$(gh_read workflow list --all --json path,state --jq '.[] | .path + " " + .state' | tr -d '\r') ||
-  { echo "cannot list the workflows, so whether a guard runs is unknown" >&2; exit 2; }
+# A list as long as its limit may be cut, and a cut one would read as no guard, so it is refused.
+LIST_LIMIT=1000
+listed=$(gh_read workflow list --all --limit "$LIST_LIMIT" --json path,state --jq '.[] | .path + " " + .state' |
+           tr -d '\r') || { echo "cannot list the workflows, so whether a guard runs is unknown" >&2; exit 2; }
+[ "$(printf '%s\n' "$listed" | grep -c .)" -lt "$LIST_LIMIT" ] ||
+  { echo "the workflow list reached its limit of $LIST_LIMIT and may be cut" >&2; exit 2; }
 state=$(printf '%s\n' "$listed" | awk -v p=".github/workflows/$WORKFLOW" '$1 == p { print $2 }')
 if [ -z "$state" ]; then
   echo "no $WORKFLOW on the default branch: nothing to guard"
