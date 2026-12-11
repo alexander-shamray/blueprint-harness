@@ -41,8 +41,8 @@ _HOOK_TOKEN = re.compile(
 
 
 class ApplyError(Exception):
-    """The payload and target cannot be reconciled; nothing has been written, but for a setup generator's refusal,
-    which comes after the managed files and the manifest are written."""
+    """The payload and target cannot be reconciled; nothing has been written, but for a refusal of the setup
+    documents, which comes after the managed files and the manifest are written and before any document is."""
 
 
 @dataclass(frozen=True)
@@ -354,6 +354,9 @@ def _regenerate_setup(target: Path, cfg: Config, source: bytes, write: Callable[
     document a local or exclude glob names is the target's."""
     if not (target / SETUP_MANIFEST).is_file():
         return []
+    for rel in _setup_inputs(target):
+        _check_canonical(rel, SETUP_MANIFEST)
+        _check_inside(target, rel)
     module = types.ModuleType("_setup_docs")
     try:
         exec(compile(source, SETUP_GENERATOR, "exec"), module.__dict__)
@@ -363,14 +366,35 @@ def _regenerate_setup(target: Path, cfg: Config, source: bytes, write: Callable[
     except Exception as exc:
         raise ApplyError(f"{SETUP_GENERATOR} refuses {SETUP_MANIFEST}, so the setup documents are not written "
                          f"(the managed files are): {exc}") from exc
-    written = []
+    kept = {}
     for rel, text in sorted(docs.items()):
         _check_canonical(rel, SETUP_GENERATOR)
-        if _first_match((*cfg.local, *cfg.exclude), rel, ignore_case=True) is not None:
-            continue
-        _check_inside(target, rel)
-        data = text.encode("utf-8")
-        if not _is_current(target / rel, data):
-            write(target / rel, data)
-            written.append(rel)
+        if _first_match((*cfg.local, *cfg.exclude), rel, ignore_case=True) is None:
+            _check_inside(target, rel)
+            kept[rel] = text.encode("utf-8")
+    written = [rel for rel, data in kept.items() if not _is_current(target / rel, data)]
+    for rel in written:
+        write(target / rel, kept[rel])
     return written
+
+
+def _setup_inputs(target: Path) -> list[str]:
+    """Every path the generator reads, vetted before it runs: the sync job holds a token in its environment, and a
+    manifest any target pull request may edit must not name a pin file outside the target, such as
+    `/proc/self/environ`, whose text would land in a committed document."""
+    _check_inside(target, SETUP_MANIFEST)
+    try:
+        manifest = json.loads((target / SETUP_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ApplyError(f"{SETUP_MANIFEST} is not JSON: {exc}") from exc
+    tools = manifest.get("tools") if isinstance(manifest, dict) else None
+    paths = [SETUP_MANIFEST, "targets.json"]
+    for tool in tools.values() if isinstance(tools, dict) else ():
+        version = tool.get("version") if isinstance(tool, dict) else None
+        for spec in version.values() if isinstance(version, dict) else ():
+            if isinstance(spec, dict):
+                rel = spec.get("file")
+                if not isinstance(rel, str):
+                    raise ApplyError(f"{SETUP_MANIFEST} names a pin file that is not a path: {rel!r}")
+                paths.append(rel)
+    return paths

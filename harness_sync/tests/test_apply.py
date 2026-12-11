@@ -665,6 +665,20 @@ class SetupDocumentsTests(unittest.TestCase):
         with self.assertRaisesRegex(ApplyError, "refuses setup/manifest.json.*node"):
             apply(self.payload, self.target, COMMIT)
 
+    def test_a_pin_file_outside_the_target_is_refused_before_the_generator_reads_it(self) -> None:
+        # The sync job holds its token in the environment, which a pin read from /proc/self/environ would commit.
+        outside = self.target.parent / "secret.txt"
+        outside.write_text("python-version: '9.9'\n")
+        for rel in (outside.as_posix(), "../secret.txt", "/proc/self/environ"):
+            with self.subTest(rel=rel):
+                pinned = json.loads(json.dumps(SETUP))
+                # A minimum, which no install line need repeat, so the generator itself would take what it reads.
+                pinned["tools"]["python"]["version"] = {"minimum": {"file": rel, "pattern": "python-version: '([0-9.]+)'"}}
+                self.setup_manifest(pinned)
+                with self.assertRaises(ApplyError):
+                    apply(self.payload, self.target, COMMIT)
+                self.assertFalse((self.target / "docs").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
