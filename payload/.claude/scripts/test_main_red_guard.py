@@ -22,7 +22,8 @@ STUB = (
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
-    '  "pr view") echo "${STUB_VIEW-feat/x ' + OID + '}" ;;\n'
+    '  "pr view") echo "${STUB_VIEW-' + OID + '}" ;;\n'
+    '  "repo view") [ -z "${STUB_REPO_FAIL:-}" ] || exit 1; echo "${STUB_DEFAULT-main}" ;;\n'
     '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
     '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done ;;\n'
     '  "run list") nonce=$(cat "$STUB_DIR/nonce")\n'
@@ -57,13 +58,14 @@ class MainRedGuard(unittest.TestCase):
     def dispatched(self) -> list[str]:
         return [call for call in self.calls() if call.startswith("workflow run")]
 
-    def test_a_green_run_exits_0_and_was_started_on_the_reviewed_head(self) -> None:
+    def test_a_green_run_exits_0_and_was_started_on_the_default_branch_for_the_reviewed_head(self) -> None:
+        # A branch forked before the guard landed holds no workflow to start, and one behind runs an older CI.
         result = self.run_helper("12", OID)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("https://run/9", result.stdout)
         (call,) = self.dispatched()
         nonce = (self.dir / "nonce").read_text(encoding="utf-8")
-        self.assertEqual(f"workflow run main-red-guard.yml --ref feat/x -f pr=12 -f head={OID} -f nonce={nonce}", call)
+        self.assertEqual(f"workflow run main-red-guard.yml --ref main -f pr=12 -f head={OID} -f nonce={nonce}", call)
         self.assertIn("run view 9 --json status,conclusion,url", "\n".join(self.calls()))
 
     def test_the_guarded_head_is_passed_on(self) -> None:
@@ -105,12 +107,13 @@ class MainRedGuard(unittest.TestCase):
                 self.assertEqual([], self.dispatched())
 
     def test_a_moved_head_exits_4_and_starts_nothing(self) -> None:
-        result = self.run_helper("12", OID, STUB_VIEW=f"feat/x {'c' * 40}")
+        result = self.run_helper("12", OID, STUB_VIEW="c" * 40)
         self.assertEqual(4, result.returncode)
         self.assertEqual([], self.dispatched())
 
     def test_a_failed_read_or_start_cannot_say(self) -> None:
-        for env in ({"STUB_LIST_FAIL": "1"}, {"STUB_RUN_FAIL": "1"}, {"STUB_VIEW": "nospace"}):
+        for env in ({"STUB_LIST_FAIL": "1"}, {"STUB_RUN_FAIL": "1"}, {"STUB_REPO_FAIL": "1"},
+                    {"STUB_DEFAULT": ""}):
             with self.subTest(env=env):
                 self.assertEqual(2, self.run_helper("12", OID, **env).returncode)
 
