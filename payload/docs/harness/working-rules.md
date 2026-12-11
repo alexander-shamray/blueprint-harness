@@ -200,15 +200,15 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   issue, where the target's main-red job keeps one. Whoever closes it states
   the cause in one line: the test, gate, dependency, runner or flake that
   turned `main` red, at the commit on `main` that brought it, or the red
-  run's head where none did. A pull request
-  closing it carries that line as its `| Cause |` row, which `closure-gate`
-  refuses it without (`.github/closure-gate/README.md`, *A red main's
-  cause*); a close by hand carries it as a `Cause:` line in its closing
-  comment. Each record names its issue and the issue keeps the cause, so
-  whoever states one reads the causes the tracker's earlier records' issues
-  state, and a cause found twice within seven days, or three times in all,
-  is a `bug` issue of its own, `medium` at least, whose work is to remove
-  it, as a recurring flake is.
+  run's head where none did. A pull request closing it carries that line
+  as its `| Cause |` row, which `closure-gate` refuses it without
+  (`.github/closure-gate/README.md`, *A red main's cause*); a close by hand
+  carries it as a `Cause:` line in its closing comment. Each record names
+  its issue, whose closing pull request or comment keeps the cause, so
+  whoever states one reads the causes of the tracker's earlier records,
+  and a cause found twice within seven days, or three times in all, is a
+  `bug` issue of its own, `medium` at least, whose work is to remove it,
+  as a recurring flake is.
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
