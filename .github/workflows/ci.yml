@@ -86,10 +86,12 @@ jobs:
           fi
           grep -F 'property "absent" is not defined' "$RUNNER_TEMP/fixture.out"
 
+      # Named file by file: with no argument actionlint looks for a project holding `.git` as well, which `payload/`
+      # lacks, and lints the rendered root's workflows instead.
       - name: Lint the payload's workflows
         working-directory: payload
         run: |
-          "$RUNNER_TEMP/actionlint"
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
 
   # The payload's own suites, run where a target runs them: in a worktree of
   # this commit with the payload applied over it under backend's draft config,
