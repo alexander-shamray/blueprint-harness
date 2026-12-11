@@ -19,9 +19,6 @@ tool renders them into each target through an ordinary pull request.
   (*The run viewer*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
   private targets, its switch and its tests; its `README.md` owns them.
-- `tools/main-red/` — `record.sh`, which writes each `main is red` issue
-  this repository's workflows file on the *Red main tracker*; its cases are
-  in `harness_sync/tests/test_main_red_job.py`.
 - `setup/` — `manifest.json`, the tools each role here needs, with the file
   that sets a version where one does, and `setup_docs.py`, which writes this
   repository's first-time setup documents and the cross-repository index
@@ -63,10 +60,14 @@ tool renders them into each target through an ordinary pull request.
   `main is red: ci`, the issue `/ship` step 6 stops on, and a rerun that
   does not start files it from the rerun workflow instead. Each filing, and
   not a comment on one already open, is then a comment on the open
-  *Red main tracker*, labelled `tracking`, which `tools/main-red/record.sh`
-  files when none is open: the run, the head commit, the pull request it
-  was merged from, and each failed job with the first failure line of its
-  log, so a cause that recurs can be counted (#1113). It also says why that
+  *Red main tracker*, labelled `tracking`, which the payload's recorder
+  `payload/.github/main-red/record.sh` files when none is open (both
+  workflows run the payload's copy rather than the rendered one, so a
+  change to it is live here before a sync renders it; a target runs its
+  rendered `.github/main-red/record.sh`; its cases are in
+  `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
+  pull request it was merged from, and each failed job with the first
+  failure line of its log, so a cause that recurs can be counted (#1113). It also says why that
   pull request's own checks passed: how each failed job ended in its runs on
   the head it merged at, and how many commits of `main` the newest of those
   runs never saw, which counts a fault two pull requests made only together
@@ -106,7 +107,8 @@ its sessions run under the harness it develops.
   `docs/commands/**` but `conduct.md`,
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
-  `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, `gates.yml`,
+  `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, `main-red/`,
+  the recorder a target's `main is red` filing runs, `gates.yml`,
   the one workflow running the closure, comment, commit and drift gates, and
   the locality gate of a target whose base carries
   `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
