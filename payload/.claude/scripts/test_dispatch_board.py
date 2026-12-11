@@ -1775,6 +1775,49 @@ class WriteTests(unittest.TestCase):
         self.assertEqual("OWNER", self.placed("S9")[0])
         self.assertNotIn("held", dr.load_state(self.run_dir))
 
+    def test_a_held_rest_is_listed_unanswered_by_what_held_it_and_never_as_no_reason_recorded(self):
+        # A merge records no reason, so the part limit's hold read `no reason recorded`, like a missing one.
+        def unanswered(last):
+            self.start()
+            self.write(FIXTURE)
+            self.merge("S1", [self.left(3)])
+            self.placed("P1")
+            self.merge("P1", last)
+            self.placed("P9", "OWNER")
+            state = dr.load_state(self.run_dir)
+            for gid in ("S1", "P1"):
+                state["groups"][gid]["decided"] = {"1683": []}
+            dr.save_state(self.run_dir, state)
+            return dr.unanswered(self.dir, db.parse_tasks(self.read()), {1683: "Title\nBody\n"})
+        given = f"unanswered #1683: given back by run {RUN}, with no owner's decision since: "
+        self.assertEqual([f"{given}2 parts of this run landed and the last left no less to do than the one before it"],
+                         unanswered([self.left(3)]))
+        self.assertEqual([f"{given}#1683 left open: needs a provider key"],
+                         unanswered(["#1683 left open: needs a provider key"]))
+        # Nothing the run recorded held it: its OWNER is the placement's own, an ordinary owner's row.
+        self.assertEqual([], unanswered([self.left(2)]))
+
+    def test_back_with_no_reason_and_nothing_asked_of_the_owner_keeps_the_rows_ready(self):
+        # Marked, such a row read as an owner wait with `no reason recorded`, which nobody could answer.
+        def back(**fields):
+            self.start()
+            self.write(FIXTURE)
+            self.cli("move", "S1")
+            state = dr.load_state(self.run_dir)
+            state["groups"]["S1"].update(worktree=".claude/worktrees/dispatch-s1", **fields)
+            dr.save_state(self.run_dir, state)
+            self.assertEqual(0, self.cli("back", "S1")[0])
+            return {r.key: r.cells[db.DEPENDS] for r in db.parse_tasks(self.read()).remaining if r.group == "S1"}
+        self.assertEqual({"#1682": "none", "#1683": "none"}, back(status="merged", reason=None))
+        self.assertEqual({"#1682": "OWNER", "#1683": "OWNER"}, back(status="merged", reason="CI is red"))
+        self.assertEqual({"#1682": "OWNER", "#1683": "OWNER"}, back(status="merged", verdict_sha256="ab"))
+        # An executor still at work may yet write a result, so its rows are held as before.
+        self.assertEqual({"#1682": "OWNER", "#1683": "OWNER"}, back(status="running"))
+        record = self.dir / ".claude" / "worktrees" / "dispatch-s1" / dr.RESUME_RECORD
+        record.parent.mkdir(parents=True)
+        record.write_text("{}", encoding="utf-8")
+        self.assertEqual({"#1682": "OWNER", "#1683": "OWNER"}, back(status="merged"))
+
     def test_back_keeps_how_the_group_ended(self):
         self.start()
         self.write(FIXTURE)

@@ -1657,9 +1657,9 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (GITHUB_WAIT, _close, _field, _note_held, _note_placed, _record_move, _texts, answered,
-                              berserk, left_open, load_state, part_lines, parts_spent, record_handback, rest_held,
-                              reused, run_dir)
+    from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, _close, _field, _note_held, _note_placed, _record_move,
+                              _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
+                              record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -1747,6 +1747,12 @@ def _tasks_command(args, today, open_from, bodies_from):
             return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         # The In progress row no longer holds the wave, labels, depends, model or conflicts, so `back` needs these.
         returned.append(entry)
+        # An executor that ended with no reason recorded and no script for the owner asked nothing, so its rows go back
+        # ready: marked, they read as an owner wait nobody can answer. One still running is marked.
+        worktree = entry.get("worktree")
+        script = isinstance(worktree, str) and (Path(args.root) / worktree / RESUME_RECORD).exists()
+        if status != "running" and not (reason or entry.get("reason") or entry.get("verdict_sha256") or script):
+            return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         return _checked(return_to_remaining(text, rows, keys, berserk(state)[0]), text)
 
     # The file is read here, at the moment of the write, so another session's edit since `board` is kept. A move's
