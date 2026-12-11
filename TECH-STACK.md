@@ -9,8 +9,9 @@ the layout, the tests and the sync workflow.
 
 - **Python 3.12, standard library only.** The sync tool, the guard hooks,
   the `/dispatch`, `/team` and `/conduct` engines, the gates and the
-  measurement tools import nothing outside the standard library, so a
-  target needs no package install to run them.
+  measurement tools import nothing outside the standard library; the
+  external tools some of them start, such as jscpd, the code index and
+  MkDocs, are listed below with their owners.
   [`harness_sync/`](harness_sync/), [`payload/.claude/hooks/`](payload/.claude/hooks/),
   [`payload/.claude/scripts/`](payload/.claude/scripts/).
 - **Bash.** Fixed-argument helpers that wrap `git` and `gh`, the hook
