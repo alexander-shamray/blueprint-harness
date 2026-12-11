@@ -649,6 +649,18 @@ jobs:
         working-directory: .github/locality-gate
         run: python -m unittest
 
+      - name: Test the proposed setup gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: .github/setup-gate
+        run: python -m unittest
+
+      # The setup gate: .github/setup-gate/README.md. A target with a setup
+      # manifest keeps the documents generated from it, so a pin or manifest
+      # change without them is red. The head's generator, as the suites above.
+      - name: The setup documents are what their generator writes
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('setup/manifest.json') != '' }}
+        run: python .github/setup-gate/setup_docs.py check
+
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
   # its check, which no ruleset requires. A job of its own, holding no write
   # grant: jscpd is an npm package, and any step of a job can read that job's
