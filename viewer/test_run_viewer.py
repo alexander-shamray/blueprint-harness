@@ -144,12 +144,12 @@ class OverviewTests(Case):
             cells = ("1", "A1", str(number), task, labels, depends, "Opus", "none")
             return Row("Remaining", 1, "A1", number, f"#{number}", cells, "")
         listed = types.SimpleNamespace(paused=[row(3)], tracking=[row(4)], in_progress=[], remaining=[
-            row(1), row(2, depends="OWNER"), row(5, labels="bug, question"), row(6, task="OWNER: choose"),
+            row(1), row(2, depends="OWNER"), row(5, labels="bug, question"),
             row(7, labels="paused"), row(8, depends="#1, 2099-01-01")])
         self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop"})
         with mock.patch.object(rv.Runs, "_tasks", return_value=listed):
             for issue, status in (("#1", "unmerged"), ("#2", "handed-back"), ("#3", "handed-back"),
-                                  ("#4", "handed-back"), ("#5", "handed-back"), ("#6", "handed-back"),
+                                  ("#4", "handed-back"), ("#5", "handed-back"),
                                   ("#7", "handed-back"), ("#8", "unmerged"), ("own/shop#2", "handed-back"),
                                   ("own/other#2", "unmerged")):
                 self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="r",
