@@ -78,7 +78,7 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
     names+="$name"$'\n'
     if [[ $line =~ $test_key ]]; then
       keys+="${BASH_REMATCH[1]}"$'\n'
-      [[ $name != sync-tool* ]] || own+="${BASH_REMATCH[1]}"$'\n'
+      [[ $name != sync-tool* && ${BASH_REMATCH[1]} != *'(viewer.'* ]] || own+="${BASH_REMATCH[1]}"$'\n'
     fi
   done <<<"$jobs"
 else
@@ -191,7 +191,7 @@ else
     found="\`$key\`: $total records in all, $recent within seven days, this one and $earlier on #$tracker"
     rtitle="A red main's cause recurs: $key"
     # The suite's tree is the area: `sync-tool` runs this repository's own code's suites, every other job the
-    # payload's.
+    # payload's but the viewer's, which `payload-suites` runs against the payload under its `viewer.` package.
     area=harness
     if grep -qxF -- "$key" <<<"$own"; then area=code; fi
     if [ -z "$open" ] &&
@@ -257,4 +257,5 @@ printf '%s\n' \
   'Commented by tools/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -
 echo "recorded #$issue on #$tracker"
-[ -z "$unfiled" ] || { echo "::error::a recurring cause was neither found open nor filed: ${unfiled//$'\n'/ }"; exit 1; }
+[ -z "$unfiled" ] ||
+  { echo "::error::a recurring cause was neither found open nor filed: ${unfiled//$'\n'/ }"; exit 1; }
