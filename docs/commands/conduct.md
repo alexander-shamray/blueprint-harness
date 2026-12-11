@@ -47,8 +47,8 @@ them, while work that does not depend on the answer carries on.
 `/dispatch` does for the same issues; merges or applies anything the owner did
 not allow, or approves its own request; spends tokens while nothing is
 happening; gives a repository's task list a second writer, but for the
-`tasks sync` of a lifted row (*The survey*); or repeats merged work, or
-launches over a live night, after a restart.
+`tasks sync` of a lifted row (*The survey*) or a closed one (*Questions*); or
+repeats merged work, or launches over a live night, after a restart.
 
 ## Approaches
 
@@ -80,7 +80,8 @@ owner <- Telegram --> the official channel plugin, inside that session
 
 Three levels, rather than the conductor calling each repository's dispatch
 helpers itself: that keeps one writer per task list, but for the `tasks sync`
-of a lifted row (*The survey*), and keeps the conductor's context small.
+of a lifted or closed row (*The survey*, *Questions*), and keeps the
+conductor's context small.
 `/dispatch` changes by one token, `--conducted`, which
 `docs/commands/dispatch.md` argues in *The conducted token*.
 
@@ -552,9 +553,12 @@ label or closes it, and its task-list write refuses. An `--unblock` then runs
 that repository's `tasks sync <n>` as the survey does (*The survey*), so a row
 whose `paused` label was lifted leaves *Paused* with the label, and a running
 night's `watch` exits on it; a sync that fails leaves the question open, to be
-answered again, which records nothing twice. A night's rebuild reads the
-answers of a row in *Remaining* and takes the `OWNER` off one they settle
-(`docs/commands/dispatch.md`, *The conducted token*), at its step 0.5 and at
+answered again, which records nothing twice. A `--close` runs the same sync,
+which deletes a closed issue's row: the row otherwise stayed until a `tasks
+reconcile` by hand, and the board read it as waiting on a human (#1128). A
+night's rebuild reads the answers of a row in *Remaining* and takes the
+`OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
+token*), at its step 0.5 and at
 every `wake` after it, so an answer recorded while that repository's night
 runs frees a row `OWNER` or `question` holds at that night's next wake.
 A row whose `question` label was not lifted stays held, so an answer that

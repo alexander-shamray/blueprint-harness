@@ -2052,6 +2052,8 @@ def _record(directory, qid, asked, text, unblock, close):
     if close:
         _write(place / f"{qid}.close.txt", text + "\n")
         decide(repo, "close", number, "--comment-file", str(place / f"{qid}.close.txt"), "--run", run)
+        # Its row goes now, as `tasks reconcile` would drop it: left, the board read it as waiting on a human.
+        sync_row(repo, number)
 
 
 def answer(directory, qid, text, unblock=None, close=False, by=None):
