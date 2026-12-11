@@ -334,6 +334,7 @@ def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
     return "\n".join([
         f"{url} does not answer 2xx after its redirects: {reason}, on two tries 30 seconds apart.", "",
         f"Where: {where}.", "",
+        "Severity: low. A setup step's page is gone, and the step still names the tool and its install line.", "",
         f"How it was found: {found}.", "",
         "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then run "
         "`py -3.12 setup/setup_docs.py generate` and commit the documents it writes.", "",
