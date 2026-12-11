@@ -535,6 +535,82 @@ class LaunchTests(InRoot):
             self.assertEqual("", run_cli(argv))
         self.assertEqual("running", group_state(RUN, "S1")["status"], "a green main launches the same group")
 
+    def wake_lines(self):
+        bodies = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json", 1681: "src/a.cs"}
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                           body_source=lambda n: bodies.get(n, "docs/x.md"), open_source=lambda: {1440},
+                           branch_source=lambda _branch: frozenset()).splitlines()
+
+    def back_over(self, gid, refusal, worktree=WORKTREE, branch=BRANCH):
+        """What `launch` printed for a moved group whose read raised `refusal`, after the `tasks back` it is owed."""
+        listed = f"worktree {(self.root / worktree).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{branch}\n\n"
+
+        def read():
+            raise refusal
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            out = run_cli(["launch", RUN, gid, "--tasks", "todo.md", "--branch", branch, "--worktree", worktree],
+                          red_source=read)
+        self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, gid]))
+        return out
+
+    def test_a_launch_a_github_outage_refuses_goes_back_unmarked_and_the_next_wake_launches_it(self):
+        # blueprint-backend's night of 2026-12-10: GitHub answered 503 and 504, and the two launches it refused went
+        # back marked OWNER and stayed `returned`, so nothing launched them again that night.
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        out = self.back_over("S1", db.GitHubDown("main-red-open.sh exited 2: HTTP 504: Gateway Timeout"))
+        self.assertIn("refused: S1 is not launched: waiting on GitHub: main-red-open.sh exited 2: HTTP 504", out)
+        rows = [text for text in Path("todo.md").read_text(encoding="utf-8").splitlines() if "| S1 |" in text]
+        self.assertEqual(sorted(S1_ROWS), sorted(rows), "the rows did not go back as they were")
+        entry = group_state(RUN, "S1")
+        self.assertEqual("pending", entry["status"])
+        self.assertIn("waiting on GitHub", entry["reason"])
+        self.assertEqual(["S1", "S3", "launch:"], sorted(self.wake_lines()[-1].split()))
+        # Moved and launched again, GitHub answering.
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "S1",
+                                      "--branch", BRANCH, "--worktree", WORKTREE]))
+        listed = f"worktree {(self.root / WORKTREE).as_posix()}\nHEAD {HEAD}\nbranch refs/heads/{BRANCH}\n\n"
+        with mock.patch.object(dr, "git", lambda root, *args: listed):
+            self.assertEqual("", run_cli(["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH,
+                                          "--worktree", WORKTREE]))
+        self.assertEqual("running", group_state(RUN, "S1")["status"])
+
+    def test_a_placed_row_a_github_outage_sends_back_keeps_the_depends_its_placement_gave(self):
+        # The same night placed an issue's rest with `depends: none`, and its group's refused launch put it on OWNER.
+        self.write_tasks(FIXTURE)
+        # A pair for each group, so the wake's choice is the row's alone.
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 3, "lang": "en", "groups": {}})
+        (state_dir() / "place-1700.json").write_text(json.dumps({"task": "Do the rest of `docs/x.md`",
+                                                                 "depends": "none"}), encoding="utf-8")
+        self.assertEqual("", run_cli(["tasks", "place", "--tasks", "todo.md", "--run", RUN, "1", "P1", "1700"]))
+        placed = Path("todo.md").read_text(encoding="utf-8")
+        branch, worktree = "chore/dispatch-p1", ".claude/worktrees/dispatch-p1"
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "P1",
+                                      "--branch", branch, "--worktree", worktree]))
+        make_worktree(worktree)
+        self.back_over("P1", db.GitHubDown("gh-issue-owned.sh exited 1: HTTP 503"), worktree, branch)
+        self.assertEqual(placed, Path("todo.md").read_text(encoding="utf-8"))
+        self.assertIn("P1", self.wake_lines()[-1].split())
+
+    def test_a_launch_refused_for_a_reason_a_person_answers_goes_back_on_the_owner_with_its_reason(self):
+        self.write_tasks(FIXTURE)
+        self.move("S1")
+        self.back_over("S1", db.Refusal("main-red-open.sh exited 1: gh: not logged in"))
+        row = next(text for text in Path("todo.md").read_text(encoding="utf-8").splitlines() if "| 1682 |" in text)
+        self.assertIn("OWNER", row)
+        entry = group_state(RUN, "S1")
+        self.assertEqual(("returned", "main-red-open.sh exited 1: gh: not logged in"),
+                         (entry["status"], entry["reason"]))
+        self.assertNotIn("S1", self.wake_lines()[-1])
+
+    def test_a_refusal_is_recorded_on_a_moved_unlaunched_group_alone(self):
+        # A launch refused as running, say, must not rewrite the record its executor holds.
+        record(RUN, "S1", status="running")
+        before = group_state(RUN, "S1")
+        dr._note_refused(state_dir(), "S1", "waiting on GitHub: x", True)
+        self.assertEqual(before, group_state(RUN, "S1"))
+
     def test_a_launch_of_the_group_holding_the_one_red_issue_goes_ahead(self):
         self.write_tasks(FIXTURE)
         self.move("S1")
@@ -4672,9 +4748,9 @@ class StateLockTests(InRoot):
         # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
-        self.assertEqual(["_close", "_note_held", "_note_held_back", "_note_placed", "_note_released", "_record_move",
-                          "_unrecorded", "absorb", "launch", "new_run", "resume", "save_notes", "sync_close", "sync_launch", "take_reading",
-                          "undo", "verify", "wake"], sorted(writers))
+        self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
+                          "_note_released", "_record_move", "_unrecorded", "absorb", "new_run", "resume", "save_notes",
+                          "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
