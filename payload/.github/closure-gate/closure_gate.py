@@ -275,8 +275,8 @@ def cause_problems(entries: list[dict], linked: set[int], body: str) -> list[str
         return []
     return [
         f"merging closes #{number}, a `main is red` issue, and no `| Cause |` row in the table names a commit: add "
-        f"`| Cause | <the test, gate, dependency, runner or flake that turned main red> at <the commit that caused or "
-        f"fixes it> |`, so the red main tracker can tell the cause when it recurs"
+        f"`| Cause | <the test, gate, dependency, runner or flake that turned main red> at <the commit on main that "
+        f"brought it, or the red run's head> |`, so a cause that recurs can be counted"
         for number in red
     ]
 
