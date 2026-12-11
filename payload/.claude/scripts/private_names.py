@@ -1,10 +1,7 @@
-"""What a text bound for a public repository may not name: a private target's repository or one of its own words.
-
-`repos <root>` prints the repository each config under <root> names, `.harness/config.json` and `targets/*.config.json`;
-`check <root> <repo>...` reads the text on stdin and refuses it, exit 5, when it names one of those repositories, which
-private-names.sh found private, or a word its config lists under `own_words`; `hash <word>` prints the digest that list
-holds, since a target's config is copied into the public harness under `targets/`. Exit 2: usage; 3: a config
-unreadable. Why: docs/harness/working-rules.md, *Issues and the task list*."""
+"""What a text for a public repository may not name. `repos <root>` prints the repository each config under <root>
+names; `check <root> <repo>...` refuses stdin, exit 5, naming one of those repositories or a word under its `own_words`;
+`hash <word>` prints that list's digest, since `targets/` copies a config into the public harness. Exit 2: usage; 3: a
+config unreadable. Why: docs/harness/working-rules.md, *Issues and the task list*."""
 
 import hashlib
 import json
