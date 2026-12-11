@@ -35,7 +35,8 @@ script directly.
 
 | Intent | Command |
 |---|---|
-| Where is X implemented? | `bash .claude/skills/codebase-index/scripts/cbx search 'X' --limit 3 --session <tag> --json` |
+| Where is X done, asked in words? | `bash .claude/skills/codebase-index/scripts/cbx search 'X' --mode fts --limit 3 --session <tag> --json` |
+| Where is the symbol X implemented? | `bash .claude/skills/codebase-index/scripts/cbx search 'X' --limit 3 --session <tag> --json` |
 | How does X work? | `bash .claude/skills/codebase-index/scripts/cbx explain 'X' --session <tag> --json` |
 | What is this codebase? | `bash .claude/skills/codebase-index/scripts/cbx architecture --json` |
 | Find a named symbol | `bash .claude/skills/codebase-index/scripts/cbx symbol 'X' --json` |
@@ -63,10 +64,18 @@ answers are absent from ten results and the rest rank below the fifth, so
 grep the product specification `docs/harness-local.md` *Documents* names
 instead of widening.
 
-Use `search --mode symbol` for exact symbol work, `--mode fts` for text and
-error messages, and the default `hybrid` mode for mixed questions. The
-embeddings backend is the package's default, `noop`, and stays there, so pure
-`vector` mode has nothing to search: local embeddings were measured on
+**The term picks the mode.** A term in words alone, a question, a text or an
+error message, takes `--mode fts`; a term naming a symbol, a `CamelCase` or
+`snake_case` identifier among its words, takes the default `hybrid`; and
+exact symbol work takes `--mode symbol`. Measured on 2026-12-11 at
+`--limit 3` (blueprint-harness#1106): on twenty worded questions about
+blueprint-harness, `fts` found an answer for 15 and `hybrid` for 9; on
+sixteen about blueprint-backend, `fts` found 4 of the 9 worded and `hybrid`
+2, while `hybrid` found all 7 that name a symbol and `fts` 5. The hybrid
+ranking weighs symbol and path matches above the chunk whose words answer.
+
+The embeddings backend is the package's default, `noop`, and stays there, so
+pure `vector` mode has nothing to search: local embeddings were measured on
 2026-09-21 and rejected. On a
 fourteen-question benchmark they lowered code retrieval from 8/8 to 6/8 at
 `--limit 3`, gained nothing on rule ownership that the grep above does not,

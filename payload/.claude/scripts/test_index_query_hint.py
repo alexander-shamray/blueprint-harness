@@ -162,7 +162,27 @@ class TheHint(unittest.TestCase):
     def test_every_route_is_reached_by_a_case(self):
         reached = {emitted(context(ask(prompt))) for prompt in CASES}
 
-        self.assertEqual({row[2] for row in _module().ROUTES}, reached)
+        self.assertEqual(set(_commands()), reached)
+
+    def test_a_locate_question_asked_in_words_searches_full_text(self):
+        """As SKILL.md measures it: on worded questions `fts` finds about twice what
+        the default `hybrid` finds, which ranks symbol and path matches above
+        the chunk whose words answer. An acronym names no symbol."""
+        for prompt in ("where is the idempotency store?", "Where are the migrations kept",
+                       "where is the PR body checked in CI", "where does an IPv6 client get its partition"):
+            with self.subTest(prompt=prompt):
+                text = context(ask(prompt))
+                self.assertIn("--mode fts", emitted(text))
+                self.assertIn("mode `fts`", text)
+
+    def test_a_locate_question_naming_a_symbol_keeps_the_hybrid_ranking(self):
+        """Where `hybrid` found all seven symbol-named questions and `fts` five."""
+        for prompt in ("where does Shipping publish ShipmentDispatched", "where is OutboxDispatcher implemented",
+                       "where is search_payload called", "/ship where is PlaceOrderHandler?"):
+            with self.subTest(prompt=prompt):
+                text = context(ask(prompt))
+                self.assertNotIn("--mode", emitted(text))
+                self.assertNotIn("mode `fts`", text)
 
     def test_a_phrase_that_is_not_the_question_is_silent(self):
         for prompt in NOT_QUESTIONS:
@@ -286,15 +306,19 @@ class TheSkillAgrees(unittest.TestCase):
 
     def test_every_command_it_emits_is_a_row_of_the_route_table(self):
         rows = set(re.findall(r"^\|[^|]+\| `([^`]+)` \|$", self.skill, re.M))
-        for _kind, _pattern, command in _module().ROUTES:
+        for command in _commands():
             with self.subTest(command=command):
                 self.assertIn(command, rows)
 
     def test_search_carries_the_limit_the_skill_sets(self):
         self.assertIn("**`search` takes `--limit 3`**", self.skill)
-        search = [row[2] for row in _module().ROUTES if " search " in row[2]]
-        self.assertEqual(1, len(search))
-        self.assertIn("--limit 3", search[0])
+        search = [command for command in _commands() if " search " in command]
+        self.assertEqual(2, len(search))
+        for command in search:
+            self.assertIn("--limit 3", command)
+
+    def test_the_skill_routes_by_the_term_as_the_hint_does(self):
+        self.assertIn("**The term picks the mode.**", self.skill)
 
     def test_no_command_double_quotes_the_term(self):
         """Inside double quotes bash still runs a `$(…)`, a backtick or a
@@ -306,16 +330,16 @@ class TheSkillAgrees(unittest.TestCase):
                  for line in path.read_text(encoding="utf-8").splitlines()
                  if "scripts/cbx " in line or bare.search(line)]
         self.assertGreater(len(lines), 20, "found almost no cbx lines")
-        for line in [*lines, *(row[2] for row in _module().ROUTES)]:
+        for line in [*lines, *_commands()]:
             with self.subTest(line=line):
                 self.assertNotIn('"', line)
         # The positive control: the term is still there, single-quoted.
-        self.assertTrue(all("'X'" in row[2] for row in _module().ROUTES))
+        self.assertTrue(all("'X'" in command for command in _commands()))
         self.assertIn(QUOTE_RULE, self.skill)
 
     def test_every_subcommand_it_names_is_one_the_skill_approves(self):
         front = self.skill.split("---")[1]
-        for _kind, _pattern, command in _module().ROUTES:
+        for command in _commands():
             prefix = " ".join(command.split()[:3])
             with self.subTest(command=command):
                 self.assertIn(f"Bash({prefix}:*)", front)
@@ -333,6 +357,13 @@ def _module(path: Path = HINT):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _commands() -> list[str]:
+    """Every command the hint can emit: each route's, and the locate search a
+    term naming a symbol takes instead of the route's own."""
+    module = _module()
+    return [row[2] for row in module.ROUTES] + [module.NAMED_SEARCH]
 
 
 if __name__ == "__main__":
