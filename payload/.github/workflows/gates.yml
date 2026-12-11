@@ -181,21 +181,36 @@ jobs:
           fi
           echo "enforcing with the gate as of $BASE_SHA"
 
-      # One `gh` call, the only network the gate needs; the deciding is pure
-      # and takes JSON on stdin. `closingIssuesReferences` is GitHub's own
-      # parse of the body. `shell: bash` for pipefail, so a failing `gh` is
-      # not masked by the gate's exit.
+      # The network the gate needs, read here; the deciding is pure and takes
+      # JSON on stdin. `closingIssuesReferences` is GitHub's own parse of the
+      # body, and `gh pr view` gives it no title, so one GraphQL read hands
+      # each of this repository's entries its own: a `main is red` issue's
+      # closer must name its cause (the gate's README, *A red main's cause*).
+      # A read with a second page fails rather than leave an entry untitled.
+      # `set -euo pipefail`, so a failing `gh` is not masked by the gate's
+      # exit.
       - name: What the PR says it closes matches what merging it closes
         id: closure
         if: ${{ !cancelled() && steps.closure_take.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
         run: |
-          gh pr view "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" \
-            --json number,url,body,commits,closingIssuesReferences,headRefOid,author |
-            python "$RUNNER_TEMP/closure-gate/closure_gate.py"
+          set -euo pipefail
+          pr=$(gh pr view "$PR" --repo "$REPO" \
+            --json number,url,body,commits,closingIssuesReferences,headRefOid,author)
+          read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
+            query($url: URI!) { resource(url: $url) { ... on PullRequest {
+              closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }')
+          jq -e '.data.resource.closingIssuesReferences.pageInfo.hasNextPage == false' <<<"$read" > /dev/null
+          jq --argjson read "$read" --arg repo "$REPO" '
+            ([$read.data.resource.closingIssuesReferences.nodes[]
+              | select(.url | ascii_downcase | startswith("https://github.com/\($repo | ascii_downcase)/issues/"))
+              | {(.url): .title}] | add // {}) as $titles
+            | .closingIssuesReferences |= map(if $titles[.url // ""] then . + {title: $titles[.url]} else . end)' \
+            <<<"$pr" | python "$RUNNER_TEMP/closure-gate/closure_gate.py"
 
       # The commit gate: .github/commit-gate/README.md. The opener alone is
       # not enough to stand down: every commit's author and committer must be
