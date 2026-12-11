@@ -389,5 +389,6 @@ class GateTests(unittest.TestCase):
         self.assertTrue(any("working-directory: .github/setup-gate\n" in step and "python -m unittest" in step
                             for step in steps), "gates.yml runs this suite")
 
+
 if __name__ == "__main__":
     unittest.main()
