@@ -138,11 +138,10 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    - **The listener ended on `start: <steps>`**: those nights can start now,
      on an executor the pool has free; step 4. (why: docs/commands/conduct.md,
      *Waking*)
-   - **The listener ended on `sync: dispatched sync.yml …`**: it cut the
-     sync a fix or a missed schedule owed. In each target with no night
-     ahead, plan a `sync-pr-open` wait and a `run` after it whose `trigger`
-     names the wait, the wait's `number` the pull request the line names as
-     waiting there; then step 4. (why: docs/commands/conduct.md, *Waking*)
+   - **The listener ended on `sync: …`**: in each target with no night
+     ahead, a `sync-pr-open` wait, its `number` the pull request the line
+     names there, and a `run` after it naming it; then step 4. (why:
+     docs/commands/conduct.md, *Waking*)
    - **The listener ended on `free <k>: <why>`**: ready rows with no night
      ahead are a night, as below; a give-back waiting on nothing of the
      owner's is answered as a `held` line is; then step 4. (why:
