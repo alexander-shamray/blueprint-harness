@@ -45,9 +45,11 @@ fi
 # Each job of the run's latest attempt that ended and did not pass; a job still running, as main-red is, has no
 # conclusion yet.
 first_line() {
-  # The test runner's own verdict first, then an error annotation, then the exit the runner reported.
+  # The test runner's own verdict first, unittest's or a .NET runner's less its indent, then an error annotation, then
+  # the exit the runner reported.
   local log=$1 line
-  line=$(awk '/^(FAIL|ERROR): / { print; exit }' <<<"$log")
+  line=$(awk '/^(FAIL|ERROR): / || /^[[:space:]]*[Ff]ailed [A-Za-z0-9_]+(\.[A-Za-z0-9_+]+)+([ (]|$)/ {
+    sub(/^[[:space:]]+/, ""); print; exit }' <<<"$log")
   [ -n "$line" ] || line=$(awk '/##\[error\]/ && !/Process completed with exit code/ { print; exit }' <<<"$log")
   [ -n "$line" ] || line=$(awk '/##\[error\]/ { print; exit }' <<<"$log")
   [ -n "$line" ] || { echo 'no failure line in its log'; return; }
@@ -59,8 +61,11 @@ failed=''
 names=''
 # A failed test's runner verdict, cut to the test's id, is what a recurrence is counted by: an id is the one part of
 # a log line that main's own code alone writes, so it is all the issue a recurrence files may quote. A subtest's
-# parameters after it are dropped.
-test_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \(([A-Za-z0-9_.]+)\))'
+# parameters after it are dropped. A .NET runner's line, Microsoft.Testing.Platform's `failed <id> (<time>)` or VSTest's
+# `Failed <id> [<time>]`, is cut the same way, and its id must hold a namespace, so a summary's `Failed!`, a bare
+# method name or a sentence's `failed with` is none; a theory's arguments go as a subtest's do.
+unittest_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \(([A-Za-z0-9_.]+)\))'
+net_key='^`([Ff]ailed ([A-Za-z0-9_]+(\.[A-Za-z0-9_+]+)+))[ (`]'
 keys=''
 own=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
@@ -76,11 +81,16 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
     fi
     failed+="- \`$name\` ($conclusion): $line"$'\n'
     names+="$name"$'\n'
-    if [[ $line =~ $test_key ]]; then
-      keys+="${BASH_REMATCH[1]}"$'\n'
-      if [[ -n ${CODE_JOBS:-} && $name == $CODE_JOBS ]] ||
-          [[ -n ${CODE_TESTS:-} && ${BASH_REMATCH[3]} == $CODE_TESTS ]]; then
-        own+="${BASH_REMATCH[1]}"$'\n'
+    key='' test=''
+    if [[ $line =~ $unittest_key ]]; then
+      key=${BASH_REMATCH[1]} test=${BASH_REMATCH[3]}
+    elif [[ $line =~ $net_key ]]; then
+      key=${BASH_REMATCH[1]} test=${BASH_REMATCH[2]}
+    fi
+    if [ -n "$key" ]; then
+      keys+="$key"$'\n'
+      if [[ -n ${CODE_JOBS:-} && $name == $CODE_JOBS ]] || [[ -n ${CODE_TESTS:-} && $test == $CODE_TESTS ]]; then
+        own+="$key"$'\n'
       fi
     fi
   done <<<"$jobs"
@@ -175,7 +185,8 @@ elif ! records=$(gh api "repos/$GH_REPO/issues/$tracker/comments?per_page=100" -
     | select(.body | test("\nCommented by [^ ]*record\\.sh\\.\\s*$"))
     | (.body | capture("^#(?<n>[0-9]+): ").n) as $n | (.created_at | fromdateiso8601) as $t
     | [.body | split("\n")[]
-       | capture("^- `[^`]*` \\([a-z_]+\\): `(?<k>(FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\))").k]
+       | capture("^- `[^`]*` \\([a-z_]+\\): `(?<k>(FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\)"
+           + "|[Ff]ailed [A-Za-z0-9_]+(\\.[A-Za-z0-9_+]+)+(?=[ (`]))").k]
     | unique[] | "\($n)\t\($t)\t\(.)"' 2>/dev/null); then
   recurs='- the earlier records could not be read, so nothing was counted'$'\n'
 else

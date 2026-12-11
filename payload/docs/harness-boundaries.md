@@ -3686,7 +3686,9 @@ id, which `.github/main-red/record.sh` files with a commit, a
 run link, issue numbers and that id, counted from the workflow's own comments on
 the *Red main tracker* alone; `gh-issue-owned.sh` admits it by a pattern that
 holds the suffix to an id's characters, so a subtest's parameters, which a test
-may take from outside, never reach a title it admits. Held: the NuGet audit,
+may take from outside, never reach a title it admits; read again on 2026-12-11
+(#1161) for a .NET runner's `failed` or `Failed` id, a namespace-qualified
+name whose theory arguments are dropped the same way. Held: the NuGet audit,
 whose body quotes advisory text; the ruleset read-back, answered by a ruleset;
 and the deployed object store and realm checks, answered by a deployment.
 Accepted residual: a workflow later changed to write an admitted title, or
