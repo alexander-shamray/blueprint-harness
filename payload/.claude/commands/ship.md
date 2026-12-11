@@ -709,15 +709,10 @@ target*)
      `<n>` its leading tag's only number: its revert or fix is what turns
      `main` green. 2 is the read failing, and stops too. (why:
      docs/commands/ship.md, *Step 6: the gates*)
-   - **The merge-time guard runs last, once per head**, after the
-     `main is red` read: `main-red-guard.sh` with `run_in_background` and
-     `timeout` 7200000, read only at its exit, starts the target's
-     `main-red-guard` workflow on `headRefOid` and waits. 0 passes, a target
-     without one included; 3 is the CI-not-green stop; 2 is the read failing,
-     and stops too; 4 is a head moved since the read, so return to the **top
-     of this step**. Record each head it passed on; on a later head pass the
-     last as `<guarded head>`, so it runs only what changed. (why:
-     docs/commands/ship.md, *Step 6: the guard*)
+   - **The guard runs last, once per head**: `main-red-guard.sh` in the
+     background, `timeout` 7200000. 0 passes; 3 is the CI-not-green stop, 2
+     stops too; 4 returns to the **top of this step**. A later head passes
+     the last guarded one. (why: docs/commands/ship.md, *Step 6: the guard*)
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
