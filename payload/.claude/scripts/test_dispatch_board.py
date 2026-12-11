@@ -1777,7 +1777,7 @@ class WriteTests(unittest.TestCase):
 
     def test_a_held_rest_is_listed_unanswered_by_what_held_it_and_never_as_no_reason_recorded(self):
         # A merge records no reason, so the part limit's hold read `no reason recorded`, like a missing one.
-        def unanswered(last):
+        def unanswered(last, **fields):
             self.start()
             self.write(FIXTURE)
             self.merge("S1", [self.left(3)])
@@ -1786,12 +1786,15 @@ class WriteTests(unittest.TestCase):
             self.placed("P9", "OWNER")
             state = dr.load_state(self.run_dir)
             for gid in ("S1", "P1"):
-                state["groups"][gid]["decided"] = {"1683": []}
+                state["groups"][gid].update(decided={"1683": []}, **fields)
             dr.save_state(self.run_dir, state)
             return dr.unanswered(self.dir, db.parse_tasks(self.read()), {1683: "Title\nBody\n"})
         given = f"unanswered #1683: given back by run {RUN}, with no owner's decision since: "
-        self.assertEqual([f"{given}2 parts of this run landed and the last left no less to do than the one before it"],
-                         unanswered([self.left(3)]))
+        limit = f"{given}2 parts of this run landed and the last left no less to do than the one before it"
+        self.assertEqual([limit], unanswered([self.left(3)]))
+        # An unreviewed merge's reason says how it merged, not why its rest waits.
+        self.assertEqual([limit], unanswered([self.left(3)], reason=dr.UNREVIEWED))
+        self.assertEqual([f"{given}{dr.UNREVIEWED}"], unanswered([self.left(2)], reason=dr.UNREVIEWED))
         self.assertEqual([f"{given}#1683 left open: needs a provider key"],
                          unanswered(["#1683 left open: needs a provider key"]))
         # Nothing the run recorded held it: its OWNER is the placement's own, an ordinary owner's row.
