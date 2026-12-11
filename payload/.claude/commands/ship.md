@@ -721,10 +721,11 @@ target*)
      added, or on a plan PR whatever *A plan is reviewed once, for
      contradiction* leaves it, then return to the **top of this step**, not
      to this gate.
-   - **The guard runs last, on a reviewed head**, once per head: `main-red-guard.sh` in the
-     background, `timeout` 7200000. 0 passes; 3 is the CI-not-green stop, 2
-     stops too; 4 returns to the **top of this step**. A later head passes
-     the last guarded one. (why: docs/commands/ship.md, *Step 6: the guard*)
+   - **The guard runs last, on a reviewed head**, once per head:
+     `main-red-guard.sh` in the background, `timeout` 7200000. 0 passes; 3
+     is the CI-not-green stop, 2 stops too; 4 returns to the **top of this
+     step**. A later head passes the last guarded one. (why:
+     docs/commands/ship.md, *Step 6: the guard*)
    - A rebase landing refused after `MERGEABLE` read yes, GitHub's refusal,
      where the helper exits non-zero: report the refusal rather than reaching
      for another method. A refusal with no exit code is the refused-merge stop
