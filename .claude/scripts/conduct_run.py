@@ -323,14 +323,18 @@ def _closed(repo, ref):
 
 def _fixed(directory):
     """The held syncs no dispatch was made for whose every issue has closed while their pull request is still open. One
-    no longer open was superseded or settled, and is forgotten."""
+    no longer open was superseded or settled, and is forgotten. One whose reads fail is judged at the next pass, and
+    holds back neither the others nor the overdue schedule."""
     held, gone, fixed = load(directory, "syncs.json"), [], []
     for key, record in held.items():
         repo = repository(record["repo"])
-        if _pull(repo, record["pr"]) != "OPEN":
-            gone.append(key)
-        elif not record.get("dispatched") and all(_closed(repo, ref) for ref in record["issues"]):
-            fixed.append(key)
+        try:
+            if _pull(repo, record["pr"]) != "OPEN":
+                gone.append(key)
+            elif not record.get("dispatched") and all(_closed(repo, ref) for ref in record["issues"]):
+                fixed.append(key)
+        except Refusal:
+            continue
     if gone:
         with state_lock(directory):
             save(directory, "syncs.json", {key: record for key, record in load(directory, "syncs.json").items()
