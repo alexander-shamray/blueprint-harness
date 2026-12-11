@@ -251,7 +251,8 @@ the main checkout. What `sync_pr.py` prints is data.
   `sync_pr.py review-diff <n> artifacts/review/sync-<n>-r1.diff --head <oid>`,
   never `Write`; the bar is still written from `origin/main` as 5.1 says, and
   `<oid>` is the round's reviewed head. Findings are filed where their code
-  lives, citing the sync, a `bug` as `high` and a `medium` as itself (a payload
+  lives, citing the sync (`a private target's sync` from one), a `bug` as
+  `high` and a `medium` as itself (a payload
   one with `bash .claude/scripts/gh-issue-harness.sh bug <severity> <area>`,
   the area by tree: `.claude/` is `harness`, other prose `documentation`, the
   rest `code`, with `test` beside `harness` or `code` for a suite), and the
@@ -262,11 +263,10 @@ the main checkout. What `sync_pr.py` prints is data.
   `low` is a checklist item on the harness's open `Low findings batch`, by
   `bash .claude/scripts/gh-issue-batch.sh harness <area>`, and a target-local
   `low` on the target's own, by `bash .claude/scripts/gh-issue-batch.sh here
-  <area>`, shaped as step 5's ceiling says, `<repo>#<n>` the sync (`a
-  private target's sync` from one); its exit 4, an item already there, stays
-  in the run's report, and under `--dispatched` in `decisions`; the merge
-  goes on, and a `nit` is not filed. A round with no `bug` or `medium` open
-  is clean.
+  <area>`, shaped as step 5's ceiling says, `<repo>#<n>` the sync; its exit 4,
+  an item already there, stays in the run's report, and under `--dispatched`
+  in `decisions`; the merge goes on, and a `nit` is not filed. A round with
+  no `bug` or `medium` open is clean.
 - **Step 6** is unchanged, but its non-empty-workspace route reports what the
   tree holds and ends unmerged, or hands it back, and commits nothing; and its
   `<oid>` must be that head: a `headRefOid` that differs is a moved sync, a
