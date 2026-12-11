@@ -611,6 +611,28 @@ class LaunchTests(InRoot):
         dr._note_refused(state_dir(), "S1", "waiting on GitHub: x", True)
         self.assertEqual(before, group_state(RUN, "S1"))
 
+    def test_a_pending_group_holds_no_row_keeps_where_it_was_sent_from_and_reports_its_reason(self):
+        sent = {"run": "20261030-220000", "worktree": WORKTREE, "branch": BRANCH, "issues": [1682, 1683]}
+        reason = "S1 is not launched: waiting on GitHub: main-red-open.sh exited 2: HTTP 504"
+        record(RUN, "S1", status="pending", sent_back=sent, reason=reason)
+        # As `tasks back` leaves a group whose launch never ran: its move's record, with no launch's fields.
+        state = dr.load_state(state_dir())
+        for key in ("worktree", "branch", "launched", "issues", "model", "crashes"):
+            del state["groups"]["S1"][key]
+        dr.save_state(state_dir(), state)
+        self.write_tasks(FIXTURE)
+        # Its rows went back to Remaining, so In progress naming the same keys is another session's.
+        self.assertEqual((False, None), dr._holds_rows(state_dir(), lambda: ({"#1682", "#1683"}, None)))
+        interrupted = [text for text in run_cli(["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                                body_source=lambda n: "", open_source=lambda: {1440},
+                                                branch_source=lambda _branch: frozenset()).splitlines()
+                       if text.startswith("S1 ")]
+        self.assertIn(f"S1 waiting on GitHub: its launch met a GitHub outage, and its rows are back in "
+                      f"Remaining: {reason}", interrupted)
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "S1",
+                                      "--branch", BRANCH, "--worktree", WORKTREE]))
+        self.assertEqual(sent, group_state(RUN, "S1")["sent_back"], "a move after the outage forgot the hand-back")
+
     def test_a_launch_of_the_group_holding_the_one_red_issue_goes_ahead(self):
         self.write_tasks(FIXTURE)
         self.move("S1")

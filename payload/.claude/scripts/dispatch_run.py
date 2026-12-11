@@ -252,7 +252,8 @@ def _record_move(directory, gid, moved):
         # A new move starts the group afresh: what an earlier launch recorded no longer describes it, but for where a
         # back sent it from, which a hand-back's record is checked against when the owner's script resumes it tonight.
         old = state.get("groups", {}).get(gid)
-        if isinstance(old, dict) and old.get("status") == "returned":
+        # A group an outage sent back `pending` carries where its own move said it was sent from, as it never launched.
+        if isinstance(old, dict) and old.get("status") in ("returned", "pending"):
             sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
@@ -539,7 +540,7 @@ def open_run(root, tasks_path):
 
 # A group whose rows left In progress through this run's `done` or `back`, or a sync, which held none, once closed;
 # any other may still hold them.
-CLOSED = ("done", "returned", "closed")
+CLOSED = ("done", "returned", "pending", "closed")
 
 
 def _in_progress_keys(tasks_path):
@@ -3747,7 +3748,8 @@ def report(root, run, tasks_path, today, open_source, owned_source):
             interrupted.append(f"{gid} account: {one_line(entry.get('reason') or 'no reason recorded', 200)}; "
                                f"fix the account, then run /dispatch again, which {again}")
         else:
-            interrupted.append(f"{gid} {UNFINISHED.get(status, status)}")
+            said = f": {reason_text(entry)}" if status == "pending" else ""
+            interrupted.append(f"{gid} {UNFINISHED.get(status, status)}{said}")
         usage += _usage_lines(gid, entry)
     if held:
         interrupted.append(f"resume: run /dispatch again in the main checkout; it resumes run {run}")
