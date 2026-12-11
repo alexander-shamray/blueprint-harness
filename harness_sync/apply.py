@@ -20,6 +20,7 @@ CONFIG = ".harness/config.json"
 # The setup generator as a target holds it, and the manifest it writes a target's setup documents from.
 SETUP_GENERATOR = ".github/setup-gate/setup_docs.py"
 SETUP_MANIFEST = "setup/manifest.json"
+SETUP_SITE = "mkdocs.yml"
 # The target owns its config and apply owns the manifest; a payload copy of either would fork them silently.
 _RESERVED = (MANIFEST, CONFIG)
 # What the drift gate needs delivered to judge a target. Excluded or local, the target stays green and is never checked
@@ -372,6 +373,9 @@ def _regenerate_setup(target: Path, cfg: Config, source: bytes, write: Callable[
         if _first_match((*cfg.local, *cfg.exclude), rel, ignore_case=True) is None:
             _check_inside(target, rel)
             kept[rel] = text.encode("utf-8")
+    # The site serves every document: where the target keeps one as its own, the generated site is not written.
+    if len(kept) < len(docs):
+        kept.pop(SETUP_SITE, None)
     written = [rel for rel, data in kept.items() if not _is_current(target / rel, data)]
     for rel in written:
         write(target / rel, kept[rel])

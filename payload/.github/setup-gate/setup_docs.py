@@ -265,6 +265,11 @@ def home_document(manifest: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def quoted(text: str) -> str:
+    """A YAML single-quoted scalar, its own quotes doubled."""
+    return "'" + text.replace("'", "''") + "'"
+
+
 def site_document(manifest: dict, home: str) -> str:
     """The MkDocs Material site over the documents: the home page first, then each role, so the footer's previous
     and next follow the setup order, and a page left out of the navigation, a dead link or a missing anchor fails
@@ -276,8 +281,8 @@ def site_document(manifest: dict, home: str) -> str:
            f"site_name: {name} setup", f"site_url: {pages_url(manifest['repo'])}",
            f"repo_url: https://github.com/{owner}/{name}", "edit_uri: ''", f"docs_dir: {DOCS}", f"site_dir: {SITE_DIR}",
            "theme:", "  name: material", "  features:", "    - navigation.footer", "    - content.code.copy",
-           "    - search.highlight", "nav:", f"  - '{home}': README.md"]
-    out += [f"  - '{spec['title']}': {role}.md" for role, spec in manifest["roles"].items()]
+           "    - search.highlight", "nav:", f"  - {quoted(home)}: README.md"]
+    out += [f"  - {quoted(spec['title'])}: {role}.md" for role, spec in manifest["roles"].items()]
     out += ["validation:", "  nav:", "    omitted_files: warn", "    not_found: warn", "    absolute_links: warn",
             "  links:", "    not_found: warn", "    anchors: warn", "    absolute_links: warn",
             "    unrecognized_links: warn"]
@@ -291,6 +296,11 @@ def documents(root: Path) -> dict[str, str]:
     else:
         docs, home = {f"{DOCS}/README.md": home_document(manifest)}, manifest["repo"].split("/")[-1]
     docs.update({f"{DOCS}/{role}.md": role_document(root, manifest, role) for role in manifest["roles"]})
+    site = root / SITE
+    # A site this generator wrote serves `docs/setup/`, whatever its banner said then; any other is the repository's.
+    if site.is_file() and f"\ndocs_dir: {DOCS}\n" not in site.read_text(encoding="utf-8", errors="replace"):
+        raise SetupError(f"{SITE} is the repository's own, not one this generator wrote; rename it, or name it in "
+                         f"the sync config's `local` and keep the setup documents there too")
     docs[SITE] = site_document(manifest, home)
     return docs
 

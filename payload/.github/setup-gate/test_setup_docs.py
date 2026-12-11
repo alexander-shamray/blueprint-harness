@@ -164,6 +164,19 @@ class GenerateTests(Tree):
                 self.assertIn(f"    {key}: warn\n", site)
         self.assertTrue(all(len(line) <= 80 for line in site.splitlines()))
 
+    def test_a_title_holding_a_quote_stays_one_yaml_scalar(self) -> None:
+        body = manifest()
+        body["roles"]["developer"]["title"] = "Developer's"
+        self.write_manifest(body)
+        self.assertIn("  - 'Developer''s': developer.md\n", setup_docs.documents(self.root)["mkdocs.yml"])
+
+    def test_a_site_the_repository_wrote_itself_is_refused_and_one_generated_earlier_is_not(self) -> None:
+        self.write("mkdocs.yml", "site_name: our own\ndocs_dir: docs\n")
+        with self.assertRaisesRegex(setup_docs.SetupError, "mkdocs.yml is the repository's own"):
+            setup_docs.documents(self.root)
+        self.write("mkdocs.yml", "# An older banner.\n\nsite_name: x\ndocs_dir: docs/setup\n")
+        self.assertIn("mkdocs.yml", setup_docs.documents(self.root))
+
     def test_each_page_the_site_names_is_a_document_generate_writes(self) -> None:
         docs = setup_docs.documents(self.root)
         named = re.findall(r"^  - '[^']+': (\S+)$", docs["mkdocs.yml"], flags=re.MULTILINE)

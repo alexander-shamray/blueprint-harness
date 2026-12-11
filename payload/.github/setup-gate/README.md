@@ -83,9 +83,16 @@ where `site-requirements.in` holds the two `name==version` lines.
   changes it is judged by the copy it proposes; the gate holds the documents
   to the configuration, not to an earlier generator.
 - No ruleset requires it: it fails the `gate-suites` job.
-- The coverage scan reads a step in another shell than bash, PowerShell's
-  included, and a Python call that builds its program name at run time, for
-  nothing; a program started only so is the manifest's to name by hand.
+- The coverage scan reads nothing of a step in another shell than bash,
+  whether the step or its job's or workflow's `defaults` names it, nor of a
+  Python call that builds its program name at run time; a program started
+  only so is the manifest's to name by hand.
+- A tool marked `"optional": true` is checked and its fix printed, but its
+  absence leaves the role's check passing; the documents mark it optional.
+- A repository whose own `mkdocs.yml` serves anything but `docs/setup/` is
+  refused rather than overwritten: rename it, or keep it and the setup
+  documents both under the sync config's `local`, where the sync writes
+  neither.
 - Material for MkDocs announces its end of life for May 2027, with Zensical,
   which reads the same `mkdocs.yml`, as its successor; the pin holds until a
   pull request moves it.
