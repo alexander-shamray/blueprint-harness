@@ -456,7 +456,9 @@ def review_text(number, head):
     oid, commit, paths = head["oid"], head["commit"], head["paths"]
     base, old_commit, old = head["base"], head["old_commit"], head["old"]
     managed = paths | old | {MANIFEST}
-    changed = {p: s for p, s in changed_paths(base, oid).items() if p in managed}
+    every = changed_paths(base, oid)
+    changed = {p: s for p, s in every.items() if p in managed}
+    setup = sorted(p for p, s in every.items() if p not in managed and SETUP_DOCUMENT.fullmatch(p) and s != "D")
     written = sorted(p for p, s in changed.items() if s != "D")
     deleted = sorted(p for p, s in changed.items() if s == "D")
     lines = [f"# Sync pull request #{number}, head {oid}", "", "## Harness commits", ""]
@@ -479,6 +481,9 @@ def review_text(number, head):
         if isinstance(total, int) and total > len(commits):
             lines.append(f"... and {total - len(commits)} more commits not listed (compare returns at most 250)")
     lines += ["", f"## Managed paths written ({len(written)}), by name only", ""] + [f"- {p}" for p in written]
+    if setup:
+        lines += ["", f"## Setup documents regenerated ({len(setup)}), by name only; the setup gate judges them", ""]
+        lines += [f"- {p}" for p in setup]
     lines += ["", f"## Managed paths deleted ({len(deleted)})", ""]
     for path in deleted:
         lines.append(f"- {path}")
