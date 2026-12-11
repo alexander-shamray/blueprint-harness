@@ -70,8 +70,8 @@ done < <(printf '%s\n' "$open")
 
 if [ -z "$batch" ]; then
   # No batch open: this item files it, through the entry point that files in
-  # that repository, which ensures the labels and, outside a dispatched run,
-  # places the task-list row.
+  # that repository; on the `here` route that one also ensures the labels and,
+  # outside a dispatched run, places the task-list row.
   filing=$(printf '%s\n\n%s\n\n%s\n\n%s\n' "$title" \
     "Low findings left open by pull requests, one checklist item each: its file and line, the pull request that left it, how it was found, and the fix. The work that drains the batch ticks each item it fixes, and closes the batch once every item is ticked; an item it cannot fix becomes an issue of its own, at its severity, and is ticked with that issue's number." \
     "- [ ] $item" "$trailer")
