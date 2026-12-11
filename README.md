@@ -5,6 +5,8 @@ the three Blueprint ones (`blueprint-backend`, `blueprint-frontend`,
 `blueprint-admin`) and those built on them: the hooks,
 scripts, commands and workflows they have in common live here once, and a sync
 tool renders them into each target through an ordinary pull request.
+`FEATURES.md` catalogues what the harness provides, and `TECH-STACK.md` the
+technical profile behind it.
 
 [`docs/features.md`](docs/features.md) lists what the harness gives a
 repository, each line with its owner.
@@ -143,7 +145,8 @@ its sessions run under the harness it develops.
   `.harness/manifest.json`.
   `.harness/config.json` is the one input written by hand.
 - **Its own**: `payload/**`, `harness_sync/**`, `measure/**`, `viewer/**`,
-  `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
+  `targets/`, the rest of `docs/`, `CLAUDE.md`, `FEATURES.md`, `IMPORT.md`,
+  `README.md`, `TECH-STACK.md`,
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
   `.github/duplication-gate/baseline.json`, `.gitattributes` and
