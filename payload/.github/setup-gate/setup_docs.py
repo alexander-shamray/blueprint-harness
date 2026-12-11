@@ -155,7 +155,9 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
     for _, tool in tools:
         kind, version, source = wanted(root, tool)
         names = ", ".join(label for key, label, _ in SYSTEMS if key in tool["os"])
-        out.append(f"| {tool['name']} | {tool['for']} | {describe(kind, version)} | {source or 'nothing'} | {names} |")
+        brings = ", ".join(f"`{name}`" for name in tool.get("provides", ()))
+        purpose = tool["for"] + (f" It brings {brings}." if brings else "")
+        out.append(f"| {tool['name']} | {purpose} | {describe(kind, version)} | {source or 'nothing'} | {names} |")
     out.append("")
     for key, label, shell in SYSTEMS:
         lines = [tool["install"][key] for _, tool in tools if key in tool["os"] and key in tool.get("install", {})]
