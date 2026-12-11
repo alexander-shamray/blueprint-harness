@@ -85,6 +85,10 @@ fi
 
 current=$(bounded 60 gh issue view "$batch" --repo "$repo" --json body --jq .body) ||
   { echo "cannot read batch #$batch" >&2; exit 3; }
+# A public repository's batch takes no item naming a private target: 5, or 3 on
+# a failed read, and nothing is edited. A filing above is held to it by its helper.
+. "$here/private-names.sh"
+refuse_private_names "$repo" "$item" || exit $?
 # A ticked item counts too: the finding it names was fixed or filed already.
 while IFS= read -r line; do
   line="${line%$'\r'}"

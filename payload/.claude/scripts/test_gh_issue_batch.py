@@ -38,6 +38,7 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
                 #!/usr/bin/env bash
                 printf '%s\\n' "$*" >> {(d / 'argv').as_posix()!r}
                 case "$*" in
+                  "repo view "*"--json visibility"*) echo PUBLIC; exit 0 ;;
                   "repo view"*) echo {HERE_REPO!r}; exit 0 ;;
                   "label list"*) printf 'bug\\nlow\\nharness\\ntest\\ncode\\ndocumentation\\n'; exit 0 ;;
                   "issue list"*)
