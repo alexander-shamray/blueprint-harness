@@ -811,6 +811,22 @@ class WeightTests(unittest.TestCase):
         self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1))
         # A group the owner resumed still goes first, whatever it weighs.
         self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("A1",), weights=weighed))
+        # A recurring red main's cause goes before the heaviest, and after a resumed group.
+        self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, weights=weighed, urgent={"A1"}))
+        self.assertEqual(["B1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("B1",), weights=weighed,
+                                         urgent={"A1"}))
+
+    def test_a_group_holding_a_recurring_red_mains_cause_is_named_by_its_owned_issues_live_title(self):
+        groups = db.groups(db.parse_tasks(tasks_of(line(number=10, gid="A1"), line(number=11, gid="A1"),
+                                                   line(number=20, gid="B1"), line(number=30, gid="C1"))))
+        bodies = {11: "A red main's cause recurs: FAIL: test_x (m.C)\nThe test failed again.",
+                  20: "Do the thing\nA red main's cause recurs: FAIL: test_x (m.C)",
+                  30: "A red main's cause recurs: the Windows runner image\nFiled by hand."}
+        self.assertEqual({"A1", "C1"}, db.recurring(groups, bodies, {10, 11, 20, 30}))
+        # Its title only, not a line of its body; and a workflow's issue its helper did not admit moves nothing up.
+        self.assertEqual({"C1"}, db.recurring(groups, bodies, {10, 20, 30}))
+        # The bare prefix names no cause.
+        self.assertEqual(set(), db.recurring(groups, {30: "A red main's cause recurs:  \nx"}, {30}))
 
     def test_a_dependent_in_another_repository_counts_above_any_number_in_the_rows_own(self):
         lists = three_lists()
