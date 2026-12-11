@@ -198,8 +198,11 @@ the reasons it is shaped as it is, under `docs/commands/`.
 
 ## Quality gates
 
-The gates run from one workflow, each taken from the base commit so a pull
-request cannot weaken the gate that judges it, and each with its own suite.
+The closure, commit, drift, comment and locality gates run from one
+workflow, each taken from the base commit so a pull request cannot weaken the
+gate that judges it, with the duplication gate in a job of its own there;
+every other gate runs where its own README says, in a target's CI or a
+workflow of its own. Each has its own suite.
 [`payload/.github/workflows/gates.yml`](payload/.github/workflows/gates.yml).
 
 - **Closure gate.** Checks that what a pull request says it closes, in its
