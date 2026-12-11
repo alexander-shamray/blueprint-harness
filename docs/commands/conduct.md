@@ -409,6 +409,19 @@ session runs `wake`. A move costs no wake of the session. The read follows
 each five-minute pause, and the settle and survey a change on GitHub brings,
 so a freed executor is seen some minutes after it is freed.
 
+**A free executor whose reason changes wakes the session** (#1128). On
+2026-12-11 `status` said `5 free: what is ready is held by the nights running`
+while a night's give-back that waited on nothing sat on `OWNER`, and nothing
+woke the conductor until the owner asked why so few ran. So each pass that
+starts nothing also keeps, in `free.json`, why the executors free in the pool
+idle, and the listener ends with `free <k>: <why>` where some are free and the
+reason differs from the last pass's. A run's first pass only records it, since
+the session read `status` before it started the listener, and news ends the
+listener first, since every wake reads `status`. The session acts on the
+reason: ready rows with no night ahead are a night, and a give-back waiting on
+nothing of the owner's it answers itself, as it does a `held` line
+(*Questions*).
+
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
 and its pid and start time are on record, so a second waiter finds it and
@@ -456,7 +469,9 @@ its plan only because the owner asked for the second.
 its exit is the wake, so waiting for news costs no tokens. Every five minutes it
 asks GitHub for the thirty issues each conducted repository of the scope changed
 last, none in a `no-harness` one, one request where a survey lists them all, and
-compares their times with what `survey.json` last read. Where one is newer, it
+compares their times with what `survey.json` last read, and each task list's
+write time with the one that survey saw, since a night's `tasks back` or
+`place` moves a row and changes nothing on GitHub. Where one is newer, it
 waits two minutes, so issues filed together are one wake, then surveys those
 repositories. `survey` keeps in `news.json` what changed since the read before
 it: an issue `new`, reopened or of another class (`changed`), or `closed`. The
@@ -470,7 +485,9 @@ owner.
 What the listener finds in a repository whose night runs is that night's: its
 first step places what is new, and what it changes there is its own work, so
 none of it wakes the session but a new issue waiting on the owner, which no
-night takes and is asked in Telegram then rather than after the night. An
+night takes and is asked in Telegram then rather than after the night, and a
+row the night moved to the owner: a give-back the session may answer while
+the night runs, which waited for the owner's word on 2026-12-11 (#1128). An
 issue opened and closed between two reads wakes nobody either.
 
 A `ready` issue in a repository with no night ahead is a night planned for

@@ -15,9 +15,9 @@ from datetime import datetime
 from pathlib import Path
 
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, additions, hang_lines, held_here, later, load, moment, new_step,
-                           night_run, night_text, open_night, opened, plan, reached, read_repo, rebalance, run_dir, save,
-                           scope, stamp, stopped, survey, untold)
+from conduct_board import (CONDITIONS, add_question, additions, free_change, hang_lines, held_here, later, listed_at,
+                           load, moment, new_step, night_run, night_text, open_night, opened, plan, reached, read_repo,
+                           rebalance, run_dir, save, scope, stamp, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _remove_temp, executor_temp, headless_settings, now,
@@ -226,14 +226,21 @@ def _probe(repo):
         raise Refusal(f"gh issue list in {repo.slug} did not print a list of issues") from None
 
 
+def _rewritten(repo, last):
+    """Whether the repository's task list was written since the survey `last` read it: a night's `tasks back` or
+    `place` moves a row to the owner and changes nothing GitHub shows."""
+    return last.get("listed") is not None and listed_at(repo) != last["listed"]
+
+
 def _stale(directory):
-    """The repositories of the scope where GitHub changed an issue after the last survey read it, or whose lifted row
-    that survey could not move, which a survey moves."""
+    """The repositories of the scope where GitHub changed an issue, or the task list was written, after the last survey
+    read it, or whose lifted row that survey could not move, which a survey moves."""
     kept = load(directory, "survey.json")
     stale = []
     for repo in scope(directory).values():
-        known = kept.get(repo.name, {}).get("updated", {})
-        if not repo.held and (kept.get(repo.name, {}).get("unmoved") or any(
+        last = kept.get(repo.name, {})
+        known = last.get("updated", {})
+        if not repo.held and (last.get("unmoved") or _rewritten(repo, last) or any(
                 number not in known or later(at, known[number]) for number, at in _probe(repo).items())):
             stale.append(repo.name)
     return stale
@@ -255,7 +262,7 @@ def listen(directory):
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
         if untold(directory):
             return "news"
-        failed, startable = None, []
+        failed, startable, freed = None, [], None
         try:
             stale = _stale(directory)
             if stale:
@@ -264,15 +271,20 @@ def listen(directory):
         except Refusal as error:
             failed = error
         # Apart from GitHub's read, since it reads only this machine: an executor a night freed is seen here, and
-        # an issue the survey found ready. A night's ceiling is moved here; a night to start wakes the session.
+        # an issue the survey found ready. A night's ceiling is moved here; a night to start wakes the session, and
+        # so does a free executor whose reason for idling changed.
         try:
             startable = rebalance(directory)
+            freed = None if startable else free_change(directory)
         except (Refusal, OSError) as error:
             failed = error
         misses = misses + 1 if failed else 0
         # Before the limit, so a night that can start is never dropped with the pass that ends the listener.
         if startable:
             return f"start: {', '.join(startable)}"
+        # News first: the session reads `status`, and so the free reason, on every wake.
+        if freed and not untold(directory):
+            return freed
         if misses >= MISSES:
             return f"ended listen: could not read: {one_line(failed, 200)}"
         if not untold(directory):
