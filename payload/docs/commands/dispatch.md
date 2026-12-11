@@ -219,8 +219,8 @@ each:
 
 - a group of the run merged with the issue and its result names no part of it,
   or names it as left open too;
-- the result was lost and the merge read from GitHub (*Waking*), so nothing
-  says what landed;
+- the result was lost, or kept no such line, and the merge read from GitHub
+  (*Waking*), so nothing says what landed;
 - the cell the dispatcher gave is missing or holds `OWNER`;
 - a part left no less to do than the part before it, counted in the words of
   each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
@@ -737,18 +737,22 @@ valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
 its tip the head of a row `MERGED` into `main` — has nothing a relaunch could
 do but read the merge, so `result` takes it as `merged-claimed`, from GitHub's
 fields and with `verify` still to come, and its `decisions` say the result
-came from there. The rounds it ran went with the file, so a first session goes
-to *Needs a human* as a merge with no review round unless its transcript shows
-a reviewer, and a relaunch reads as one onto a merged PR does (*What an
-executor returns*). A read that fails, or a predicate that does not hold,
-leaves the crash as it was, and so does a sync whose tip is not the head its
-proof bound (*The proof binds*). Run 20261108-071135 relaunched five groups of
-twenty-one: one had merged and written its result to the main checkout's run
-directory rather than its worktree's, which `result` did not read then and
-does now (*What an executor returns*), and four had ended the turn on
-`/commit`'s report, before any merge, which only a relaunch can recover. A turn
-ended there ends a `claude -p` session, which is
-why `/ship --dispatched` says a step's status is not a reply.
+came from there. A file refused for its shape still says what became of the
+group's issues, and its `#<n> part landed` and `#<n> left open` lines are kept
+beside that one: backend's run 20261210-055329 dropped them for two groups
+whose `rounds` took shapes of their own, and `tasks place` held both rests on
+the owner (blueprint-harness#1110). The rounds it ran went with the file, so a
+first session goes to *Needs a human* as a merge with no review round unless
+its transcript shows a reviewer, and a relaunch reads as one onto a merged PR
+does (*What an executor returns*). A read that fails, or a predicate that does
+not hold, leaves the crash as it was, and so does a sync whose tip is not the
+head its proof bound (*The proof binds*). Run 20261108-071135 relaunched five
+groups of twenty-one: one had merged and written its result to the main
+checkout's run directory rather than its worktree's, which `result` did not
+read then and does now (*What an executor returns*), and four had ended the
+turn on `/commit`'s report, before any merge, which only a relaunch can
+recover. A turn ended there ends a `claude -p` session, which is why
+`/ship --dispatched` says a step's status is not a reply.
 
 A relaunch is told what its earlier session left. Night 20261109-205859 lost
 three executors that way again, two of them after a commit and one after
