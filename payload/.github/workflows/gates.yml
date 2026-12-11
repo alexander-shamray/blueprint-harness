@@ -674,6 +674,19 @@ jobs:
           && hashFiles('payload/.github/setup-gate/setup_docs.py') == '' }}
         run: python .github/setup-gate/setup_coverage.py
 
+      # The site over the documents, built with --strict, so a dead link, a
+      # missing anchor or a page left out of its navigation is red: the setup
+      # gate's README, *The site*. Its packages are hash-locked.
+      - name: Build the setup site, every warning an error
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('mkdocs.yml') != ''
+          && hashFiles('.github/setup-gate/site-requirements.txt') != '' }}
+        env:
+          NO_MKDOCS_2_WARNING: '1'
+        run: |
+          python -m pip install --require-hashes --no-deps -r .github/setup-gate/site-requirements.txt
+          python -m mkdocs build --strict
+
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
   # its check, which no ruleset requires. A job of its own, holding no write
   # grant: jscpd is an npm package, and any step of a job can read that job's

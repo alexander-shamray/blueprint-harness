@@ -46,6 +46,7 @@ CODE_NAMES = {
     # The documents the setup gate writes from a target's own manifest: a target without one has none.
     ".github/setup-gate/setup_docs.py": {"docs/setup/"},
     ".github/setup-gate/README.md": {"docs/setup/", "docs/setup/README.md"},
+    ".github/workflows/setup-site.yml": {"docs/setup/"},
     # The documents a sync's apply regenerates, admitted beside the managed paths where a target has them.
     ".claude/scripts/sync_pr.py": {"docs/setup/"},
 }
