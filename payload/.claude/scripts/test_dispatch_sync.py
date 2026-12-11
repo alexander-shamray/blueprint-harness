@@ -652,6 +652,20 @@ class AMergeWithNoResult(Bound):
         self.github()
         self.assertTrue(self.ended({"group": "S1"}).startswith("S1: merged-claimed pr #1690"))
 
+    def test_an_invalid_result_keeps_what_it_said_of_its_issues(self):
+        # A13 of backend run 20261210-055329: `rounds` in its own shape, so the part it landed was lost and `tasks
+        # place` held the rest on the owner. Only the lines about the group's own issues are kept.
+        self.github()
+        part = "#1683 part landed: the reader; left:\n the writer, which waits on nothing"
+        kept = [part, "#1682 left open: needs the owner's key"]
+        self.ended({"group": "S1", "rounds": [{"round": 1, "scope": "full"}],
+                    "decisions": ["a ProductUnits table, rejected: columns", *kept, "#99 left open: not ours", 7]})
+        entry = group_state(RUN, "S1")
+        self.assertEqual([dr.NO_RESULT_MERGED, *kept], entry["decisions"])
+        entry["keys"] = ["#1682", "#1683"]
+        self.assertEqual(["part landed #1683: the reader; left: the writer, which waits on nothing"],
+                         dr.part_lines(entry))
+
     def test_a_sync_keeps_its_own_pull_request(self):
         self.github(number=PR)
         record_sync(oid=self.oid)
