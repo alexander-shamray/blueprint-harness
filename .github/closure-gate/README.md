@@ -43,6 +43,29 @@ landed or an issue a low batch leaves open is named. Only the description is
 held to the group: the gate on the open pull request runs in CI, where no
 group is known.
 
+## A red main's cause
+
+A `main is red` issue closed with no word on what turned `main` red leaves the
+red main tracker's record of it, which names the issue and keeps no cause,
+nothing to count by, so a cause that recurs reads each time as a new
+incident (blueprint-harness#1113). So a pull request whose merge closes one,
+titled `main is red` or `main is red: <workflow>` as `main-red-open.sh`
+reads it, carries a `| Cause |` row naming what turned it red — the test, gate,
+dependency, runner or flake — and, after `at`, the commit on `main` that
+brought it, or the red run's head where none did, seven to forty hex digits:
+`| Cause | test_x reused a pid on Windows, at 5681a028 |`. A row naming no
+commit is refused, since the commit is what ties a record to the change that
+brought it. It is never the fix's own: a pull request's commits are rewritten
+by its trailer and again by the rebase landing, so no SHA its body names
+reaches `main`.
+
+`closingIssuesReferences` carries no title, so `gates.yml` reads each of this
+repository's closing issues and hands its `title` to the gate beside the
+entry; a foreign entry is not read. An entry with no `title` asks for no
+cause, so the local run through `pr-closure-input.sh`, and a description
+judged before it is published, do not ask; the workflow's suite runs the step
+that hands the titles, since without it the rule would pass everything.
+
 ## Where it fails open, and what closes it
 
 Half of what is compared is GitHub's parse and half is this gate's regex, so
@@ -88,10 +111,10 @@ still refused.
 
 One JSON document on stdin — the pull request's number, URL, body, commits,
 closing references and head, each one of `REQUIRED_FIELDS`, and its `author`,
-which is optional and read only for the exemption above; the repository
-is read from the URL — fetched by the workflow, so the deciding is
-testable without a network. The live invocation is in
-[`gates.yml`](../workflows/gates.yml) and in `/pr`.
+which is optional and read only for the exemption above, as each closing
+entry's `title` is for a red main's cause; the repository is read from the
+URL — fetched by the workflow, so the deciding is testable without a
+network. The live invocation is in [`gates.yml`](../workflows/gates.yml) and in `/pr`.
 
 ## How it runs
 
