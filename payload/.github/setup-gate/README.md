@@ -1,0 +1,37 @@
+# The setup gate
+
+**The claim: a target's first-time setup documents under `docs/setup/` are
+what `setup_docs.py` writes from the target's own `setup/manifest.json` and
+the files that set a version where the manifest names one.** A pull request
+that changes a pin file or the manifest without the regenerated documents is
+red, so the documents follow the configuration with no hand step.
+
+## What it reads
+
+- `setup/manifest.json`, the target's own: the tools each role needs, the
+  file that pins each version, the check and install lines, the secrets, the
+  first steps and the common failures.
+- Each file a tool's version names, read for the pin or the minimum.
+- `targets.json` where the root holds one, which only the harness does: it
+  adds the cross-repository index, `docs/setup/README.md`.
+
+## What it does not claim
+
+- A target with no `setup/manifest.json` is not judged: the step does not
+  run, and each target's manifest lands under an issue of its own.
+- The generator is the head's, as the suites' are, so a pull request that
+  changes it is judged by the copy it proposes; the gate holds the documents
+  to the configuration, not to an earlier generator.
+- No ruleset requires it: it fails the `gate-suites` job.
+
+## How it runs
+
+Its suite, then the check, in the `gate-suites` job of `gates.yml`. Locally,
+from the clone's root:
+
+```bash
+py -3.12 -m unittest discover -s .github/setup-gate
+py -3.12 .github/setup-gate/setup_docs.py check
+py -3.12 .github/setup-gate/setup_docs.py generate
+py -3.12 .github/setup-gate/setup_docs.py check-tools --role developer
+```
