@@ -108,7 +108,7 @@ with the most spawns it can make.
 
 The report names what was decided and by which evidence, the claims refused and
 why, and what is left open, filed with `docs/harness/working-rules.md`'s kind
-and severity and grouped as `/ship` step 5 files a ceiling's open findings.
+and severity, one issue per cause and the lows together in one.
 `/team` makes no change: where the goal is one, the report ends with the `/ship`
 invocation that carries it. The user runs that as a turn of its own, because
 `/team`'s frontmatter denies every other profile under `.claude/agents/`
