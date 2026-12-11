@@ -170,7 +170,8 @@ class TheHint(unittest.TestCase):
         the chunk whose words answer. An acronym names no symbol."""
         for prompt in ("where is the idempotency store?", "Where are the migrations kept",
                        "where is the PR body checked in CI", "where does an IPv6 client get its partition",
-                       "where are the PRs a URL names listed"):
+                       "where are the PRs a URL names listed", "where are the OSes and BIOSes listed",
+                       "where is the _outbox_ relay"):
             with self.subTest(prompt=prompt):
                 text = context(ask(prompt))
                 self.assertIn("--mode fts", emitted(text))
