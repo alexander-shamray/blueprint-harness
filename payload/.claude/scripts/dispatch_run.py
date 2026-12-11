@@ -3227,6 +3227,11 @@ def _unplaced_numbers(tasks_path):
     return {r.number for r in unplaced(parse_tasks(_read(tasks_path)))}
 
 
+def _parked(tasks):
+    """The issues whose rows sit in Paused or Tracking, which `board` never launches."""
+    return {r.number for r in tasks.paused + tasks.tracking if r.number is not None}
+
+
 def _on_issues(tasks_path):
     """The Remaining rows whose *Depends on* names an issue of this repository's: the only rows a close can free."""
     return [r for r in parse_tasks(_read(tasks_path)).remaining
@@ -3246,9 +3251,9 @@ def _freed(rows, open_source, today):
 def watch(root, run, tasks_path, open_source=None, today=None):
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last
-    wake and past what runs; while a pair is free, on a row an open issue held at an earlier step that nothing holds
-    now, read from `open_source` once a step; on the stop file, once no executor of the run is active, and at its
-    limit; `wake` names a live one."""
+    wake and past what runs; on a row a lift moved from Paused or Tracking to Remaining; while a pair is free, on a
+    row an open issue held at an earlier step that nothing holds now, read from `open_source` once a step; on the
+    stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -3258,6 +3263,7 @@ def watch(root, run, tasks_path, open_source=None, today=None):
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
         seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
+        parked = _parked(parse_tasks(_read(tasks_path)))
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
         while True:
@@ -3273,9 +3279,15 @@ def watch(root, run, tasks_path, open_source=None, today=None):
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
                 lowest = pairs if lowest is None else min(lowest, pairs)
-            new = sorted(_unplaced_numbers(tasks_path) - seen)
+            tasks = parse_tasks(_read(tasks_path))
+            new = sorted({r.number for r in unplaced(tasks)} - seen)
             if new:
                 return "to place: " + " ".join(f"#{n}" for n in new)
+            # A lift moves a row a filing helper did not add, kept in its group, which no unplaced row would wake.
+            lifted = sorted(parked & {r.number for r in tasks.remaining})
+            if lifted:
+                return "ready: " + " ".join(f"#{n}" for n in lifted)
+            parked |= _parked(tasks)
             # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
             rows = _on_issues(tasks_path) if open_source is not None and _number(pairs) and pairs > running else []
             try:
