@@ -109,8 +109,8 @@ One JSON document on stdin — the pull request's number, URL, body, commits,
 closing references and head, each one of `REQUIRED_FIELDS`, and its `author`,
 which is optional and read only for the exemption above, as each closing
 entry's `title` is for a red main's cause; the repository is read from the
-URL — fetched by the workflow, so the deciding is testable without a network. The live invocation is in
-[`gates.yml`](../workflows/gates.yml) and in `/pr`.
+URL — fetched by the workflow, so the deciding is testable without a
+network. The live invocation is in [`gates.yml`](../workflows/gates.yml) and in `/pr`.
 
 ## How it runs
 
