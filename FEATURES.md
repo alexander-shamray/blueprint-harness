@@ -303,8 +303,9 @@ workflow of its own. Each has its own suite.
   [`.github/workflows/main-red-guard.yml`](.github/workflows/main-red-guard.yml),
   [`harness_sync/guard.py`](harness_sync/guard.py).
 - **Red-`main` handling.** A failed push run on `main` is rerun once; a
-  second failure files `main is red`, which stops every `/ship` landing, and
-  a recorder counts recurring failed tests and files a bug when one recurs.
+  second failure files `main is red`, which stops every `/ship` landing but
+  the run started to answer that issue, and a recorder counts recurring
+  failed tests and files a bug when one recurs.
   [`.github/workflows/main-red-rerun.yml`](.github/workflows/main-red-rerun.yml),
   [`payload/.github/main-red/record.sh`](payload/.github/main-red/record.sh),
   [`main-red-open.sh`](payload/.claude/scripts/main-red-open.sh).
