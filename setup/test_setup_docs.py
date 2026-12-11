@@ -372,7 +372,8 @@ class ThisRepositoryTests(unittest.TestCase):
                 with self.subTest(tool=name):
                     named = found[tool["download"]]
                     self.assertTrue(any(rel.startswith("docs/setup/") for rel in named), named)
-        workflow = (setup_docs.ROOT / ".github/workflows/setup-links.yml").read_text(encoding="utf-8")
+        text = (setup_docs.ROOT / ".github/workflows/setup-links.yml").read_text(encoding="utf-8")
+        workflow = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         self.assertIn("schedule:", workflow)
         self.assertIn("python setup/setup_docs.py links --file", workflow)
 
