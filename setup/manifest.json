@@ -1,5 +1,6 @@
 {
   "repo": "alexander-shamray/blueprint-harness",
+  "generator": "payload/.github/setup-gate/setup_docs.py",
   "about": "The shared Claude Code harness: its payload, the sync tool that renders the payload into each target, the stop and line counters, the run viewer and the private targets' self-hosted CI runner.",
   "clone": {
     "url": "https://github.com/alexander-shamray/blueprint-harness.git",
