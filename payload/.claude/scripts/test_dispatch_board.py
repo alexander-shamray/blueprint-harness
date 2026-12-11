@@ -1794,7 +1794,7 @@ class WriteTests(unittest.TestCase):
         self.assertEqual([limit], unanswered([self.left(3)]))
         # An unreviewed merge's reason says how it merged, not why its rest waits.
         self.assertEqual([limit], unanswered([self.left(3)], reason=dr.UNREVIEWED))
-        self.assertEqual([f"{given}{dr.UNREVIEWED}"], unanswered([self.left(2)], reason=dr.UNREVIEWED))
+        self.assertEqual([], unanswered([self.left(2)], reason=dr.UNREVIEWED))
         self.assertEqual([f"{given}#1683 left open: needs a provider key"],
                          unanswered(["#1683 left open: needs a provider key"]))
         # Nothing the run recorded held it: its OWNER is the placement's own, an ordinary owner's row.
