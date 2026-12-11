@@ -31,7 +31,7 @@ from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, M
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
                             pick, pr_merged, _read_github, recurring, released, row_branch, runnable, scope_lists,
-                            strangers, task_list, to_place, unplaced)
+                            strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -858,6 +858,60 @@ def _changed_paths(tree):
             i += 1
     # The record, the script and its receipt live there; a target that does not ignore artifacts/ still resumes.
     return {path for path in paths if not path.startswith(f"{HANDOFF}/")}
+
+
+def _made_own(tree, branch, committed):
+    """`committed` with what `tree`, a worktree on `branch`, holds uncommitted and the Touch set its pull request body
+    declares; None when `tree` is not on `branch` or git cannot read it, since then nothing says what it holds."""
+    try:
+        if git(tree, "branch", "--show-current").strip() != branch:
+            return None
+        uncommitted = _changed_paths(tree)
+    except Refusal:
+        return None
+    return frozenset(committed) | {_normalise(path) for path in uncommitted} | touch_set(tree)
+
+
+def executor_paths(root, entry, branch_source):
+    """What a launched group's executor has made its own, from its `state.json` entry: what its branch changed since it
+    left origin/main, read by `branch_source`, what its worktree holds uncommitted, and the Touch set its pull request
+    body declares. None before the executor has a branch in a worktree, so its claim stays every text the run read."""
+    branch, worktree = entry.get("branch"), entry.get("worktree")
+    if not (isinstance(branch, str) and BRANCH_NAME.fullmatch(branch) and _path_text(worktree)):
+        return None
+    tree = Path(root) / worktree
+    return _made_own(tree, branch, branch_source(branch)) if tree.is_dir() else None
+
+
+def checked_out(root, branch):
+    """What `held` takes another In progress row's branch to hold: what it changed since it left origin/main and, in
+    the worktree that has it checked out, what is uncommitted and the Touch set its pull request body declares."""
+    committed = branch_paths(root, branch)
+    try:
+        listed = _worktree_branches(git(root, "worktree", "list", "--porcelain"))
+    except Refusal:
+        return committed
+    trees = [tree for tree, ref in listed.items() if ref == f"refs/heads/{branch}"]
+    return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None), committed)
+
+
+def running_ids(entries, tasks):
+    """The groups this run moved whose rows are still in In progress and that have not merged: those `wake` holds."""
+    # A merged group holds nothing: a key of its In progress is an issue it landed a part of, which another group holds.
+    held_keys = {r.key for r in tasks.in_progress}
+    return [gid for gid, entry in entries.items()
+            if "rows" in entry and entry.get("status") != "done"
+            and set(_field(entry, gid, "keys", _texts)) & held_keys]
+
+
+def narrowed(root, directory, tasks, branch_source):
+    """{group id: paths} for each running group whose executor has a branch in a worktree: what `executor_paths`
+    reads, the claim `wake` and `board` hold it to beside what its rows and issues' bodies now name."""
+    entries = load_state(directory).get("groups", {})
+    if not all(isinstance(entry, dict) for entry in entries.values()):
+        raise Refusal(f"{Path(directory) / 'state.json'} holds a group that is not an object")
+    own = {gid: executor_paths(root, entries[gid], branch_source) for gid in running_ids(entries, tasks)}
+    return {gid: paths for gid, paths in own.items() if paths is not None}
 
 
 def _tree_paths(tree, paths):
@@ -3393,15 +3447,15 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
-    held_keys = {r.key for r in tasks.in_progress}
-    # A merged group holds nothing: a key of its In progress is an issue it landed a part of, which another group holds.
-    running = [_entry_group(gid, entry) for gid, entry in entries.items()
-               if "rows" in entry and entry.get("status") != "done"
-               and set(_field(entry, gid, "keys", _texts)) & held_keys]
-    # A running claim keeps the paths of every text the run read, since its executor may have started on any.
+    running = [_entry_group(gid, entries[gid]) for gid in running_ids(entries, tasks)]
+    # A running claim keeps the paths of every text the run read, since its executor may have started on any, until
+    # the executor has a branch: then it holds what it made its own and what its texts now name, and asks `held`
+    # before it reaches past that.
     wide = _every_text(directory, bodies)
-    claims.update({g.id: group_claim(g, wide) for g in running})
-    taken = [claim for claim, _ in _held(tasks, wide, branch_source)]
+    narrow = narrowed(root, directory, tasks, branch_source)
+    claims.update({g.id: group_claim(g, bodies, narrow[g.id]) if g.id in narrow else group_claim(g, wide)
+                   for g in running})
+    taken = [claim for claim, _ in _held(tasks, wide, branch_source, narrow, bodies)]
     # Read each wake, since a sibling's night closes and places rows while this one runs.
     slug, lists = scope_lists(root, tasks)
     weighed = Weights(lists)

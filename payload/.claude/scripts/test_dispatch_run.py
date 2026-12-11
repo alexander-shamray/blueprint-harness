@@ -2887,6 +2887,88 @@ class WakeTests(InRoot):
         self.assertEqual({1711: "nothing shared", 1712: ""}, db._bodies(
             db.parse_tasks(tasks_of(a1, b1)), state_dir(), texts.get, stamps))
 
+    def test_a_running_group_with_a_branch_holds_what_it_made_its_own_not_every_text_its_issue_named(self):
+        # A1's issue once named `src/shared/q.cs`, and its executor works in `src/a/` alone.
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `src/shared/q.cs` | code | none | Opus | none |"
+        texts, stamps = {1711: "and src/shared/q.cs", 1712: ""}, {1711: "t1", 1712: "t1"}
+        committed = {}
+
+        def sources():
+            listed = db.OpenIssues(set(), known=set(texts), updated=dict(stamps))
+            return {"body_source": lambda n: texts.get(n, ""), "open_source": lambda: listed,
+                    "branch_source": lambda name: committed.get(name, frozenset()),
+                    "resumes_source": lambda _: ({}, [])}
+
+        def wake():
+            with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                               **sources()).splitlines()[-1]
+
+        def board():
+            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01", "--run", RUN],
+                           **sources()).splitlines()[0]
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        Path("todo.md").write_text(tasks_of(a1, b1), encoding="utf-8", newline="")
+        self.assertEqual("launch: A1", wake())
+        self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        branch = db.row_branch(db.parse_tasks(Path("todo.md").read_text("utf-8")).in_progress[-1])
+        committed[branch] = frozenset({"src/a/x.cs"})
+        tree = self.root / ".claude" / "worktrees" / "dispatch-a1"
+        state = dr.load_state(state_dir())
+        state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
+        dr.save_state(state_dir(), state)
+        make_worktree(tree)
+        texts[1711], stamps[1711] = "nothing shared", "t2"
+        # With no branch yet, every text the run read still holds, in `wake` and in `board` alike.
+        self.assertEqual("launch: none", wake())
+        self.assertEqual({"B1": "overlaps A1"}, dr.load_state(state_dir())["held_back"])
+        self.assertIn("B1 | wave 1 | ready | taken by A1", board())
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run(["git", "init", "-q", "-b", branch, str(tree)], **quiet)
+        state["groups"]["A1"].update(branch=branch)
+        dr.save_state(state_dir(), state)
+        # A worktree that is not on the recorded branch says nothing of what the executor holds.
+        with mock.patch.object(dr, "git", lambda tree_, *args: "other\n" if args[0] == "branch" else ""):
+            self.assertEqual("launch: none", wake())
+        # On its branch, what the executor changed and what its texts now name hold, and the earlier text does not.
+        self.assertIn("B1 | wave 1 | ready | free", board())
+        self.assertEqual("launch: B1", wake())
+        self.assertEqual({}, dr.load_state(state_dir())["held_back"])
+        # What it holds uncommitted, or declares in its pull request's Touch set, holds as its commits do.
+        (tree / "src" / "shared").mkdir(parents=True)
+        (tree / "src" / "shared" / "q.cs").write_text("", encoding="utf-8")
+        self.assertEqual("launch: none", wake())
+        self.assertIn("B1 | wave 1 | ready | taken by A1", board())
+        (tree / "src" / "shared" / "q.cs").unlink()
+        (tree / "artifacts" / "pr").mkdir(parents=True)
+        (tree / "artifacts" / "pr" / "body.md").write_text(
+            "| | |\n|---|---|\n| Class | A |\n| Touch set | `src/a/**`, `src/shared/*.cs` (added: why) |\n",
+            encoding="utf-8")
+        self.assertEqual("launch: none", wake())
+        self.assertEqual({"B1": "overlaps A1"}, dr.load_state(state_dir())["held_back"])
+
+    def test_a_dispatched_widening_is_refused_a_path_another_executor_holds_uncommitted(self):
+        quiet = {"capture_output": True, "check": True}
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "init", "-q", "-b", "main", "."], **quiet)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], **quiet)
+        subprocess.run([*git, "worktree", "add", "-q", "-b", "fix/other", "other"], **quiet)
+        (self.root / "other" / "src").mkdir()
+        (self.root / "other" / "src" / "q.cs").write_text("", encoding="utf-8")
+        rows = ("| A1 | 1010 | This executor's change to `docs/mine.md` | `feat/mine` | started |\n"
+                "| B2 | 1690 | Another executor's fix to `src/b.cs` | `fix/other`, `other` | started |\n")
+        text = tasks_of().replace("| started |\n\n", f"| started |\n{rows}\n", 1)
+        Path("todo.md").write_text(text, encoding="utf-8", newline="")
+
+        def held(*paths):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = db.main(["held", "A1", *paths, "--tasks", "todo.md"], body_source=lambda _n: "")
+            return code, out.getvalue().splitlines()
+        self.assertEqual((1, ["B2 holds src/q.cs"]), held("src/q.cs", "docs/x.md"))
+        self.assertEqual((0, ["free"]), held("src/r.cs", "docs/mine.md"))
+
     def test_a_stop_file_ends_a_wait_whose_reset_has_already_passed(self):
         record(RUN, "S1", status="window", resets_at=(NOW - timedelta(minutes=5)).isoformat())
         (state_dir() / "STOP").write_text("", encoding="utf-8")
