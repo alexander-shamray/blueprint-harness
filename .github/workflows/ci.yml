@@ -5,8 +5,8 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
-  # `main-red-guard.yml` calls this file on a pull request's merge ref at merge time, so the guard runs what `main`'s
-  # push runs and cannot fall behind it. The event is then the caller's, so every leg tests and `main-red` is skipped.
+  # `main-red-guard.yml`, dispatched on `main`, calls this file on a pull request's merge ref at merge time, so the
+  # guard runs `main`'s own copy. The event is then the caller's, so every leg tests and `main-red` is skipped.
   workflow_call:
     inputs:
       ref:
@@ -22,11 +22,14 @@ permissions:
 concurrency:
   # On main each commit has a group of its own, so a later push cannot cancel
   # the run of an earlier one. A rerun has one too, so rerunning a stale head
-  # cannot cancel the required check of a newer head on the same ref.
+  # cannot cancel the required check of a newer head on the same ref. A guard's
+  # call, whose ref is `main`, is grouped by the merge ref it tests instead, so
+  # it never queues behind `main`'s push run or another pull request's guard.
   group: >-
-    ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}${{
+    ci-${{ inputs.ref && format('guard-{0}', inputs.ref) || github.ref }}-${{
+    !inputs.ref && github.ref == 'refs/heads/main' && github.sha || '' }}${{
     github.run_attempt != '1' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}
 
 jobs:
   # The job id is the required-check context in the `main` ruleset; renaming it

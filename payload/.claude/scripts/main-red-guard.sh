@@ -34,11 +34,14 @@ if [ "$state" != active ]; then
   exit 0
 fi
 
-view=$(gh_read pr view "$pr" --json headRefName,headRefOid --jq '.headRefName + " " + .headRefOid' | tr -d '\r') ||
+head=$(gh_read pr view "$pr" --json headRefOid --jq .headRefOid | tr -d '\r') ||
   { echo "cannot read pull request #$pr" >&2; exit 2; }
-ref=${view% *} head=${view##* }
-[ -n "$ref" ] && [ "$ref" != "$view" ] || { echo "pull request #$pr reads '$view', not a branch and a head" >&2; exit 2; }
-[ "$head" = "$oid" ] || { echo "pull request #$pr's head is $head, not $oid" >&2; exit 4; }
+[ "$head" = "$oid" ] || { echo "pull request #$pr's head is ${head:-unread}, not $oid" >&2; exit 4; }
+# Dispatched on the default branch, whose workflow files run: a branch forked before the guard landed holds none, and
+# one behind `main` holds an older CI than `main`'s push runs. The workflow checks out the merge ref itself.
+ref=$(gh_read repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr -d '\r') ||
+  { echo "cannot read the default branch" >&2; exit 2; }
+[ -n "$ref" ] || { echo "the default branch resolved to an empty name" >&2; exit 2; }
 
 # The run's name carries the nonce, which is how this finds the run it started among the workflow's others.
 nonce="$(date +%s)-$$-$RANDOM"

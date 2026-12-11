@@ -1423,9 +1423,11 @@ removed before `main` goes red, in the pull request's own run, and at no cost
 per review round (#1113).
 
 **So the guard runs once, at merge time.** `main-red-guard.sh` starts the
-target's `main-red-guard` workflow by `workflow_dispatch` on the head the
+target's `main-red-guard` workflow by `workflow_dispatch` for the head the
 checks wait just read, finds the run by a nonce in its name, and waits for its
-conclusion. The workflow is the target's own, since what its pull request
+conclusion. It dispatches on the default branch, whose workflow files then
+run: a branch forked before the guard landed holds none to start, and one
+behind `main` holds an older CI than `main`'s push runs. The workflow is the target's own, since what its pull request
 skips is its own CI's: on the pull request's merge ref it runs only the
 difference, the suites and legs `main`'s push runs that the pull request's run
 skipped, and the check of each recurring cause on the red main tracker whose

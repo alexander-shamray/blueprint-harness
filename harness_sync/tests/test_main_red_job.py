@@ -72,7 +72,8 @@ class TheJobHearsEveryOtherJob(unittest.TestCase):
         code = "\n".join(line for line in CI.read_text(encoding="utf-8").splitlines()
                          if not line.lstrip().startswith("#"))
         self.assertIn("github.ref == 'refs/heads/main' && github.sha", code)
-        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", code)
+        # A guard's call is the one run on `main` that cancels, and it is grouped by its merge ref, never a push.
+        self.assertIn("cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}", code)
 
 
 RERUN = ROOT / ".github" / "workflows" / "main-red-rerun.yml"
