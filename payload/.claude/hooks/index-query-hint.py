@@ -34,10 +34,10 @@ ROUTES = (
 # The term picks the search mode, as SKILL.md measures it: words alone
 # take `fts`, which finds about twice what `hybrid` does on them, and a term
 # naming a symbol keeps `hybrid`, which finds it where `fts` may not. A symbol
-# is a `CamelCase` or `snake_case` word, read in the prompt's own case; an
-# acronym such as `CI` or `IPv6` is none.
+# is a `CamelCase`, `IClock`, `snake_case` or `_private` word, read in the
+# prompt's own case; an acronym such as `CI`, `PRs` or `IPv6` is none.
 NAMED_SEARCH = f"{CBX} search 'X' --limit 3 --session <tag> --json"
-SYMBOL = re.compile(r"\b(?:[A-Za-z][a-z0-9]+[A-Z]\w*|[A-Za-z0-9]+_\w+)\b")
+SYMBOL = re.compile(r"\b(?:[A-Za-z][a-z0-9]+[A-Z]\w*|[A-Z]{2,}[a-z]{2,}\w*|[A-Za-z0-9]+_\w+|_+[A-Za-z]\w*)\b")
 
 # The MCP tool asking each route's question; `index-search-hint.py` keeps the
 # same map, and `test_index_query_hint.py` holds the two equal.
