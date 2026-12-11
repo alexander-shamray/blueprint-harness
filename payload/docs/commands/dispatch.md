@@ -51,9 +51,11 @@ reported and keeps the branch.
 From step 0 to the report the dispatcher is the list's only writer (spec
 §4), but for a `/deps` night's repair already running when the run opened,
 whose `tasks done` or `back` the night still writes
-(`docs/commands/deps.md`, *Beside /dispatch*), and for the unplaced row a
+(`docs/commands/deps.md`, *Beside /dispatch*), for the unplaced row a
 filing helper adds for an issue another session files, which the run places
-(*Waking*). A night beside the run
+(*Waking*), and for the row a lifted `paused` or `tracking` label moves to
+*Remaining* through `tasks sync`, which the run launches (*Waking*). A night
+beside the run
 files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
@@ -714,7 +716,12 @@ once, and nothing else from GitHub: another repository's issue is left to
 the wake, and a failed read is a step unread. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
-that started it held that row for a reason of its own. Each wake records
+that started it held that row for a reason of its own. A lift exits it too,
+a pair free or not: a row moved from *Paused* or *Tracking* to *Remaining*
+after the watch began, by a conductor's `tasks sync` or anyone's, prints on
+`to place:` where the move left it unplaced and on `ready: #<n> …` where it
+kept its group, since a lift made while the night ran otherwise waited under
+*Paused* for the next night (blueprint-harness#1102). Each wake records
 that reason as `held_back` in `state.json`, every ready group it left
 waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, or a red `main`, and a conductor's `status` names it
