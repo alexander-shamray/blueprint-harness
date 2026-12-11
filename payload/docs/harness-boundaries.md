@@ -3672,12 +3672,18 @@ rests on, and a filer that drops it reopens the reading. Admitted on 2026-12-01
 titles by `main-red-open.sh`'s own rule, whose suffix is a workflow name in the
 repository's file and whose body holds a commit, a run link and job names; the
 failed `Sync` run's, a commit and a run link; and blueprint-admin's drift pin, a
-commit, the backend's tip and a fixed verdict. Held: the NuGet audit, whose body
-quotes advisory text; the ruleset read-back, answered by a ruleset; and the
-deployed object store and realm checks, answered by a deployment. Accepted
-residual: a workflow later changed to write an admitted title, or outside text
-under one, is not caught by the helper, so a title's reading is redone with any
-change to a workflow that files it.
+commit, the backend's tip and a fixed verdict. Admitted on 2026-12-11 (#1113):
+a recurring red main's title, `A red main's cause recurs: ` and a failed test's
+id, which blueprint-harness's `tools/main-red/record.sh` files with a commit, a
+run link, issue numbers and that id, counted from the workflow's own comments on
+the *Red main tracker* alone; `gh-issue-owned.sh` admits it by a pattern that
+holds the suffix to an id's characters, so a subtest's parameters, which a test
+may take from outside, never reach a title it admits. Held: the NuGet audit,
+whose body quotes advisory text; the ruleset read-back, answered by a ruleset;
+and the deployed object store and realm checks, answered by a deployment.
+Accepted residual: a workflow later changed to write an admitted title, or
+outside text under one, is not caught by the helper, so a title's reading is
+redone with any change to a workflow that files it.
 
 **Authorship is read at filing, so every repository has one collaborator: its
 owner.** An issue is the owner's by who opened it, and nothing reads who

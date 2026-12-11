@@ -68,7 +68,16 @@ tool renders them into each target through an ordinary pull request.
   pull request's own checks passed: how each failed job ended in its runs on
   the head it merged at, and how many commits of `main` the newest of those
   runs never saw, which counts a fault two pull requests made only together
-  apart from one a pull request carried alone.
+  apart from one a pull request carried alone. A failed test is counted
+  there by its id, from the runner's `FAIL:` or `ERROR:` line, against the
+  workflow's own earlier records: on two within seven days, or three in
+  all, this one included, the recorder files a `bug` labelled `medium`,
+  `A red main's cause recurs: <id>`, whose work is to remove the cause, or
+  comments on the one open, and says which on the record; one neither
+  found nor filed turns the job red once the record is made. A gate,
+  dependency or runner cause has no id to count by, so whoever states it
+  on closing files its recurrence, as `docs/harness/working-rules.md`,
+  *CI*, says.
   A red push run of `rulesets.yml`, or a red `sync.yml` run, files none, on
   purpose: that issue stops every landing and opens by asking for a revert,
   which does not answer a ruleset changed by hand or a failure on a target's

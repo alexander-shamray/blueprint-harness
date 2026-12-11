@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 HELPER = ROOT / "payload" / ".claude" / "scripts" / "main-red-open.sh"
+OWNED = ROOT / "payload" / ".claude" / "scripts" / "gh-issue-owned.sh"
 
 
 def _jobs(workflow: Path = CI) -> dict[str, str]:
@@ -306,7 +308,7 @@ class TheRecorder(unittest.TestCase):
 
     def record(self, tracker: list, *args: str, pulls: str = PULLS, runs: dict | str | None = None,
                compare: str | None = None, total: int | None = None, workflow: str = '{"workflow_id": 9}',
-               env: dict[str, str] | None = None) -> tuple[int, str, str]:
+               comments: list | str = (), logs: dict[str, str] | None = None, env: dict[str, str] | None = None) -> tuple[int, str, str]:
         runs = self.HEAD_RUNS if runs is None else runs
         # Five commits past the head: its two copied, two landed after its run was created, one it saw.
         compare = self.compare(5, 2, 1) if compare is None else compare
@@ -322,9 +324,12 @@ class TheRecorder(unittest.TestCase):
                 'jqarg() { while [ $# -gt 0 ]; do [ "$1" != --jq ] || { jq -r "$2" | tr -d "\\r"; return; }; shift;'
                 ' done; cat; }\n'
                 'case "$1 $2" in\n'
-                '  "issue list") printf "%s" "$STUB_TRACKER" ;;\n'
+                # The open bugs a recurrence is looked for in, apart from the tracker list where a case sets them.
+                '  "issue list") case "$*" in *"--label bug"*) [ "${STUB_BUGS:-}" != fail ] || exit 1;'
+                ' printf "%s" "${STUB_BUGS:-$STUB_TRACKER}" ;; *) printf "%s" "$STUB_TRACKER" ;; esac ;;\n'
                 '  "issue comment") cat >> "$STUB_LOG" ;;\n'
-                '  "issue create") cat >> "$STUB_LOG"; echo https://github.com/o/r/issues/1200 ;;\n'
+                '  "issue create") cat >> "$STUB_LOG"; [ "$STUB_CREATE" != fail ] || exit 1;'
+                ' echo https://github.com/o/r/issues/1200 ;;\n'
                 '  "api "*) case "$2" in\n'
                 '    */pulls) [ "$STUB_PULLS" != fail ] || exit 1; printf "%s" "$STUB_PULLS" | jqarg "$@" ;;\n'
                 '    */runs/41/jobs"?"*) [ "$STUB_JOBS" != fail ] || exit 1; printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
@@ -333,13 +338,15 @@ class TheRecorder(unittest.TestCase):
                 '    */runs/41) printf "%s" "$STUB_RUN" | jqarg "$@" ;;\n'
                 '    */workflows/9/runs"?"*) [ "$STUB_RUNS" != fail ] || exit 1;'
                 ' printf "%s" "$STUB_RUNS" | jqarg "$@" ;;\n'
+                '    */comments"?"*) [ "$STUB_COMMENTS" != fail ] || exit 1;'
+                ' printf "%s" "$STUB_COMMENTS" | jqarg "$@" ;;\n'
                 '    */compare/*) [ "$STUB_COMPARE" != fail ] || exit 1; printf "%s" "$STUB_COMPARE" | jqarg "$@" ;;\n'
                 '    */jobs/*/logs) id=${2%/logs}; id=${id##*/}; f="$STUB_DIR/log$id";'
                 ' [ -f "$f" ] || exit 1; cat "$f" ;;\n'
                 '  esac ;;\n'
                 "esac\n", encoding="utf-8", newline="\n")
             stub.chmod(0o755)
-            for job, text in self.LOGS.items():
+            for job, text in (self.LOGS if logs is None else logs).items():
                 (Path(directory) / f"log{job}").write_text(text, encoding="utf-8", newline="\n")
             listed = "fail"
             if runs != "fail":
@@ -353,7 +360,8 @@ class TheRecorder(unittest.TestCase):
             full = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
                     "STUB_DIR": Path(directory).as_posix(), "STUB_TRACKER": json.dumps(tracker),
                     "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "STUB_RUNS": listed, "STUB_COMPARE": compare,
-                    "STUB_RUN": workflow,
+                    "STUB_RUN": workflow, "STUB_CREATE": "",
+                    "STUB_COMMENTS": comments if isinstance(comments, str) else json.dumps(list(comments)),
                     "GH_REPO": "o/r", "RUN_ID": "41",
                     "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "WORKFLOW": "ci", **(env or {})}
             done = subprocess.run([bash, str(RECORDER), *args], capture_output=True, text=True, encoding="utf-8",
@@ -453,6 +461,76 @@ class TheRecorder(unittest.TestCase):
         self.assertEqual(0, code, out)
         self.assertIn("- Pull request: none: the commit reached `main` by no merged pull request", log)
 
+    KEY = "FAIL: test_x (test_dispatch_sync.Retake.test_x)"
+
+    @staticmethod
+    def earlier(issue: int, days: float, line: str = "FAIL: test_x (test_dispatch_sync.Retake.test_x) (case='a')",
+                login: str = "github-actions[bot]", kind: str = "Bot") -> dict:
+        """A record the recorder made `days` ago, whose failed job's first line is `line`."""
+        stamp = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        body = (f"#{issue}: the `ci` push run on `main` was red at 0ld: https://run/1\n\n- Pull request: #1\n"
+                f"- Failed jobs:\n\n- `payload-suites (ubuntu-latest)` (failure): `{line}`\n"
+                f"- `payload-windows` (failure): `{line}`\n\nCommented by tools/main-red/record.sh.\n")
+        return {"user": {"login": login, "type": kind}, "created_at": stamp, "body": body}
+
+    def test_a_test_failed_before_within_seven_days_or_twice_before_is_filed_as_a_bug_of_its_own(self) -> None:
+        cases = (([self.earlier(1090, 3)], "2 records in all, 2 within seven days, this one and #1090"),
+                 ([self.earlier(1080, 30), self.earlier(1090, 20)],
+                  "3 records in all, 1 within seven days, this one and #1080, #1090"))
+        for comments, found in cases:
+            with self.subTest(found=found):
+                code, log, out = self.record(self.TRACKER, "1104", comments=comments)
+                self.assertEqual(0, code, out)
+                self.assertIn("gh api repos/o/r/issues/1150/comments?per_page=100 --paginate", log)
+                self.assertIn(f"gh issue create --title A red main's cause recurs: {self.KEY} --label bug "
+                              "--label harness --label medium --body-file -", log)
+                self.assertIn(f"The test `{self.KEY}` failed in a red push run on `main` again: on #1104", log)
+                self.assertIn("medium\n", log)
+                self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: {found} on #1150: filed #1200\n", log)
+
+    def test_one_earlier_record_a_week_ago_others_comments_and_this_issue_are_no_recurrence(self) -> None:
+        comments = [self.earlier(1090, 8), self.earlier(1091, 1, login="mallory", kind="User"),
+                    self.earlier(1092, 1, login="github-actions[bot]", kind="User"), self.earlier(1104, 1),
+                    self.earlier(1093, 1, line="FAIL: test_y (test_dispatch_sync.Retake.test_y)")]
+        code, log, out = self.record(self.TRACKER, "1104", comments=comments)
+        self.assertEqual(0, code, out)
+        self.assertNotIn("issue create", log)
+        self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: 2 in all, 1 within seven days, which is no recurrence yet\n",
+                      log)
+
+    def test_an_open_issue_for_the_test_is_commented_on_rather_than_filed_again(self) -> None:
+        tracker = [*self.TRACKER, {"number": 1170, "title": f"A red main's cause recurs: {self.KEY}"}]
+        code, log, out = self.record(tracker, "1104", comments=[self.earlier(1090, 3)])
+        self.assertEqual(0, code, out)
+        self.assertNotIn("issue create", log)
+        self.assertIn("gh issue comment 1170 --body Recurred on #1104, at abc123: https://run/41 (", log)
+        self.assertIn(": commented on #1170\n", log)
+
+    def test_no_failed_test_or_unread_records_count_nothing_and_still_record(self) -> None:
+        logs = {"2": "2026-12-10T21:00:00.0000000Z ##[error]Process completed with exit code 1.\n"}
+        cases = (({"comments": [self.earlier(1090, 3)], "logs": logs}, "- no failed test to count\n"),
+                 ({"comments": "fail"}, "- the earlier records could not be read, so nothing was counted\n"))
+        for kwargs, line in cases:
+            with self.subTest(line=line):
+                code, log, out = self.record(self.TRACKER, "1104", **kwargs)
+                self.assertEqual(0, code, out)
+                self.assertNotIn("issue create", log)
+                self.assertIn(f"- Recurs:\n\n{line}", log)
+                self.assertIn("gh issue comment 1150 --body-file -", log)
+
+    def test_a_recurrence_not_filed_is_recorded_and_then_turns_the_job_red(self) -> None:
+        cut = json.dumps([{"number": n, "title": "t"} for n in range(1000)])
+        cases = (({"STUB_CREATE": "fail"}, "the issue was not filed"),
+                 ({"STUB_BUGS": "fail"}, "the open bugs could not be read whole"),
+                 ({"STUB_BUGS": cut}, "the open bugs could not be read whole"))
+        for env, line in cases:
+            with self.subTest(line=line, env=str(env)[:30]):
+                code, log, out = self.record(self.TRACKER, "1104", comments=[self.earlier(1090, 3)], env=env)
+                self.assertEqual(1, code, out)
+                self.assertIn(f": {line}", log)
+                self.assertIn("gh issue comment 1150 --body-file -", log)
+                self.assertIn("::error::a recurring cause was neither found open nor filed", out)
+
     def test_an_argument_that_is_not_one_issue_number_is_refused_before_gh_runs(self) -> None:
         for args in ((), ("x",), ("1", "2")):
             with self.subTest(args=args):
@@ -484,6 +562,27 @@ class TheHelperReadsWhatTheJobFiles(unittest.TestCase):
             result = subprocess.run([bash, str(HELPER)], capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertEqual("main is red: #7 u\n", result.stdout)
+
+    def test_a_recurrence_the_recorder_files_is_one_dispatch_may_launch(self) -> None:
+        # Filed by the workflow, it is launchable only under a title `gh-issue-owned.sh` admits, which its pattern
+        # holds to the test id the recorder writes.
+        recorder = TheRecorder()
+        code, log, out = recorder.record(TheRecorder.TRACKER, "1104", comments=[TheRecorder.earlier(1090, 3)])
+        self.assertEqual(0, code, out)
+        title = re.search(r"gh issue create --title (A red main's cause recurs: .*) --label bug", log).group(1)
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash, "bash is what the helper runs under")
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / "gh"
+            stub.write_text('#!/usr/bin/env bash\n[ "$1" != repo ] || { echo own; exit 0; }\nprintf "%s" "$STUB_ROWS"\n',
+                            encoding="utf-8", newline="\n")
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
+                   "STUB_ROWS": json.dumps([{"number": 8, "title": title,
+                                             "author": {"login": "app/github-actions", "is_bot": True}}])}
+            result = subprocess.run([bash, str(OWNED)], capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([8], json.loads(result.stdout))
 
 
 if __name__ == "__main__":

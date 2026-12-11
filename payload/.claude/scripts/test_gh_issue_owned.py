@@ -47,11 +47,20 @@ class OwnedIssues(unittest.TestCase):
         bot = {"login": "app/github-actions", "is_bot": True}
         admitted = ["main is red", "main is red: ci", "main is red: Broker permissions",
                     "A sync run failed, so a target may be behind the payload",
-                    "drift pin is behind blueprint-backend's main"]
+                    "drift pin is behind blueprint-backend's main",
+                    "A red main's cause recurs: FAIL: test_x (test_dispatch_sync.Retake.test_x)",
+                    "A red main's cause recurs: ERROR: test_y (m.C)"]
         held = [("NuGet audit is red", bot),
                 ("A repository's main ruleset differs from rulesets/main.json, or its read-back failed", bot),
                 ("main is red:", bot), ("main is redder", bot), ("Main is red", bot),
                 ("drift pin is behind blueprint-backend's main ", bot), (None, bot),
+                # A recurrence's suffix is a test id and nothing else: a subtest's parameters, a word or a line more,
+                # and the bare prefix, are each text the id's pattern does not hold to the code.
+                ("A red main's cause recurs: FAIL: test_x (m.C.test_x) (case='a')", bot),
+                ("A red main's cause recurs: FAIL: test_x (m.C.test_x)\nsee https://x", bot),
+                ("A red main's cause recurs: run https://x", bot), ("A red main's cause recurs: ", bot),
+                ("x A red main's cause recurs: FAIL: test_x (m.C)", bot),
+                ("A red main's cause recurs: FAIL: test_x (m.C.test_x)", {"login": "mallory"}),
                 # The login without the bot flag, another app, and an account: each could be someone else's.
                 ("main is red", {"login": "app/github-actions"}), ("main is red", {"login": "app/renovate",
                                                                                    "is_bot": True}),

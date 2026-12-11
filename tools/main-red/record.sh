@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes a `main is red` issue just filed on the open `Red main tracker`, filing the tracker when none is open, so a
-# cause that recurs can be counted. Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA and
-# WORKFLOW set. A failed read is written, not dropped; a tracker neither found nor filed turns the job red.
+# cause that recurs can be counted, and a failed test the tracker holds often enough is filed as a `bug` of its own.
+# Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA and WORKFLOW set. A failed read is written,
+# not dropped; a tracker, or a recurrence's issue, neither found nor filed turns the job red.
 set -euo pipefail
 
 [ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || { echo "usage: record.sh <issue-number>" >&2; exit 2; }
@@ -19,7 +20,8 @@ if [ -z "$tracker" ]; then
     "ended on that pull request's own head, which says why its checks passed." \
     '' \
     'A cause that recurs, two records within seven days or three in all, is worth an issue of its own whose' \
-    'work is to remove it (blueprint-harness#1113).' \
+    'work is to remove it (blueprint-harness#1113): a failed test is filed so by this recorder, any other cause by' \
+    'whoever states it.' \
     '' \
     'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
     gh issue create --title "$title" --label tracking --label agent-skip --body-file -)
@@ -55,6 +57,11 @@ first_line() {
 }
 failed=''
 names=''
+# A failed test's runner verdict, cut to the test's id, is what a recurrence is counted by: an id is the one part of
+# a log line that main's own code alone writes, so it is all the issue a recurrence files may quote. A subtest's
+# parameters after it are dropped.
+test_key='^`((FAIL|ERROR): [A-Za-z0-9_]+ \([A-Za-z0-9_.]+\))'
+keys=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
     | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
     | [.id, .name, .conclusion] | @tsv'); then
@@ -68,6 +75,7 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
     fi
     failed+="- \`$name\` ($conclusion): $line"$'\n'
     names+="$name"$'\n'
+    if [[ $line =~ $test_key ]]; then keys+="${BASH_REMATCH[1]}"$'\n'; fi
   done <<<"$jobs"
 else
   failed='- the run'"'"'s jobs could not be read'$'\n'
@@ -146,6 +154,82 @@ elif [ -z "$why" ]; then
   [ -n "$why" ] || why='- no merged pull request to ask about'$'\n'
 fi
 
+# A test that turned `main` red before: each id above against the tracker's earlier records, which only the
+# workflow's own comments count as, since anyone can comment on a public issue. Two within seven days or three in
+# all, this one included, is a `bug` issue of its own whose work is to remove the cause; one already open is
+# commented on instead. A recurrence neither found nor filed turns the job red once the record is made.
+recurs=''
+unfiled=''
+keys=$(sort -u <<<"$keys")
+if [ -z "$keys" ]; then
+  recurs='- no failed test to count'$'\n'
+elif ! records=$(gh api "repos/$GH_REPO/issues/$tracker/comments?per_page=100" --paginate --jq '.[]
+    | select(.user.login == "github-actions[bot]" and .user.type == "Bot")
+    | select(.body | test("\nCommented by [^ ]*record\\.sh\\.\\s*$"))
+    | (.body | capture("^#(?<n>[0-9]+): ").n) as $n | (.created_at | fromdateiso8601) as $t
+    | [.body | split("\n")[]
+       | capture("^- `[^`]*` \\([a-z_]+\\): `(?<k>(FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\))").k]
+    | unique[] | "\($n)\t\($t)\t\(.)"' 2>/dev/null); then
+  recurs='- the earlier records could not be read, so nothing was counted'$'\n'
+else
+  since=$(($(date +%s) - 7 * 24 * 3600))
+  open=''
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    counted=$(awk -F'\t' -v k="$key" -v i="$issue" -v s="$since" '
+      $3 == k && $1 != i { n++; if ($2 > s) r++; e = e (e ? ", " : "") "#" $1 }
+      END { printf "%d %d %s\n", n + 1, r + 1, (e ? e : "none") }' <<<"$records")
+    read -r total recent earlier <<<"$counted"
+    if [ "$total" -lt 3 ] && [ "$recent" -lt 2 ]; then
+      recurs+="- \`$key\`: $total in all, $recent within seven days, which is no recurrence yet"$'\n'
+      continue
+    fi
+    found="\`$key\`: $total records in all, $recent within seven days, this one and $earlier on #$tracker"
+    rtitle="A red main's cause recurs: $key"
+    if [ -z "$open" ] &&
+        ! open=$(gh issue list --state open --label bug --limit 1000 --json number,title </dev/null); then
+      open=''
+    fi
+    if [ -z "$open" ] || [ "$(jq length <<<"$open")" -ge 1000 ]; then
+      recurs+="- $found: the open bugs could not be read whole, so nothing was filed"$'\n'
+      unfiled+="$key"$'\n'
+      continue
+    fi
+    number=$(jq -r --arg t "$rtitle" 'map(select(.title == $t)) | .[0].number // empty' <<<"$open")
+    if [ -n "$number" ]; then
+      if gh issue comment "$number" --body "Recurred on #$issue, at $HEAD_SHA: $RUN_URL ($found)." \
+          </dev/null >/dev/null; then
+        recurs+="- $found: commented on #$number"$'\n'
+      else
+        recurs+="- $found: the comment on #$number failed"$'\n'
+        unfiled+="$key"$'\n'
+      fi
+      continue
+    fi
+    url=$(printf '%s\n' \
+      "The test \`$key\` failed in a red push run on \`main\` again: on #$issue, at $HEAD_SHA ($RUN_URL), and on" \
+      "the earlier records $earlier on the \`Red main tracker\` #$tracker, $total in all and $recent within seven" \
+      'days.' \
+      '' \
+      '## Severity' \
+      '' \
+      'medium' \
+      '' \
+      'A cause that recurs is removed, not only turned green (docs/harness/working-rules.md, *CI*): find what makes' \
+      'this test fail on `main` and remove it; knowing the fix is not a precondition. A later record of it is a' \
+      'comment here.' \
+      '' \
+      'Filed by tools/main-red/record.sh, not by hand or by a sweep.' |
+      gh issue create --title "$rtitle" --label bug --label harness --label medium --body-file -) || url=''
+    if [[ ${url##*/} =~ ^[0-9]+$ ]]; then
+      recurs+="- $found: filed #${url##*/}"$'\n'
+    else
+      recurs+="- $found: the issue was not filed"$'\n'
+      unfiled+="$key"$'\n'
+    fi
+  done <<<"$keys"
+fi
+
 printf '%s\n' \
   "#$issue: the \`$WORKFLOW\` push run on \`main\` was red at $HEAD_SHA: $RUN_URL" \
   '' \
@@ -156,8 +240,12 @@ printf '%s\n' \
   '- Why its own checks passed:' \
   '' \
   "$why" \
+  '- Recurs:' \
+  '' \
+  "$recurs" \
   "Cause: the line #$issue closes on, its pull request's \`| Cause |\` row or its closing comment's \`Cause:\`." \
   '' \
   'Commented by tools/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -
 echo "recorded #$issue on #$tracker"
+[ -z "$unfiled" ] || { echo "::error::a recurring cause was neither found open nor filed: ${unfiled//$'\n'/ }"; exit 1; }
