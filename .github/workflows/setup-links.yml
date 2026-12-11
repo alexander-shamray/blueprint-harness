@@ -3,7 +3,7 @@ name: Setup links
 # Every external URL in `setup/manifest.json` and the documents under
 # `docs/setup/`, download pages included, must answer 2xx after its
 # redirects; each dead on two tries is filed once, as an issue titled for its
-# URL. A target with no manifest runs no step:
+# URL. A target with no manifest runs only the checkout:
 # .github/setup-gate/README.md, *The link check*.
 on:
   schedule:
