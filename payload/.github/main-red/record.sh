@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Writes a `main is red` issue just filed on the open `Red main tracker`, filing it when none is open, and files a test
 # it holds often enough as a `bug`. Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA, WORKFLOW
-# set; a recurring test is `code` where its job's name matches the glob CODE_JOBS or its id's dotted name CODE_TESTS,
-# else `harness`. A failed read is written, not dropped; a tracker or recurrence neither found nor filed turns it red.
+# and EVENT, the red run's event or else `push`, set; a recurring test is `code` where its job's name matches CODE_JOBS
+# or its id's dotted name CODE_TESTS, else `harness`. A failed read is written; a missed tracker or recurrence is red.
 set -euo pipefail
+event=${EVENT:-push}
 
 [ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || { echo "usage: record.sh <issue-number>" >&2; exit 2; }
 issue=$1
@@ -229,7 +230,7 @@ else
       continue
     fi
     url=$(printf '%s\n' \
-      "The test \`$key\` failed in a red push run on \`main\` again: on #$issue, at $HEAD_SHA ($RUN_URL), and on" \
+      "The test \`$key\` failed in a red $event run on \`main\` again: on #$issue, at $HEAD_SHA ($RUN_URL), and on" \
       "the earlier records $earlier on the \`Red main tracker\` #$tracker, $total in all and $recent within seven" \
       'days.' \
       '' \
@@ -254,7 +255,7 @@ else
 fi
 
 printf '%s\n' \
-  "#$issue: the \`$WORKFLOW\` push run on \`main\` was red at $HEAD_SHA: $RUN_URL" \
+  "#$issue: the \`$WORKFLOW\` $event run on \`main\` was red at $HEAD_SHA: $RUN_URL" \
   '' \
   "- Pull request: $prs" \
   '- Failed jobs:' \
