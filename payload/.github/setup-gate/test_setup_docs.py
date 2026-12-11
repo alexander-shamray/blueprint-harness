@@ -324,6 +324,8 @@ class LinkTests(Tree):
         self.assertIn("Where: `setup/manifest.json`, `docs/setup/developer.md`.", body)
         self.assertIn("https://run/1", body)
         self.assertIn("Severity: low.", body)
+        # Every target files these, and only the harness carries the weekly workflow.
+        self.assertNotIn("setup-links.yml", body)
 
     def test_a_listing_that_fails_or_may_be_cut_files_nothing(self) -> None:
         dead = {"https://new/": ("HTTP 404", ["setup/manifest.json"])}
