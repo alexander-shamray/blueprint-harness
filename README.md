@@ -146,6 +146,9 @@ its sessions run under the harness it develops.
   `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
   `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
   `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
+  `.github/workflows/main-red-guard.yml` with
+  `.github/main-red-guard/causes.json`, `setup/`, `tools/`, `rulesets/`,
+  `targets.json`,
   `.github/duplication-gate/baseline.json`, `.gitattributes` and
   `.gitignore`, `.harness/conduct.json`, and what `.harness/config.json` lists
   as `local` under `.claude/` and `docs/commands/`: the `/conduct` command and
