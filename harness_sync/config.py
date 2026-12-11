@@ -8,7 +8,7 @@ from harness_sync.render import RenderError, validate_settings
 
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words")
 
 
 class ConfigError(Exception):
@@ -23,6 +23,7 @@ class Config:
     local: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
     deps_hold: tuple[str, ...] = ()
+    own_words: tuple[str, ...] = ()
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -47,6 +48,15 @@ def _deps_hold(value: object) -> list[str]:
         if not name or name != "".join(name.split()):
             raise ConfigError(f"'deps_hold' name {name!r} must be one word: no blank and no whitespace")
     return names
+
+
+def _own_words(value: object) -> list[str]:
+    # private_names.py hashes each word of a text and compares: a word itself would be published in targets/'s copy.
+    words = _strings("own_words", value)
+    for word in words:
+        if len(word) != 64 or word.strip("0123456789abcdef"):
+            raise ConfigError(f"'own_words' entry {word!r} must be a sha256 hex digest: private_names.py hash <word>")
+    return words
 
 
 def _settings(raw: object) -> dict:
@@ -84,4 +94,5 @@ def load_config(path: Path) -> Config:
         local=tuple(_globs("local", raw.get("local", []))),
         exclude=tuple(_globs("exclude", raw.get("exclude", []))),
         deps_hold=tuple(_deps_hold(raw.get("deps_hold", []))),
+        own_words=tuple(_own_words(raw.get("own_words", []))),
     )
