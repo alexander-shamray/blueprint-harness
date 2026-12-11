@@ -306,16 +306,16 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   Batch issues titled `Low findings left by #<n>: …` already open are
   drained as they are, not merged into the batch; a `nit` is not filed
   (`docs/commands/ship.md`, *Step 5: the local review*).
-- **An issue, comment or batch item in a public repository names no
-  private target**: neither its repository, but as the harness's path
-  `targets/<name>.config.json`, nor a word its `.harness/config.json`
-  lists under `own_words`; write `a private target` in its place.
-  `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse such a text with
-  exit 5 before anything is published, taking the private targets from
-  this checkout's config and `targets/` by each repository's visibility,
-  so a target knows only itself,
-  so an issue or comment in another repository goes through them, never a
-  raw `gh issue create` or `gh issue comment`.
+- **An issue, comment or batch item in a public repository names no private
+  target**: neither its repository, but as the harness's path
+  `targets/<name>.config.json`, nor a word its `.harness/config.json` lists
+  under `own_words`; write `a private target` in its place.
+  `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse
+  such a text with exit 5 before anything is published, taking the private
+  targets from this checkout's config and `targets/` by each repository's
+  visibility, so a target knows only itself, so an issue or comment in
+  another repository goes through them, never a raw `gh issue create` or `gh
+  issue comment`.
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
 - **A comment or review feed is read whole, never cut with `head` or
