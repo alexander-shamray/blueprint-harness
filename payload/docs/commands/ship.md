@@ -1891,3 +1891,11 @@ hand-back record's helper, `dispatch_board.py handoff`, since a record
 typed with `Write` named a receipt the dispatcher never found, and
 `dispatch_board.py held`, which step 5.2's widening asks before it adds a
 path another executor of the night may hold.
+
+The same helper is asked before the first edit to a path outside the
+group's claim. Once its executor has a branch, `wake` holds a running group
+to what that branch and worktree hold and what its texts now name, not to
+every text the run ever read of its issues (`docs/commands/dispatch.md`,
+*Ready and free*). A group that path frees may launch while this one works,
+so the executor asks first rather than taking the path by editing it, and a
+refusal leaves the path alone: the change goes without it, or hands back.

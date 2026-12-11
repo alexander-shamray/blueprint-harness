@@ -93,6 +93,13 @@ checkout and removes the worktree, however the review ended.
   ended it, and a hook says so beside its result. It is no pass and no
   failure: find why it hung, then fix the defect or file it. (why:
   docs/commands/dispatch.md, *A hung command*)
+- **Under `--dispatched`, a path outside the group's claim asks `held`
+  before its first edit**: one the branch has not changed and neither its
+  issues' text, its rows nor its Touch set names. `py -3.12
+  .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
+  leaves the path alone: the change goes without it, or hands back with
+  `reason` naming the group holding it. (why:
+  docs/commands/dispatch.md, *Ready and free*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second
