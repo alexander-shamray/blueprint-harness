@@ -115,8 +115,8 @@ checkout and removes the worktree, however the review ended.
   docs/commands/dispatch.md, *A hung command*)
 - **Under `--dispatched`, a path outside the group's claim asks `held`
   before its first edit**: one the branch has not changed and neither its
-  issues' text, its rows nor its Touch set names, a top-level directory named
-  beside narrower paths naming nothing under it. `py -3.12
+  issues' text, its rows nor its Touch set names; a top-level directory the
+  text or title names beside paths under it names only those. `py -3.12
   .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
   leaves the path alone: the change goes without it, or hands back with
   `reason` naming the group holding it. (why:
