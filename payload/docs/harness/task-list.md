@@ -84,13 +84,14 @@ own call, such as `tasks done --run`, read from its `state.json`.
   even when they share no file, so one pull request, one review and one CI
   run close several. Rows that share a file go together first and the rest
   fill the batch, to about six issues, a starting point and not a
-  measurement. Four kinds of row stay out:
+  measurement. Five kinds of row stay out:
   - one that `OWNER`, a date, another issue or an *In progress* row's files
     hold, or whose issue the owner did not open, since one held row holds
     its whole group;
   - a `medium` or above;
   - a low too large to share a session, such as a sweep's list of a dozen
     items;
+  - the `Low findings batch` issue, below;
   - where `docs/harness-local.md` *Documents* names a change contract, one
     that contract does not let a pull request hold with the others, by its
     class or by a bound inside the class, such as one service's slice.
@@ -100,6 +101,12 @@ own call, such as `tasks done --run`, read from its `state.json`.
   session's judgement. An issue the batch cannot finish is left out of its
   pull request and gets a row of its own again, marked `OWNER`
   (`docs/commands/dispatch.md`, *Low batches*).
+- **The `Low findings batch` issue** takes a group of its own. `board` and
+  `wake` hold that group until the issue has five open items or one added
+  three days ago, or nothing else in *Remaining* is ready, and its *Task*
+  cell ends on its open items, `(3 open items)`, as the last `tasks
+  reconcile`, `sync` or run-less `place` counted them
+  (`docs/commands/dispatch.md`, *The low findings batch*).
 - **`Depends on`** is `none`, issue references (`#n`, `after n`,
   `waits on n`), another repository's issue as `<owner>/<repo>#n`, ISO
   dates, or `OWNER` for an owner's decision. An issue
@@ -162,7 +169,8 @@ another session changed it in between.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
   each owed row's branch through `pr-for-branch.sh`, and applies every
   rule above at once outside *In progress*: rows of closed issues deleted,
-  rows moved by label, and open issues with no row added unplaced. It names
+  rows moved by label, a low findings batch's items counted, and open issues
+  with no row added unplaced. It names
   each change, and each row it leaves for a person: one naming no issue
   here; an *In progress* row whose issue closed or whose owed work merged,
   with the `done` that ends it; and an open issue whose pull request merged

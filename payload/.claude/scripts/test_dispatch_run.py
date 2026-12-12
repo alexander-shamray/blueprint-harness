@@ -2417,8 +2417,8 @@ class WakeTests(InRoot):
             handle.write(text)
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
-                           body_source=lambda n: self.BODIES.get(n, ""), open_source=lambda: {1440},
-                           branch_source=NO_BRANCH, **sources).splitlines()
+                           **{"body_source": lambda n: self.BODIES.get(n, ""), "open_source": lambda: {1440},
+                              "branch_source": NO_BRANCH, **sources}).splitlines()
 
     def test_the_night_takes_the_rest_of_a_landed_part_and_the_merged_group_holds_no_file(self):
         # A1 merged 1 and 2 and left 2 open; B1 takes 2's rest, so A1's `a.cs` is free while B1 runs.
@@ -2472,6 +2472,28 @@ class WakeTests(InRoot):
         (state_dir() / "STOP").write_text("", encoding="utf-8")
         self.assertEqual("end: stop-file", self.wake(tasks_of(a5, beside))[-1])
         self.assertEqual({}, dr.load_state(state_dir())["held_back"])
+
+    def test_a_small_batch_waits_for_the_ready_work_and_says_so(self):
+        a1 = line(number=1685, gid="A1", task="Do `a.cs`", labels="medium")
+        low = line(number=1686, gid="L1", task="Low findings batch", labels="bug, low")
+
+        def listed(count):
+            return {"open_source": lambda: db.OpenIssues({1685, 1686}, batches={1686},
+                                                         items=lambda n: [db.date(2026, 11, 1)] * count)}
+        held = "a low findings batch of 1 open item, held while other work is ready"
+        self.assertEqual("launch: A1", self.wake(tasks_of(a1, low), **listed(1))[-1])
+        self.assertEqual({"L1": held}, dr.load_state(state_dir())["held_back"])
+        for command in (["report", RUN], ["result", "--run", RUN]):
+            with self.subTest(command=command):
+                said = run_cli([*command, "--tasks", "todo.md", "--today", "2026-11-01"], **listed(1))
+                self.assertIn(held, said if command[0] == "report"
+                              else (state_dir() / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual("launch: A1 L1", self.wake(tasks_of(a1, low), **listed(5))[-1])
+        # Alone on the list it launches whatever it holds, so the night never ends drained over it.
+        self.assertEqual("launch: L1", self.wake(tasks_of(low), **listed(1))[-1])
+        # The hold is a group's, so step 0 is told to give the batch one of its own.
+        runbook = (Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(encoding="utf-8")
+        self.assertIn("a `Low findings batch` issue in a group of its own", " ".join(runbook.split()))
 
     def test_a_recurring_red_mains_cause_launches_ahead_of_the_nights_other_work(self):
         # A cause that turns `main` red again is removed before the rest of the night.

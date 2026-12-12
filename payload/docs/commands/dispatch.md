@@ -182,6 +182,43 @@ the batch as it ends any group, finished issues included, and a batch claims
 every file its rows name, so fewer groups are free beside it. Both grow with
 its size, which is why it has a ceiling.
 
+## The low findings batch
+
+A pull request's leftover lows are items of one issue per repository, `Low
+findings batch`, which `gh-issue-batch.sh` fills (`docs/commands/ship.md`,
+*Step 5: the local review*). It is not the *low batch* above, a group of
+several low issues, though both exist for one reason: an executor, its
+worktree, review, CI and merge are too much for a few lines. Placed like any
+low, the issue would have launched at the first free pair with its first item
+in it, and saved nothing (blueprint-harness#1150).
+
+So `board` and `wake` hold a group of that issue alone until it has five open
+items, or one added three days ago, or no other group in *Remaining* is ready;
+the last because an executor with nothing else to do costs the night nothing.
+Five and three are the owner's choice, not a measurement. Another small batch
+is no other work, or two would hold each other. The items and their days are
+read from the issue's text, where the helper ends each item `(added
+<yyyy-mm-dd>)`; an open item with no day, written by hand or before the helper
+dated them, counts as old, so no batch waits unseen. A batch whose text cannot
+be read waits for the next wake. A resumed or approved group is never held, its
+work being done.
+
+Ready means ready, not free: a ready group that waits for a pair or for another
+group's paths is the work a batch must not go ahead of. A batch held this way
+is launched by a later wake of the same night, or left in the backlog with the
+reason, which `board`, the report and `held_back` all name.
+
+The batch takes a group of its own. `board` leaves it out of the `low batch`
+line, and a group that holds any other issue is not held, since that issue is
+ready work. Its executor ticks and closes it (`docs/commands/ship.md`,
+*Draining the low findings batch*). An item another pull request added
+meanwhile leaves it open, a part landed, and the rest is held as any small
+batch is.
+
+The task list counts the open items at the end of the row's *Task* cell. `tasks
+reconcile`, `sync` and a run-less `place` write the count from the issue, so
+between them the cell may be behind; `board` and `wake` read the issue.
+
 ## An issue landed in parts
 
 An issue can be too large for one pull request, so its executor merges a first
@@ -751,7 +788,8 @@ kept its group, since a lift made while the night ran otherwise waited under
 *Paused* for the next night (blueprint-harness#1102). Each wake records
 that reason as `held_back` in `state.json`, every ready group it left
 waiting with the group or *In progress* row its paths overlap, its own paths
-unknown, no slot left, or a red `main`, and a conductor's `status` names it
+unknown, no slot left, a red `main`, or a small low findings batch other work
+goes ahead of, and a conductor's `status` names it
 beside the night's ready count.
 
 The exit of another group is no better a moment for it, so `to-place --run`

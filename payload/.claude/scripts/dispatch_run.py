@@ -25,12 +25,12 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
+from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
                             ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights,
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
-                            pick, pr_merged, _read_github, recurring, released, row_branch, runnable, scope_lists,
+                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, scope_lists,
                             strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
                             extract_paths)
 import hang_watch
@@ -3477,7 +3477,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # An approval given mid-night counts then too.
     resumed.update(approvals(root, run, candidates, open_set, resumed)[0])
     before = restored(resumed)
-    ready_map = {g.id: runnable(g, owned, open_set, today, flag, kept, before) for g in candidates}
+    ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed)
     lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
@@ -3501,6 +3501,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
                       taken, slots, lifted, resumed, weights, urgent) if fixes else []
     # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
     held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen)
+    held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith(BATCH_HELD)})
     _note_held_back(directory, {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
                                 for gid, why in held.items()})
     if chosen:
@@ -3887,8 +3888,9 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     spent_parts = {n: f", {why}" for n in unclosed if (why := parts_spent(left_open(entries, n), n))}
     left = []
     owned = owned_source()
+    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted)
     for group in groups(tasks):
-        ok, why = runnable(group, owned, open_set, today, flag, unlifted)
+        ok, why = ready_map[group.id]
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
         needs += [f"#{row.number}: " + (f"left open by {unclosed[row.number]}'s merge{spent_parts.get(row.number, '')}"
                                         if row.number in unclosed else "filed overnight")
@@ -3973,8 +3975,9 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     flag, unlifted = berserk(state)
     questions, left = [], [(row, f"in progress: {row.cells[-1]}") for row in tasks.in_progress]
+    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted)
     for group in groups(tasks):
-        ok, held = runnable(group, owned, open_set, today, flag, unlifted)
+        ok, held = ready_map[group.id]
         away = strangers(group, owned)
         for row in group.rows:
             if row.key in away or _blocker(row, open_set, today) == "waits on a human":
