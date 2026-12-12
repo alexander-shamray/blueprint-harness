@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import zoneinfo
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -96,6 +97,10 @@ CLAUDE_COMMAND = None
 NO_CWD_SEARCH = "NoDefaultCurrentDirectoryInExePath"
 # The group's issues, which the closure gate holds a description to before an executor publishes it.
 DISPATCH_ISSUES = "HARNESS_DISPATCH_ISSUES"
+# What `.claude/hooks/result-owed.sh` reads: the result the executor owes, and the session that owes it, since a
+# `claude` the executor starts inherits its environment.
+RESULT_ENV = "HARNESS_RESULT"
+SESSION_ENV = "HARNESS_EXECUTOR_SESSION"
 # The root of the executors' temp directories, the system's when None; a suite points it at its own directory.
 TEMP_ROOT = None
 # How /ship opens the line of a sync's hand-back, in its result's `decisions`, that names what holds it. A line there and
@@ -1953,7 +1958,7 @@ def run_session(root, run, gid, open_source=None):
         raise
     worktree = Path(root) / entry["worktree"]
     # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
-    result = worktree / "artifacts" / "dispatch" / run / f"{gid}.json"
+    result = _result_path(worktree, run, gid)
     watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
                              _notice(directory, gid), done=result.is_file)
     try:
@@ -1976,6 +1981,10 @@ def run_session(root, run, gid, open_source=None):
 
 
 HANG_STEP = hang_watch.TRACK
+
+
+def _result_path(worktree, run, gid):
+    return Path(worktree) / "artifacts" / "dispatch" / run / f"{gid}.json"
 
 
 def _notice(directory, gid):
@@ -2056,7 +2065,8 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     command = list(CLAUDE_COMMAND) if CLAUDE_COMMAND else [path_which("claude")]
     if not command[0]:
         raise Refusal("no claude on PATH")
-    _remove_stale(worktree / "artifacts" / "dispatch" / run / f"{gid}.json")
+    result = _result_path(worktree, run, gid)
+    _remove_stale(result)
     # A sync holds none; a description that passes over an issue of its group is refused before it is published.
     issues = _field(entry, gid, "issues", _numbers_list, [])
     scratch = executor_temp(root, run, gid)
@@ -2067,15 +2077,18 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     # merged branch can put one there: NO_CWD_SEARCH turns that search off, set once whatever case it came in.
     env = {name: value for name, value in os.environ.items()
            if name not in ("ANTHROPIC_API_KEY", DISPATCH_ISSUES) and name.upper() != NO_CWD_SEARCH.upper()}
-    # Its command limits are its own, whatever the dispatcher inherited, and the hang notice hook reads its file here.
+    # Its command limits are its own, whatever the dispatcher inherited, and two hooks read their files here.
+    session = str(uuid.uuid4())
     env.update({"TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), DISPATCHED: "1",
-                NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid))})
+                NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid)),
+                RESULT_ENV: result.resolve().as_posix(), SESSION_ENV: session})
     if issues:
         env[DISPATCH_ISSUES] = " ".join(str(number) for number in sorted(set(issues)))
     started = now()
     # The permission mode is the settings' own, never a flag here (spec section 6.2); the prompt goes on stdin.
     try:
-        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag, *headless_settings()],
+        child = subprocess.Popen([*command, "-p", "--output-format", "json", "--model", flag, "--session-id", session,
+                                  *headless_settings()],
                                  cwd=worktree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE)
     except OSError as error:
@@ -2886,7 +2899,7 @@ def absorb(root, run, gid, run_refused=None):
             return _unrecorded(directory, state, gid, entry, run_refused)
         raise Refusal(f"{gid}'s session record was already read")
     worktree = _field(entry, gid, "worktree", _path_text)
-    source = Path(root) / worktree / "artifacts" / "dispatch" / run / f"{gid}.json"
+    source = _result_path(Path(root) / worktree, run, gid)
     copy = directory / f"{gid}.json"
     # With none in the worktree, a copy already here is this launch's: an executor wrote it to the main checkout's run
     # directory, as H22 of run 20261108-071135 did, since the launch removed any earlier one before starting it and an

@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -97,7 +98,8 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
         "no_cwd_search": [value for name, value in os.environ.items()
                           if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
         "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
-        "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES")}
+        "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES"),
+        "result": os.environ.get("HARNESS_RESULT"), "session": os.environ.get("HARNESS_EXECUTOR_SESSION")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
 with open(os.path.join(here, "reply.bin"), "rb") as handle:
@@ -791,7 +793,8 @@ class LaunchTests(InRoot):
         settings.write_text('{"enabledPlugins": {}}', encoding="utf-8")
         run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
         seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
-        self.assertEqual(["-p", "--output-format", "json", "--model", "opus", "--settings", str(settings)], seen["argv"])
+        self.assertEqual(["-p", "--output-format", "json", "--model", "opus", "--session-id", seen["session"],
+                          "--settings", str(settings)], seen["argv"])
 
     def test_run_passes_the_prompt_on_stdin_and_no_skip_permissions_flag(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
@@ -804,7 +807,8 @@ class LaunchTests(InRoot):
         raw = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
         self.assertFalse(earlier.exists())
         seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
-        self.assertEqual(["-p", "--output-format", "json", "--model", "opus"], seen["argv"])
+        self.assertEqual(["-p", "--output-format", "json", "--model", "opus", "--session-id", seen["session"]],
+                         seen["argv"])
         for flag in ("--dangerously-skip-permissions", "--permission-mode"):
             self.assertNotIn(flag, " ".join(seen["argv"]))
         self.assertEqual(os.path.normcase(os.path.realpath(WORKTREE)), os.path.normcase(os.path.realpath(seen["cwd"])))
@@ -923,6 +927,19 @@ class LaunchTests(InRoot):
         run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
         seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
         self.assertEqual("1", seen["dispatched"])
+
+    def test_run_names_the_result_owed_and_a_session_of_the_launchs_own(self):
+        # `.claude/hooks/result-owed.sh` holds that session's turn until that file is written.
+        seen = []
+        for _ in range(2):
+            record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+            (state_dir() / "S1.pid").unlink(missing_ok=True)
+            with mock.patch.dict(os.environ, {"HARNESS_RESULT": "x", "HARNESS_EXECUTOR_SESSION": "x"}):
+                run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+            seen.append(json.loads(Path("fake/seen.json").read_text(encoding="utf-8")))
+        self.assertEqual(Path(WORKTREE, "artifacts", "dispatch", RUN, "S1.json").resolve().as_posix(), seen[0]["result"])
+        self.assertEqual(str(uuid.UUID(seen[0]["session"])), seen[0]["session"])
+        self.assertNotEqual(seen[0]["session"], seen[1]["session"], "claude refuses a session id already used")
 
     def test_run_hands_the_executor_its_groups_issues_for_the_closure_gate(self):
         # A dispatched description that closed nothing merged green and left its issue open.
