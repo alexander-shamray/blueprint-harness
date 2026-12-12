@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       since:
-        description: The head the guard last passed on, so only what changed after it runs
+        description: The head the guard last passed on, so only what changed after it runs unless `main` moved past it
         required: false
         type: string
         default: ''

@@ -43,8 +43,9 @@ def load_causes(root: Path) -> list[dict]:
 
 
 def _since(root: Path, since: str) -> list[str] | None:
-    """What the pull request's head changed after `since`, or None where that commit is not here, as after a rebase."""
-    if _git(root, "cat-file", "-e", f"{since}^{{commit}}") is None:
+    """What the pull request's head changed after `since`, or None where the pass on `since` did not read all of the
+    merge's base: `main` moved past it, or a rebase left it on no branch."""
+    if _git(root, "merge-base", "--is-ancestor", "HEAD^1", since) is None:
         return None
     out = _git(root, "diff", "--name-only", "--no-renames", "-z", since, "HEAD^2")
     return None if out is None else [path for path in out.split("\0") if path]
@@ -53,7 +54,8 @@ def _since(root: Path, since: str) -> list[str] | None:
 def decide(root: Path, since: str = "") -> dict:
     """The legs to run, and the causes, for the merge ref at `root`.
 
-    `since` narrows the legs, and the causes where its `causes.json` is the merge ref's, to what changed after it.
+    `since` narrows the legs, and the causes where its `causes.json` is the merge ref's, to what changed after it, and
+    only where it holds every commit of `main` the merge does.
     """
     paths = changed_paths(root)
     if paths is None:
@@ -65,8 +67,8 @@ def decide(root: Path, since: str = "") -> dict:
     if since:
         delta = _since(root, since)
         paths = paths if delta is None else delta
-    # A cause that reached `main` after the guard passed on `since` never ran on the commits before it, so the causes
-    # are narrowed only where `since` held the merge ref's.
+    # A cause the pull request added after the guard passed on `since` never ran on the commits before it, so the
+    # causes are narrowed only where `since` held the merge ref's.
     same = not since or _git(root, "show", f"{since}:{CAUSES}") == _git(root, "show", f"HEAD:{CAUSES}")
     reach = paths if same else whole
     causes = [cause for cause in load_causes(root) if any(path.startswith(tuple(cause["paths"])) for path in reach)]
