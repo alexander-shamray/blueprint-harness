@@ -302,12 +302,31 @@ job, and step 6 already holds the rebase helper and the verify after it, so the
 sync takes it once and waits for the new head's checks. Level with `main`, or
 still missing after that rebase, no branch update is left that would bring the
 check in, so it is the CI-not-green stop, and the reason names the checks,
-since the policy sentence names none. The read follows a refused landing and
-never precedes the merge: `docs/harness/working-rules.md` *Pull requests*
-rebases an open pull request only once GitHub refuses its landing or reports
-it conflicting, and a check that never reported is refused only at the merge.
+since the policy sentence names none. For a missing check the read follows a
+refused landing and never precedes the merge: `docs/harness/working-rules.md`
+*Pull requests* rebases an open pull request only once GitHub refuses its
+landing, reports it conflicting, or the fix for a check that belongs to `main`
+has landed, and a check that never reported is refused only at the merge.
 A check an app other than Actions reports is not in that read, so a
 ruleset that requires one reads it as missing; none of the targets' does.
+
+**A sync whose checks failed before `main` moved takes the same one rebase.** A
+sync can bring a managed file that needs a target-local change first, and its
+checks fail until that change is on `main`. A `pull_request` run is pinned to
+the merge commit of the push that started it, so nothing that lands later
+reaches it and a rerun reads the old base again. blueprint-backend#2702 failed
+two gates on a workflow it brought, the target merged both prerequisites hours
+later, and the run still stopped, leaving the owner a rebase to do by hand
+(#1167). So a failed check asks `required-checks` before it is the stop, and
+`behind_main` decides, whatever the exit, since a check that ran and failed is
+not `missing`. The sync workflow cuts the branch from `main`'s tip and pushes it
+at once, and the rebase helper does the same, so a head behind `main` is one
+whose checks started before `main` last moved. The exceptions are a landing
+between the cut and the run, and a pull request reopened later; each costs one
+rebase and one wait. Level with `main`, the failure is the sync's own. The
+rebase is one a run for both reads, because a `main` that keeps moving would
+otherwise keep a broken sync rebasing. After it come the verify and the wait, as
+after any rebase.
 
 **What was proved is what runs and merges, so the proof carries the head, and
 the first proof is not made by the tree it proves.** A `verify` run inside the
@@ -1191,8 +1210,9 @@ in the seconds before GitHub lists the new run, so a red that still links the
 old run has not read the new text and is waited for again. `pr-checks.sh` prints
 no link: there the wait starts a minute after the edit. A gate red in a run
 newer than the repair stops, so the repair ends. A sync's text is
-`harness_sync`'s, and its branch takes no commit, so a red gate there stays the
-stop.
+`harness_sync`'s, and its branch takes no commit, so a red gate there is not
+reworded: it is the stop, once the sync's one rebase has answered or does not
+apply.
 
 **A conflicted branch is a branch update, not a stop.** This row used to call
 it a question about the caller's tree, while `docs/harness/working-rules.md`,
