@@ -368,8 +368,8 @@ class TheSurvey(Workspace):
         self.assertEqual(before, sorted(self.parent.rglob("*")))
 
     def test_the_shipped_list_names_every_targets_checkout(self):
-        shipped, targets = (json.loads((SCRIPTS.parent.parent / name).read_text(encoding="utf-8"))
-                            for name in (".harness/conduct.json", "targets.json"))
+        shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
+        targets = json.loads((SCRIPTS.parent.parent / "targets.json").read_text(encoding="utf-8"))
         self.assertEqual(["repos"], list(shipped))
         self.assertEqual(REPOS[:4], shipped["repos"][:4])
         self.assertEqual(sorted(target["repo"].split("/")[1] for target in targets), sorted(shipped["repos"]))
