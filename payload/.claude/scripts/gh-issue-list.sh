@@ -16,7 +16,9 @@
 # `/deps` night must not read as repaired; on the rest it costs every reader.
 set -euo pipefail
 # The read bounded, so a GitHub that hangs ends as 124 and a line naming the call, which `dispatch_board.py` reads as
-# GitHub down.
+# GitHub down. The list is one page per hundred issues, about a second each, so the shared bound would end a healthy
+# read short of `limit`; this one stays under the dispatcher's `CHILD_TIMEOUT`, which would cut a hang with no line.
+GH_READ_BOUND_SECONDS="${GH_READ_BOUND_SECONDS:-100}"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 [ "$#" -eq 0 ] ||
