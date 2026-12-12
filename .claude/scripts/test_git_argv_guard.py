@@ -2521,7 +2521,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # A shell handed a script file reads stdin as data, and a sweep denies
         # `Write`, so the file route cannot be taken there: this guard refused
         # 134 of admin's commands for a body's backtick, 42 of them in sweeps.
-        for helper in ("gh-issue-create", "gh-issue-hand", "gh-issue-harness",
+        for helper in ("gh-issue-batch", "gh-issue-create", "gh-issue-hand", "gh-issue-harness",
                        "gh-issue-mutation", "gh-issue-sweep"):
             for body in ("the parent's tree", "The `foo` call.", "$(git status)",
                          "then git push origin +HEAD:main ran"):
@@ -5505,6 +5505,23 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
+
+    def test_one_verdict_resolves_each_path_once(self):
+        # Each write is judged from every directory the command may stand in, and each judgement resolved the same
+        # few paths again, at about a millisecond each on Windows; the next verdict resolves them afresh.
+        spec = importlib.util.spec_from_file_location("git_argv_guard", Path(self.hook).with_name(BODY.name))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        resolve, asked = os.path.realpath, []
+        command = "cd notes || cd staging; " + " ".join(f"cp /tmp/a{n} b{n};" for n in range(4))
+        with mock.patch.object(module, "EVENT_CWD", self.root), mock.patch.object(
+                module.os.path, "realpath", lambda path: asked.append(path) or resolve(path)):
+            for _ in range(2):
+                asked.clear()
+                self.assertIsNone(module.offence(command))
+                self.assertEqual(sorted(set(asked)), sorted(asked))
+                # The control, and on the second verdict the proof that the first one's reads were not kept.
+                self.assertGreater(len(asked), 1)
 
     def test_every_writing_verb_reaches_the_protected_check(self):
         module = self.guard_module()

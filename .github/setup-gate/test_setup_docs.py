@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 import setup_docs
 
@@ -309,6 +310,37 @@ class CheckToolsTests(Tree):
     def test_an_unknown_role_is_refused(self) -> None:
         with self.assertRaisesRegex(setup_docs.SetupError, "no role 'tester'"):
             setup_docs.check_tools(self.root, "tester", "linux", runner=lambda argv: None)
+        self.assertEqual(self.main("check-tools", "--role", "tester", "--json")[0], 2)
+
+    def test_the_report_checks_every_role_unless_one_is_named_and_holds_ok_only_where_each_does(self) -> None:
+        body = manifest()
+        body["roles"]["devops"] = {**body["roles"]["developer"], "title": "DevOps", "tools": ["git"]}
+        self.write_manifest(body)
+        answers = {"git": (0, "git version 2.45.1"), "python3.12": None}
+        report = setup_docs.tools_report(self.root, None, "linux", runner=lambda argv: answers[argv[0]])
+        self.assertEqual((report["system"], report["ok"]), ("linux", False))
+        self.assertEqual({name: checked["ok"] for name, checked in report["roles"].items()},
+                         {"developer": False, "devops": True})
+        self.assertEqual(report["roles"]["developer"]["tools"][1],
+                         {"tool": "Python", "found": "-", "wanted": "3.12.x", "status": "missing",
+                          "fix": "sudo apt install python3.12"})
+        one = setup_docs.tools_report(self.root, "devops", "linux", runner=lambda argv: answers[argv[0]])
+        self.assertEqual((list(one["roles"]), one["ok"]), (["devops"], True))
+
+    def test_json_prints_the_report_and_the_exit_code_is_its_verdict(self) -> None:
+        # The per-OS job reads the JSON and takes 1 for the verdict, so 2 must stay the check failing.
+        for found, code in (("Python 3.12.10", 0), (None, 1)):
+            with self.subTest(code=code):
+                def answer(argv, found=found):
+                    return (0, "git version 2.45.1") if argv[0] == "git" else found and (0, found)
+
+                out = io.StringIO()
+                with mock.patch.object(setup_docs, "run", answer), \
+                        mock.patch.object(setup_docs, "system", lambda: "linux"), contextlib.redirect_stdout(out):
+                    self.assertEqual(setup_docs.main(["check-tools", "--json"], root=self.root), code)
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["ok"], code == 0)
+                self.assertEqual([tool["tool"] for tool in report["roles"]["developer"]["tools"]], ["Git", "Python"])
 
 
 class Answer:
@@ -389,7 +421,7 @@ class LinkTests(Tree):
         self.assertIn("Where: `setup/manifest.json`, `docs/setup/developer.md`.", body)
         self.assertIn("https://run/1", body)
         self.assertIn("Severity: low.", body)
-        # Every target files these, and only the harness carries the weekly workflow.
+        # The body names no workflow: a run of `links --file` by hand files the same issue.
         self.assertNotIn("setup-links.yml", body)
 
     def test_a_listing_that_fails_or_may_be_cut_files_nothing(self) -> None:
@@ -469,6 +501,37 @@ class GateTests(unittest.TestCase):
         self.assertIn("run: python -m mkdocs build --strict\n", text)
         self.assertIn(f"path: {setup_docs.SITE_DIR}\n", text)
         for path in (setup_docs.SITE, f"{setup_docs.DOCS}/**"):
+            with self.subTest(path=path):
+                self.assertIn(f"      - {path}\n", text)
+
+    def workflow(self, name: str) -> str:
+        text = (self.workflows / name).read_text(encoding="utf-8")
+        return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+    def test_the_link_check_runs_weekly_wherever_a_manifest_is_and_files_each_dead_link(self) -> None:
+        text = self.workflow("setup-links.yml")
+        self.assertIn("  schedule:\n", text)
+        self.assertNotIn("pull_request", text)
+        self.assertIn(f"if: ${{{{ hashFiles('{setup_docs.MANIFEST}') != '' }}}}", text)
+        # The harness runs the payload's generator, a sync ahead of its rendered root's; a target runs its own.
+        self.assertIn('if [ -f "payload/$gate/setup_docs.py" ]; then gate="payload/$gate"; fi', text)
+        self.assertIn(f"gate={Path(setup_docs.GENERATOR).parent.as_posix()}\n", text)
+        self.assertIn('python "$gate/setup_docs.py" links --file --run-url "$RUN_URL"', text)
+
+    def test_the_tool_check_runs_on_each_system_and_is_red_only_when_it_cannot_run(self) -> None:
+        text = self.workflow("setup-tools.yml")
+        # A schedule's event carries no repository, so the privacy test below would pass a private one.
+        for trigger in ("pull_request", "schedule"):
+            self.assertNotIn(trigger, text)
+        self.assertIn("if: ${{ !github.event.repository.private }}", text)
+        systems = {"ubuntu-latest": "linux", "windows-latest": "windows", "macos-latest": "macos"}
+        self.assertIn(f"os: [{', '.join(systems)}]", text)
+        self.assertEqual(set(systems.values()), {name for name, _, _ in setup_docs.SYSTEMS})
+        self.assertIn("shell: bash", text)
+        self.assertIn('python "$gate/setup_docs.py" check-tools --json > setup-tools.json || [ $? -eq 1 ]', text)
+        self.assertIn("python -m json.tool setup-tools.json", text)
+        for path in (f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**", ".github/setup-gate/**",
+                     "payload/.github/setup-gate/**"):
             with self.subTest(path=path):
                 self.assertIn(f"      - {path}\n", text)
 

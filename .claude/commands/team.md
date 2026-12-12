@@ -91,8 +91,10 @@ list. (why: docs/commands/team.md, *Peers, not subagents*)
    `bash .claude/scripts/gh-issue-hand.sh <bug|security> <severity> <area>`,
    with the kind and severity `docs/harness/working-rules.md`, *Issues and
    the task list*, names, grouped as
-   `/ship` step 5 files a ceiling's open findings: one issue per cause, the
-   lows together in one. An open question is reported, not filed.
+   `/ship` step 5 files a ceiling's bugs and mediums, one issue per cause,
+   and the lows together in one: a run leaves no pull request, and the
+   `Low findings batch` holds what pull requests leave. An open question
+   is reported, not filed.
 
 6. **Hand a change on.** Where the goal is a change, this run makes none:
    end the report with the `/ship` invocation that carries it, which the

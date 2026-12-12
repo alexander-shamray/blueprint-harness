@@ -215,6 +215,14 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   main's cause recurs` issue it filed or commented on for it: whoever
   states a cause files nothing more for a test listed there so, and counts
   and files every other cause.
+- **What turned `main` red before is run at merge time.** Where a target
+  keeps a `main-red-guard` workflow, `/ship` step 6 starts it once on the
+  reviewed head, and it runs on the merge ref at least what `main`'s push
+  runs and the pull request's own run skipped, and the check of each
+  recurring cause whose paths the pull request touches. A recurring
+  cause's issue adds its check there where it has one (a test, a gate, a
+  grep) and retires it once the cause is gone (`docs/commands/ship.md`,
+  *Step 6: the guard*).
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
@@ -289,6 +297,25 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `gh issue edit` after filing. A severity in the body and the label both
   say it. `documentation` is an issue's kind only on one that carries no
   other.
+- **A low finding is fixed in place when its fix stays inside the pull
+  request's touch set**, whatever its size, and otherwise is a checklist
+  item on the repository's one open `Low findings batch`, labelled `bug`
+  and `low`: its `file:line`, the pull request that left it, how it was
+  found and the fix, put there by `gh-issue-batch.sh`, which files the
+  batch when none is open and refuses a second item for one file and line.
+  Batch issues titled `Low findings left by #<n>: …` already open are
+  drained as they are, not merged into the batch; a `nit` is not filed
+  (`docs/commands/ship.md`, *Step 5: the local review*).
+- **An issue, comment or batch item in a public repository names no private
+  target**: neither its repository, but as the harness's path
+  `targets/<name>.config.json`, nor a word its `.harness/config.json` lists
+  under `own_words`; write `a private target` in its place.
+  `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse
+  such a text with exit 5 before anything is published, taking the private
+  targets from this checkout's config and `targets/` by each repository's
+  visibility (a target, holding no `targets/`, knows only itself). So an
+  issue or comment in another repository goes through them, never a raw `gh
+  issue create` or `gh issue comment`.
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
 - **A comment or review feed is read whole, never cut with `head` or

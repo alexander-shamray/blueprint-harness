@@ -75,6 +75,34 @@ artifacts/site-venv/Scripts/python -m piptools compile --generate-hashes --allow
 
 where `site-requirements.in` holds the two `name==version` lines.
 
+## The link check
+
+`setup_docs.py links` asks every external URL the manifest and the
+documents name, download pages included, and passes one that answers 2xx
+after its redirects; one that does not on two tries 30 seconds apart is
+dead. With `--file` it files each dead one as an issue titled for its URL,
+labelled `bug`, `low` and `documentation`, unless an open `documentation`
+issue already holds that title. `setup-links.yml` runs it every Monday, on
+the runner `CI_RUNS_ON` names where a private target sets it, and only where
+the root holds `setup/manifest.json`.
+
+## The tool check on each system
+
+`setup_docs.py check-tools` checks every tool a role needs on this machine,
+or every role's with no `--role`, and prints one row per tool: found,
+wanted, status and the line that fixes it. `--json` prints the same as one
+object, `system`, `ok` and each role's `ok` and `tools`, for a script or CI.
+It exits 0 when every role passes, 1 when a tool not marked optional is
+missing, old or the wrong program, and 2 when the manifest cannot be read.
+
+`setup-tools.yml` runs it on a clean hosted Ubuntu, Windows and macOS
+runner, on each push to `main` that changes the manifest or this directory,
+so the check is proved on each system a tool names rather than only
+written. It runs on no schedule: a scheduled run's event names no
+repository, so the job could not tell a private one. A clean runner may
+lack a tool, so exit 1 is printed and not judged; the job is red only when
+the check exits 2 or prints no JSON.
+
 ## What it does not claim
 
 - A target with no `setup/manifest.json` is not judged: the step does not
@@ -100,6 +128,8 @@ where `site-requirements.in` holds the two `name==version` lines.
   not leave the sync pull request red. A change to the manifest or to a pin
   file the target owns is still the target's own pull request's to
   regenerate.
+- A private repository runs no job of `setup-tools.yml`: a hosted Windows
+  or macOS minute is billed there, and its own runner is Linux alone.
 - In blueprint-harness, which holds the payload, the step does not run: the
   rendered copy there is a sync behind the payload's, and the harness's own
   suite holds its documents to the payload's copy instead.
@@ -116,4 +146,6 @@ py -3.12 .github/setup-gate/setup_docs.py check
 py -3.12 .github/setup-gate/setup_coverage.py
 py -3.12 .github/setup-gate/setup_docs.py generate
 py -3.12 .github/setup-gate/setup_docs.py check-tools --role developer
+py -3.12 .github/setup-gate/setup_docs.py check-tools --json
+py -3.12 .github/setup-gate/setup_docs.py links
 ```

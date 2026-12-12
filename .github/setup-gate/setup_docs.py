@@ -2,7 +2,7 @@
 
 Each target's copy reads its manifest under `--root`. `generate` writes each role's document and a home page under
 `docs/setup/`, the index where the root holds `targets.json`, and the site's `mkdocs.yml`; `check` exits 1 on a stale
-one; `check-tools --role <role>` and `links` check this machine's tools and every external URL, `--file` filing each."""
+one; `check-tools [--role <role>] [--json]` and `links` check the tools and every external URL, `--file` filing each."""
 
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ DEAD = "Dead link in the setup documents: {url}"
 LABELS = "bug,low,documentation"
 # The open issues read for one already filed; a page this long may be cut, so it is refused rather than trusted.
 LIMIT = 1000
+# A tool check's columns, and its JSON's keys for each tool.
+TOOL_FIELDS = ("tool", "found", "wanted", "status", "fix")
 
 
 class SetupError(Exception):
@@ -353,6 +355,27 @@ def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[li
     return rows, ok
 
 
+def tools_report(root: Path, role: str | None, system_name: str, runner=run) -> dict:
+    """Every role's rows, or the one named, under the system and an `ok` that holds only where each role's does."""
+    roles = [role] if role else list(load(root)["roles"])
+    report = {"system": system_name, "ok": True, "roles": {}}
+    for name in roles:
+        rows, ok = check_tools(root, name, system_name, runner)
+        report["ok"] = report["ok"] and ok
+        report["roles"][name] = {"ok": ok, "tools": [dict(zip(TOOL_FIELDS, row)) for row in rows]}
+    return report
+
+
+def print_tools(report: dict, headed: bool) -> None:
+    for name, checked in report["roles"].items():
+        if headed:
+            print(f"{name}:")
+        rows = [TOOL_FIELDS, *(tuple(tool[field] for field in TOOL_FIELDS) for tool in checked["tools"])]
+        widths = [max(len(row[i]) for row in rows) for i in range(4)]
+        for row in rows:
+            print(("  ".join(cell.ljust(width) for cell, width in zip(row, widths)) + "  " + row[4]).rstrip())
+
+
 def links(root: Path) -> dict[str, list[str]]:
     """Each external URL the manifest and the setup documents name, with the files that name it, in file order."""
     found: dict[str, list[str]] = {}
@@ -441,8 +464,9 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("generate", help="write the setup documents")
     sub.add_parser("check", help="exit 1 when a setup document differs from what generate writes")
-    tools = sub.add_parser("check-tools", help="check this machine's tools for a role")
-    tools.add_argument("--role", required=True)
+    tools = sub.add_parser("check-tools", help="check this machine's tools for a role, or for every role")
+    tools.add_argument("--role", help="the one role to check; every role the manifest names by default")
+    tools.add_argument("--json", action="store_true", help="print the rows as JSON, for a script or CI")
     check_links = sub.add_parser("links", help="check every external URL in the manifest and the documents")
     check_links.add_argument("--file", action="store_true", help="file one issue per dead URL not already open")
     check_links.add_argument("--run-url", default="", help="the run to name in a filed issue")
@@ -452,12 +476,12 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
         return check_link_command(root, args.file, args.run_url)
     try:
         if args.command == "check-tools":
-            rows, ok = check_tools(root, args.role, system())
-            header = ("tool", "found", "wanted", "status", "fix")
-            widths = [max(len(row[i]) for row in [header, *rows]) for i in range(4)]
-            for row in [header, *rows]:
-                print(("  ".join(cell.ljust(width) for cell, width in zip(row, widths)) + "  " + row[4]).rstrip())
-            return 0 if ok else 1
+            report = tools_report(root, args.role, system(), run)
+            if args.json:
+                print(json.dumps(report, indent=2))
+            else:
+                print_tools(report, headed=args.role is None)
+            return 0 if report["ok"] else 1
         docs = documents(root)
     except SetupError as exc:
         print(f"setup_docs: {exc}", file=sys.stderr)
@@ -465,9 +489,9 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     stale = [rel for rel, text in docs.items()
              if not (root / rel).is_file() or (root / rel).read_text(encoding="utf-8") != text]
     if args.command == "check":
-        run = generator(load(root))
+        line = generator(load(root))
         for rel in stale:
-            print(f"setup_docs: {rel} differs from what generate writes; run `py -3.12 {run} generate`")
+            print(f"setup_docs: {rel} differs from what generate writes; run `py -3.12 {line} generate`")
         return 1 if stale else 0
     for rel in stale:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)

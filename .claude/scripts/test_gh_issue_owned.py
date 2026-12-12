@@ -49,7 +49,9 @@ class OwnedIssues(unittest.TestCase):
                     "A sync run failed, so a target may be behind the payload",
                     "drift pin is behind blueprint-backend's main",
                     "A red main's cause recurs: FAIL: test_x (test_dispatch_sync.Retake.test_x)",
-                    "A red main's cause recurs: ERROR: test_y (m.C)"]
+                    "A red main's cause recurs: ERROR: test_y (m.C)",
+                    "A red main's cause recurs: Failed Blueprint.Api.Tests.Orders+Nested.Creates",
+                    "A red main's cause recurs: failed m.C.Creates"]
         held = [("NuGet audit is red", bot),
                 ("A repository's main ruleset differs from rulesets/main.json, or its read-back failed", bot),
                 ("main is red:", bot), ("main is redder", bot), ("Main is red", bot),
@@ -60,6 +62,10 @@ class OwnedIssues(unittest.TestCase):
                 ("A red main's cause recurs: FAIL: test_x (m.C.test_x)\nsee https://x", bot),
                 ("A red main's cause recurs: run https://x", bot), ("A red main's cause recurs: ", bot),
                 ("x A red main's cause recurs: FAIL: test_x (m.C)", bot),
+                # A .NET id the same: a theory's arguments, the runner's time, or a name with no namespace.
+                ("A red main's cause recurs: Failed m.C.Creates(x: \"a\")", bot),
+                ("A red main's cause recurs: Failed m.C.Creates [3 ms]", bot),
+                ("A red main's cause recurs: Failed Creates", bot), ("A red main's cause recurs: Failed!", bot),
                 ("A red main's cause recurs: FAIL: test_x (m.C.test_x)", {"login": "mallory"}),
                 # The login without the bot flag, another app, and an account: each could be someone else's.
                 ("main is red", {"login": "app/github-actions"}), ("main is red", {"login": "app/renovate",
