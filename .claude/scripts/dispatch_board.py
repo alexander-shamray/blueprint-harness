@@ -16,7 +16,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -568,6 +568,60 @@ def runnable(group, owned, open_issues, today, berserk=False, kept=frozenset(), 
     return ready(group, open_issues, today, berserk, kept, restored)
 
 
+# The one issue per repository `gh-issue-batch.sh` puts a pull request's low findings on, an item each, and what makes
+# it worth an executor beside other ready work: this many open items, or one this many days old.
+BATCH_TITLE = "Low findings batch"
+BATCH_ITEMS = 5
+BATCH_DAYS = 3
+# What opens the reason a batch is held for, by which `wake` tells it from a row's own.
+BATCH_HELD = "a low findings batch"
+OPEN_ITEM = re.compile(r"^[ \t]*[-*+] \[ \][ \t]+(\S.*)$", re.MULTILINE)
+# The date that helper ends an item on.
+ITEM_ADDED = re.compile(r"\(added (\d{4}-\d{2}-\d{2})\)\s*$")
+
+
+def batch_items(text):
+    """The day each open item of a batch's text was added, None for one that gives no day."""
+    days = []
+    for item in OPEN_ITEM.findall(text):
+        added = ITEM_ADDED.search(item)
+        try:
+            days.append(date.fromisoformat(added[1]) if added else None)
+        except ValueError:
+            days.append(None)
+    return days
+
+
+def _small_batch(group, open_issues, today):
+    """Why a group of nothing but `Low findings batch` issues waits for other ready work, or None where it holds enough
+    open items, one old enough or one with no day to tell its age by, or any other issue."""
+    batches = getattr(open_issues, "batches", frozenset())
+    if not all(row.number in batches for row in group.rows):
+        return None
+    try:
+        days = [day for row in group.rows for day in open_issues.items(row.number)]
+    except Refusal as error:
+        return f"{BATCH_HELD} whose items could not be read: {error}"
+    if len(days) >= BATCH_ITEMS or any(day is None or (today - day).days >= BATCH_DAYS for day in days):
+        return None
+    return f"{BATCH_HELD} of {_items(len(days))}, held while other work is ready"
+
+
+def _items(count):
+    return f"{count} open item{'' if count == 1 else 's'}"
+
+
+def ready_groups(candidates, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None, first=()):
+    """{group id: (whether it may launch, why not)}: `runnable` of each, and then a small `Low findings batch` held
+    while any other group is ready. One in `first`, which the owner's script or approval resumed, is never held so."""
+    found = {g.id: runnable(g, owned, open_issues, today, berserk, kept, restored) for g in candidates}
+    small = {g.id: why for g in candidates if found[g.id][0] and g.id not in first
+             and (why := _small_batch(g, open_issues, today))}
+    if any(ok for gid, (ok, _) in found.items() if gid not in small):
+        found.update({gid: (False, why) for gid, why in small.items()})
+    return found
+
+
 def released(candidates, ready_map, open_issues, today, restored=None):
     """Each group `ready_map` holds ready that would not be without the flag, with what the flag lifted; a resumed
     row is judged with its resume, since that lift is the owner's own and not the flag's."""
@@ -1071,6 +1125,8 @@ class Issue:
     title: str
     open: bool
     labels: tuple[str, ...]
+    # The open items of a `Low findings batch`, None for any other issue.
+    items: int | None = None
 
 
 # The Depends on cell of a row no session has placed yet: free text, so `board` holds it until one does.
@@ -1121,6 +1177,14 @@ def _title_cell(title):
     if not text:
         raise Refusal("the issue's title is empty")
     return text.replace("|", "\\|")
+
+
+ITEM_COUNT = re.compile(r" \(\d+ open items?\)$")
+
+
+def _counted(task, issue):
+    """The *Task* cell with a batch's open items counted at its end, in place of an earlier count."""
+    return task if issue.items is None else f"{ITEM_COUNT.sub('', task)} ({_items(issue.items)})"
 
 
 def _caller_cells(cells):
@@ -1184,7 +1248,7 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     instead."""
     labels = ", ".join(issue.labels) or "none"
     title = _title_cell(issue.title) if issue.number in owned else f"Issue #{issue.number}, {NOT_OWNERS}"
-    task = cells.get("task") or (old.cells[TASK_AT[old.section]] if old else title)
+    task = _counted(cells.get("task") or (old.cells[TASK_AT[old.section]] if old else title), issue)
     if section == "Paused":
         return str(issue.number), task, labels, cells.get("why", PAUSED_WHY), cells.get("resume", PAUSED_RESUME)
     kept = old if old is not None and old.section in ("Remaining", "Tracking") else None
@@ -1238,7 +1302,13 @@ def settle(text, issue, cells=None, new=False, owned=frozenset()):
         _remove(lines, row.section, {key})
         return _checked("\n".join(lines), text), f"deleted {key} from {row.section}: the issue is closed"
     if row is not None and row.section == target:
-        return None, f"{key} is already in {target}"
+        at = TASK_AT[target]
+        task = _counted(row.cells[at], issue)
+        if task == row.cells[at]:
+            return None, f"{key} is already in {target}"
+        index = next(i for i in _table(lines, _scan(lines), target)[2] if lines[i].rstrip("\r") == row.line)
+        lines[index] = _line(row.cells[:at] + (task,) + row.cells[at + 1:], _cr(lines))
+        return _checked("\n".join(lines), text), f"counted {key}'s items: {_items(issue.items)}"
     if row is not None:
         _remove(lines, row.section, {key})
         tasks = parse_tasks("\n".join(lines))
@@ -1633,16 +1703,17 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
-    ready, free and labelled `low`, may share a group, then, from `resumed` (group id to its line and its worktree), a
+    ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
     `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
     that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
     is `_held`'s and `running` `dispatch_run.running_holds`', so a running group holds here what `wake` holds it to."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
+    ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed)
     for group in groups(tasks):
         claim = group_claim(group, bodies)
-        ok, why = runnable(group, owned, open_issues, today, berserk, kept, restored)
+        ok, why = ready_map[group.id]
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         own = _own_issues(group)
         # A running group's recorded rows hold first, as `wake` reads them, then each In progress row.
@@ -1655,7 +1726,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
                      else "ready" if ok else f"not ready: {why}")
         out.append(" | ".join((group.id, f"wave {group.wave}", readiness,
                                "free" if by is None else f"taken by {by}", f"{len(claim.paths)} paths")))
-        if readiness == "ready" and by is None and len(group.rows) == 1 and _low(group.rows[0], open_issues):
+        if (readiness == "ready" and by is None and len(group.rows) == 1 and _low(group.rows[0], open_issues)
+                and group.rows[0].number not in getattr(open_issues, "batches", ())):
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
@@ -2070,15 +2142,18 @@ def issue_body(root, number):
 
 class OpenIssues(frozenset):
     """The open issues' numbers, as `known` every number the list holds, open or closed, as `labels` each
-    listed issue's live labels, casefolded, as `updated` each one's `updatedAt`, where the list gave one, and as
-    `foreign` the reader of another repository's issue, asked once for each."""
+    listed issue's live labels, casefolded, as `updated` each one's `updatedAt`, where the list gave one, as
+    `foreign` the reader of another repository's issue, asked once for each, as `batches` each open `Low findings
+    batch`, and as `items` the reader of one's open items, asked once for each too."""
 
-    def __new__(cls, numbers=(), known=None, labels=None, updated=None, foreign=None):
+    def __new__(cls, numbers=(), known=None, labels=None, updated=None, foreign=None, batches=(), items=None):
         made = super().__new__(cls, numbers)
         made.known = None if known is None else frozenset(known)
         made.labels = {number: frozenset(names) for number, names in (labels or {}).items()}
         made.updated = dict(updated or {})
         made.foreign = functools.cache(foreign) if foreign else None
+        made.batches = frozenset(batches)
+        made.items = functools.cache(items) if items else None
         return made
 
     @classmethod
@@ -2100,7 +2175,10 @@ def open_issues(root):
                       labels={item["number"]: _label_names(item) for item in issues},
                       updated={item["number"]: item["updatedAt"] for item in issues
                                if isinstance(item.get("updatedAt"), str) and item["updatedAt"]},
-                      foreign=lambda repo, number: foreign_state(root, repo, number))
+                      foreign=lambda repo, number: foreign_state(root, repo, number),
+                      batches=(item["number"] for item in issues
+                               if item.get("state") == "OPEN" and item.get("title") == BATCH_TITLE),
+                      items=lambda number: batch_items(issue_body(root, number)))
 
 
 def foreign_state(root, repo, number):
@@ -2119,11 +2197,15 @@ def _label_names(item):
 
 
 def all_issues(root):
-    """Every issue, open and closed, with its labels: what each task-list event re-derives a row from."""
+    """Every issue, open and closed, with its labels, and an open batch with its items counted: what each task-list
+    event re-derives a row from. Only one labelled `low`, which a stranger cannot set, costs the read of its text."""
     try:
-        return issues_from(json.loads(helper(root, "gh-issue-list.sh")))
+        issues = issues_from(json.loads(helper(root, "gh-issue-list.sh")))
     except ValueError:
         raise Refusal("gh-issue-list.sh did not print JSON") from None
+    return {number: replace(issue, items=len(batch_items(issue_body(root, number))))
+            if issue.open and issue.title == BATCH_TITLE and "low" in issue.labels else issue
+            for number, issue in issues.items()}
 
 
 def pr_merged(root, branch):

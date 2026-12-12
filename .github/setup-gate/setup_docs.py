@@ -78,6 +78,11 @@ def generator(manifest: dict) -> str:
     return manifest.get("generator", GENERATOR)
 
 
+def beside(manifest: dict, name: str) -> str:
+    """Another file of the gate, beside the copy of the generator the documents name."""
+    return f"{generator(manifest).rsplit('/', 1)[0]}/{name}"
+
+
 def numbers(version: str) -> list[int]:
     return [int(part) for part in version.split(".")] if version else []
 
@@ -157,6 +162,18 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
            *wrap("Commands are spelt as on Windows: on macOS and Linux, run `python3.12` where they say `py -3.12`."),
            ""]
 
+    out += ["## Set up with the doctor", "",
+            *wrap("On a machine with Git and this clone ([Clone](#clone)), the doctor does this page's work: `check` "
+                  "reports every tool, variable and sign-in, `install` installs what is missing once you agree, "
+                  "`secrets` runs each missing sign-in and reads each missing token it has a place for with a masked "
+                  "prompt, and `smoke` runs the first steps, each bounded in time. Its script installs Python 3.12 first where there is none. The sections after this one "
+                  "are the same steps by hand."), ""]
+    for label, shell, line in (("Windows", "powershell", "powershell -ExecutionPolicy Bypass -File {}.ps1"),
+                               ("macOS and Linux", "bash", "bash {}.sh")):
+        start = line.format(beside(manifest, "doctor"))
+        out += [f"### On {label}", "", f"```{shell}",
+                *(f"{start} {verb} --role {role}" for verb in ("check", "install", "secrets", "smoke")), "```", ""]
+
     out += ["## Install", "", "| Tool | For | Version | Set by | Systems |", "|---|---|---|---|---|"]
     for _, tool in tools:
         kind, version, source = wanted(root, tool)
@@ -204,12 +221,16 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
 
     clone = manifest["clone"]
     out += ["## Clone", "", "```bash", f"git clone {clone['url']}", "```", "", *wrap(clone["where"]), ""]
+    for step in clone.get("steps", ()):
+        out += [*wrap(step["text"]), "", f"```{step.get('shell', 'bash')}", *step["commands"], "```", ""]
 
     out += ["## Secrets and tokens", "", *wrap("Each is named here and never valued: none is ever committed, "
                                                "pasted into a session or echoed."), "",
             "| Name | What it is | Where and how |", "|---|---|---|"]
     for secret in spec["secrets"]:
-        out.append(f"| {secret['name']} | {secret['what']} | {secret['how']} |")
+        create = f". Create it at <{secret['create']}>" if "create" in secret else ""
+        purpose = ("Optional. " if secret.get("optional") else "") + secret["what"]
+        out.append(f"| {secret['name']} | {purpose} | {secret['how']}{create} |")
     out.append("")
 
     for step in spec["steps"]:
@@ -222,11 +243,15 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def index_document(root: Path, manifest: dict) -> str:
-    own = manifest["repo"]
+def ordered(root: Path, manifest: dict) -> list[str]:
+    """Every repository `targets.json` lists, in the order to set them up."""
     listed = [entry["repo"] for entry in json.loads((root / TARGETS).read_text(encoding="utf-8"))]
-    repos = [own] + [repo for name in FIRST[1:] for repo in listed if repo.split("/")[-1] == name]
-    repos += [repo for repo in listed if repo not in repos]
+    repos = [manifest["repo"]] + [repo for name in FIRST[1:] for repo in listed if repo.split("/")[-1] == name]
+    return repos + [repo for repo in listed if repo not in repos]
+
+
+def index_document(root: Path, manifest: dict) -> str:
+    own, repos = manifest["repo"], ordered(root, manifest)
     roles = list(manifest["roles"])
     banner = BANNER.format(inputs=f", `{TARGETS}`", generator=generator(manifest))
     out = ["# Setting up a machine for the Blueprint repositories", "", *wrap(banner), "",
@@ -243,6 +268,13 @@ def index_document(root: Path, manifest: dict) -> str:
         else:
             links = ", ".join(f"{manifest['roles'][role]['title'].lower()} `{DOCS}/{role}.md`" for role in roles)
         out += wrap(f"{number}. `{name}`: {links}.", "   ")
+    out += ["", "## All of them at once", "",
+            *wrap(f"From this harness's clone, the doctor's `clone` puts every repository above beside it, in this "
+                  f"order, and runs each one's first-time steps; `check --all` and `smoke --all` then read them all. "
+                  f"The lines are spelt for Windows: elsewhere, run `bash {beside(manifest, 'doctor.sh')}` with the "
+                  f"same words after it."), "", "```powershell",
+            *(f"powershell -ExecutionPolicy Bypass -File {beside(manifest, 'doctor.ps1')} {verb}"
+              for verb in ("clone", "check --all", "smoke --all")), "```"]
     out += ["", *wrap("A repository other than this one is named with the path its documents take there, not "
                       "linked: some are private, and each one's manifest and documents land under an issue "
                       "of its own.")]
@@ -324,35 +356,39 @@ def system() -> str:
     return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 
 
-def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[list[tuple[str, ...]], bool]:
-    """One row per tool the role needs on this system: tool, found, wanted, status and the line that fixes it."""
-    manifest = load(root)
+def tool_row(root: Path, tool: dict, system_name: str, runner=run) -> tuple[str, ...]:
+    """One tool on this system: its name, the version found and wanted, its status and the line that fixes it."""
+    kind, version, _ = wanted(root, tool)
+    result = runner(command(tool, system_name))
+    match = pattern(tool).search(result[1]) if result and result[0] == 0 else None
+    found = match.group(1) if match else ""
+    status = "ok" if match and satisfies(found, kind, version) else ("old" if match else "missing")
+    require = tool.get("require", {}).get(system_name)
+    if status == "ok" and require and require["text"] not in result[1]:
+        status = "wrong"
+    if status == "missing" and require and result is not None:
+        status = "wrong"  # the program is on PATH but is not the one this system requires
+    fix = ""
+    if status != "ok":
+        status += ", optional" if tool.get("optional") else ""
+        fix = require["fix"] if status.startswith("wrong") else (
+            tool.get("install", {}).get(system_name) or tool.get("download") or tool.get("steps", ""))
+    return tool["name"], found or "-", describe(kind, version), status, fix
+
+
+def role_tools(manifest: dict, role: str, system_name: str) -> list[dict]:
     if role not in manifest["roles"]:
         raise SetupError(f"no role {role!r}; the manifest has {', '.join(manifest['roles'])}")
-    rows, ok = [], True
-    for name in manifest["roles"][role]["tools"]:
-        tool = manifest["tools"][name]
-        if system_name not in tool["os"]:
-            continue
-        kind, version, _ = wanted(root, tool)
-        result = runner(command(tool, system_name))
-        match = pattern(tool).search(result[1]) if result and result[0] == 0 else None
-        found = match.group(1) if match else ""
-        status = "ok" if match and satisfies(found, kind, version) else ("old" if match else "missing")
-        require = tool.get("require", {}).get(system_name)
-        if status == "ok" and require and require["text"] not in result[1]:
-            status = "wrong"
-        if status == "missing" and require and result is not None:
-            status = "wrong"  # the program is on PATH but is not the one this system requires
-        fix = ""
-        if status != "ok":
-            # An optional tool is reported and its fix printed, but leaves the role's check passing.
-            ok = ok and bool(tool.get("optional"))
-            status += ", optional" if tool.get("optional") else ""
-            fix = require["fix"] if status.startswith("wrong") else (
-                tool.get("install", {}).get(system_name) or tool.get("download") or tool.get("steps", ""))
-        rows.append((tool["name"], found or "-", describe(kind, version), status, fix))
-    return rows, ok
+    tools = [manifest["tools"][name] for name in manifest["roles"][role]["tools"]]
+    return [tool for tool in tools if system_name in tool["os"]]
+
+
+def check_tools(root: Path, role: str, system_name: str, runner=run) -> tuple[list[tuple[str, ...]], bool]:
+    """One row per tool the role needs on this system, and whether each not marked optional is ok: an optional one is
+    reported and its fix printed, but leaves the role's check passing."""
+    tools = role_tools(load(root), role, system_name)
+    rows = [tool_row(root, tool, system_name, runner) for tool in tools]
+    return rows, all(row[3] == "ok" or tool.get("optional") for tool, row in zip(tools, rows))
 
 
 def tools_report(root: Path, role: str | None, system_name: str, runner=run) -> dict:
