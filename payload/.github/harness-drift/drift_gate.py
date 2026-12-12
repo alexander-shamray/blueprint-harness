@@ -298,7 +298,7 @@ def config_problems(raw: object) -> list[str]:
         problems += [f"{CONFIG} 'deps_hold' name {name!r} must be one word: no blank and no whitespace"
                      for name in held if not name or name != "".join(name.split())]
     words = raw.get("own_words", [])
-    # A word itself would be published in the harness's copy of the config: each is its digest.
+    # Each is a digest, so a copy of the config made by mistake spells no word; the harness's own leaves the list out.
     if not isinstance(words, list) or not all(
             isinstance(w, str) and len(w) == 64 and not w.strip("0123456789abcdef") for w in words):
         problems.append(f"{CONFIG} 'own_words' must be a list of sha256 hex digests")
