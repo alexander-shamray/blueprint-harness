@@ -38,7 +38,8 @@ GRANTS_BEFORE = (
     "Bash(bash .claude/scripts/gh-issue-hand.sh:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
 )
 DROP_GRANTS = ("Bash(bash .claude/scripts/git-branch-drop.sh:*)",)
-MAIN_RED_GRANTS = ("Bash(bash .claude/scripts/main-red-open.sh)",)
+# Step 6's red-main read, and its merge-time guard (test_main_red_guard.py), which a dispatched run starts too.
+MAIN_RED_GRANTS = ("Bash(bash .claude/scripts/main-red-open.sh)", "Bash(bash .claude/scripts/main-red-guard.sh:*)")
 # Step 1's index reads (test_index_query_hint.py), which a dispatched run needs its own grants to name too.
 INDEX_GRANTS = ("Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)",
                 "Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*)",
@@ -47,7 +48,7 @@ INDEX_GRANTS = ("Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)",
 # run's own grants, since an ungranted command is the auto classifier's to refuse. The shard runner sits among them
 # for its place in the frontmatter: it serves a target's *Ship checks*, not the sync.
 SYNC_GRANTS = ("Bash(py -3.12 .claude/scripts/sync_pr.py:*)", "Bash(bash .claude/scripts/git-worktree-sync.sh:*)",
-               "Bash(bash .claude/scripts/gh-issue-harness.sh:*)",
+               "Bash(bash .claude/scripts/gh-issue-harness.sh:*)", "Bash(bash .claude/scripts/gh-issue-batch.sh:*)",
                "Bash(py -3.12 .claude/scripts/shard-harness-suite.py)",
                "Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective)",
                "Bash(bash .claude/scripts/gh-issue-list.sh)", "Bash(bash .claude/scripts/gh-issue-suppresses.sh:*)")

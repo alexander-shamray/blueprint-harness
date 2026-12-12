@@ -39,6 +39,10 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
                 #!/usr/bin/env bash
                 printf '%s\\n' "$*" >> {(d / 'argv').as_posix()!r}
                 case "$*" in
+                  *"repo view"*"--json visibility"*)
+                    # A private checkout: test_private_names.py holds the public destination's cases.
+                    echo PRIVATE; exit 0
+                    ;;
                   *"repo view"*)
                     echo 'acme/widgets'; exit 0
                     ;;
