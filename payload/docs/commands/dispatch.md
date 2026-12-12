@@ -378,18 +378,21 @@ That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
 run recorded when it moved them.
 
-A top-level directory that an issue names beside a narrower path claims
-nothing by itself: it says where the work lies, and claimed whole it held
-every other group naming a file there. blueprint-harness#1044 put its shared
-part in `payload/` and named the files, and on 2026-12-12 its group kept three
-ready ones out of a night with two pairs idle (blueprint-harness#1189). An
-issue that names nothing narrower still claims the directory whole, and so do
-a conflicts cell and a Touch set that name one, since those declare it. What
-the rule frees is guarded as any path outside the claim is: the executor asks
-`held` before its first edit there (`docs/commands/ship.md`, *Dispatched: the
-one token /dispatch passes*). Another session asks nothing, so an *In
-progress* row the dispatcher did not move keeps every directory its issue
-names.
+A top-level directory that an issue names beside a path that may lie under it
+claims nothing by itself: it says where the work lies, and claimed whole it
+held every other group naming a file there. blueprint-harness#1044 put its
+shared part in `payload/` and named the files, and on 2026-12-12 its group
+kept three ready ones out of a night with two pairs idle
+(blueprint-harness#1189). A path may lie under it when it starts there, when
+it starts at no top-level directory and so may be partial, or when it starts at
+one this directory holds a copy of. Beside paths of other trees alone, as
+`src/` beside `docs/x.md`, the directory is all the issue says of that tree and
+claims whole, and so do a conflicts cell and a Touch set that name one, since
+those declare it. What the rule frees is guarded as any path outside the claim
+is: the executor asks `held` before its first edit there
+(`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*).
+Another session asks nothing, so an *In progress* row the dispatcher did not
+move keeps every directory its issue names.
 
 A row that reaches `.claude/` is ready as any other is, on either kind of
 night. The spec has no executor edit there, so `board` held such a row and
