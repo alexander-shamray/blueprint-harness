@@ -515,10 +515,18 @@ class KeepTests(unittest.TestCase):
 
     def test_the_profile_is_the_one_the_user_s_shell_reads(self) -> None:
         bash = ".bash_profile" if sys.platform == "darwin" else ".bashrc"
-        for shell, name in (("/bin/zsh", ".zshrc"), ("/bin/bash", bash), ("/usr/bin/fish", ".profile")):
+        for shell, name in (("/bin/zsh", ".zshrc"), ("/bin/bash", bash), ("/bin/sh", ".profile")):
             with self.subTest(shell=shell), mock.patch.dict(os.environ, {"SHELL": shell}), \
                     mock.patch.object(Path, "home", lambda: self.home):
                 self.assertEqual(doctor.profile(), self.home / name)
+
+    def test_a_shell_that_reads_another_file_is_told_of_and_nothing_is_stored(self) -> None:
+        environ = {}
+        with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}), \
+                mock.patch.object(Path, "home", lambda: self.home):
+            reason = doctor.keep({"store": doctor.USER_ENVIRONMENT, "env": "TOKEN"}, "s3cret", "linux", environ)
+        self.assertEqual((reason, environ), ("set TOKEN where /usr/bin/fish reads it", {}))
+        self.assertEqual(list(self.home.iterdir()), [])
 
     def test_a_program_is_handed_the_value_on_its_input_and_a_failure_hides_it(self) -> None:
         store = [sys.executable, "-P", "-c", "import sys; sys.exit(0 if sys.stdin.read() == 's3cret' else 1)"]

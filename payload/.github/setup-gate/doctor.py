@@ -520,14 +520,14 @@ def clone(repos: list[Repo], system: str, runner, executor=execute, stepper=boun
 # The secrets.
 
 
-def profile() -> Path:
-    """The file the user's shell reads when it opens."""
+def profile() -> Path | None:
+    """The file the user's shell reads when it opens, or None for a shell whose file or syntax is another."""
     shell = Path(os.environ.get("SHELL", "")).name
     if shell == "zsh":
         return Path.home() / ".zshrc"
     if shell == "bash":
         return Path.home() / (".bash_profile" if sys.platform == "darwin" else ".bashrc")
-    return Path.home() / ".profile"
+    return Path.home() / ".profile" if shell in ("", "sh", "dash", "ksh") else None
 
 
 def keep_in_profile(name: str, value: str, path: Path) -> None:
@@ -558,7 +558,10 @@ def keep(secret: dict, value: str, system: str, environ) -> str:
         if system == "windows":
             keep_in_registry(secret["env"], value)
         else:
-            keep_in_profile(secret["env"], value, profile())
+            path = profile()
+            if path is None:
+                return f"set {secret['env']} where {os.environ['SHELL']} reads it"
+            keep_in_profile(secret["env"], value, path)
         environ[secret["env"]] = value
         return ""
     program = shutil.which(secret["store"][0])
