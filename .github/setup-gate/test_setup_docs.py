@@ -205,6 +205,31 @@ class GenerateTests(Tree):
         self.assertIn(f"py -3.12 {setup_docs.GENERATOR} check-tools --role developer", doc)
         self.assertIn(f"run `py -3.12 {setup_docs.GENERATOR}", " ".join(doc.split()))
 
+    def test_each_role_document_leads_with_the_doctor_beside_the_generator_it_names(self) -> None:
+        for generator, directory in ((None, ".github/setup-gate"),
+                                     ("payload/.github/setup-gate/setup_docs.py", "payload/.github/setup-gate")):
+            self.write_manifest(manifest(**({"generator": generator} if generator else {})))
+            docs = setup_docs.documents(self.root)
+            doc = docs["docs/setup/developer.md"]
+            self.assertLess(doc.index("## Set up with the doctor"), doc.index("## Install"))
+            for verb in ("check", "install", "secrets", "smoke"):
+                with self.subTest(directory=directory, verb=verb):
+                    self.assertIn(f"\nbash {directory}/doctor.sh {verb} --role developer\n", doc)
+                    self.assertIn(f"\npowershell -ExecutionPolicy Bypass -File {directory}/doctor.ps1 {verb} "
+                                  f"--role developer\n", doc)
+            self.assertIn(f"{directory}/doctor.ps1 clone\n", docs["docs/setup/README.md"])
+        for name in ("doctor.py", "doctor.sh", "doctor.ps1"):
+            self.assertTrue(Path(setup_docs.__file__).with_name(name).is_file(), name)
+
+    def test_the_first_time_steps_of_a_clone_and_where_to_create_a_secret_are_written(self) -> None:
+        body = manifest()
+        body["clone"]["steps"] = [{"text": "Restore:", "commands": ["npm ci"]}]
+        body["roles"]["developer"]["secrets"][0] |= {"create": "https://example.com/tokens", "optional": True}
+        self.write_manifest(body)
+        doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
+        self.assertIn("Restore:\n\n```bash\nnpm ci\n```\n", doc.split("## Clone")[1])
+        self.assertIn("| GH_TOKEN | Optional. A token. | gh auth login. Create it at <https://example.com/tokens> |", doc)
+
     def test_a_manifest_may_name_the_copy_its_documents_are_held_to(self) -> None:
         self.write_manifest(manifest(generator="payload/.github/setup-gate/setup_docs.py"))
         docs = setup_docs.documents(self.root)
@@ -518,7 +543,7 @@ class GateTests(unittest.TestCase):
         self.assertIn(f"gate={Path(setup_docs.GENERATOR).parent.as_posix()}\n", text)
         self.assertIn('python "$gate/setup_docs.py" links --file --run-url "$RUN_URL"', text)
 
-    def test_the_tool_check_runs_on_each_system_and_is_red_only_when_it_cannot_run(self) -> None:
+    def test_the_doctor_checks_each_system_and_is_red_only_when_it_cannot_run(self) -> None:
         text = self.workflow("setup-tools.yml")
         # A schedule's event carries no repository, so the privacy test below would pass a private one.
         for trigger in ("pull_request", "schedule"):
@@ -528,8 +553,12 @@ class GateTests(unittest.TestCase):
         self.assertIn(f"os: [{', '.join(systems)}]", text)
         self.assertEqual(set(systems.values()), {name for name, _, _ in setup_docs.SYSTEMS})
         self.assertIn("shell: bash", text)
-        self.assertIn('python "$gate/setup_docs.py" check-tools --json > setup-tools.json || [ $? -eq 1 ]', text)
-        self.assertIn("python -m json.tool setup-tools.json", text)
+        # Started by the script a new machine starts it by, on each system.
+        self.assertIn('if [ -f "payload/$gate/doctor.py" ]; then gate="payload/$gate"; fi', text)
+        self.assertIn('set -- powershell -ExecutionPolicy Bypass -File "$gate/doctor.ps1"', text)
+        self.assertIn('set -- bash "$gate/doctor.sh"', text)
+        self.assertIn('"$@" check --json > setup-doctor.json || [ $? -eq 1 ]', text)
+        self.assertIn("python -m json.tool setup-doctor.json", text)
         for path in (f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**", ".github/setup-gate/**",
                      "payload/.github/setup-gate/**"):
             with self.subTest(path=path):
