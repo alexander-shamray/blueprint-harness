@@ -478,7 +478,9 @@ def target_offence(event, spelled):
     # A dispatched executor's `Write` reaches the main checkout's `artifacts/dispatch/`, the dispatcher's state, and no
     # rule refuses it. `git_argv_guard.py` owns the predicate; unreadable, a write naming that tree is refused.
     try:
-        state = any(git_guard().dispatcher_state(place) for place in (lexical, resolved))
+        guard = git_guard()
+        guard.EVENT_CWD = cwd  # where the session stands decides which checkout is scratch
+        state = any(guard.dispatcher_state(place) for place in (lexical, resolved))
     except (OSError, ValueError, TypeError, AttributeError):
         state = "HARNESS_DISPATCHED" in os.environ and any(
             "/artifacts/dispatch" in os.path.normcase(place).replace("\\", "/").lower()
