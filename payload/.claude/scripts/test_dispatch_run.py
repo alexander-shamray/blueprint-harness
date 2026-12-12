@@ -2962,9 +2962,9 @@ class WakeTests(InRoot):
         committed[branch] = frozenset({"src/a/x.cs"})
         tree = self.root / ".claude" / "worktrees" / "dispatch-a1"
         state = dr.load_state(state_dir())
-        # The launch records what the text it launches on names, from the run's copy, and nothing without one.
+        # The launch records what its row and the text it launches on name, from the run's copy; nothing without one.
         group = dr._entry_group("A1", state["groups"]["A1"])
-        self.assertEqual([], dr.launch_paths(state_dir(), group))
+        self.assertEqual(["src/a/x.cs"], dr.launch_paths(state_dir(), group))
         self.assertIsNone(dr.launch_paths(self.root / "elsewhere", group))
         state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1", launch_paths=[])
         dr.save_state(state_dir(), state)
@@ -3006,6 +3006,26 @@ class WakeTests(InRoot):
         (tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `src/a/**`, `*.md` |\n", encoding="utf-8")
         self.assertEqual("launch: none", wake())
         self.assertIn("B1 | wave 1 | ready | taken by A1", board())
+
+    def test_a_running_group_whose_issue_names_a_top_level_directory_and_a_file_holds_the_file_alone(self):
+        a1 = "| 1 | A1 | 1711 | Think hard | code | none | Opus | none |"
+        b1 = "| 1 | B1 | 1712 | Fix `.claude/scripts/b.py` | code | none | Opus | none |"
+        for body, launched, last in (
+                ("in `.claude/`, as `.claude/scripts/a.py`", [".claude/scripts/a.py"], "launch: B1"),
+                ("in `.claude/` alone", [".claude"], "launch: none")):
+            with self.subTest(body=body):
+                self.BODIES = {1711: body}
+                shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+                first = self.wake(tasks_of(a1, b1))[-1]
+                self.assertEqual("launch: A1 B1" if last == "launch: B1" else "launch: A1", first)
+                self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+                state = dr.load_state(state_dir())
+                self.assertEqual(launched, dr.launch_paths(state_dir(), dr._entry_group("A1", state["groups"]["A1"])))
+                state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
+                dr.save_state(state_dir(), state)
+                make_worktree(".claude/worktrees/dispatch-a1")
+                self.assertEqual(last, self.wake(Path("todo.md").read_text("utf-8"))[-1])
 
     def test_a_dispatched_widening_is_refused_a_path_another_executor_holds_uncommitted(self):
         quiet = {"capture_output": True, "check": True}
