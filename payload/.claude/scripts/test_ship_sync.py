@@ -264,6 +264,14 @@ class TheSyncRow(unittest.TestCase):
         args = sync_pr._parser().parse_args(["required-checks", "7", "--head", "a" * 40])
         self.assertEqual(("required-checks", 7, "a" * 40), (args.command, args.number, args.head))
 
+    def test_a_syncs_failed_check_asks_required_checks_and_takes_the_one_rebase_before_it_stops(self):
+        # A check red on a fault `main` has since fixed stopped the sync, though a rebase would have brought the fix in.
+        step = bullet("Step 6")
+        self.assertIn("A failed check runs it too, before its stop: behind_main true, on 0 or 1, takes that rebase, "
+                      "one a run for both reads; false stops, naming the failed checks", step)
+        self.assertIn("So a failed check asks required-checks before it is the stop",
+                      flat(ARGUMENT.read_text(encoding="utf-8")))
+
     def test_a_dispatched_sync_names_its_group(self):
         step = bullet("Under --dispatched")
         self.assertIn("the group is sync-<n>", step)

@@ -894,6 +894,15 @@ class RequiredChecksTests(SyncCase):
         code, report, err = self.read(oid)
         self.assertEqual((1, ["build"], False), (code, report["missing"], report["behind_main"]), err)
 
+    def test_a_failed_check_with_nothing_missing_on_a_head_behind_main_is_exit_0_and_behind(self):
+        # The read a sync's failed check makes: the exit says nothing is missing, and `behind_main` says to rebase.
+        oid = self.start()
+        self.main_gains_build()
+        self.gh.rules = self.RULES
+        self.reports(oid, "build", "sync-tool", code=1)
+        code, report, err = self.read(oid)
+        self.assertEqual((0, [], True), (code, report["missing"], report["behind_main"]), err)
+
     def test_every_required_check_reported_is_exit_0(self):
         oid = self.start()
         self.gh.rules = self.RULES
