@@ -53,17 +53,20 @@ class MergeRef(unittest.TestCase):
         self.git("commit", "-q", "-m", subject)
         return self.git("rev-parse", "HEAD")
 
-    def merge(self, *changes, on_main=lambda: None) -> list[str]:
-        """HEAD becomes the merge ref of a branch committing each change in turn; returns each commit."""
+    def merge(self, *changes, main_moves: bool = True) -> list[str]:
+        """HEAD becomes the merge ref of a branch committing each change in turn; returns each commit.
+
+        `main_moves` commits to `main` after the branch's last commit, so the branch holds no such commit.
+        """
         self.git("switch", "-q", "-c", "work")
         heads = []
         for change in changes:
             change()
             heads.append(self.commit("work"))
         self.git("switch", "-q", "main")
-        on_main()
-        self.write("base-moved.md", "other\n")
-        self.commit("base moved")
+        if main_moves:
+            self.write("base-moved.md", "other\n")
+            self.commit("base moved")
         self.git("merge", "-q", "--no-ff", "-m", "merge", "work")
         return heads
 
@@ -85,21 +88,28 @@ class MergeRef(unittest.TestCase):
 
     def test_since_runs_only_what_changed_after_it(self) -> None:
         first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
-                              lambda: self.write("README.md", "docs\n"))
+                              lambda: self.write("README.md", "docs\n"), main_moves=False)
         self.assertEqual([], decide(self.root, first)["causes"])
         self.assertEqual([CAUSE], decide(self.root)["causes"])
 
-    def test_a_cause_main_gained_after_since_runs_on_the_whole_pull_request(self) -> None:
+    def test_a_cause_the_head_gained_after_since_runs_on_the_whole_pull_request(self) -> None:
         # The guard passed on `since` without the cause, so the commits before it never ran it.
         later = {**CAUSE, "issue": 8, "paths": ["payload/.claude/scripts/dispatch_sync"]}
         first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
-                              lambda: self.write("README.md", "docs\n"),
-                              on_main=lambda: self.causes([CAUSE, later]))
+                              lambda: self.causes([CAUSE, later]), main_moves=False)
         self.assertEqual([CAUSE, later], decide(self.root, first)["causes"])
 
     def test_nothing_changed_since_the_guarded_head_runs_nothing(self) -> None:
-        (head,) = self.merge(lambda: self.write("README.md", "docs\n"))
+        (head,) = self.merge(lambda: self.write("README.md", "docs\n"), main_moves=False)
         self.assertEqual({"legs": False, "causes": []}, decide(self.root, head))
+
+    def test_a_base_that_moved_after_since_runs_the_whole_pull_request(self) -> None:
+        # GitHub rebuilds the merge ref on a newer `main` without a new head, and no run read that tree.
+        readme = {**CAUSE, "paths": ["README.md"]}
+        self.causes([readme])
+        self.commit("a cause the pull request touches")
+        (head,) = self.merge(lambda: self.write("README.md", "docs\n"))
+        self.assertEqual({"legs": True, "causes": [readme]}, decide(self.root, head))
 
     def test_a_since_this_clone_lacks_runs_the_whole_pull_request(self) -> None:
         # A rebase leaves the guarded head on no branch, so the narrowing it allowed would hide what the replay moved.
