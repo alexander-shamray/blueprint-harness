@@ -1,8 +1,8 @@
 # The CI runner switch
 
 A self-hosted GitHub Actions runner on the owner's machine for the private
-targets, `darkstore-backend` and `darkstore-frontend`, whose Actions minutes
-are billed. It is meant to be on while their budget is spent, until the
+targets `REPOSITORIES` in `ci-runner.py` lists, whose Actions minutes are
+billed. It is meant to be on while their budget is spent, until the
 included minutes reset on 2027-01-01, and off otherwise.
 
 - `compose.yml` runs one Linux runner container per private target, built
@@ -43,8 +43,8 @@ included minutes reset on 2027-01-01, and off otherwise.
 
 The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
 from nowhere else, and prints nothing of it. Make it a fine-grained personal
-access token whose repository access is those two repositories alone, with
-three permissions:
+access token whose repository access is the repositories `REPOSITORIES` lists
+alone, with three permissions:
 
 - **Administration**, read and write, to fetch a runner registration token
   and list the repository's runners;
@@ -98,12 +98,13 @@ From the repository root, in PowerShell, with Docker running:
 
 ```powershell
 $env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
-py -3.12 tools/ci-runner/ci-runner.py on darkstore-backend darkstore-frontend
-py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend
-py -3.12 tools/ci-runner/ci-runner.py off darkstore-backend darkstore-frontend
+py -3.12 tools/ci-runner/ci-runner.py on <repo>...
+py -3.12 tools/ci-runner/ci-runner.py status <repo>...
+py -3.12 tools/ci-runner/ci-runner.py off <repo>...
 ```
 
-A repository is named as `name` or `alexander-shamray/name`. The first `on`
+Each `<repo>` is one `REPOSITORIES` lists, as `name` or
+`alexander-shamray/name`. The first `on`
 builds the image, which takes a few minutes. `on` over a runner already
 running and online only sets the variable, so the job it holds runs on. A
 runner stopped by `off` keeps
