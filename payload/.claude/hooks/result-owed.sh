@@ -10,7 +10,7 @@ export LC_ALL
 # How often one session is held. Claude Code ends a run of 8 in a row, but a tool call starts that count again.
 LIMIT=20
 
-# `run` names both only in an executor's environment: every other session leaves here at once.
+# `run` names both only in an executor's environment: a session outside one leaves here at once.
 result="${HARNESS_RESULT:-}"
 session="${HARNESS_EXECUTOR_SESSION:-}"
 [ -n "$result" ] && [ -n "$session" ] || exit 0
