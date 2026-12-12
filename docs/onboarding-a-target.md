@@ -197,13 +197,15 @@ repository and gains the new one by the owner's hand.
 
 ## What a private target changes
 
-- **The repository's name is published, and nothing else about it.** This
-  repository is public, and the files a tool reads, such as `targets.json` and
-  `rulesets/main.json`, carry every target's name, as do each `Sync` run's job
-  names. Every other file, a suite included, says `a private target` or uses
-  an invented name (#1181). `harness_sync/tests/test_private_target_names.py`
-  lists the files a tool reads and refuses the name in any other; it takes a
-  target for private until its `PUBLIC` lists it.
+- **The repository's name is published, with what a tool reads beside it.**
+  This repository is public, and the files a tool reads, such as
+  `targets.json`, carry every target's name, as do each `Sync` run's job
+  names; `rulesets/main.json` adds its required checks and `targets/` its
+  config without `own_words`. Nothing else about it is published, and every
+  other file, a suite included, says `a private target` or uses an invented
+  name (#1181). `harness_sync/tests/test_private_target_names.py` lists the
+  files a tool reads and refuses the name in any other; it takes a target for
+  private until its `PUBLIC` lists it.
 - **The `rulesets` check reads it with a token of its own.** The workflow's
   own token reaches no other private repository, so `rulesets.yml`'s read
   carries `RULESETS_READ_TOKEN` (`README.md`, *Changes*). Before step 4 the
