@@ -200,8 +200,8 @@ is no other work, or two would hold each other. The items and their days are
 read from the issue's text, where the helper ends each item `(added
 <yyyy-mm-dd>)`; an open item with no day, written by hand or before the helper
 dated them, counts as old, so no batch waits unseen. A batch whose text cannot
-be read is held as a small one is. A resumed or approved group is never held, its
-work being done.
+be read is held as a small one is. A resumed or approved group is never held,
+its work being done.
 
 Ready means ready, not free: a ready group that waits for a pair or for another
 group's paths is the work a batch must not go ahead of. A batch held this way
