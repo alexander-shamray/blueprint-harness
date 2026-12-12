@@ -1729,6 +1729,31 @@ the call a sleep.
 turn, not at the end of a ship that was asked to sleep afterwards, and it
 cannot read the argument.
 
+## Draining the low findings batch
+
+The batch is one issue holding findings of many pull requests, and others add
+to it while an executor works. A closing keyword in the pull request would
+close it over an item nobody has read, so the body names it with `Refs`, which
+the closure gate accepts of a dispatched group's issue, and
+`gh-issue-batch.sh tick` closes it: it ticks the items handed to it, reads the
+issue again and closes it only when no open item is left.
+
+**A fixed item is ticked after the merge, a filed one at once.** A tick says
+the finding is settled. A fix on a branch that never lands settles nothing, and
+an item ticked early would then be lost, while a fix merged and not yet ticked
+costs the next run one look at the file. A finding filed as its own issue is
+kept by that issue whatever becomes of the branch, and an item left open beside
+it would be worked twice.
+
+**An item the run cannot fix leaves the batch**, at the severity it turned out
+to have, so one that needs the owner or a pull request of its own does not keep
+the batch open for ever. One nothing is left of, fixed on `main` since, is
+ticked as a fixed one is.
+
+A failed tick comes after the merge or beside a filed issue, so nothing is lost
+and it is no stop; the result says the batch was left open and why, and the
+owner sees the row.
+
 ## Dispatched: the one token /dispatch passes
 
 `/dispatch` forks a worktree per task-list group and starts `/ship` in it as
@@ -1797,6 +1822,9 @@ and the others merge (`docs/commands/dispatch.md`, *Low batches*). That is
 settled before the PR opens: after that the issue's edits are in commits a
 round has read, which rewording their closing lines does not take out, so a
 hand-back found later is the whole group's.
+
+**A `Low findings batch` is closed by its last tick** and not by the pull
+request, for the reasons *Draining the low findings batch* gives.
 
 **An issue too large for one pull request lands in parts**, and the result says
 so, since the dispatcher cannot tell from a merge whether the issue it left open
