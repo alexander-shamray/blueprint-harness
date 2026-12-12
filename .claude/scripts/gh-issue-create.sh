@@ -83,6 +83,11 @@ last=$(printf '%s' "$body" | sed -e 's/\r$//' -e '/^[[:space:]]*$/d' | tail -n 1
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
   { echo "cannot resolve this checkout's repository" >&2; exit 3; }
 
+# A public repository takes no text naming a private target: 5, or 3 on a failed
+# read, and nothing is filed.
+. "$(dirname "$0")/private-names.sh"
+refuse_private_names "$repo" "$title"$'\n'"$body" || exit $?
+
 # Each label but `enhancement` is ensured through the sibling helper, so a
 # fresh clone gets the colour and description this repository already uses
 # rather than a bare name. `enhancement` is no sweep's label, so the sibling

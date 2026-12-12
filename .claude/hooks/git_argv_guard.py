@@ -335,21 +335,21 @@ def derived_python_trees():
     and `$PYENV_ROOT`, whose `libexec` and `version` a shim reads; one relative or holding the working directory or
     the home keeps only the launcher's names. Folded and escaped as `startup_tree` and `home_target` read them."""
     homes = {root for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
-             for root in (os.path.abspath(home), os.path.realpath(home))}
+             for root in (os.path.abspath(home), real_path(home))}
     places = [(prefix, ()) for prefix in {getattr(sys, name, None) for name in (
         "prefix", "exec_prefix", "base_prefix", "base_exec_prefix")} if prefix]
     cwd = EVENT_CWD or os.getcwd()
     # The working directory and the homes: a PATH directory holding one of them is never refused whole.
-    kept = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd), *homes)}
+    kept = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), real_path(cwd), *homes)}
 
     def entry_place(entry):
         holds = any(beneath(held, os.path.normcase(form).lower())
-                    for held in kept for form in (os.path.abspath(entry), os.path.realpath(entry)))
+                    for held in kept for form in (os.path.abspath(entry), real_path(entry)))
         return entry, LAUNCHER_NAMES if holds or not os.path.isabs(entry) else ()
 
     # An empty element is the working directory to `sh`, as `.` is.
     entries = [part or cwd for part in os.environ.get("PATH", "").split(os.pathsep)]
-    roots = {os.path.dirname(form) for entry in entries for form in (os.path.abspath(entry), os.path.realpath(entry))
+    roots = {os.path.dirname(form) for entry in entries for form in (os.path.abspath(entry), real_path(entry))
              if os.path.basename(form).lower() == "shims"}
     documents, startup, installs = registry_places()
     places.extend(entry_place(entry) for entry in [*entries, *roots, os.environ.get("PYENV_ROOT") or "",
@@ -357,7 +357,7 @@ def derived_python_trees():
     places.extend((folder, AUTORUN_DOCUMENTS_NAMES) for folder in documents if os.path.isabs(folder))
     trees = set()
     for place, names in places:
-        for spelled in {os.path.abspath(place), os.path.realpath(place)}:
+        for spelled in {os.path.abspath(place), real_path(place)}:
             for home in homes:
                 folded, base = os.path.normcase(spelled).lower(), os.path.normcase(home).lower()
                 if not beneath(folded, base):
@@ -378,9 +378,9 @@ def registry_trees():
     A Documents folder is its PowerShell trees and a Startup folder or an install is whole, as below a home; an
     install holding the working directory keeps only the launcher's names. A relative value names nothing."""
     homes = [os.path.normcase(root).lower() for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home
-             for root in (os.path.abspath(home), os.path.realpath(home))]
+             for root in (os.path.abspath(home), real_path(home))]
     cwd = EVENT_CWD or os.getcwd()
-    held = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), os.path.realpath(cwd))}
+    held = {os.path.normcase(form).lower() for form in (os.path.abspath(cwd), real_path(cwd))}
     documents, startup, installs = registry_places()
     places = [(folder, AUTORUN_DOCUMENTS_NAMES) for folder in documents] + [(folder, ()) for folder in startup] + [
         (install, ()) for install in installs]
@@ -388,7 +388,7 @@ def registry_trees():
     for place, names in places:
         if not os.path.isabs(place):
             continue
-        for spelled in {os.path.normcase(form).lower() for form in (os.path.abspath(place), os.path.realpath(place))}:
+        for spelled in {os.path.normcase(form).lower() for form in (os.path.abspath(place), real_path(place))}:
             if any(beneath(spelled, home) for home in homes):
                 continue
             kept = names or (LAUNCHER_NAMES if place in installs and any(
@@ -405,7 +405,7 @@ def registry_target(path, whole=False):
     `whole` counts the directories holding one, short of the first that also holds the home and of the root, as
     `moved_file` counts them."""
     homes = [os.path.abspath(home) for home in (os.environ.get("HOME"), os.path.expanduser("~")) if home]
-    for spelled in (os.path.abspath(path), os.path.realpath(path)):
+    for spelled in (os.path.abspath(path), real_path(path)):
         folded = os.path.normcase(os.path.normpath(spelled)).lower()
         for tree in registry_trees():
             if beneath(folded, tree) or (whole and beneath(tree, folded) and os.path.dirname(folded) != folded
@@ -435,9 +435,9 @@ def moved_file(value, tail, path, cwd=None, whole=False):
             named.append(place)
             place = os.path.dirname(place)
     names = {os.path.normcase(form).lower()
-             for place in named for form in (place, os.path.realpath(place))}
+             for place in named for form in (place, real_path(place))}
     return any(os.path.normcase(os.path.normpath(place)).lower() in names
-               for place in (os.path.abspath(path), os.path.realpath(path)))
+               for place in (os.path.abspath(path), real_path(path)))
 
 
 def xdg_git_config(path, cwd=None, whole=False):
@@ -683,7 +683,7 @@ def unknown_landing_offence(word, sources, cwd, command, writer, into=False):
                 "the guards' own among them. Name each file, or hand it to the owner "
                 "(docs/harness-boundaries.md, *The edit-target guard*)."
             )
-    above = above_checkout((path, os.path.realpath(path)), known_checkouts(cwd))
+    above = above_checkout((path, real_path(path)), known_checkouts(cwd))
     if above is None:
         return None
     for source in sources:
@@ -845,7 +845,7 @@ def expanded_selector(places):
     Only a link is resolved, so a directory of `EXPANDED_NAMES` costs one listing rather than as many path walks.
     """
     return next((place for place in places if version_selector((place,)) or (
-        os.path.islink(place) and version_selector((os.path.realpath(place),)))), None)
+        os.path.islink(place) and version_selector((real_path(place),)))), None)
 
 
 def unlisted_offence(word, writer, staged=False):
@@ -920,14 +920,14 @@ def tree_selector(top, landed, budget):
         # Each entry is judged where its links land, as `destination_offence` judges a single write: the directory's
         # once, and an entry's own where one already stands there, whatever it is named, may lead to a version
         # file, so the check reads the resolution.
-        directory = os.path.realpath(below)
+        directory = real_path(below)
         for name in directories + files:
             budget[0] -= 1
             if budget[0] < 0:
                 return PAST_COUNT
             spelled = os.path.join(below, name)
             resolved = os.path.join(directory, name)
-            resolved = os.path.realpath(resolved) if os.path.islink(resolved) else resolved
+            resolved = real_path(resolved) if os.path.islink(resolved) else resolved
             if version_selector(dict.fromkeys((spelled, resolved))):
                 return spelled
     return None
@@ -944,7 +944,7 @@ def source_tree_offence(sources, destination, into, filled, from_link, cwd, comm
         return None
     # A trailing slash on a destination that does not exist renames one tree to it, as a missing name does.
     inside = path is not None and (into or os.path.isdir(path))
-    base = os.path.realpath(path if inside else os.path.dirname(path)) if path is not None and from_link else cwd
+    base = real_path(path if inside else os.path.dirname(path)) if path is not None and from_link else cwd
     budget = [SOURCE_TREE_ENTRIES]
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
@@ -986,8 +986,11 @@ def known_checkouts(cwd):
     """The roots of the checkouts this session stands in: the event's, the command's, the project's and this guard's."""
     starts = (EVENT_CWD or os.getcwd(), cwd, os.environ.get("CLAUDE_PROJECT_DIR"),
               os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    roots = (checkout_of(os.path.abspath(start)) for start in starts if start and not elsewhere(start))
-    return [form for root in roots if root for form in (root, os.path.realpath(root))]
+
+    def read():
+        roots = (checkout_of(os.path.abspath(start)) for start in starts if start and not elsewhere(start))
+        return tuple(form for root in roots if root for form in (root, real_path(root)))
+    return list(verdict_read(("checkouts", starts), read))
 
 
 # ---- the push allow-list ---------------------------------------------------
@@ -2286,7 +2289,7 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 # `timeout` execs the shell it names as the run would.
 ISSUE_HELPER_RUN = re.compile(
     r"\s*(?:timeout[ \t]+[0-9.]+[smhd]?[ \t]+)?(?:bash|sh)[ \t]+(?:\./)?\.claude/scripts/"
-    r"gh-issue-(?:create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
+    r"gh-issue-(?:batch|create|hand|harness|mutation|sweep)\.sh(?=[\s<>]|$)")
 
 # Reserved words the next word of a run is a command word after. `done`, `fi`
 # and `}` end a construct and lead nothing.
@@ -2306,7 +2309,7 @@ def leading_command(run):
     return ""
 
 
-ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:create|hand|harness|mutation|sweep)\.sh")
+ISSUE_HELPER_PATH = re.compile(r"(?:\./)?\.claude/scripts/gh-issue-(?:batch|create|hand|harness|mutation|sweep)\.sh")
 TIMEOUT_DURATION = re.compile(r"[0-9.]+[smhd]?")
 
 
@@ -3248,6 +3251,26 @@ def trap_offence(segment):
 # The directory the command runs in, from the hook event; `main` sets it.
 EVENT_CWD = None
 
+# What one verdict has read off the disk, keyed by the reading; `offence`'s outermost call opens it and closes it.
+# A command is judged once per write and directory, and each judgement resolved the same few paths some twenty
+# times, at about a millisecond each on Windows.
+VERDICT_READS = None
+
+
+def verdict_read(key, read):
+    """`read()`, asked once per verdict under `key`; outside a verdict, every time."""
+    if VERDICT_READS is None:
+        return read()
+    if key not in VERDICT_READS:
+        VERDICT_READS[key] = read()
+    return VERDICT_READS[key]
+
+
+def real_path(path):
+    """`os.path.realpath(path)`, read once per verdict."""
+    return verdict_read(("realpath", path), lambda: os.path.realpath(path))
+
+
 WRITING_REDIRECTION = re.compile(
     r"^(?:\d+|\{\w+\})?(?P<operator>&>>|&>|>>|>&|>\||<>|>)[ \t]*(?P<target>.*)$",
     re.DOTALL)
@@ -3601,10 +3624,10 @@ def scratch_checkout(path):
 
     A mutation proof copies into one, and this target's denies are not about it.
     """
-    if not beneath(path, os.path.realpath(tempfile.gettempdir())):
+    if not beneath(path, real_path(tempfile.gettempdir())):
         return False
     session = checkout_of(os.path.abspath(EVENT_CWD or os.getcwd()))
-    return session is None or not beneath(path, os.path.realpath(session))
+    return session is None or not beneath(path, real_path(session))
 
 
 def file_now(word, cwd, command):
@@ -3627,7 +3650,7 @@ def scratch_landing(path):
     A guard starts below the temp root outside the session's checkout only once the session stands there, so a version
     file another run on the line lands there is an accepted residual; what is on disk when the hook runs is still read.
     """
-    return path is not None and not elsewhere(path) and scratch_checkout(os.path.realpath(path))
+    return path is not None and not elsewhere(path) and scratch_checkout(real_path(path))
 
 
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
@@ -3660,9 +3683,9 @@ def dispatcher_state(path, whole=False):
 
 def protected_target(path, whole=False):
     """The deny holding `path`, as spelled or where its links land, or `None`."""
-    if scratch_checkout(os.path.realpath(path)):
+    if scratch_checkout(real_path(path)):
         return None
-    for place in (path, os.path.realpath(path)):
+    for place in (path, real_path(path)):
         relative = checkout_relative(place)
         named = denied_path(relative, whole) if relative is not None else None
         if named is not None:
@@ -3680,8 +3703,8 @@ def home_target(path, cwd, command, whole=False):
         path = os.path.dirname(path)
     homes = [written_path("~", cwd, command), os.path.expanduser("~")]
     roots = {root for home in homes if home
-             for root in (os.path.abspath(home), os.path.realpath(home))}
-    for place in (path, os.path.realpath(path)):
+             for root in (os.path.abspath(home), real_path(home))}
+    for place in (path, real_path(path)):
         for root in roots:
             # Folded always, as the parts are: a home typed in another case is the home on a folding mount, which
             # `normcase` folds on Windows alone, so the parts are counted off the root rather than taken by `relpath`.
@@ -3721,13 +3744,13 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
             "device spelling of a local file passes the denies. Run it yourself if "
             "it is meant (docs/harness-boundaries.md, *Paths on another machine*)."
         )
-    if path is not None and any(dispatcher_state(place, whole) for place in (path, os.path.realpath(path))):
+    if path is not None and any(dispatcher_state(place, whole) for place in (path, real_path(path))):
         return (
             f"{writer} would write `{path}`, under a main checkout's `artifacts/dispatch/`: the dispatcher's own "
             "state, which decides what it launches, and a dispatched session writes none of it. The result goes "
             "in this worktree's `artifacts/dispatch/` (docs/harness-boundaries.md, *Headless dispatched sessions*)."
         )
-    above = build_ancestor((path, os.path.realpath(path)), known_checkouts(cwd), True) if path is not None else None
+    above = build_ancestor((path, real_path(path)), known_checkouts(cwd), True) if path is not None else None
     if above is not None:
         return (
             f"{writer} would write `{path}`, a file the .NET SDK or NuGet loads from a directory above "
@@ -3740,7 +3763,7 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
     places = expanded_places(path, staging) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
-    if path is not None and (version_selector((path, os.path.realpath(path)), True) or expanded_selector(places)):
+    if path is not None and (version_selector((path, real_path(path)), True) or expanded_selector(places)):
         return (
             f"{writer} would write `{path}`, a version file or mise config such as `.python-version` or `mise.toml`, "
             "which picks the Python that pyenv, uv, asdf or mise start from its directory down, the guards' own among "
@@ -4561,7 +4584,12 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
     if GRAMMAR is None:
         raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
     if judged is None:
-        judged = {}
+        global VERDICT_READS
+        held, VERDICT_READS = VERDICT_READS, {} if VERDICT_READS is None else VERDICT_READS
+        try:
+            return offence(command, depth, {}, reading, starts)
+        finally:
+            VERDICT_READS = held
     if starts is None:
         starts = (EVENT_CWD or os.getcwd(),)
     # A nested script is judged alone, so whether a line around it may stage a directory is part of its verdict.

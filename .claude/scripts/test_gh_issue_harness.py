@@ -40,6 +40,7 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
                 #!/usr/bin/env bash
                 printf '%s\\n' "$*" >> {(d / 'argv').as_posix()!r}
                 case "$*" in
+                  *"repo view"*"--json visibility"*) echo PUBLIC; exit 0 ;;
                   *"issue list"*)
                     [ ! -e {(d / 'listfail').as_posix()!r} ] || {{ echo "stub gh: list failed" >&2; exit 1; }}
                     cat {(d / 'list').as_posix()!r} 2>/dev/null
@@ -120,9 +121,13 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertEqual("*", (d / "conv").read_text(encoding="utf-8").strip())
 
     def test_no_call_resolves_or_creates_anything_in_the_checkout(self):
-        # The harness is not the checkout's repository: no `repo view`, and no label sibling that would act there.
+        # The harness is not the checkout's repository: no `repo view` but a visibility read, and no label sibling
+        # that would act there.
         self.run_helper("test-gap", "low", "harness,test", body=self.stdin())
-        self.assertEqual(["issue list", "issue create"], [" ".join(c.split()[:2]) for c in self.calls()])
+        visibility = f"repo view {HARNESS_REPO} --json visibility --jq .visibility"
+        self.assertEqual(visibility, self.calls()[0])
+        calls = [c for c in self.calls() if not (c.startswith("repo view ") and c.endswith(visibility[-34:]))]
+        self.assertEqual(["issue list", "issue create"], [" ".join(c.split()[:2]) for c in calls])
         create = self.creates()[0]
         self.assertIn("--label harness --label test", create)
 
@@ -236,7 +241,7 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
     def test_a_scoped_title_is_matched_by_a_list_that_carries_no_query(self):
         # GitHub reads `chore(harness):` in a search as a qualifier and finds nothing, so the helper
         # sends no title at all and compares the whole open list; the stub cannot tell a query from none.
-        title = "Low findings left by #140: chore(harness): sync to blueprint-harness 2dfe03d"
+        title = "A finding left by #140: chore(harness): sync to blueprint-harness 2dfe03d"
         self.open_issues((141, title), (150, "chore(harness): sync to blueprint-harness 2dfe03d"))
         result = self.run_helper("bug", "low", "harness", body=self.stdin(title=title))
         self.assertEqual(0, result.returncode, result.stderr)

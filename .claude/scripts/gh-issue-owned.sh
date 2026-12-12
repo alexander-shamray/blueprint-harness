@@ -28,8 +28,10 @@ ADMITTED=(
   "drift pin is behind blueprint-backend's main"
 )
 # A recurring red main's title, which the red-main recorder writes with the failed test's id and nothing else: the
-# pattern holds the suffix to that id's characters, so no title it admits carries text from outside the code.
-RECURS="\\AA red main's cause recurs: (FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\)\\z"
+# pattern holds the suffix to that id's characters, unittest's or a .NET runner's, so no title it admits carries text
+# from outside the code.
+RECURS="\\AA red main's cause recurs: ((FAIL|ERROR): [A-Za-z0-9_]+ \\([A-Za-z0-9_.]+\\)"
+RECURS+="|[Ff]ailed [A-Za-z0-9_]+(\\.[A-Za-z0-9_+]+)+)\\z"
 
 # `--state all`, so a closed issue's row reads as the owner's rather than a
 # stranger's; a cut list is refused as `gh-issue-list.sh` refuses one.

@@ -57,6 +57,10 @@ last=$(printf '%s' "$body" | sed -e 's/\r$//' -e '/^[[:space:]]*$/d' | tail -n 1
 # not ensured: the sibling resolves the checkout's repository, and the harness
 # holds the vocabulary, so a label it lacks fails the create.
 repo=alexander-shamray/blueprint-harness
+# The harness is public, so neither the issue nor the comment may name a private
+# target: 5, or 3 on a failed read, and nothing is published.
+. "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
+refuse_private_names "$repo" "$title"$'\n'"$body" || exit $?
 # The open list is read whole and compared here, with no --search: GitHub reads a
 # commit scope such as `chore(harness):` in a query as a qualifier and returns
 # nothing, so a search on the title files a duplicate. A failed read files

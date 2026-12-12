@@ -351,6 +351,19 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
                          for e in frontmatter_list(p.read_text(encoding="utf-8"), "allowed-tools"))}
         self.assertEqual({"ship.md"}, grants)
 
+    def test_only_ship_holds_the_batch_helper_and_each_sweep_refuses_it(self):
+        # The batch helper edits an issue's body and can write in the harness, so it is held as the harness
+        # filing helper is: /ship grants it, the settings do not, and each sweep denies it by name. /team leaves
+        # no pull request, so the batch, which holds what pull requests leave, is none of its business.
+        grants = {p.name: [e for e in frontmatter_list(p.read_text(encoding="utf-8"), "allowed-tools")
+                           if "gh-issue-batch.sh" in e] for p in COMMANDS.glob("*.md")}
+        grants = {name: entries for name, entries in grants.items() if entries}
+        self.assertEqual({"ship.md": ["Bash(bash .claude/scripts/gh-issue-batch.sh:*)"]}, grants)
+        for name in self.SWEEPS:
+            with self.subTest(command=name):
+                self.assertTrue(any(bash_deny_matches(rule, "bash .claude/scripts/gh-issue-batch.sh harness harness")
+                                    for rule in self.denies(name)))
+
 
 class EachCommandFilesUnderOneRoute(unittest.TestCase):
     """The route is the entry point a command is granted, never an argument it types (`docs/harness-boundaries.md`).
