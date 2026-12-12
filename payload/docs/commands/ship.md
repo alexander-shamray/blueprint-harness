@@ -2027,4 +2027,7 @@ to what that branch and worktree hold and what its texts now name, not to
 every text the run ever read of its issues (`docs/commands/dispatch.md`,
 *Ready and free*). A group that path frees may launch while this one works,
 so the executor asks first rather than taking the path by editing it, and a
-refusal leaves the path alone: the change goes without it, or hands back.
+refusal leaves the path alone: the change goes without it, or hands back. A
+file under a top-level directory is asked about even where the issue's text
+names that directory, if the text names narrower paths too, because the claim
+leaves the directory out and another group may be launched on that file.

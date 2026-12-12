@@ -363,24 +363,41 @@ def _product_pair(raw, parts):
     return names is not None and parts[0] not in names
 
 
+def _top_level():
+    """The checkout's top-level directory names, lower-cased; none when it cannot be read, so each still claims."""
+    try:
+        return {path.name.lower() for path in ROOT.iterdir() if path.is_dir()}
+    except OSError:
+        return set()
+
+
+def issue_paths(task, body):
+    """What an issue may touch by its row's task cell and its `body`. A top-level directory named beside a narrower
+    path says where the work lies, not that it reaches everything there, so it claims nothing by itself; named beside
+    nothing narrower it is all the issue says, and claims whole. Each text a `TEXT_BREAK` joined is judged alone, so
+    an edit that adds a path drops no directory an earlier text claimed."""
+    top, found = _top_level(), set()
+    for text in body.split(TEXT_BREAK):
+        paths = extract_paths(task) | extract_paths(text)
+        found |= (paths - top) or paths
+    return frozenset(found)
+
+
 def _numbers(text):
     return {int("".join(groups)) for groups in NUMBER.findall(DATE.sub(" ", text))}
 
 
 def group_claim(group, bodies, own=frozenset()):
     """What a group may touch: what its rows and their issues' `bodies` name, and `own`, what a running group's executor
-    has made its own (`dispatch_run.executor_paths`)."""
+    has made its own (`dispatch_run.executor_paths`). A conflicts cell declares a directory it names, so it claims."""
     paths, named, issues, unknown = set(own), set(), set(), False
     own = {r.number for r in group.rows}
     for row in group.rows:
-        paths |= extract_paths(f"{row.cells[TASK]} {row.cells[CONFLICTS]}")
+        paths |= extract_paths(row.cells[CONFLICTS])
         named |= set(ROW_GROUP.findall(row.cells[CONFLICTS])) - {group.id}
         issues |= _numbers(row.cells[CONFLICTS]) - own
-        if row.number is not None:
-            if row.number in bodies:
-                paths |= extract_paths(bodies[row.number])
-            else:
-                unknown = True
+        unknown = unknown or (row.number is not None and row.number not in bodies)
+        paths |= issue_paths(row.cells[TASK], bodies.get(row.number, ""))
     return Claim(frozenset(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
 
 
@@ -393,13 +410,8 @@ def row_branch(row):
 
 def in_progress_claim(row, bodies, branch_paths=frozenset()):
     # Another session's row often names no file; what its branch already changed is the best claim there is.
-    paths = set(extract_paths(row.cells[TASK_AT["In progress"]])) | set(branch_paths)
-    unknown = False
-    if row.number is not None:
-        if row.number in bodies:
-            paths |= extract_paths(bodies[row.number])
-        else:
-            unknown = True
+    paths = issue_paths(row.cells[TASK_AT["In progress"]], bodies.get(row.number, "")) | set(branch_paths)
+    unknown = row.number is not None and row.number not in bodies
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
     return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths or EVERYWHERE in paths,
@@ -1675,8 +1687,9 @@ def _every_text(run, bodies):
 
 
 # A blank line is a `BLOCK_BREAK`, so each joined text pairs its own backticks: an unclosed one in the newer text
-# cannot shift the spans of the one before it and drop a path it named.
-TEXT_BREAK = "\n\n"
+# cannot shift the spans of the one before it and drop a path it named. The form feed tells the break from a blank
+# line of a body's own, so `issue_paths` can judge each text alone.
+TEXT_BREAK = "\n\n\f\n\n"
 
 
 def _low(row, open_issues):

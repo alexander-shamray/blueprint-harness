@@ -378,6 +378,17 @@ That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
 run recorded when it moved them.
 
+A top-level directory that an issue names beside a narrower path claims
+nothing by itself: it says where the work lies, and claimed whole it held
+every other group naming a file there. blueprint-harness#1044 put its shared
+part in `payload/` and named the files, and on 2026-12-12 its group kept three
+ready ones out of a night with two pairs idle (blueprint-harness#1189). An
+issue that names nothing narrower still claims the directory whole, and so do
+a conflicts cell and a Touch set that name one, since those declare it. What
+the rule frees is guarded as any path outside the claim is: the executor asks
+`held` before its first edit there (`docs/commands/ship.md`, *Dispatched: the
+one token /dispatch passes*).
+
 A row that reaches `.claude/` is ready as any other is, on either kind of
 night. The spec has no executor edit there, so `board` held such a row and
 the interview asked about it, until the Edit-deny lift let an executor make
@@ -394,7 +405,8 @@ file reaches the next launch decision rather than the next night's (#708). The
 text it replaces is kept beside it, and a group already running, or an
 *In progress* row, claims the paths of every text the run read, since its
 executor may have started on any of them: an edit can widen a running claim
-and never narrow it.
+and never narrow it. Each text is judged alone, so one that named a top-level
+directory and nothing narrower keeps it when an edit adds a file.
 
 That holds until the executor has its branch, checked out in the worktree
 its launch recorded, which a launch made before the run recorded what its
