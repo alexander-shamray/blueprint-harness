@@ -1176,13 +1176,14 @@ something the merge can refuse.
 
 `mergeable` must be `MERGEABLE` and every check must pass. **A merge onto a
 red `main` is not a recommended option**, so a failed check stops here and is
-reported as what it is.
+reported as what it is, once a sync behind `main` has taken its one rebase (*A
+sync pull request is reviewed once, for this target*).
 
-**A red `commit-gate` or `closure-gate` judges text, and the text is this
-run's to change.** Every other red check is about the tree, the base or `main`,
-and stops. These two read the commit messages and the description, which no
-build or review depends on, and a run that could change neither handed a
-finished pull request to the owner over two lines (#949, from
+**A red `commit-gate` or `closure-gate` judges text, and the text is this run's
+to change.** Every other red check is about the tree, the base or `main`, and
+stops, a sync's one rebase aside. These two read the commit messages and the
+description, which no build or review depends on, and a run that could change
+neither handed a finished pull request to the owner over two lines (#949, from
 darkstore-frontend#39, whose remaining issues then waited on it). `/commit`,
 `/pr` and `gh-pr-create.sh` now ask both gates before anything is published, so
 this is the route for a text that slipped past them: a branch pushed by another
