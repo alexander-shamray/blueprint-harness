@@ -1747,8 +1747,9 @@ it would be worked twice.
 
 **An item the run cannot fix leaves the batch**, at the severity it turned out
 to have, so one that needs the owner or a pull request of its own does not keep
-the batch open for ever. One nothing is left of, fixed on `main` since, is
-ticked as a fixed one is.
+the batch open for ever. One found fixed on `main` is ticked at once too, since
+no merge of this run settles it: a batch whose items are all so has no pull
+request to wait for, and would otherwise stay open.
 
 A failed tick comes after the merge or beside a filed issue, so nothing is lost
 and it is no stop; the result says the batch was left open and why, and the

@@ -202,7 +202,8 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         ship = collapsed(COMMANDS / "ship.md")
         drain = ship[ship.index("- **An issue titled `Low findings batch`**"):ship.index("- **A dispatched issue too large")]
         for said in ("the PR names it `Refs #<n>`, never closing it", "filed as an issue of its own at its severity",
-                     "ticked once step 6's line 1 reads `MERGED`", "gh-issue-batch.sh tick <n> [<issue>]",
+                     "at once, as is one found fixed on `main`, with no number",
+                     "those its PR fixes are ticked once step 6's line 1 reads `MERGED`", "gh-issue-batch.sh tick <n> [<issue>]",
                      "The last tick closes the batch", "`#<n> left open: <why>`"):
             with self.subTest(said=said):
                 self.assertIn(said, drain)
