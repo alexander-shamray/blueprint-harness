@@ -809,6 +809,14 @@ notice is waiting, and that notice reaches only the result whose
 `tool_use_id` it names. It exits 0 on every path, and never refuses or
 changes a call: it adds `additionalContext` to a result already failed.
 
+**`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It
+keeps a dispatched executor from ending its turn while its result is not
+written and nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
+with no result*). Every other session leaves on its first test, since only
+`run` sets `HARNESS_RESULT` and `HARNESS_EXECUTOR_SESSION`. It guards no
+boundary: it exits 0 on every path, and whatever it cannot read lets the turn
+end.
+
 ## Settings self-lock and permission root
 
 **`settings.json` no longer denies itself, so its self-lock is history; the
@@ -3644,7 +3652,8 @@ its environment, under which every `tasks` write refuses, `--run` too, and the
 filing helper places no row. It sets `HARNESS_DISPATCH_ISSUES` to the
 group's issues too, and a description that passes one of them over is refused
 before it is published (`.github/closure-gate/README.md`, *A dispatched
-executor's group*). The dispatcher grants no agent type and
+executor's group*), and names the result the executor owes to the `Stop` hook
+that holds its turn until it is written. The dispatcher grants no agent type and
 denies every profile under `.claude/agents/`, because it spawns sessions.
 
 **No grant was added for this.** Both spikes, one on docs and one on code,

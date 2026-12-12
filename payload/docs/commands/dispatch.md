@@ -1037,6 +1037,44 @@ A conductor's report gives a night's hangs under that night's line, and the
 conductor sends the owner a Telegram message for each group handed back over
 one, never a question.
 
+## A turn ended with no result
+
+A `claude -p` session ends with its turn, so an executor that closes a step
+with a report, as the owner's rules for a session someone reads have it do,
+ends with no result, and the relaunch costs a session. `/ship` has said so
+since blueprint-harness#378 and executors still did it, so a `Stop` hook,
+`.claude/hooks/result-owed.sh`, holds the turn instead (#1175). It answers
+with a block whose reason names the result file still owed and says to go on
+with the next step, with no table and no apply line, or, where no step is
+left that the session may take, to write the result and end.
+
+**It acts only in the executor itself.** `run` starts each one with a
+`--session-id` of its own and names that id in `HARNESS_EXECUTOR_SESSION` and
+the result's path in `HARNESS_RESULT`. `HARNESS_DISPATCHED` would not do: it
+is set for scripts that are no executor, and any `claude` an executor starts
+inherits it. A session without both names, or whose id is another, ends its
+turn as ever.
+
+**A session that will be woken may end its turn.** The hook's input lists the
+background tasks still running and the prompts scheduled, and where either
+list holds one its exit starts the next turn, so a wait on CI costs nothing
+more. A table printed before such a wait is not stopped: it loses nothing.
+
+**It cannot hold a session for good.** Claude Code ends a run of eight blocks,
+but each tool call starts that count again, so the hook counts its own, in the
+temporary directory `run` makes for each launch, and at its `LIMIT` lets the
+turn end. So does anything it cannot read or count. What follows then is what
+followed before it: `result` reads an executor with no result as *Waking*
+says.
+
+That `Stop` hooks fire under `claude -p` is measured, not documented. On
+Claude Code 2.1.346, on 2026-12-12, a headless session's hook ran at each of
+its turns' ends, its input listed a background command while it ran and not
+once it had exited, and a block was followed by another turn in the same
+session. The block's reason is written to the transcript before that stop's
+summary, so *A hung command*'s reading of a final turn never takes a held one
+for it.
+
 ## A red main
 
 An open `main is red` issue stops every dispatched executor at `/ship` step 6,
