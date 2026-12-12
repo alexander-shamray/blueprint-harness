@@ -323,12 +323,13 @@ later, and the run still stopped, leaving the owner a rebase to do by hand
 `behind_main` decides, whatever the exit, since a check that ran and failed is
 not `missing`. The sync workflow cuts the branch from `main`'s tip and pushes it
 at once, and the rebase helper does the same, so a head behind `main` is one
-whose checks started before `main` last moved. The exceptions are a landing
-between the cut and the run, and a pull request reopened later; each costs one
-rebase and one wait. Level with `main`, the failure is the sync's own. The
-rebase is one a run for both reads, because a `main` that keeps moving would
-otherwise keep a broken sync rebasing. After it come the verify and the wait, as
-after any rebase.
+whose checks started before `main` last moved. That fails only where something
+else started a run after the cut, such as a reopened pull request, an edited
+description, a label or the sync workflow's own later push, or where `main`
+moved between the cut and the run; each costs one rebase and one wait. Level
+with `main`, the failure is the sync's own. The rebase is one a run for both
+reads, because a `main` that keeps moving would otherwise keep a broken sync
+rebasing. After it come the verify and the wait, as after any rebase.
 
 **What was proved is what runs and merges, so the proof carries the head, and
 the first proof is not made by the tree it proves.** A `verify` run inside the
