@@ -25,7 +25,7 @@ one set of repositories, which the test names.
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, a copy of the target's config as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
+| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |
@@ -86,8 +86,8 @@ one set of repositories, which the test names.
   `test_ruleset.py` requires `harness-drift` of every repository with a
   config there, and `test_target_configs.py` holds every config there to
   its rules, and refuses a target with none. From then on a `Sync` leg is
-  red while the copy differs from the target's own (`README.md`, *The sync
-  workflow*).
+  red while the copy differs from the target's own, `own_words` aside
+  (`README.md`, *The sync workflow*).
 
 ## What the target holds first
 
@@ -101,8 +101,9 @@ All of it is the target's own: no sync writes or deletes any of these.
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may
   name, each made by `py -3.12 .claude/scripts/private_names.py hash
-  <word>`; a digest hides the word from a reader of the copy under
-  `targets/`, not from someone who guesses it and hashes the guess.
+  <word>`; whoever guesses a word confirms it by hashing the guess, so the
+  copy under `targets/` leaves `own_words` out and a `Sync` leg holds it to
+  the rest.
   `task_list` is
   `.todo/<name>.md`. `local` names every file the target keeps for itself
   inside a managed directory, and `exclude` a managed path it does not take,

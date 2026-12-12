@@ -144,7 +144,8 @@ jobs:
 
       # The suites here read the copy as the target's config, and a change to the
       # config in the target touches nothing here. Last, so the sync is already
-      # open; the difference is not printed, since this log is public.
+      # open; the difference is not printed, since this log is public. The copy
+      # leaves out `own_words`, whose digests a guessed word confirms.
       - name: Hold the copy under targets/ to the target's config
         if: steps.token.outputs.present == 'true'
         timeout-minutes: 1
@@ -155,10 +156,10 @@ jobs:
           live=target/.harness/config.json
           copy="targets/${TARGET##*/}.config.json"
           if [ "$TARGET" = "$GITHUB_REPOSITORY" ] || [ ! -f "$live" ]; then exit 0; fi
-          want=$(jq -cS . "$live" 2> /dev/null) || { echo "::error::$TARGET's .harness/config.json is not JSON"; exit 1; }
+          want=$(jq -cS 'del(.own_words)' "$live" 2> /dev/null) || { echo "::error::$TARGET's .harness/config.json is not JSON"; exit 1; }
           have=$(jq -cS . "$copy" 2> /dev/null) || have=""
           [ "$have" = "$want" ] ||
-            { echo "::error::$copy is not $TARGET's .harness/config.json: copy it here in a pull request"; exit 1; }
+            { echo "::error::$copy is not $TARGET's .harness/config.json less own_words: copy it here so in a pull request"; exit 1; }
 
   # Apart from sync-issue, whose group keeps one waiting job, so that a run read
   # as having nothing red cannot take a waiting one's place. At a job's limit

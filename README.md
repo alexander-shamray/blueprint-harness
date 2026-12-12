@@ -56,7 +56,8 @@ repository, each line with its owner.
   the root is rendered from it (see *The rendered root*).
 - `targets/` — a copy of each other target's `.harness/config.json`, which
   `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read as
-  the targets' configs, and which *The sync workflow* holds to the original.
+  the targets' configs, and which *The sync workflow* holds to the original
+  but for `own_words`, which a copy leaves out.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
@@ -579,11 +580,12 @@ filed.
 
 **A stale copy under `targets/` is red too.** A target's config changes in a
 pull request there, which touches nothing here, so each leg ends by comparing
-the target's `.harness/config.json` with the copy, as JSON. A difference fails
-the leg after its sync is open, and a rerun alone does not clear it. The
-session that takes the issue copies the target's file over
-`targets/<name>.config.json` in a pull request here, whose suites then judge
-the config the target really has (#894).
+the target's `.harness/config.json`, less `own_words`, with the copy, as JSON.
+A difference fails the leg after its sync is open, and a rerun alone does not
+clear it. The session that takes the issue copies the target's file over
+`targets/<name>.config.json`, without `own_words`, in a pull request here,
+whose suites then judge the config the target really has (#894) and refuse a
+copy holding that list: anyone who guesses a word confirms it by its digest.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is

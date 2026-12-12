@@ -51,7 +51,8 @@ def _deps_hold(value: object) -> list[str]:
 
 
 def _own_words(value: object) -> list[str]:
-    # private_names.py hashes each word of a text and compares: a word itself would be published in targets/'s copy.
+    # private_names.py hashes each word of a text and compares. The public copy under targets/ leaves the list out,
+    # since a guessed word is confirmed by its digest; a digest keeps a copy made by mistake from spelling the word.
     words = _strings("own_words", value)
     for word in words:
         if len(word) != 64 or word.strip("0123456789abcdef"):

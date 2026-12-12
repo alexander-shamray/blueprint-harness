@@ -1,7 +1,8 @@
 """What a text for a public repository may not name. `repos <root>` prints the repository each config under <root>
 names; `check <root> <repo>...` refuses stdin, exit 5, naming one of those repositories or a word under its `own_words`;
-`hash <word>` prints that list's digest, since `targets/` copies a config into the public harness. Exit 2: usage; 3: a
-config unreadable. Why: docs/harness/working-rules.md, *Issues and the task list*."""
+`hash <word>` prints that list's digest, so a config copied by mistake spells no word; the harness's copies under
+`targets/` leave the list out. Exit 2: usage; 3: a config unreadable. Why: docs/harness/working-rules.md, *Issues and
+the task list*."""
 
 import hashlib
 import json

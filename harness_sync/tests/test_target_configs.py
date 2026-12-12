@@ -194,6 +194,15 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
         done = self.run_step('{"repo": "o/t", "local": ["a"]}', '{\n  "local": ["a"],\n  "repo": "o/t"\n}\n')
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
 
+    def test_the_copy_leaves_out_own_words_whose_digests_a_guess_confirms(self) -> None:
+        live = json.dumps({"repo": "o/t", "own_words": ["ab" * 32]})
+        done = self.run_step('{"repo": "o/t"}', live)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(1, self.run_step(live, live).returncode, "a copy that publishes the digests passed")
+        for path in every_config():
+            with self.subTest(path=path.name):
+                self.assertNotIn("own_words", json.loads(path.read_text(encoding="utf-8")))
+
     def test_a_config_jq_cannot_read_is_not_a_match(self) -> None:
         done = self.run_step("not json", "not json")
         self.assertEqual(1, done.returncode, done.stderr)
