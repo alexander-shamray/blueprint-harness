@@ -26,6 +26,20 @@ repository, for the role you hold in it.
 7. `darkstore-frontend`: developer `docs/setup/developer.md`, devops
    `docs/setup/devops.md`.
 
+## All of them at once
+
+From this harness's clone, the doctor's `clone` puts every repository above
+beside it, in this order, and runs each one's first-time steps; `check --all`
+and `smoke --all` then read them all. The lines are spelt for Windows:
+elsewhere, run `bash payload/.github/setup-gate/doctor.sh` with the same words
+after it.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 clone
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 check --all
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 smoke --all
+```
+
 A repository other than this one is named with the path its documents take
 there, not linked: some are private, and each one's manifest and documents land
 under an issue of its own.

@@ -11,14 +11,41 @@ self-hosted CI runner for the private targets.
 Commands are spelt as on Windows: on macOS and Linux, run `python3.12` where
 they say `py -3.12`.
 
+## Set up with the doctor
+
+On a machine with Git and this clone ([Clone](#clone)), the doctor does this
+page's work: `check` reports every tool, variable and sign-in, `install`
+installs what is missing once you agree, `secrets` asks for each one with a
+masked prompt, and `smoke` runs the first steps, each bounded in time. Its
+script installs Python 3.12 first where there is none. The sections after this
+one are the same steps by hand.
+
+### On Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 check --role devops
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 install --role devops
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 secrets --role devops
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 smoke --role devops
+```
+
+### On macOS and Linux
+
+```bash
+bash payload/.github/setup-gate/doctor.sh check --role devops
+bash payload/.github/setup-gate/doctor.sh install --role devops
+bash payload/.github/setup-gate/doctor.sh secrets --role devops
+bash payload/.github/setup-gate/doctor.sh smoke --role devops
+```
+
 ## Install
 
 | Tool | For | Version | Set by | Systems |
 |---|---|---|---|---|
-| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
+| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `taskkill`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
 | winget | Installs every other tool on Windows. | any | nothing | Windows |
 | Homebrew | Installs every other tool on macOS. | any | nothing | macOS |
-| apt | Installs every other tool on Debian and Ubuntu. | any | nothing | Linux |
+| apt | Installs every other tool on Debian and Ubuntu. It brings `apt-get`. | any | nothing | Linux |
 | WSL 2 | The Linux virtual machine Docker Desktop runs its engine in on Windows. | 2 or newer | Docker Desktop's engine runs on WSL 2, not on WSL 1. | Windows |
 | Git | Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in. | 2.31 or newer | The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added. | Windows, macOS, Linux |
 | Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `curl`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sha256sum`, `sleep`, `sort`, `tail`, `tar`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
@@ -26,6 +53,7 @@ they say `py -3.12`.
 | Python | The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only. It brings `python3`. | 3.12.x | `.github/workflows/ci.yml` | Windows, macOS, Linux |
 | GitHub CLI | Every pull request, issue and check read the commands and helpers make. | any | nothing | Windows, macOS, Linux |
 | Docker | Builds and runs the self-hosted CI runner's containers: Docker Desktop on Windows and macOS, Docker Engine on Linux. | any | nothing | Windows, macOS, Linux |
+| Docker's engine, running | Docker's state: the program answers only its own version until the engine is up. | any | nothing | Windows, macOS, Linux |
 | Docker Compose | Starts and stops one runner container per private target from `tools/ci-runner/compose.yml`. | 2.0 or newer | The switch runs `docker compose`, the plugin's spelling, which Compose 2 introduced. | Windows, macOS, Linux |
 
 ### Windows
@@ -78,6 +106,8 @@ sudo apt install docker-compose-v2
 - Docker: Start Docker Desktop once after installing it and accept its terms; on
   Linux, add yourself to the `docker` group and sign in again. Download page:
   <https://docs.docker.com/get-started/get-docker/>.
+- Docker's engine, running: Start Docker Desktop, or on Linux run `sudo
+  systemctl start docker`, and wait until `docker info` answers.
 
 ## Check
 
@@ -101,6 +131,7 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role devops
 | Python | `py -3.12 --version` (Windows); `python3.12 --version` (macOS, Linux) | `Python <version>`, version 3.12.x |
 | GitHub CLI | `gh --version` | `gh version <version>` |
 | Docker | `docker --version` | `Docker version <version>` |
+| Docker's engine, running | `docker info --format {{.ServerVersion}}` | `<version>` |
 | Docker Compose | `docker compose version` | `Docker Compose version v<version>`, version 2.0 or newer |
 
 ## Clone
@@ -112,6 +143,12 @@ git clone https://github.com/alexander-shamray/blueprint-harness.git
 Clone it beside the other Blueprint repositories, in one parent directory: the
 task list a session keeps sits in that parent directory, outside every checkout.
 
+Once cloned, seed the local code index, where codebase-index is installed:
+
+```bash
+bash .claude/skills/codebase-index/scripts/cbx index
+```
+
 ## Secrets and tokens
 
 Each is named here and never valued: none is ever committed, pasted into a
@@ -119,9 +156,9 @@ session or echoed.
 
 | Name | What it is | Where and how |
 |---|---|---|
-| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment |
-| RULESETS_READ_TOKEN | A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it. | README.md, *Changes*: an Actions secret of this repository |
-| CI_RUNNER_TOKEN | A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container. | tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt |
+| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| RULESETS_READ_TOKEN | A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it. | README.md, *Changes*: an Actions secret of this repository. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| CI_RUNNER_TOKEN | Optional. A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container. | tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt. Create it at <https://github.com/settings/personal-access-tokens/new> |
 
 ## First build
 

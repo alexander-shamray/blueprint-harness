@@ -86,7 +86,7 @@ issue already holds that title. `setup-links.yml` runs it every Monday, on
 the runner `CI_RUNS_ON` names where a private target sets it, and only where
 the root holds `setup/manifest.json`.
 
-## The tool check on each system
+## The tool check
 
 `setup_docs.py check-tools` checks every tool a role needs on this machine,
 or every role's with no `--role`, and prints one row per tool: found,
@@ -95,8 +95,58 @@ object, `system`, `ok` and each role's `ok` and `tools`, for a script or CI.
 It exits 0 when every role passes, 1 when a tool not marked optional is
 missing, old or the wrong program, and 2 when the manifest cannot be read.
 
-`setup-tools.yml` runs it on a clean hosted Ubuntu, Windows and macOS
-runner, on each push to `main` that changes the manifest or this directory,
+## The doctor
+
+`doctor.py` sets a machine up from the same manifests. `doctor.sh`, on macOS
+and Linux, and `doctor.ps1`, on Windows, start it, and install Python 3.12
+first, once agreed to, where there is none. Run from a clone's root, it reads
+that clone's manifest, for every role or the one `--role` names; from the
+harness's clone, `--repo <name>` reads another repository's and `--all` every
+one's, each in its clone beside this one, in the index's order.
+
+- **`check`** changes nothing. It prints one table, the item, what was
+  found and wanted, its status and the line that fixes it, for the clone,
+  each tool, and each secret's and variable's presence, never its value.
+  `--json` prints the same. It exits 1 when anything not marked optional is
+  missing.
+- **`install`** lists what `check` finds missing and asks once, or not at all
+  under `--yes`. On Linux every apt package goes in one `sudo` run, and on
+  Windows every line marked `elevated` in one administrator's PowerShell. A
+  line marked `settings`, which changes the system's own settings, is listed
+  apart and always asked for, `--yes` or not. It then checks again, and opens
+  the download page of each tool still missing, with its steps; under `--yes`
+  it only prints them. An optional tool is installed under `--optional`.
+- **`clone`** clones each repository not yet there with `gh`, then runs each
+  one's `clone.steps`. It reads `--repo`, and every repository without it.
+- **`secrets`** names each secret, what it may do and where to create it.
+  For one that is missing it runs the sign-in the manifest names, once
+  agreed, or reads the value with a masked prompt and keeps it where the
+  manifest says; one the manifest gives no place for is only named.
+- **`smoke`** runs each role's first steps, each stopped, with what it
+  started, at its bound, and prints how each ended.
+
+Each exits 0 when all is well, 1 when something is missing or failed, and 2
+when it cannot run. The manifest keys the doctor alone reads, each optional:
+
+| Where | Key | Says |
+|---|---|---|
+| a tool | `elevated` | the systems where its install line needs an administrator |
+| a tool | `settings` | the systems where that line changes the system's settings |
+| `clone` | `steps` | the first-time steps: `text`, `commands` and, where one needs an optional tool, that `tool`'s key |
+| a secret | `check` | `run`, a command that exits 0 where the secret is there, and `names`, a word its output must then hold |
+| a secret | `env` | the variable that holds it, read for presence |
+| a secret | `login` | the sign-in that obtains it, run in the terminal |
+| a secret | `store` | `user-environment`, the user's own environment on Windows and the shell's profile elsewhere, under `env`; or a program's words, handed the value on its standard input |
+| a secret | `create`, `optional` | the page to create it on; whether `check` passes without it |
+| a step | `minutes` | its bound, 15 without it |
+| a step | `smoke` | the commands `smoke` runs in place of `commands`, for a step that asks or never ends; an empty list leaves the step to a person |
+| a step | `ready` | a URL that proves a step that never ends: once it answers 2xx, the step passes and is stopped |
+
+## The doctor on each system
+
+`setup-tools.yml` runs `doctor check --json` on a clean hosted Ubuntu,
+Windows and macOS runner, started by the script a new machine starts it by,
+on each push to `main` that changes the manifest or this directory,
 so the check is proved on each system a tool names rather than only
 written. It runs on no schedule: a scheduled run's event names no
 repository, so the job could not tell a private one. A clean runner may
@@ -115,6 +165,14 @@ the check exits 2 or prints no JSON.
   whether the step or its job's or workflow's `defaults` names it, nor of a
   Python call that builds its program name at run time; a program started
   only so is the manifest's to name by hand.
+- The doctor's installs and sign-ins are proved on no runner: its suite runs
+  them on fakes, and starts and stops real processes for the bounds alone.
+- The doctor judges a tool by its check, never by an installer's exit code,
+  which for winget is not 0 where the package is already the newest.
+- A variable kept in the shell's profile is there in plain text, readable by
+  its owner alone, until the owner removes the line.
+- On Windows a process a step starts and lets go of, its parent gone, is out
+  of reach when the step is stopped.
 - A tool marked `"optional": true` is checked and its fix printed, but its
   absence leaves the role's check passing; the documents mark it optional.
 - A repository whose own `mkdocs.yml` serves anything but `docs/setup/` is
@@ -147,5 +205,6 @@ py -3.12 .github/setup-gate/setup_coverage.py
 py -3.12 .github/setup-gate/setup_docs.py generate
 py -3.12 .github/setup-gate/setup_docs.py check-tools --role developer
 py -3.12 .github/setup-gate/setup_docs.py check-tools --json
+py -3.12 .github/setup-gate/doctor.py check
 py -3.12 .github/setup-gate/setup_docs.py links
 ```

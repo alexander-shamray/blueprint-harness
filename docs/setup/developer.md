@@ -11,14 +11,41 @@ and runs Claude Code sessions in this repository.
 Commands are spelt as on Windows: on macOS and Linux, run `python3.12` where
 they say `py -3.12`.
 
+## Set up with the doctor
+
+On a machine with Git and this clone ([Clone](#clone)), the doctor does this
+page's work: `check` reports every tool, variable and sign-in, `install`
+installs what is missing once you agree, `secrets` asks for each one with a
+masked prompt, and `smoke` runs the first steps, each bounded in time. Its
+script installs Python 3.12 first where there is none. The sections after this
+one are the same steps by hand.
+
+### On Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 check --role developer
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 install --role developer
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 secrets --role developer
+powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 smoke --role developer
+```
+
+### On macOS and Linux
+
+```bash
+bash payload/.github/setup-gate/doctor.sh check --role developer
+bash payload/.github/setup-gate/doctor.sh install --role developer
+bash payload/.github/setup-gate/doctor.sh secrets --role developer
+bash payload/.github/setup-gate/doctor.sh smoke --role developer
+```
+
 ## Install
 
 | Tool | For | Version | Set by | Systems |
 |---|---|---|---|---|
-| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
+| Windows | The system itself, where the helpers and suites call its own programs. It brings `cmd`, `powershell`, `taskkill`, `fsutil`, `rundll32.exe`. | 10.0.19041 or newer | WSL 2 and winget need Windows 10 version 2004 or Windows 11. | Windows |
 | winget | Installs every other tool on Windows. | any | nothing | Windows |
 | Homebrew | Installs every other tool on macOS. | any | nothing | macOS |
-| apt | Installs every other tool on Debian and Ubuntu. | any | nothing | Linux |
+| apt | Installs every other tool on Debian and Ubuntu. It brings `apt-get`. | any | nothing | Linux |
 | Git | Clones, branches, worktrees and every commit; on Windows it brings the Bash the hooks run in. | 2.31 or newer | The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added. | Windows, macOS, Linux |
 | Bash | Runs the hooks and the helpers under `.claude/`; on Windows it is Git for Windows' Bash. It brings `sh`, `awk`, `base64`, `basename`, `cat`, `cp`, `curl`, `cut`, `date`, `dirname`, `env`, `find`, `grep`, `head`, `ls`, `mkdir`, `mktemp`, `mv`, `od`, `paste`, `ps`, `rm`, `rmdir`, `sed`, `sha256sum`, `sleep`, `sort`, `tail`, `tar`, `tee`, `tr`, `wc`. | any | nothing | Windows, macOS, Linux |
 | PowerShell 7 | The shell Claude Code's PowerShell tool and the CI runner's commands run in on Windows. | 7.1 or newer | The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added. | Windows |
@@ -144,6 +171,12 @@ git clone https://github.com/alexander-shamray/blueprint-harness.git
 Clone it beside the other Blueprint repositories, in one parent directory: the
 task list a session keeps sits in that parent directory, outside every checkout.
 
+Once cloned, seed the local code index, where codebase-index is installed:
+
+```bash
+bash .claude/skills/codebase-index/scripts/cbx index
+```
+
 ## Secrets and tokens
 
 Each is named here and never valued: none is ever committed, pasted into a
@@ -152,7 +185,7 @@ session or echoed.
 | Name | What it is | Where and how |
 |---|---|---|
 | GitHub CLI sign-in | A GitHub account with write access to this repository; the helpers call `gh` under it. | gh auth login |
-| Claude Code sign-in | An Anthropic account or a Claude subscription. | claude, then /login |
+| Claude Code sign-in | An Anthropic account or a Claude subscription. | claude auth login |
 
 ## First build
 

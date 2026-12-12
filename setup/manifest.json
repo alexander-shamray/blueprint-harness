@@ -4,7 +4,10 @@
   "about": "The shared Claude Code harness: its payload, the sync tool that renders the payload into each target, the stop and line counters, the run viewer and the private targets' self-hosted CI runner.",
   "clone": {
     "url": "https://github.com/alexander-shamray/blueprint-harness.git",
-    "where": "Clone it beside the other Blueprint repositories, in one parent directory: the task list a session keeps sits in that parent directory, outside every checkout."
+    "where": "Clone it beside the other Blueprint repositories, in one parent directory: the task list a session keeps sits in that parent directory, outside every checkout.",
+    "steps": [
+      {"text": "Once cloned, seed the local code index, where codebase-index is installed:", "tool": "codebase-index", "commands": ["bash .claude/skills/codebase-index/scripts/cbx index"]}
+    ]
   },
   "not_programs": {
     "planted": "A program a refresh-index test plants in the working directory to prove it is never run."
@@ -17,7 +20,7 @@
       "version": {"minimum": "10.0.19041", "why": "WSL 2 and winget need Windows 10 version 2004 or Windows 11."},
       "check": {"windows": ["cmd", "/c", "ver"]},
       "output": "Microsoft Windows [Version <version>]",
-      "provides": ["cmd", "powershell", "fsutil", "rundll32.exe"],
+      "provides": ["cmd", "powershell", "taskkill", "fsutil", "rundll32.exe"],
       "steps": "Windows 10 version 2004 or later, or Windows 11, with its updates installed; nothing here needs a newer edition than Home."
     },
     "winget": {
@@ -44,6 +47,7 @@
       "os": ["linux"],
       "check": {"all": ["apt", "--version"]},
       "output": "apt <version>",
+      "provides": ["apt-get"],
       "steps": "Ships with Debian and Ubuntu; on another distribution, use its own package manager for the same packages."
     },
     "wsl": {
@@ -53,6 +57,8 @@
       "version": {"minimum": "2", "why": "Docker Desktop's engine runs on WSL 2, not on WSL 1."},
       "check": {"all": ["wsl", "--status"]},
       "output": "Default Version: <version>",
+      "elevated": ["windows"],
+      "settings": ["windows"],
       "install": {"windows": "wsl --install --no-distribution"}
     },
     "git": {
@@ -62,6 +68,7 @@
       "version": {"minimum": "2.31", "why": "The helpers read the workspace with `git rev-parse --path-format=absolute`, which Git 2.31 added."},
       "check": {"all": ["git", "--version"]},
       "output": "git version <version>",
+      "elevated": ["windows"],
       "install": {"windows": "winget install --id Git.Git -e", "macos": "brew install git", "linux": "sudo apt install git"}
     },
     "bash": {
@@ -71,6 +78,7 @@
       "check": {"all": ["bash", "--version"]},
       "output": "GNU bash, version <version>",
       "require": {"windows": {"text": "-pc-msys", "fix": "Another bash, WSL's, comes first on PATH: put C:\\Program Files\\Git\\bin before C:\\Windows\\System32."}},
+      "elevated": ["windows"],
       "provides": ["sh", "awk", "base64", "basename", "cat", "cp", "curl", "cut", "date", "dirname", "env", "find", "grep", "head", "ls", "mkdir", "mktemp", "mv", "od", "paste", "ps", "rm", "rmdir", "sed", "sha256sum", "sleep", "sort", "tail", "tar", "tee", "tr", "wc"],
       "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}
     },
@@ -81,6 +89,7 @@
       "version": {"minimum": "7.1", "why": "The token prompt uses `Read-Host -MaskInput`, which PowerShell 7.1 added."},
       "check": {"all": ["pwsh", "--version"]},
       "output": "PowerShell <version>",
+      "elevated": ["windows"],
       "install": {"windows": "winget install --id Microsoft.PowerShell -e"}
     },
     "python": {
@@ -99,6 +108,7 @@
       "os": ["windows", "macos", "linux"],
       "check": {"all": ["gh", "--version"]},
       "output": "gh version <version>",
+      "elevated": ["windows"],
       "install": {"windows": "winget install --id GitHub.cli -e", "macos": "brew install gh", "linux": "sudo apt install gh"}
     },
     "jq": {
@@ -117,6 +127,7 @@
       "check": {"all": ["node", "--version"]},
       "output": "v<version>",
       "provides": ["npm", "npx"],
+      "elevated": ["windows"],
       "install": {"windows": "winget install --id OpenJS.NodeJS.LTS -e", "macos": "brew install node", "linux": "sudo apt install nodejs npm"},
       "download": "https://nodejs.org/en/download",
       "steps": "Where the distribution's Node is older than the version above, install the LTS build from the download page instead."
@@ -177,9 +188,18 @@
       "os": ["windows", "macos", "linux"],
       "check": {"all": ["docker", "--version"]},
       "output": "Docker version <version>",
+      "elevated": ["windows"],
       "install": {"windows": "winget install --id Docker.DockerDesktop -e", "macos": "brew install --cask docker-desktop", "linux": "sudo apt install docker.io"},
       "download": "https://docs.docker.com/get-started/get-docker/",
       "steps": "Start Docker Desktop once after installing it and accept its terms; on Linux, add yourself to the `docker` group and sign in again."
+    },
+    "docker-engine": {
+      "name": "Docker's engine, running",
+      "for": "Docker's state: the program answers only its own version until the engine is up.",
+      "os": ["windows", "macos", "linux"],
+      "check": {"all": ["docker", "info", "--format", "{{.ServerVersion}}"]},
+      "output": "<version>",
+      "steps": "Start Docker Desktop, or on Linux run `sudo systemctl start docker`, and wait until `docker info` answers."
     },
     "compose": {
       "name": "Docker Compose",
@@ -197,13 +217,13 @@
       "who": "Someone who changes the payload, the sync tool, the counters or the viewer, and runs Claude Code sessions in this repository.",
       "tools": ["windows", "winget", "brew", "apt", "git", "bash", "pwsh", "python", "gh", "jq", "node", "claude", "codebase-index", "dotnet-coverage", "actionlint", "shellcheck"],
       "secrets": [
-        {"name": "GitHub CLI sign-in", "what": "A GitHub account with write access to this repository; the helpers call `gh` under it.", "how": "gh auth login"},
-        {"name": "Claude Code sign-in", "what": "An Anthropic account or a Claude subscription.", "how": "claude, then /login"}
+        {"name": "GitHub CLI sign-in", "what": "A GitHub account with write access to this repository; the helpers call `gh` under it.", "how": "gh auth login", "check": {"run": ["gh", "auth", "status"]}, "login": "gh auth login"},
+        {"name": "Claude Code sign-in", "what": "An Anthropic account or a Claude subscription.", "how": "claude auth login", "check": {"run": ["claude", "auth", "status"]}, "login": "claude auth login"}
       ],
       "steps": [
         {"title": "First build", "text": "Nothing compiles: every tool here is Python's standard library. The first build is the rendered root, checked against the payload by the drift gate.", "commands": ["py -3.12 -m harness_sync check --target ."]},
-        {"title": "First run", "text": "Start Claude Code in the clone; its session runs under the harness this repository renders into its own root.", "commands": ["claude"]},
-        {"title": "First test", "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.12 -m unittest discover -s harness_sync/tests -t .", "py -3.12 -m unittest discover -s measure -t .", "py -3.12 -m unittest discover -s viewer -t .", "py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m unittest discover -s setup -t setup"]}
+        {"title": "First run", "text": "Start Claude Code in the clone; its session runs under the harness this repository renders into its own root.", "commands": ["claude"], "smoke": ["claude --version"]},
+        {"title": "First test", "minutes": 30, "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.12 -m unittest discover -s harness_sync/tests -t .", "py -3.12 -m unittest discover -s measure -t .", "py -3.12 -m unittest discover -s viewer -t .", "py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m unittest discover -s setup -t setup"]}
       ],
       "failures": [
         {"symptom": "`python` runs a version newer than 3.12 and a suite behaves differently from CI.", "fix": "Run every command as `py -3.12` on Windows, or `python3.12` elsewhere; CI pins 3.12."},
@@ -216,15 +236,15 @@
     "devops": {
       "title": "DevOps",
       "who": "Someone who keeps the sync workflow's and the rulesets' tokens and runs the self-hosted CI runner for the private targets.",
-      "tools": ["windows", "winget", "brew", "apt", "wsl", "git", "bash", "pwsh", "python", "gh", "docker", "compose"],
+      "tools": ["windows", "winget", "brew", "apt", "wsl", "git", "bash", "pwsh", "python", "gh", "docker", "docker-engine", "compose"],
       "secrets": [
-        {"name": "HARNESS_SYNC_TOKEN", "what": "A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it.", "how": "README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment"},
-        {"name": "RULESETS_READ_TOKEN", "what": "A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it.", "how": "README.md, *Changes*: an Actions secret of this repository"},
-        {"name": "CI_RUNNER_TOKEN", "what": "A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container.", "how": "tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt"}
+        {"name": "HARNESS_SYNC_TOKEN", "what": "A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it.", "how": "README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment", "create": "https://github.com/settings/personal-access-tokens/new", "check": {"run": ["gh", "secret", "list", "--env", "harness-sync", "--repo", "alexander-shamray/blueprint-harness"], "names": "HARNESS_SYNC_TOKEN"}, "store": ["gh", "secret", "set", "HARNESS_SYNC_TOKEN", "--env", "harness-sync", "--repo", "alexander-shamray/blueprint-harness"]},
+        {"name": "RULESETS_READ_TOKEN", "what": "A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it.", "how": "README.md, *Changes*: an Actions secret of this repository", "create": "https://github.com/settings/personal-access-tokens/new", "check": {"run": ["gh", "secret", "list", "--repo", "alexander-shamray/blueprint-harness"], "names": "RULESETS_READ_TOKEN"}, "store": ["gh", "secret", "set", "RULESETS_READ_TOKEN", "--repo", "alexander-shamray/blueprint-harness"]},
+        {"name": "CI_RUNNER_TOKEN", "what": "A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container.", "how": "tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt", "create": "https://github.com/settings/personal-access-tokens/new", "env": "CI_RUNNER_TOKEN", "optional": true}
       ],
       "steps": [
         {"title": "First build", "text": "The runner image, which the first `on` would otherwise build. Docker has to be running.", "commands": ["docker compose -f tools/ci-runner/compose.yml build"]},
-        {"title": "First run", "shell": "powershell", "text": "Read the runners' state without changing it, in PowerShell from the clone's root.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend"]},
+        {"title": "First run", "shell": "powershell", "smoke": [], "text": "Read the runners' state without changing it, in PowerShell from the clone's root.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend"]},
         {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m harness_sync check --target ."]}
       ],
       "failures": [
