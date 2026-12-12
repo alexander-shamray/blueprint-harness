@@ -1,8 +1,8 @@
 """Sets a machine up from the setup manifests: .github/setup-gate/README.md, *The doctor*.
 
 `check` reports every tool, variable, sign-in and clone; `install` installs what is missing, once agreed; `clone`
-puts every repository beside this one; `secrets` asks for each secret, masked; `smoke` runs each first step, bounded
-in time. `doctor.sh` and `doctor.ps1` start it, installing Python 3.12 first where there is none."""
+puts every repository beside this one; `secrets` runs each sign-in and reads, masked, each token it has a place for;
+`smoke` runs each first step, bounded in time. `doctor.sh` and `doctor.ps1` start it, installing Python 3.12 first where there is none."""
 
 from __future__ import annotations
 
@@ -621,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, text in (("check", "report what this machine has and lacks, changing nothing"),
                        ("install", "install what is missing, asking once first"),
                        ("clone", "clone every repository beside this one, or the one named, with its first-time steps"),
-                       ("secrets", "ask for each secret that is missing and keep it where its manifest says"),
+                       ("secrets", "run each missing sign-in, and keep each missing token where its manifest says"),
                        ("smoke", "run each first build, run and test, bounded in time")):
         commands[name] = sub.add_parser(name, help=text)
         commands[name].add_argument("--root", type=Path, default=Path("."),
