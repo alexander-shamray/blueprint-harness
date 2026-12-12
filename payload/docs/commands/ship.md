@@ -1951,7 +1951,9 @@ blueprint-admin's D4, on night 20261209-091855, ended after step 3 on an
 apply line naming a read its own grants held (blueprint-harness#993). The
 dispatcher now relaunches such an ending once
 (`docs/commands/dispatch.md`, *Waking*), but a relaunch costs a session,
-so the runbook still says it. The same
+so the runbook still says it. A `Stop` hook now holds such a turn
+(`docs/commands/dispatch.md`, *A turn ended with no result*), a limited
+number of times and at a turn each, so the rule stays. The same
 absence shapes the shell: a command the grants do not
 name is the auto classifier's to approve or refuse
 (`docs/harness-boundaries.md`, *Headless dispatched sessions*), and a
