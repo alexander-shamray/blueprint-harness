@@ -159,8 +159,9 @@ def secret_row(secret: dict, line: str, runner, environ) -> tuple[str, ...]:
     return secret["name"], "yes" if status == "ok" else "-", "present", shown, fix
 
 
-def check(repos: list[Repo], role: str | None, system: str, line: str, runner, environ) -> dict:
-    """Every repository's clone, tools and secrets, each with an `ok`, and one over them all."""
+def check(repos: list[Repo], role: str | None, system: str, line: str, own: str, runner, environ) -> dict:
+    """Every repository's clone, tools and secrets, each with an `ok`, and one over them all. `line` starts the doctor
+    in the clone of `own`, so a fix for any other repository names it."""
     report = {"system": system, "ok": True, "repos": {}}
     for repo, cloned, manifest, roles in survey(repos, role):
         rows = [("clone", str(repo.path) if cloned else "-", "present", "ok" if cloned else "missing",
@@ -170,8 +171,7 @@ def check(repos: list[Repo], role: str | None, system: str, line: str, runner, e
         entry = {"ok": cloned, "items": [dict(zip(FIELDS, row)) for row in rows], "roles": {}}
         for name in roles:
             tools, ok = setup_docs.check_tools(repo.path, name, system, runner)
-            again = f"{line} secrets --role {name}" + ("" if repo == repos[0] and len(repos) == 1
-                                                       else f" --repo {repo.name}")
+            again = f"{line} secrets --role {name}" + ("" if repo.slug == own else f" --repo {repo.name}")
             held = [secret_row(secret, again, runner, environ) for secret in manifest["roles"][name]["secrets"]]
             ok = ok and all(row[3] in ("ok", "by hand") or row[3].endswith(", optional") for row in held)
             entry["roles"][name] = {"ok": ok, "items": [dict(zip(FIELDS, row)) for row in [*tools, *held]]}
@@ -637,8 +637,9 @@ def main(argv: list[str] | None = None) -> int:
         repos = selected(args.root, args.repo, args.command == "clone" and args.repo is None
                          or getattr(args, "all", False))
         if args.command == "check":
-            line = doctor_line(setup_docs.load(args.root), system)
-            report = check(repos, args.role, system, line, runner, os.environ)
+            manifest = setup_docs.load(args.root)
+            report = check(repos, args.role, system, doctor_line(manifest, system), manifest["repo"], runner,
+                           os.environ)
             if args.json:
                 say(json.dumps(report, indent=2))
             else:

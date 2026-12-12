@@ -104,7 +104,8 @@ class HomeTests(unittest.TestCase):
 
 class CheckTests(DoctorTree):
     def check(self, repos=None, run=None, environ=None, system="linux") -> dict:
-        return doctor.check(repos or self.own(), None, system, "bash doctor.sh", run or runner(), environ or {})
+        return doctor.check(repos or self.own(), None, system, "bash doctor.sh", "owner/blueprint-harness",
+                            run or runner(), environ or {})
 
     def test_the_report_holds_the_clone_the_tools_and_the_secrets(self) -> None:
         report = self.check()
@@ -132,6 +133,17 @@ class CheckTests(DoctorTree):
         self.assertEqual(report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1],
                          {"item": "GH_TOKEN", "found": "-", "wanted": "present", "status": "missing",
                           "fix": "bash doctor.sh secrets --role developer"})
+
+    def test_the_fix_for_another_repository_s_secret_names_that_repository(self) -> None:
+        body = manifest()
+        body["roles"]["developer"]["secrets"][0].update(env="GH_TOKEN", store=doctor.USER_ENVIRONMENT)
+        self.sibling("darkstore-backend", body)
+        self.write_manifest(body)
+        one = doctor.selected(self.root, "darkstore-backend", False)
+        self.assertEqual(self.check(one)["repos"]["darkstore-backend"]["roles"]["developer"]["items"][-1]["fix"],
+                         "bash doctor.sh secrets --role developer --repo darkstore-backend")
+        own = self.check([*self.own(), *one])["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1]
+        self.assertEqual(own["fix"], "bash doctor.sh secrets --role developer")
 
     def test_an_optional_secret_is_reported_and_leaves_the_check_passing(self) -> None:
         self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(env="GH_TOKEN", optional=True))
