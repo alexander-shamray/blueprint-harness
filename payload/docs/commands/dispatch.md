@@ -387,7 +387,9 @@ issue that names nothing narrower still claims the directory whole, and so do
 a conflicts cell and a Touch set that name one, since those declare it. What
 the rule frees is guarded as any path outside the claim is: the executor asks
 `held` before its first edit there (`docs/commands/ship.md`, *Dispatched: the
-one token /dispatch passes*).
+one token /dispatch passes*). Another session asks nothing, so an *In
+progress* row the dispatcher did not move keeps every directory its issue
+names.
 
 A row that reaches `.claude/` is ready as any other is, on either kind of
 night. The spec has no executor edit there, so `board` held such a row and
