@@ -126,7 +126,9 @@ one's, each in its clone beside this one, in the index's order.
   started, at its bound, and prints how each ended.
 
 Each exits 0 when all is well, 1 when something is missing or failed, and 2
-when it cannot run. The manifest keys the doctor alone reads, each optional:
+when it cannot run. The manifest keys the doctor reads beyond the
+generator's, each optional; `clone.steps` and a secret's `create` and
+`optional` are written into the documents too:
 
 | Where | Key | Says |
 |---|---|---|
