@@ -293,7 +293,7 @@ pull request runs its head's workflow files, so a sync branch cut before a job
 was added to `main` and to the ruleset never reports it: every check it ran is
 green, and GitHub refuses the merge by policy, saying only that. A ruleset whose
 `strict_required_status_checks_policy` is false never asks for the rebase that
-would bring the job in. darkstore-backend#36 stopped so (#994).
+would bring the job in. A private target's sync stopped so (#994).
 `sync_pr.py required-checks` reads the checks main's rules require and the ones
 `pr-checks.sh` reads on the pinned head, which are Actions jobs and commit
 statuses, a fine-grained token's read, and prints the missing ones and whether
@@ -1183,7 +1183,7 @@ to change.** Every other red check is about the tree, the base or `main`, and
 stops, a sync's one rebase aside. These two read the commit messages and the
 description, which no build or review depends on, and a run that could change
 neither handed a finished pull request to the owner over two lines (#949, from
-darkstore-frontend#39, whose remaining issues then waited on it). `/commit`,
+a private target, whose remaining issues then waited on it). `/commit`,
 `/pr` and `gh-pr-create.sh` now ask both gates before anything is published, so
 this is the route for a text that slipped past them: a branch pushed by another
 route, an issue a commit closes and the description omits, which no check reads

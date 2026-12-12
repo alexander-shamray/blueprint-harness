@@ -5,8 +5,8 @@ and what a private one changes. `README.md`, *The sync workflow*, owns what a
 sync does once a repository is one; `docs/harness-boundaries.md`, *Managed
 files*, owns what is managed afterwards. This file owns only the order, and
 who takes each step. Written for #892 by reading the code, and corrected by
-its first run: `darkstore-backend` and `darkstore-frontend`, the first private
-targets, took its steps on 2026-12-07 and 2026-12-08.
+its first run, which took two private targets through its steps on 2026-12-07
+and 2026-12-08.
 
 ## The order
 
@@ -216,7 +216,7 @@ repository and gains the new one by the owner's hand.
 - **Actions minutes are billed.** A public repository's runs are free; a
   private one's are not, and a macOS or Windows minute costs several Linux
   ones. The three-host `harness` job is where that shows, so which hosts a
-  private target runs is settled in step 7: the first two run Linux alone.
+  private target runs is settled in step 7, Linux alone being the cheapest.
   Each job is billed too, so the three gates above can share one.
 - **`/ship` waits on the checks through `pr-checks.sh`.** A fine-grained
   token cannot read check runs in a private repository, so `gh pr checks` is
