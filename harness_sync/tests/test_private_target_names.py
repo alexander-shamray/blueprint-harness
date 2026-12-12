@@ -3,15 +3,10 @@ private target changes*)."""
 
 import json
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "payload" / ".claude" / "scripts"))
-
-from private_names import named  # noqa: E402
-
 OWNER = "alexander-shamray"
 # Any other target is taken for a private one, so a target added later is covered until it is listed here.
 PUBLIC = {f"{OWNER}/{name}" for name in ("blueprint-harness", "blueprint-backend", "blueprint-frontend",
@@ -35,8 +30,9 @@ def subjects() -> list[str]:
 
 
 def naming(rel: str, private: set[str]) -> bool:
-    text = f"{rel}\n{(ROOT / rel).read_text(encoding='utf-8', errors='replace')}"
-    return any(named(text, repo, set()) for repo in private)
+    """Wherever the name stands, so one joined to a runner's or a volume's by `-` or `_` is found too."""
+    text = f"{rel}\n{(ROOT / rel).read_text(encoding='utf-8', errors='replace')}".casefold()
+    return any(repo.split("/")[1].casefold() in text for repo in private)
 
 
 class PrivateTargetNames(unittest.TestCase):
