@@ -28,8 +28,8 @@ ME = {"pid": 10, "started": 1000.0}
 CLAUDE_SESSIONS = cb.claude_sessions
 # The real mover, which every Workspace replaces with one that moves the row on the list it holds.
 SYNC_ROW = cb.sync_row
-REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "blueprint-admin", "darkstore-backend",
-         "darkstore-frontend"]
+REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "blueprint-admin", "example-backend",
+         "example-frontend"]
 HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
 FIRST = "first run"
 
@@ -70,7 +70,7 @@ def ticking(clock):
 
 
 class Workspace(unittest.TestCase):
-    """The harness's main checkout and its siblings, all conducted but `darkstore-frontend`, which has no config."""
+    """The harness's main checkout and its siblings, all conducted but `example-frontend`, which has no config."""
 
     def setUp(self):
         held = tempfile.TemporaryDirectory(prefix="conduct-")
@@ -80,7 +80,7 @@ class Workspace(unittest.TestCase):
         self.table, self.issues, self.owned, self.updated, self.synced = {10: 1000.0}, {}, {}, {}, []
         for name in REPOS:
             (self.parent / name / ".git").mkdir(parents=True)
-            if name != "darkstore-frontend":
+            if name != "example-frontend":
                 self.conducted(name)
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
         held_issues = lambda repo: (self.issues.get(repo.name, {}), self.owners(repo.path))  # noqa: E731
@@ -340,12 +340,12 @@ class TheSurvey(Workspace):
 
     def test_survey_marks_directory_without_config_no_harness(self):
         self.start()
-        self.issue("darkstore-frontend", 3)
-        self.put(self.parent / "darkstore-backend" / ".claude" / "commands" / "dispatch.md", "--pairs\n")
+        self.issue("example-frontend", 3)
+        self.put(self.parent / "example-backend" / ".claude" / "commands" / "dispatch.md", "--pairs\n")
         lines = self.survey()
-        self.assertIn("darkstore-frontend#3 no-harness Title", lines)
-        self.assertIn("darkstore-backend no-harness its /dispatch takes no --conducted until a harness sync lands", lines)
-        for name in ("darkstore-frontend", "darkstore-backend"):
+        self.assertIn("example-frontend#3 no-harness Title", lines)
+        self.assertIn("example-backend no-harness its /dispatch takes no --conducted until a harness sync lands", lines)
+        for name in ("example-frontend", "example-backend"):
             self.assertIn("where nothing is run", self.plan(step("s1", name))[1])
             self.assertIn("nothing is run, asked or recorded", self.ask("What?", "--issue", f"{name}#3")[1])
 
@@ -363,13 +363,16 @@ class TheSurvey(Workspace):
     def test_dry_run_writes_nothing(self):
         self.issue(BACKEND, 1)
         before = sorted(self.parent.rglob("*"))
-        self.assertEqual((0, f"{BACKEND}#1 ready Title\ndarkstore-frontend no-harness no .harness/config.json"),
+        self.assertEqual((0, f"{BACKEND}#1 ready Title\nexample-frontend no-harness no .harness/config.json"),
                          self.main("survey", "--dry-run"))
         self.assertEqual(before, sorted(self.parent.rglob("*")))
 
-    def test_the_shipped_list_names_the_six_checkouts(self):
-        shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
-        self.assertEqual({"repos": REPOS}, shipped)
+    def test_the_shipped_list_names_every_targets_checkout(self):
+        shipped, targets = (json.loads((SCRIPTS.parent.parent / name).read_text(encoding="utf-8"))
+                            for name in (".harness/conduct.json", "targets.json"))
+        self.assertEqual(["repos"], list(shipped))
+        self.assertEqual(REPOS[:4], shipped["repos"][:4])
+        self.assertEqual(sorted(target["repo"].split("/")[1] for target in targets), sorted(shipped["repos"]))
 
 
 class ThePlan(Workspace):
@@ -1160,7 +1163,7 @@ class TheScope(Workspace):
         self.issue(HARNESS, 5, title="Mend it")
         self.issue(HARNESS, 6, "paused")
         self.issue(HARNESS, 7, owned=False)
-        self.issue("darkstore-frontend", 8)
+        self.issue("example-frontend", 8)
         self.assertEqual([f"name {HARNESS}, 1 a night could take: #5 Mend it"], self.look())
         self.assertEqual(["none"], self.look())
         self.issue(HARNESS, 9, title="One more")
@@ -1205,7 +1208,7 @@ class TheScope(Workspace):
     def test_what_cannot_be_added(self):
         self.begin()
         self.assertIn("is not in conduct.json", self.scope("add", "elsewhere", "--owner")[1])
-        self.assertIn("no .harness/config.json", self.scope("add", "darkstore-frontend", "--owner")[1])
+        self.assertIn("no .harness/config.json", self.scope("add", "example-frontend", "--owner")[1])
         self.assertIn("is in this run's scope", self.scope("add", BACKEND, "--owner")[1])
         self.main("stop", "--run", self.run_name)
         self.assertIn("the run is stopped", self.scope("add", HARNESS, "--owner")[1])
@@ -1240,12 +1243,12 @@ class TheScope(Workspace):
     def test_the_added_night_has_its_place_by_the_owners_order_and_holds_nobody_back(self):
         self.begin(repos=(BACKEND, FRONTEND, ADMIN), pairs=2)
         self.planned(step("s1", FRONTEND), step("s2"), step("s3", ADMIN))
-        self.scope("add", "darkstore-backend", "--owner")
+        self.scope("add", "example-backend", "--owner")
         self.assertEqual((0, f"added {HARNESS}, s5 runs it"), self.scope("add", HARNESS, "--owner"))
         self.assertEqual(["s5", "s4", "s1", "s2", "s3"], list(self.steps()))
         self.assertEqual([], self.steps()["s5"]["after"])
         # The run's two executors, and not one more.
-        self.assertEqual([f"launch s5 {HARNESS} --pairs 1", "launch s4 darkstore-backend --pairs 1"], self.wake())
+        self.assertEqual([f"launch s5 {HARNESS} --pairs 1", "launch s4 example-backend --pairs 1"], self.wake())
         self.assertEqual(["none: s5, s4 running"], self.wake())
         self.ended("s5")
         # The backend before the frontend, whatever the plan's order.
@@ -1630,7 +1633,7 @@ class TheQuestions(Workspace):
             self.assertEqual((0, '{"title": "t", "body": "b"}'),
                              self.main("issue", f"{BACKEND}#7", "--run", self.run_name))
             self.assertIn("is not <repo>#<n>", self.main("issue", "7", "--run", self.run_name)[1])
-            self.assertIn("nothing is run", self.main("issue", "darkstore-frontend#7", "--run", self.run_name)[1])
+            self.assertIn("nothing is run", self.main("issue", "example-frontend#7", "--run", self.run_name)[1])
         read.assert_called_once_with(self.parent / BACKEND, "gh-issue-text.sh", "7")
 
     def test_a_file_from_outside_the_run_is_never_read(self):

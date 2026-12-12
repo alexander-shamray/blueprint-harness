@@ -18,14 +18,14 @@ turns the required `rulesets` check red on every pull request here. The two
 entries cannot land apart either:
 `test_every_repository_has_a_checks_entry` in
 `harness_sync/tests/test_ruleset.py` holds `targets.json` and the `checks` to
-one set of repositories, which the test names.
+one set of repositories.
 
 | # | Step | Where | Who |
 |---|---|---|---|
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, the repository in `test_ruleset.py`'s set, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
+| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |

@@ -31,8 +31,6 @@ BACKEND = "alexander-shamray/blueprint-backend"
 HARNESS = "alexander-shamray/blueprint-harness"
 FRONTEND = "alexander-shamray/blueprint-frontend"
 ADMIN = "alexander-shamray/blueprint-admin"
-DARKSTORE_BACKEND = "alexander-shamray/darkstore-backend"
-DARKSTORE_FRONTEND = "alexander-shamray/darkstore-frontend"
 
 
 def rule(body: dict, kind: str) -> dict:
@@ -139,9 +137,9 @@ class RulesetTests(unittest.TestCase):
 
     def test_every_repository_has_a_checks_entry(self) -> None:
         """A repository with no entry is one whose protection the tool cannot
-        state: targets.json's six, and no others."""
+        state: each one targets.json lists, and no others."""
         targets = {t["repo"] for t in json.loads((ROOT / "targets.json").read_text(encoding="utf-8"))}
-        self.assertEqual(targets, {BACKEND, FRONTEND, HARNESS, ADMIN, DARKSTORE_BACKEND, DARKSTORE_FRONTEND})
+        self.assertLessEqual({BACKEND, FRONTEND, HARNESS, ADMIN}, targets)
         self.assertEqual(set(self.data.checks), targets)
 
     def test_every_synced_repository_requires_harness_drift(self) -> None:

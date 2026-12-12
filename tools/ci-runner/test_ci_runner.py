@@ -16,8 +16,9 @@ _SPEC.loader.exec_module(ci_runner)
 
 TOKEN = "github_pat_SECRET_SWITCH_TOKEN"
 REGISTRATION = "SECRET_REGISTRATION_TOKEN"
-BACKEND = "alexander-shamray/darkstore-backend"
-FRONTEND = "alexander-shamray/darkstore-frontend"
+# Two repositories the switch serves, read from it: this public suite names no private target.
+NAME = ci_runner.REPOSITORIES[0]
+BACKEND, FRONTEND = (f"{ci_runner.OWNER}/{name}" for name in ci_runner.REPOSITORIES[:2])
 
 
 class FakeGitHub:
@@ -122,7 +123,7 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(2, raised.exception.code)
 
     def test_a_bare_name_resolves_to_the_owners_repository(self):
-        self.assertEqual((BACKEND, "darkstore-backend"), ci_runner.resolve("darkstore-backend"))
+        self.assertEqual((BACKEND, NAME), ci_runner.resolve(NAME))
 
 
 class OrderTest(unittest.TestCase):
@@ -169,7 +170,7 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(["is_private", "runner_status", "docker rm", "docker volume", "registration_token",
                           "docker up"], order[:6])
         volume = next(entry[1] for entry in log if entry[0] == "docker" and entry[1][0] == "volume")
-        self.assertEqual(("volume", "rm", "--force", "ci-runner_darkstore-backend"), volume)
+        self.assertEqual(("volume", "rm", "--force", f"ci-runner_{NAME}"), volume)
 
     def test_a_listed_registration_is_kept(self):
         _, log, _ = run(["on", BACKEND])
