@@ -78,6 +78,7 @@
       "check": {"all": ["bash", "--version"]},
       "output": "GNU bash, version <version>",
       "require": {"windows": {"text": "-pc-msys", "fix": "Another bash, WSL's, comes first on PATH: put C:\\Program Files\\Git\\bin before C:\\Windows\\System32."}},
+      "steps": "On Windows, Git's installer puts only its `cmd` directory on PATH: add `C:\\Program Files\\Git\\bin` too, before `C:\\Windows\\System32`, then open a new terminal.",
       "elevated": ["windows"],
       "provides": ["sh", "awk", "base64", "basename", "cat", "cp", "curl", "cut", "date", "dirname", "env", "find", "grep", "head", "ls", "mkdir", "mktemp", "mv", "od", "paste", "ps", "rm", "rmdir", "sed", "sha256sum", "sleep", "sort", "tail", "tar", "tee", "tr", "wc"],
       "install": {"windows": "winget install --id Git.Git -e", "macos": "Ships with macOS; the helpers run on its Bash 3.2.", "linux": "sudo apt install bash"}

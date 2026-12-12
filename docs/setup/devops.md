@@ -103,6 +103,9 @@ sudo apt install docker-compose-v2
   it prints to put brew on PATH. Download page: <https://brew.sh/>.
 - apt: Ships with Debian and Ubuntu; on another distribution, use its own
   package manager for the same packages.
+- Bash: On Windows, Git's installer puts only its `cmd` directory on PATH: add
+  `C:\Program Files\Git\bin` too, before `C:\Windows\System32`, then open a new
+  terminal.
 - Docker: Start Docker Desktop once after installing it and accept its terms; on
   Linux, add yourself to the `docker` group and sign in again. Download page:
   <https://docs.docker.com/get-started/get-docker/>.
