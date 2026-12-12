@@ -1751,9 +1751,9 @@ the batch open for ever. One found fixed on `main` is ticked at once too, since
 no merge of this run settles it: a batch whose items are all so has no pull
 request to wait for, and would otherwise stay open.
 
-A failed tick comes after the merge or beside a filed issue, so nothing is lost
-and it is no stop; the result says the batch was left open and why, and the
-owner sees the row.
+A failed tick comes after the merge, beside a filed issue or over a fix already
+on `main`, so nothing is lost and it is no stop; the result says the batch was
+left open and why, and the owner sees the row.
 
 ## Dispatched: the one token /dispatch passes
 
