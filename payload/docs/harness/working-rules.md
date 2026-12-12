@@ -66,8 +66,10 @@ reason and its limits.
   date with it to merge, so rebase an open pull request only when GitHub
   reports it conflicting or refuses its rebase landing, or once the revert
   or fix for a check that belongs to `main` has landed (*CI*), and only a
-  branch this session owns.
-  `git-rebase-onto-main.sh <branch> start` is the
+  branch this session owns. A sync pull request has one case more: one
+  whose checks failed while its head is behind `main` takes one rebase a
+  run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
+  this target*). `git-rebase-onto-main.sh <branch> start` is the
   update: it fetches `origin/main`, replays the branch onto it and
   publishes under a lease. Set `git config rerere.enabled true` once per
   clone. `/ship` step 6 merges after its own wait on the checks.
