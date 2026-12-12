@@ -306,7 +306,9 @@ since the policy sentence names none. For a missing check the read follows a
 refused landing and never precedes the merge: `docs/harness/working-rules.md`
 *Pull requests* rebases an open pull request only once GitHub refuses its
 landing, reports it conflicting, or the fix for a check that belongs to `main`
-has landed, and a check that never reported is refused only at the merge.
+has landed, and a check that never reported is refused only at the merge. A
+sync's failed check, the next paragraph's, is the one rebase taken without any
+of the three.
 A check an app other than Actions reports is not in that read, so a
 ruleset that requires one reads it as missing; none of the targets' does.
 
