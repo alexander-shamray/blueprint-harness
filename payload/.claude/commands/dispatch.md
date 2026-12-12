@@ -97,7 +97,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       `unanswered` it keeps held. (why: docs/commands/dispatch.md, *The
       conducted token*) Run `board --run` again,
       re-cut the groups by `docs/harness/task-list.md`, placing each
-      unplaced row and batching the lows as its *A low batch* says, and
+      unplaced row, batching the lows as its *A low batch* says, a `Low
+      findings batch` issue in a group of its own, which `board` and `wake`
+      hold while it is small and other work is ready (why:
+      docs/commands/dispatch.md, *The low findings batch*), and
       write `OWNER` into *Depends on* of every row step 1 asks about.
       *In progress* is left exactly as it is: its rows change
       only through `tasks move`, `done` and `back`; step 6 names another
