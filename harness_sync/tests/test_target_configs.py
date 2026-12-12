@@ -59,6 +59,12 @@ class EveryConfigTests(unittest.TestCase):
         for path in (ROOT / "targets").glob("*.config.json"):
             self.assertEqual(path.name, load_config(path).repo.split("/")[1] + ".config.json")
 
+    def test_every_target_is_conducted(self) -> None:
+        # Held here, not in the conduct suite: the windows and macos legs run that one, and `targets.json` reaches none.
+        targets, conduct = (json.loads((ROOT / rel).read_text(encoding="utf-8"))
+                            for rel in ("targets.json", ".harness/conduct.json"))
+        self.assertEqual(sorted(entry["repo"].split("/")[1] for entry in targets), sorted(conduct["repos"]))
+
     def test_no_configs_local_globs_take_a_payload_file(self) -> None:
         """A glob that matched a payload file would leave that file unmanaged in its target, and stale after a sync."""
         payload = ROOT / "payload"

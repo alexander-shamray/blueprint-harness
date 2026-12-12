@@ -27,7 +27,6 @@ REACH = (
     "docs/harness-local.md",
     "harness_sync/",
     "payload/",
-    "targets.json",
     "targets/",
 )
 
