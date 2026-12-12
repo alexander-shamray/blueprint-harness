@@ -303,12 +303,10 @@ sync takes it once and waits for the new head's checks. Level with `main`, or
 still missing after that rebase, no branch update is left that would bring the
 check in, so it is the CI-not-green stop, and the reason names the checks,
 since the policy sentence names none. For a missing check the read follows a
-refused landing and never precedes the merge: `docs/harness/working-rules.md`
-*Pull requests* rebases an open pull request only once GitHub refuses its
-landing, reports it conflicting, or the fix for a check that belongs to `main`
-has landed, and a check that never reported is refused only at the merge. A
-sync's failed check, the next paragraph's, is the one rebase taken without any
-of the three.
+refused landing and never precedes the merge: of the cases for which
+`docs/harness/working-rules.md` *Pull requests* rebases an open pull request,
+a check that never reported meets only GitHub's refusal, and that comes at the
+merge.
 A check an app other than Actions reports is not in that read, so a
 ruleset that requires one reads it as missing; none of the targets' does.
 
