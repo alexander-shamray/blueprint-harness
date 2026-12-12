@@ -1,8 +1,9 @@
 """Sets a machine up from the setup manifests: .github/setup-gate/README.md, *The doctor*.
 
 `check` reports every tool, variable, sign-in and clone; `install` installs what is missing, once agreed; `clone`
-puts every repository beside this one; `secrets` runs each sign-in and reads, masked, each token it has a place for;
-`smoke` runs each first step, bounded in time. `doctor.sh` and `doctor.ps1` start it, installing Python 3.12 first where there is none."""
+puts every repository beside this one; `secrets` runs each missing sign-in and reads, masked, each missing token it
+has a place for; `smoke` runs each first step, bounded in time. `doctor.sh` and `doctor.ps1` start it, installing
+Python 3.12 first where there is none."""
 
 from __future__ import annotations
 
