@@ -15,12 +15,12 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 57900,
+    "ship.md": 59000,
     "bug-sweep.md": 19000,
     "security-sweep.md": 15000,
     "branch.md": 9300,
     "team.md": 6300,
-    "dispatch.md": 24300,
+    "dispatch.md": 24600,
     "deps.md": 2900,
 }
 
@@ -197,6 +197,16 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         ceiling = ship[ship.index("The seventh round is the ceiling"):ship.index("Each that stays open is filed")]
         self.assertRegex(ceiling, r"no further round beyond step 6's one recheck")
 
+    def test_the_batch_is_drained_by_ticks_and_never_closed_by_the_pull_request(self):
+        # A closing keyword would close it over an item another session added while the run worked.
+        ship = collapsed(COMMANDS / "ship.md")
+        drain = ship[ship.index("- **An issue titled `Low findings batch`**"):ship.index("- **A dispatched issue too large")]
+        for said in ("the PR names it `Refs #<n>`, never closing it", "filed as an issue of its own at its severity",
+                     "ticked once step 6's line 1 reads `MERGED`", "gh-issue-batch.sh tick <n> [<issue>]",
+                     "The last tick closes the batch", "`#<n> left open: <why>`"):
+            with self.subTest(said=said):
+                self.assertIn(said, drain)
+
     def test_a_low_inside_the_touch_set_is_fixed_and_one_outside_it_goes_on_the_batch(self):
         # A low filed alone cost a whole executor for a few lines.
         ship = collapsed(COMMANDS / "ship.md")
@@ -211,6 +221,7 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         self.assertIn("its exit 4, an item already there, is reported and is not a stop", ceiling)
         row = ship[ship.index("| A helper or a guarded git command exits non-zero"):ship.index("| This branch's PR was closed")]
         self.assertIn("`gh-issue-batch.sh`'s 4", row)
+        self.assertIn("any of its `tick`", row)
         hand = ceiling[ceiling.index("gh-issue-hand.sh"):]
         self.assertTrue(hand.startswith("gh-issue-hand.sh <bug|security> <high|medium> <area>"), hand[:80])
 

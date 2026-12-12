@@ -303,6 +303,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   and `low`: its `file:line`, the pull request that left it, how it was
   found and the fix, put there by `gh-issue-batch.sh`, which files the
   batch when none is open and refuses a second item for one file and line.
+  The work that drains it ticks each item, one it cannot fix with the number
+  of the issue it filed for it, and the last tick closes the batch
+  (`docs/commands/ship.md`, *Draining the low findings batch*).
   Batch issues titled `Low findings left by #<n>: …` already open are
   drained as they are, not merged into the batch; a `nit` is not filed
   (`docs/commands/ship.md`, *Step 5: the local review*).
