@@ -25,7 +25,7 @@ one set of repositories.
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
+| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, its name in `.harness/conduct.json`, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |
