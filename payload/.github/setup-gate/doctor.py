@@ -1,7 +1,6 @@
 """Sets a machine up from the setup manifests: .github/setup-gate/README.md, *The doctor*, owns its commands.
 
-`check` changes nothing; `install`, `clone`, `secrets` and `smoke` each act on what a manifest names. `doctor.sh` and
-`doctor.ps1` start it, installing Python 3.12 first where there is none."""
+`doctor.sh` and `doctor.ps1` start it, installing Python 3.12 first where there is none."""
 
 from __future__ import annotations
 
