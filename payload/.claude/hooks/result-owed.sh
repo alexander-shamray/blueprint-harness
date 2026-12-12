@@ -41,6 +41,6 @@ fi
 
 printf '{"decision":"block","reason":"%s"}\n' "This turn may not end yet: $owed is not written and nothing is running \
 that would wake this session, which ends for good with its turn. Go on with the next step of the run now, with no \
-status table and no apply line. If no step is left that this session may take, write that file, its outcome and \
-reason saying what a human must do, and then end the turn."
+status table and no apply line. If no step is left that this session may take, write that file as the table of \
+endings in /ship says for how this run ended, a merge included, and then end the turn."
 exit 0
