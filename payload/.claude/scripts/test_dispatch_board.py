@@ -587,6 +587,38 @@ class PathTests(unittest.TestCase):
         self.assertTrue(self.over(inside, top))
         self.assertFalse(self.over(top, self.claim({"src/androidx/a.kt"})))
 
+    def test_a_top_level_directory_named_beside_a_narrower_path_claims_nothing_by_itself(self):
+        # An issue put its shared part in `payload/` and named its files, so its group held every harness group.
+        self.in_checkout()
+        body = "The shared part goes in `android/`, as `android/app/build.gradle`."
+        other = db.group_claim(group_of(line(task="Fix `android/app/main.kt`", number=1701)), {1701: ""})
+        row = db._row("In progress", "| C1 | 1700 | Think hard | `fix/a` | started |")
+        for claim in (db.group_claim(group_of(line(task="Think hard")), {1700: body}),
+                      db.in_progress_claim(row, {1700: body})):
+            self.assertEqual({"android/app/build.gradle"}, claim.paths)
+            self.assertFalse(self.over(claim, other))
+            self.assertFalse(self.over(other, claim))
+        # The row's task is the issue's title, so a path either names is one the other's directory stands beside.
+        self.assertEqual({"x/y.cs"}, db.group_claim(group_of(line()), {1700: "in `android/`"}).paths)
+
+    def test_a_top_level_directory_still_claims_where_nothing_narrower_stands_beside_it(self):
+        self.in_checkout()
+
+        def paths(body, **cells):
+            return db.group_claim(group_of(line(**{"task": "Think hard", **cells})), {1700: body}).paths
+        self.assertEqual({"android", "docs"}, paths("in `android/` and `docs/`"))
+        # One below the root is a narrower name itself, and one the checkout lacks may be anywhere.
+        self.assertEqual({"rabbitmq", "x.md"}, paths("in `rabbitmq/` and x.md"))
+        # A conflicts cell and what the executor made its own declare the directory rather than mention it.
+        self.assertEqual({"android", "x.md"}, paths("x.md", conflicts="anything in `android/`"))
+        group = group_of(line(task="Think hard"))
+        self.assertEqual({"android", "x.md"}, db.group_claim(group, {1700: "x.md"}, frozenset({"android"})).paths)
+        # Each issue is judged alone, or one that names nothing else would lose its claim to its neighbour's file.
+        two = db.groups(db.parse_tasks(tasks_of(line(task="Think", number=1), line(task="Think", number=2))))[0]
+        self.assertEqual({"android", "x.md"}, db.group_claim(two, {1: "in `android/`", 2: "x.md"}).paths)
+        with mock.patch.object(db, "ROOT", db.ROOT / "gone"):
+            self.assertEqual({"android", "x.md"}, paths("in `android/` and x.md"))
+
     def test_paths_are_normalised_case_slashes_and_dot_prefix(self):
         found = db.extract_paths(r"`.\Src\Gateway\Program.cs` and `./Docs/A.MD`")
         self.assertEqual({"src/gateway/program.cs", "docs/a.md"}, found)
@@ -2844,6 +2876,19 @@ class BoardTests(unittest.TestCase):
                                         {number: str(stamp)})
                 joined = db._every_text(Path(self.tmp.name) / run, bodies)[number]
                 self.assertIn("docs/harness", db.extract_paths(joined), joined)
+
+    def test_an_edit_that_adds_a_file_drops_no_top_level_directory_an_earlier_text_claimed(self):
+        tasks = db.parse_tasks(tasks_of(line(task="Think hard")))
+        texts, run = {}, Path(self.tmp.name) / "widened"
+        (Path(self.tmp.name) / "android").mkdir()
+        with mock.patch.object(db, "ROOT", Path(self.tmp.name)), \
+                mock.patch.object(db, "_directory_names", lambda: frozenset({"android"})):
+            for stamp, text in enumerate(("in `android/`", "in `android/`, x.md", "in `android/`, y.md")):
+                texts[1700] = text
+                bodies = db._bodies(tasks, run, lambda n: texts.get(n, ""), {1700: str(stamp)})
+            group = db.groups(tasks)[0]
+            self.assertEqual({"y.md"}, db.group_claim(group, bodies).paths)
+            self.assertEqual({"android", "x.md", "y.md"}, db.group_claim(group, db._every_text(run, bodies)).paths)
 
     def test_the_open_list_carries_each_issues_update_stamp(self):
         data = json.dumps([{"number": 1681, "title": "x", "state": "OPEN", "labels": [],
