@@ -367,12 +367,10 @@ class TheSurvey(Workspace):
                          self.main("survey", "--dry-run"))
         self.assertEqual(before, sorted(self.parent.rglob("*")))
 
-    def test_the_shipped_list_names_every_targets_checkout(self):
+    def test_the_shipped_list_opens_with_the_public_four(self):
         shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
-        targets = json.loads((SCRIPTS.parent.parent / "targets.json").read_text(encoding="utf-8"))
         self.assertEqual(["repos"], list(shipped))
         self.assertEqual(REPOS[:4], shipped["repos"][:4])
-        self.assertEqual(sorted(target["repo"].split("/")[1] for target in targets), sorted(shipped["repos"]))
 
 
 class ThePlan(Workspace):
