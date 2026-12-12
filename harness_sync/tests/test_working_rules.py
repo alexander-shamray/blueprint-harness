@@ -110,6 +110,14 @@ class WorkingRulesTests(unittest.TestCase):
         fix = _bullet(self.rules, "A red check is fixed at once")
         self.assertIn("A check the pull request touched none of is `main`'s", fix)
 
+    def test_the_conflict_rule_admits_the_one_rebase_a_sync_takes_on_a_failed_check(self):
+        update = _bullet(self.rules, "A branch is updated for a conflict")
+        self.assertIn("whose checks failed while its head is behind `main` takes one rebase a run", update)
+        section = re.search(r"\(`docs/commands/ship\.md`, \*([^*]+)\*\)", update).group(1)
+        argument = (PAYLOAD / "docs" / "commands" / "ship.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+        body = argument.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("**A sync whose checks failed before `main` moved takes the same one rebase.**", body)
+
     def test_the_gates_that_rule_names_have_no_run_on_main_to_go_red(self):
         rule = _bullet(self.rules, "A check red on a pull request that touched none of it")
         named = re.search(r"((?:`[\w-]+`(?:, | and ))+`[\w-]+`) run on `pull_request` alone", rule)
