@@ -68,6 +68,10 @@ class ResultOwed(unittest.TestCase):
                 self.assertIn(f"{OWED} is not written", said["reason"])
                 self.assertIn("Go on with the next step", said["reason"])
                 self.assertIn("no status table and no apply line", said["reason"])
+                # A run that merged and then ended on a report owes `merged`, with no reason for a human.
+                self.assertIn("the table of endings in /ship says for how this run ended, a merge included",
+                              said["reason"])
+                self.assertNotIn("human", said["reason"])
 
     def test_a_written_result_lets_the_turn_end(self):
         self.result.parent.mkdir(parents=True)

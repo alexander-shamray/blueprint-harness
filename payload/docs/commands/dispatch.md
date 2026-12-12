@@ -1046,7 +1046,8 @@ since blueprint-harness#378 and executors still did it, so a `Stop` hook,
 `.claude/hooks/result-owed.sh`, holds the turn instead (#1175). It answers
 with a block whose reason names the result file still owed and says to go on
 with the next step, with no table and no apply line, or, where no step is
-left that the session may take, to write the result and end.
+left that the session may take, to write the result as `/ship`'s table of
+endings says, since a run that merged can end on a report too, and end.
 
 **It acts only in the executor itself.** `run` starts each one with a
 `--session-id` of its own and names that id in `HARNESS_EXECUTOR_SESSION` and
