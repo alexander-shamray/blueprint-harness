@@ -328,9 +328,10 @@ def install(repos: list[Repo], role: str | None, system: str, yes: bool, optiona
             executor=execute, browse=webbrowser.open) -> int:
     """Install what the check finds missing, asked for once, a change to the system's settings apart; then check
     again, and open the download page of each tool still missing."""
+    whole = "every tool" if optional else "every tool not marked optional"
     missing = lacking(repos, role, system, once(runner), optional)
     if not missing:
-        say("every tool is installed")
+        say(f"{whole} is installed")
         return 0
     # A wrong program is installed and shadowed by another: PATH is what mends it, as its fix says.
     packages, steps = plan([tool for tool, row in missing if not row[3].startswith("wrong")], system)
@@ -352,7 +353,7 @@ def install(repos: list[Repo], role: str | None, system: str, yes: bool, optiona
         run_plan(packages, [*settings, *plain], system, executor)
     left = lacking(repos, role, system, once(runner), optional)
     if not left:
-        say("every tool is installed; open a new terminal, so its PATH holds them")
+        say(f"{whole} is installed; open a new terminal, so its PATH holds them")
         return 0
     say("Still missing:")
     for tool, row in left:
