@@ -410,7 +410,10 @@ def row_branch(row):
 
 def in_progress_claim(row, bodies, branch_paths=frozenset()):
     # Another session's row often names no file; what its branch already changed is the best claim there is.
-    paths = issue_paths(row.cells[TASK_AT["In progress"]], bodies.get(row.number, "")) | set(branch_paths)
+    task, body = row.cells[TASK_AT["In progress"]], bodies.get(row.number, "")
+    # Only an executor asks `held` before a file `issue_paths` leaves out, so another session's row claims every path.
+    dispatched = row.cells[HEADERS["In progress"].index("State")].startswith("dispatched")
+    paths = (issue_paths(task, body) if dispatched else extract_paths(task) | extract_paths(body)) | set(branch_paths)
     unknown = row.number is not None and row.number not in bodies
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
