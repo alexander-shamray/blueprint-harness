@@ -2384,14 +2384,21 @@ trailer then hold. Otherwise it reads the batch's body, refuses with exit 5
 an item naming a private target where the batch's repository is not
 private, as `gh-issue-harness.sh` does, and with exit 4
 an item whose file and line the body already holds, ticked or not, and
-writes the body back with the item before the trailer and the area's labels
-added, by `gh issue edit` under a timeout; its own `gh` calls are bounded,
+writes the body back with the item, the day it was added at its end, before
+the trailer and the area's labels added, by `gh issue edit` under a timeout;
+its own `gh` calls are bounded,
 and those of the helpers it calls are as bounded as those helpers make them.
+Its other form, `tick <batch> [<issue>]` with one `file:line` a line on stdin,
+edits only the owner's open issue under that title in the checkout's
+repository, refuses an item the body does not hold before it ticks any, and
+closes the issue when, read again after the edit, it holds no open item.
 `/ship`'s frontmatter names it, the settings do not allow it, and both
 sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the
 read and the write are two calls, so two sessions adding to one batch at once
-can lose the first item; and `/ship` can write any one line into the batch,
-which is its whole use.
+can lose the first item, and one added between a tick's read and its write is
+lost the same way; `/ship` can write any one line into the batch, which is its
+whole use, and tick items it did not fix, so close the batch, as it could close
+any issue from a pull request.
 
 **The issue route is the entry point a command is granted, never an argument.**
 `gh-issue-create.sh` takes the route as its fourth word and so lets whoever
