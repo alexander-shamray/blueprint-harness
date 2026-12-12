@@ -141,7 +141,7 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.config(PRIVATE_REPO, words=("Bluefin",))
         self.refused(self.run_helper("gh-issue-harness.sh", "bug", "low", "harness",
                                      text=self.issue("the bluefin flow fails")), "bluefin")
-        # The digest, not the word, is what the config holds, so a public copy of it names nothing.
+        # The digest, not the word, is what the config holds, so a copy made by mistake spells nothing.
         self.assertNotIn("bluefin", (self.root / ".harness/config.json").read_text(encoding="utf-8").lower())
 
     def test_a_target_whose_visibility_cannot_be_read_is_taken_as_private(self):
