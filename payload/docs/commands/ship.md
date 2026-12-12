@@ -2029,5 +2029,6 @@ every text the run ever read of its issues (`docs/commands/dispatch.md`,
 so the executor asks first rather than taking the path by editing it, and a
 refusal leaves the path alone: the change goes without it, or hands back. A
 file under a top-level directory is asked about even where the issue's text
-names that directory, if the text names narrower paths too, because the claim
-leaves the directory out and another group may be launched on that file.
+or title names that directory, if they also name a path that may lie under it,
+because the claim then leaves the directory out and another group may be
+launched on that file. A Touch set or a conflicts cell naming it is a claim.
