@@ -592,7 +592,7 @@ class PathTests(unittest.TestCase):
         self.in_checkout()
         body = "The shared part goes in `android/`, as `android/app/build.gradle`."
         other = db.group_claim(group_of(line(task="Fix `android/app/main.kt`", number=1701)), {1701: ""})
-        row = db._row("In progress", "| C1 | 1700 | Think hard | `fix/a` | started |")
+        row = db._row("In progress", "| C1 | 1700 | Think hard | `fix/a` | dispatched 2026-11-01 |")
         for claim in (db.group_claim(group_of(line(task="Think hard")), {1700: body}),
                       db.in_progress_claim(row, {1700: body})):
             self.assertEqual({"android/app/build.gradle"}, claim.paths)
@@ -600,6 +600,15 @@ class PathTests(unittest.TestCase):
             self.assertFalse(self.over(other, claim))
         # The row's task is the issue's title, so a path either names is one the other's directory stands beside.
         self.assertEqual({"x/y.cs"}, db.group_claim(group_of(line()), {1700: "in `android/`"}).paths)
+
+    def test_another_sessions_row_claims_a_top_level_directory_whole_whatever_stands_beside_it(self):
+        # That session asks `held` nothing, and its uncommitted edits are in no branch the claim reads.
+        self.in_checkout()
+        for group in ("—", "C1"):
+            with self.subTest(group=group):
+                row = db._row("In progress", f"| {group} | 1700 | Think hard | `fix/a` | started |")
+                claim = db.in_progress_claim(row, {1700: "in `android/`, as `android/app/build.gradle`"})
+                self.assertEqual({"android", "android/app/build.gradle"}, claim.paths)
 
     def test_a_top_level_directory_still_claims_where_nothing_narrower_stands_beside_it(self):
         self.in_checkout()
