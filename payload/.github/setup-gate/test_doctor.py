@@ -253,6 +253,7 @@ class InstallTests(DoctorTree):
     def test_an_optional_tool_waits_for_the_option(self) -> None:
         self.edit(lambda body: body["tools"]["git"].update(optional=True))
         self.assertEqual(self.install({"git"})[:2], (0, []))
+        self.assertIn("every tool not marked optional is installed", self.out.getvalue())
         code, ran, _, _ = self.install({"git"}, optional=True, answers=[True], heals=False)
         self.assertEqual((code, len(ran)), (0, 1))
 
