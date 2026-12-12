@@ -43,8 +43,8 @@ def load_causes(root: Path) -> list[dict]:
 
 
 def _since(root: Path, since: str) -> list[str] | None:
-    """What the pull request's head changed after `since`, or None where the pass on `since` did not read all of the
-    merge's base: `main` moved past it, or a rebase left it on no branch."""
+    """What the pull request's head changed after `since`, or None where `since` lacks a commit of the merge's base, so
+    what its pass read of `main` is unknown, or where this clone lacks `since`, as after a rebase."""
     if _git(root, "merge-base", "--is-ancestor", "HEAD^1", since) is None:
         return None
     out = _git(root, "diff", "--name-only", "--no-renames", "-z", since, "HEAD^2")
