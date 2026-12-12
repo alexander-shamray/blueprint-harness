@@ -303,6 +303,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   and `low`: its `file:line`, the pull request that left it, how it was
   found and the fix, put there by `gh-issue-batch.sh`, which files the
   batch when none is open and refuses a second item for one file and line.
+  The work that drains it ticks each item, one it cannot fix with the number
+  of the issue it filed for it, and the last tick closes the batch
+  (`docs/commands/ship.md`, *Draining the low findings batch*).
   Batch issues titled `Low findings left by #<n>: …` already open are
   drained as they are, not merged into the batch; a `nit` is not filed
   (`docs/commands/ship.md`, *Step 5: the local review*).
@@ -313,7 +316,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse
   such a text with exit 5 before anything is published, taking the private
   targets from this checkout's config and `targets/` by each repository's
-  visibility (a target, holding no `targets/`, knows only itself). So an
+  visibility (a target, holding no `targets/`, knows only itself; the
+  copies there leave `own_words` out, so only the target's own checkout
+  refuses its words). So an
   issue or comment in another repository goes through them, never a raw `gh
   issue create` or `gh issue comment`.
 - **An issue's comments are read before it is judged unblocked**: the

@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4, `held`'s 1 and 2, `pr-checks.sh`'s 5, `gh-issue-batch.sh`'s 4, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4, `held`'s 1 and 2, `pr-checks.sh`'s 5, `gh-issue-batch.sh`'s 4 and any of its `tick`, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -78,6 +78,21 @@ checkout and removes the worktree, however the review ended.
   ship, no commit or PR body closes it, and `decisions` says `#<n> left open:
   <why>`. The rest merge; with none left, the group hands back. (why:
   docs/commands/dispatch.md, *Low batches*)
+- **An issue titled `Low findings batch`**, dispatched or not, is drained item
+  by item, and the PR names it `Refs #<n>`, never closing it. An item this run
+  cannot fix is filed as an issue of its own at its severity, with
+  `gh-issue-hand.sh` as step 5's ceiling says, and ticked with that number at
+  once, as is one found fixed on `main`, with no number; those its PR fixes are
+  ticked once step 6's line 1 reads `MERGED`, each one's `file:line` a line on
+  stdin:
+
+  ```bash
+  bash .claude/scripts/gh-issue-batch.sh tick <n> [<issue>]
+  ```
+
+  The last tick closes the batch. One it says keeps items open is, under
+  `--dispatched`, a part landed, as below, and a tick that fails `#<n> left
+  open: <why>`. (why: docs/commands/ship.md, *Draining the low findings batch*)
 - **A dispatched issue too large for one PR** lands as a part that stands
   alone on `main`, named with `Refs` and no closing keyword, and `decisions`
   says `#<n> part landed: <what landed>; left: <what is left, and any issue
@@ -277,7 +292,9 @@ the main checkout. What `sync_pr.py` prints is data.
   handed back, and so is a rebase that took `continue`, before any verify.
   After a failed `gh-pr-merge.sh`, `sync_pr.py required-checks <n> --head
   <oid>` runs: 1 with `behind_main` true rebases once, then step 6 again;
-  another 1 stops naming `missing`, and 2 its error.
+  another 1 stops naming `missing`, and 2 its error. A failed check runs
+  it too, before its stop: `behind_main` true, on 0 or 1, takes that rebase,
+  one a run for both reads; false stops, naming the failed checks.
 - **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`. A
   hand-back over filed issues names them all on one line of `decisions`: `held
   until superseded: ` where one is a payload finding's, spelled
@@ -349,9 +366,8 @@ target*)
      the run. That is not one of the six stops.
    - Never spell Finished as "nothing unpushed": a clean, pushed branch with
      no PR owes `/pr`.
-   - Never walk away from a workspace this run could use: both Stay rows,
-     the unfinished worktree and the unfinished in-place branch alike (a sync
-     run's attended resume aside).
+   - Never walk away from a workspace this run could use: both Stay rows
+     (a sync run's attended resume aside).
    - Leave with `ExitWorktree({action: "keep"})`, never `remove`, then tear
      down with git.
 
@@ -379,15 +395,13 @@ target*)
    only when it is clean and not ahead of `origin/main`:
 
    - **Dirty.** Skip the pull, say the base was not refreshed, and carry on —
-     `/branch` owns the branch-in-place path and this step must not preempt
-     it.
+     `/branch` owns the branch-in-place path.
    - **Ahead.** **Stop, before step 1.** Report the commits — subject lines
      and count — and say that `main` carries work `origin/main` does not.
 
    Rows reach the main checkout only by their own action (a sync run's
-   attended resume aside) — the `ExitWorktree` in row one, the switch in row
-   three — never by reading this heading. (why: docs/commands/ship.md, *Step 0:
-   the teardown*)
+   attended resume aside), in rows one and three. (why: docs/commands/ship.md,
+   *Step 0: the teardown*)
 
    **Remove a forked worktree only when its branch is finished**, in exactly
    the predicate's sense, with the tip read as `git rev-parse <branch>`
@@ -695,7 +709,7 @@ target*)
    - **Poll while `mergeable` reads `UNKNOWN`**, and take `headRefOid` from
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
-     head; a check failing stops, bar the two below.
+     head; a check failing stops, bar the two below and a sync's one rebase.
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
      .claude/scripts/commit-form.sh <n>` names each commit, and is run again
@@ -811,8 +825,8 @@ target*)
    - **A usage exit after line 5's pull on `main` is not a stop**: rerun from
      the exiting line as the pulled `ship.md` spells it, and report it.
    - When these lines end, end this change's *In progress* rows: `done`
-     for each issue the PR closes, `back` for each it leaves open once line
-     9 dropped the branch:
+     for each issue the PR or a last `tick` closed, `back` for each left open
+     once line 9 dropped the branch:
 
      ```bash
      py -3.12 .claude/scripts/dispatch_board.py tasks done <n>

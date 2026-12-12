@@ -809,6 +809,15 @@ notice is waiting, and that notice reaches only the result whose
 `tool_use_id` it names. It exits 0 on every path, and never refuses or
 changes a call: it adds `additionalContext` to a result already failed.
 
+**`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It
+keeps a dispatched executor from ending its turn while its result is not
+written and nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
+with no result*). A session outside an executor leaves on its first test, since
+only `run` sets `HARNESS_RESULT` and `HARNESS_EXECUTOR_SESSION`; a `claude` the
+executor started inherits both and leaves on its session id. It guards no
+boundary: it exits 0 on every path, and whatever it cannot read lets the turn
+end.
+
 ## Settings self-lock and permission root
 
 **`settings.json` no longer denies itself, so its self-lock is history; the
@@ -2384,14 +2393,21 @@ trailer then hold. Otherwise it reads the batch's body, refuses with exit 5
 an item naming a private target where the batch's repository is not
 private, as `gh-issue-harness.sh` does, and with exit 4
 an item whose file and line the body already holds, ticked or not, and
-writes the body back with the item before the trailer and the area's labels
-added, by `gh issue edit` under a timeout; its own `gh` calls are bounded,
+writes the body back with the item, the day it was added at its end, before
+the trailer and the area's labels added, by `gh issue edit` under a timeout;
+its own `gh` calls are bounded,
 and those of the helpers it calls are as bounded as those helpers make them.
+Its other form, `tick <batch> [<issue>]` with one `file:line` a line on stdin,
+edits only the owner's open issue under that title in the checkout's
+repository, refuses an item the body does not hold before it ticks any, and
+closes the issue when, read again after the edit, it holds no open item.
 `/ship`'s frontmatter names it, the settings do not allow it, and both
 sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the
 read and the write are two calls, so two sessions adding to one batch at once
-can lose the first item; and `/ship` can write any one line into the batch,
-which is its whole use.
+can lose the first item, and one added between a tick's read and its write is
+lost the same way; `/ship` can write any one line into the batch, which is its
+whole use, and tick items it did not fix, so close the batch, as it could close
+any issue from a pull request.
 
 **The issue route is the entry point a command is granted, never an argument.**
 `gh-issue-create.sh` takes the route as its fourth word and so lets whoever
@@ -3637,7 +3653,8 @@ its environment, under which every `tasks` write refuses, `--run` too, and the
 filing helper places no row. It sets `HARNESS_DISPATCH_ISSUES` to the
 group's issues too, and a description that passes one of them over is refused
 before it is published (`.github/closure-gate/README.md`, *A dispatched
-executor's group*). The dispatcher grants no agent type and
+executor's group*), and names the result the executor owes to the `Stop` hook
+that holds its turn until it is written. The dispatcher grants no agent type and
 denies every profile under `.claude/agents/`, because it spawns sessions.
 
 **No grant was added for this.** Both spikes, one on docs and one on code,

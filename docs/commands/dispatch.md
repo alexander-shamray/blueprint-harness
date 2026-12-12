@@ -182,6 +182,43 @@ the batch as it ends any group, finished issues included, and a batch claims
 every file its rows name, so fewer groups are free beside it. Both grow with
 its size, which is why it has a ceiling.
 
+## The low findings batch
+
+A pull request's leftover lows are items of one issue per repository, `Low
+findings batch`, which `gh-issue-batch.sh` fills (`docs/commands/ship.md`,
+*Step 5: the local review*). It is not the *low batch* above, a group of
+several low issues, though both exist for one reason: an executor, its
+worktree, review, CI and merge are too much for a few lines. Placed like any
+low, the issue would have launched at the first free pair with its first item
+in it, and saved nothing (blueprint-harness#1150).
+
+So `board` and `wake` hold a group of that issue alone until it has five open
+items, or one added three days ago, or no other group in *Remaining* is ready;
+the last because an executor with nothing else to do costs the night nothing.
+Five and three are the owner's choice, not a measurement. Another small batch
+is no other work, or two would hold each other. The items and their days are
+read from the issue's text, where the helper ends each item `(added
+<yyyy-mm-dd>)`; an open item with no day, written by hand or before the helper
+dated them, counts as old, so no batch waits unseen. A batch whose text cannot
+be read is held as a small one is. A resumed or approved group is never held,
+its work being done.
+
+Ready means ready, not free: a ready group that waits for a pair or for another
+group's paths is the work a batch must not go ahead of. A batch held this way
+is launched by a later wake of the same night, or left in the backlog with the
+reason, which `board`, the report and `held_back` all name.
+
+The batch takes a group of its own. `board` leaves it out of the `low batch`
+line, and a group that holds any other issue is not held, since that issue is
+ready work. Its executor ticks and closes it (`docs/commands/ship.md`,
+*Draining the low findings batch*). An item another pull request added
+meanwhile leaves it open, a part landed, and the rest is held as any small
+batch is.
+
+The task list counts the open items at the end of the row's *Task* cell. `tasks
+reconcile`, `sync` and a run-less `place` write the count from the issue, so
+between them the cell may be behind; `board` and `wake` read the issue.
+
 ## An issue landed in parts
 
 An issue can be too large for one pull request, so its executor merges a first
@@ -751,7 +788,8 @@ kept its group, since a lift made while the night ran otherwise waited under
 *Paused* for the next night (blueprint-harness#1102). Each wake records
 that reason as `held_back` in `state.json`, every ready group it left
 waiting with the group or *In progress* row its paths overlap, its own paths
-unknown, no slot left, or a red `main`, and a conductor's `status` names it
+unknown, no slot left, a red `main`, or a small low findings batch other work
+goes ahead of, and a conductor's `status` names it
 beside the night's ready count.
 
 The exit of another group is no better a moment for it, so `to-place --run`
@@ -998,6 +1036,45 @@ holds neither key and reads as it did.
 A conductor's report gives a night's hangs under that night's line, and the
 conductor sends the owner a Telegram message for each group handed back over
 one, never a question.
+
+## A turn ended with no result
+
+A `claude -p` session ends with its turn, so an executor that closes a step
+with a report, as the owner's rules for a session someone reads have it do,
+ends with no result, and the relaunch costs a session. `/ship` has said so
+since blueprint-harness#378 and executors still did it, so a `Stop` hook,
+`.claude/hooks/result-owed.sh`, holds the turn instead (#1175). It answers
+with a block whose reason names the result file still owed and says to go on
+with the next step, with no table and no apply line, or, where no step is
+left that the session may take, to write the result as `/ship`'s table of
+endings says, since a run that merged can end on a report too, and end.
+
+**It acts only in the executor itself.** `run` starts each one with a
+`--session-id` of its own and names that id in `HARNESS_EXECUTOR_SESSION` and
+the result's path in `HARNESS_RESULT`. `HARNESS_DISPATCHED` would not do: it
+is set for scripts that are no executor, and any `claude` an executor starts
+inherits it. A session without both names, or whose id is another, ends its
+turn as ever.
+
+**A session that will be woken may end its turn.** The hook's input lists the
+background tasks still running and the prompts scheduled, and where either
+list holds one its exit starts the next turn, so a wait on CI costs nothing
+more. A table printed before such a wait is not stopped: it loses nothing.
+
+**It cannot hold a session for good.** Claude Code ends a run of eight blocks,
+but each tool call starts that count again, so the hook counts its own, in the
+temporary directory `run` makes for each launch, and at its `LIMIT` lets the
+turn end. So does anything it cannot read or count. What follows then is what
+followed before it: `result` reads an executor with no result as *Waking*
+says.
+
+That `Stop` hooks fire under `claude -p` is measured, not documented. On
+Claude Code 2.1.346, on 2026-12-12, a headless session's hook ran at each of
+its turns' ends, its input listed a background command while it ran and not
+once it had exited, and a block was followed by another turn in the same
+session. The block's reason is written to the transcript before that stop's
+summary, so *A hung command*'s reading of a final turn never takes a held one
+for it.
 
 ## A red main
 

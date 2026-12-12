@@ -1,10 +1,10 @@
 name: Setup tools
 
-# The tool check on a clean hosted runner of each system, as a new machine
-# runs it: .github/setup-gate/README.md, *The tool check on each system*.
-# Its verdict is printed, not judged; the job is red when the check cannot
-# run. No pull request or schedule starts a job here, since a schedule's
-# event names no repository to read as private, and a private one runs none.
+# The doctor's check, as a new machine starts it, on a clean hosted runner of
+# each system: .github/setup-gate/README.md, *The doctor on each system*. Its
+# verdict is printed, not judged; the job is red when the check cannot run.
+# No pull request or schedule starts a job here, since a schedule's event
+# names no repository to read as private, and a private one runs none.
 on:
   push:
     branches: [main]
@@ -43,13 +43,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Exit 1 is a tool missing, the check's verdict; 2, or a crash's
+      # Exit 1 is something missing, the check's verdict; 2, or a crash's
       # traceback in place of the JSON, is the check failing. In
-      # blueprint-harness the payload's generator, as in setup-links.yml.
-      - name: Check every role's tools, and print the JSON
+      # blueprint-harness the payload's doctor, as in setup-links.yml.
+      - name: Check every role with the doctor, and print the JSON
         if: ${{ steps.setup.outcome == 'success' }}
         run: |
           gate=.github/setup-gate
-          if [ -f "payload/$gate/setup_docs.py" ]; then gate="payload/$gate"; fi
-          python "$gate/setup_docs.py" check-tools --json > setup-tools.json || [ $? -eq 1 ]
-          python -m json.tool setup-tools.json
+          if [ -f "payload/$gate/doctor.py" ]; then gate="payload/$gate"; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            set -- powershell -ExecutionPolicy Bypass -File "$gate/doctor.ps1"
+          else
+            set -- bash "$gate/doctor.sh"
+          fi
+          "$@" check --json > setup-doctor.json || [ $? -eq 1 ]
+          python -m json.tool setup-doctor.json
