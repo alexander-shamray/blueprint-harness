@@ -620,7 +620,8 @@ class PathTests(unittest.TestCase):
         self.assertEqual({"rabbitmq", "x.md"}, paths("in `rabbitmq/` and x.md"))
         # A path rooted in another top-level directory says nothing of this one, unless this one holds a copy of it.
         self.assertEqual({"android", "docs/x.md"}, paths("across `android/`, and note it in docs/x.md"))
-        (db.ROOT / "android" / "docs").mkdir()
+        checkout = db.ROOT
+        (checkout / "android" / "docs").mkdir()
         self.assertEqual({"docs/x.md"}, paths("in `android/`, as docs/x.md"))
         # A conflicts cell and what the executor made its own declare the directory rather than mention it.
         self.assertEqual({"android", "x.md"}, paths("x.md", conflicts="anything in `android/`"))
@@ -629,7 +630,7 @@ class PathTests(unittest.TestCase):
         # Each issue is judged alone, or one that names nothing else would lose its claim to its neighbour's file.
         two = db.groups(db.parse_tasks(tasks_of(line(task="Think", number=1), line(task="Think", number=2))))[0]
         self.assertEqual({"android", "x.md"}, db.group_claim(two, {1: "in `android/`", 2: "x.md"}).paths)
-        with mock.patch.object(db, "ROOT", db.ROOT / "gone"):
+        with mock.patch.object(db, "ROOT", checkout / "gone"):
             self.assertEqual({"android", "x.md"}, paths("in `android/` and x.md"))
 
     def test_paths_are_normalised_case_slashes_and_dot_prefix(self):

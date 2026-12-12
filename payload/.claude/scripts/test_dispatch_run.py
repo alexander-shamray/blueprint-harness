@@ -3015,7 +3015,8 @@ class WakeTests(InRoot):
                 ("in `.claude/` alone", [".claude"], "launch: none")):
             with self.subTest(body=body):
                 self.BODIES = {1711: body}
-                shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+                if (state_dir() / "bodies").is_dir():
+                    shutil.rmtree(state_dir() / "bodies")
                 dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
                 first = self.wake(tasks_of(a1, b1))[-1]
                 self.assertEqual("launch: A1 B1" if last == "launch: B1" else "launch: A1", first)
