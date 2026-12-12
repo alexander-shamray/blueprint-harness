@@ -165,8 +165,8 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
     out += ["## Set up with the doctor", "",
             *wrap("On a machine with Git and this clone ([Clone](#clone)), the doctor does this page's work: `check` "
                   "reports every tool, variable and sign-in, `install` installs what is missing once you agree, "
-                  "`secrets` asks for each one with a masked prompt, and `smoke` runs the first steps, each bounded "
-                  "in time. Its script installs Python 3.12 first where there is none. The sections after this one "
+                  "`secrets` runs each missing sign-in and reads each missing token it has a place for with a masked "
+                  "prompt, and `smoke` runs the first steps, each bounded in time. Its script installs Python 3.12 first where there is none. The sections after this one "
                   "are the same steps by hand."), ""]
     for label, shell, line in (("Windows", "powershell", "powershell -ExecutionPolicy Bypass -File {}.ps1"),
                                ("macOS and Linux", "bash", "bash {}.sh")):

@@ -15,10 +15,11 @@ they say `py -3.12`.
 
 On a machine with Git and this clone ([Clone](#clone)), the doctor does this
 page's work: `check` reports every tool, variable and sign-in, `install`
-installs what is missing once you agree, `secrets` asks for each one with a
-masked prompt, and `smoke` runs the first steps, each bounded in time. Its
-script installs Python 3.12 first where there is none. The sections after this
-one are the same steps by hand.
+installs what is missing once you agree, `secrets` runs each missing sign-in and
+reads each missing token it has a place for with a masked prompt, and `smoke`
+runs the first steps, each bounded in time. Its script installs Python 3.12
+first where there is none. The sections after this one are the same steps by
+hand.
 
 ### On Windows
 
