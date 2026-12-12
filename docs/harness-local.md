@@ -40,8 +40,9 @@ whole where the pull request's own run skipped the windows and macos legs,
 as `harness_sync/legs.py` decides, and runs each recurring cause's check in
 `.github/main-red-guard/causes.json` whose `paths` prefix a touched path;
 `harness_sync/guard.py` decides both. Given the head the guard last passed on,
-it runs only what changed after it, and the whole pull request where that head
-lacks a commit of `main` the merge ref holds. An entry is `issue`, `paths`,
+it runs what changed after it, but the whole pull request where that head
+lacks a commit of `main` the merge ref holds, and every cause the pull request
+touches where `causes.json` changed after it. An entry is `issue`, `paths`,
 `os` (`ubuntu-latest`, `macos-latest` or `windows-latest`) and `run`, a bash
 line run from the merge ref's root with Python 3.12; its issue adds it and
 removes it.
