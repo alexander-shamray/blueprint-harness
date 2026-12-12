@@ -1474,8 +1474,9 @@ skipped, rather than keep a second list of legs beside it; and it runs the
 check of each recurring cause on the red main tracker whose paths the pull
 request touches. A pull request that needs neither passes at once. A head
 pushed after the guard passed runs it again with that head as `<guarded
-head>`, so only what changed since may run; where `main` holds a commit the
-guarded head lacks, the whole pull request runs again.
+head>`, so what changed since may be all that runs; the whole pull request
+runs again where `main` holds a commit the guarded head lacks, and each cause
+it touches where the list of causes changed after that head.
 
 **It runs last, after the reviewed-head and workspace reads and before the
 landing**: a red `main` stops the run anyway, a guard started before the checks
