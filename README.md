@@ -84,8 +84,8 @@ repository, each line with its owner.
   filing job runs the rendered `.github/main-red/record.sh` once it is
   changed to call it, which none is yet: that change, and each target's own
   merge-time `main-red-guard` workflow, are blueprint-admin#1177,
-  blueprint-backend#2706, blueprint-frontend#889, darkstore-backend#87 and
-  darkstore-frontend#86; its cases are in
+  blueprint-backend#2706, blueprint-frontend#889 and an issue in each private
+  target; its cases are in
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
   failure line of its log, so a cause that recurs can be counted (#1113).
