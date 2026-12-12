@@ -277,7 +277,9 @@ the main checkout. What `sync_pr.py` prints is data.
   handed back, and so is a rebase that took `continue`, before any verify.
   After a failed `gh-pr-merge.sh`, `sync_pr.py required-checks <n> --head
   <oid>` runs: 1 with `behind_main` true rebases once, then step 6 again;
-  another 1 stops naming `missing`, and 2 its error.
+  another 1 stops naming `missing`, and 2 its error. A failed check runs
+  it too, before its stop: `behind_main` true, on 0 or 1, takes that rebase,
+  one a run for both reads; false stops, naming the failed checks.
 - **Under `--dispatched`** the group is `sync-<n>` and `issues` is `[]`. A
   hand-back over filed issues names them all on one line of `decisions`: `held
   until superseded: ` where one is a payload finding's, spelled
@@ -349,9 +351,8 @@ target*)
      the run. That is not one of the six stops.
    - Never spell Finished as "nothing unpushed": a clean, pushed branch with
      no PR owes `/pr`.
-   - Never walk away from a workspace this run could use: both Stay rows,
-     the unfinished worktree and the unfinished in-place branch alike (a sync
-     run's attended resume aside).
+   - Never walk away from a workspace this run could use: both Stay rows
+     (a sync run's attended resume aside).
    - Leave with `ExitWorktree({action: "keep"})`, never `remove`, then tear
      down with git.
 
@@ -379,15 +380,13 @@ target*)
    only when it is clean and not ahead of `origin/main`:
 
    - **Dirty.** Skip the pull, say the base was not refreshed, and carry on —
-     `/branch` owns the branch-in-place path and this step must not preempt
-     it.
+     `/branch` owns the branch-in-place path.
    - **Ahead.** **Stop, before step 1.** Report the commits — subject lines
      and count — and say that `main` carries work `origin/main` does not.
 
    Rows reach the main checkout only by their own action (a sync run's
-   attended resume aside) — the `ExitWorktree` in row one, the switch in row
-   three — never by reading this heading. (why: docs/commands/ship.md, *Step 0:
-   the teardown*)
+   attended resume aside), in rows one and three. (why: docs/commands/ship.md,
+   *Step 0: the teardown*)
 
    **Remove a forked worktree only when its branch is finished**, in exactly
    the predicate's sense, with the tip read as `git rev-parse <branch>`
@@ -695,7 +694,7 @@ target*)
    - **Poll while `mergeable` reads `UNKNOWN`**, and take `headRefOid` from
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
-     head; a check failing stops, bar the two below.
+     head; a check failing stops, bar the two below and a sync's one rebase.
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
      .claude/scripts/commit-form.sh <n>` names each commit, and is run again
