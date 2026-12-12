@@ -363,23 +363,31 @@ def _product_pair(raw, parts):
     return names is not None and parts[0] not in names
 
 
-def _top_level():
-    """The checkout's top-level directory names, lower-cased; none when it cannot be read, so each still claims."""
+def _directories(parent):
+    """{lower-cased name: path} of each directory in `parent`; none when it cannot be read, so each still claims."""
     try:
-        return {path.name.lower() for path in ROOT.iterdir() if path.is_dir()}
+        return {path.name.lower(): path for path in parent.iterdir() if path.is_dir()}
     except OSError:
-        return set()
+        return {}
+
+
+def _may_lie_under(path, name, top):
+    """Whether `path` may be a file or directory under the top-level directory `name`: it starts there, or starts at
+    no top-level directory and so is partial, or starts at one `name` has a copy of, as `payload/docs` is of `docs`."""
+    first = path.split("/", 1)[0]
+    return first == name or first not in top or first in _directories(top[name])
 
 
 def issue_paths(task, body):
-    """What an issue may touch by its row's task cell and its `body`. A top-level directory named beside a narrower
-    path says where the work lies, not that it reaches everything there, so it claims nothing by itself; named beside
-    nothing narrower it is all the issue says, and claims whole. Each text a `TEXT_BREAK` joined is judged alone, so
-    an edit that adds a path drops no directory an earlier text claimed."""
-    top, found = _top_level(), set()
+    """What an issue may touch by its row's task cell and its `body`. A top-level directory named beside a path that may
+    lie under it says where the work lies, not that it reaches everything there, so it claims nothing by itself; with
+    no such path it is all the issue says of that tree, and claims whole. Each text a `TEXT_BREAK` joined is judged
+    alone, so an edit that adds a path drops no directory an earlier text claimed."""
+    top, found = _directories(ROOT), set()
     for text in body.split(TEXT_BREAK):
         paths = extract_paths(task) | extract_paths(text)
-        found |= (paths - top) or paths
+        wide = paths & top.keys()
+        found |= paths - {name for name in wide if any(_may_lie_under(p, name, top) for p in paths - wide)}
     return frozenset(found)
 
 
