@@ -49,7 +49,7 @@ class Tree(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.write("ci.yml", "      - with:\n          python-version: '3.12'\n")
-        self.write("targets.json", json.dumps([{"repo": "owner/darkstore-backend"}, {"repo": "owner/blueprint-backend"},
+        self.write("targets.json", json.dumps([{"repo": "owner/example-backend"}, {"repo": "owner/blueprint-backend"},
                                                {"repo": "owner/blueprint-harness"}]))
         self.write_manifest(manifest())
 
@@ -134,10 +134,10 @@ class GenerateTests(Tree):
 
     def test_the_index_puts_the_harness_first_and_blueprint_before_the_rest(self) -> None:
         index = setup_docs.documents(self.root)["docs/setup/README.md"]
-        order = [index.index(f"`{name}`:") for name in ("blueprint-harness", "blueprint-backend", "darkstore-backend")]
+        order = [index.index(f"`{name}`:") for name in ("blueprint-harness", "blueprint-backend", "example-backend")]
         self.assertEqual(order, sorted(order))
         self.assertIn("[developer](developer.md)", index)
-        self.assertNotIn("](https://github.com/owner/darkstore-backend", index)
+        self.assertNotIn("](https://github.com/owner/example-backend", index)
         self.assertIn("from `setup/manifest.json`, `targets.json`", " ".join(index.split()))
 
     def test_a_root_without_the_targets_list_writes_a_home_page_and_no_index(self) -> None:

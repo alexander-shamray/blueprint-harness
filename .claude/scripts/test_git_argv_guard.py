@@ -4066,6 +4066,32 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       f"ls > {self.spelled('artifacts', 'dispatched')}/x", cwd=worktree, env=dispatched)
         self.admitted(*writes[:4], cwd=worktree)
 
+    def test_a_dispatched_session_removes_a_clone_it_made_in_its_own_temp(self):
+        # The executor's temp root is its own, and a clone there is a main checkout by its `.git` directory alone.
+        worktree = os.path.join(self.root, ".claude", "worktrees", "executor")
+        os.makedirs(worktree)
+        with open(os.path.join(worktree, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: " + os.path.join(self.root, ".git", "worktrees", "executor") + "\n")
+        temp = temp_root(self)
+        clone = os.path.join(temp, "clone")
+        os.makedirs(os.path.join(clone, ".git"))
+        os.makedirs(os.path.join(clone, "artifacts", "dispatch"))
+        spot, main = Path(clone).as_posix(), self.spelled()
+        own = {"HARNESS_DISPATCHED": "1", "TMPDIR": temp, "TEMP": temp, "TMP": temp}
+        self.admitted(f"rm -r {spot}", f"rm -rf {spot}/artifacts", f"ls > {spot}/artifacts/dispatch/state.json",
+                      cwd=worktree, env=own)
+        # The main checkout the worktree belongs to keeps its state, off the temp root and under it alike, and so
+        # does a clone the session stands in or one off the temp root.
+        under = {**own, "TMPDIR": self.root, "TEMP": self.root, "TMP": self.root}
+        off = {**own, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp_root(self))}
+        for command, cwd, env in (
+                (f"rm -r {main}/artifacts", worktree, own), (f"ls > {main}/artifacts/dispatch/x", worktree, own),
+                (f"rm -r {main}/artifacts", worktree, under),
+                (f"ls > {main}/artifacts/dispatch/x", worktree, under),
+                (f"rm -r {spot}/artifacts", clone, own), (f"rm -r {spot}/artifacts", worktree, off)):
+            with self.subTest(command=command, cwd=cwd, temp=env["TEMP"]):
+                self.assertIn("dispatcher's own state", self.assertRefused(command, cwd=cwd, env=env))
+
     def test_a_dependency_manifest_is_an_ordinary_file_to_a_shell_write(self):
         # The manifest rule went with the denies it narrowed, so a config still naming one decides nothing.
         hook = self.hook_denying()

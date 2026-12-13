@@ -293,7 +293,7 @@ pull request runs its head's workflow files, so a sync branch cut before a job
 was added to `main` and to the ruleset never reports it: every check it ran is
 green, and GitHub refuses the merge by policy, saying only that. A ruleset whose
 `strict_required_status_checks_policy` is false never asks for the rebase that
-would bring the job in. darkstore-backend#36 stopped so (#994).
+would bring the job in. A private target's sync stopped so (#994).
 `sync_pr.py required-checks` reads the checks main's rules require and the ones
 `pr-checks.sh` reads on the pinned head, which are Actions jobs and commit
 statuses, a fine-grained token's read, and prints the missing ones and whether
@@ -303,12 +303,10 @@ sync takes it once and waits for the new head's checks. Level with `main`, or
 still missing after that rebase, no branch update is left that would bring the
 check in, so it is the CI-not-green stop, and the reason names the checks,
 since the policy sentence names none. For a missing check the read follows a
-refused landing and never precedes the merge: `docs/harness/working-rules.md`
-*Pull requests* rebases an open pull request only once GitHub refuses its
-landing, reports it conflicting, or the fix for a check that belongs to `main`
-has landed, and a check that never reported is refused only at the merge. A
-sync's failed check, the next paragraph's, is the one rebase taken without any
-of the three.
+refused landing and never precedes the merge: of the cases for which
+`docs/harness/working-rules.md` *Pull requests* rebases an open pull request,
+a check that never reported meets only GitHub's refusal, and that comes at the
+merge.
 A check an app other than Actions reports is not in that read, so a
 ruleset that requires one reads it as missing; none of the targets' does.
 
@@ -1185,7 +1183,7 @@ to change.** Every other red check is about the tree, the base or `main`, and
 stops, a sync's one rebase aside. These two read the commit messages and the
 description, which no build or review depends on, and a run that could change
 neither handed a finished pull request to the owner over two lines (#949, from
-darkstore-frontend#39, whose remaining issues then waited on it). `/commit`,
+a private target, whose remaining issues then waited on it). `/commit`,
 `/pr` and `gh-pr-create.sh` now ask both gates before anything is published, so
 this is the route for a text that slipped past them: a branch pushed by another
 route, an issue a commit closes and the description omits, which no check reads
@@ -2029,4 +2027,8 @@ to what that branch and worktree hold and what its texts now name, not to
 every text the run ever read of its issues (`docs/commands/dispatch.md`,
 *Ready and free*). A group that path frees may launch while this one works,
 so the executor asks first rather than taking the path by editing it, and a
-refusal leaves the path alone: the change goes without it, or hands back.
+refusal leaves the path alone: the change goes without it, or hands back. A
+file under a top-level directory is asked about even where the issue's text
+or title names that directory, if they also name a path that may lie under it,
+because the claim then leaves the directory out and another group may be
+launched on that file. A Touch set or a conflicts cell naming it is a claim.
