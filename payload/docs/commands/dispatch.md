@@ -985,11 +985,42 @@ tree, and another executor's orphan is not this command's. `run` reads the
 processes every five seconds and judges once a minute, so a parent that lived
 between two judgements is still known; one that lived wholly between two of
 those reads is not seen.
-A command a runbook names
-as a wait (`gh pr checks`, `pr-checks.sh`, `gh run watch`,
-`run-local-suites`, any `--watch`) is judged only past two hours and a
-quarter, so Claude Code's own limit always ends it first. A background
-command is never judged: its session is free.
+
+No read of the processes holds one that started and exited between two of
+them, and a suite's whole cost can be such: thousands of `git` and `bash` runs
+of milliseconds each. `run` ended a run of the harness's own suite at 31
+minutes while its units went on finishing (blueprint-harness#1205). Measured
+on Windows on 2026-12-14, a loop of `git` runs used 0.94 of a core, of which
+readings six seconds apart held 0.08 and readings half a second apart 0.11, so
+the reads `run` makes every five seconds would not show it either. So the idle
+sign asks the system's own total too, which keeps what an exited process used,
+and a command is idle only where that is also under a fifth of a core.
+
+On Windows that total is a job object's, and the executor is put in it as
+`run` starts it. A command's own processes, put in once the command is known,
+would come too late: `py.exe` puts its Python in a job of its own, and a
+process already in another job is refused, so a suite started by `py -3.12`
+read as nothing at all. The total is then the whole executor's, and what its
+other live processes used is taken off it; one of those that started and
+exited between two readings, a background command's say, counts as the
+command's, which can only put a hang's end off. The job sets no limits and its
+end ends nothing. A program that asks to leave it is refused, since a job that
+allowed it would lose every msys process. On Linux and macOS the total is what
+each process of the command holds for the children it waited for, which leaves
+out one handed to init. Where the system gives no total, the readings alone
+judge.
+
+The limit is a fifth and not a tenth, as for the processes read, because a
+polling loop on a dead container spends on starting processes too, 0.09 of a
+core with `sleep 2` and 0.19 with `sleep 1`, and is still a hang; one that
+polls faster reads as work, and is left to Claude Code's own limit. Four
+of the payload's suites run one after another used 0.32 at their least over
+half a minute, and the shard runner runs eight workers.
+
+A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
+watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
+quarter, so Claude Code's own limit always ends it first. A background command
+is never judged: its session is free.
 
 **Only the command's process tree is ended.** Its processes are the shells
 Claude Code started within seconds of the call, under Claude Code itself or

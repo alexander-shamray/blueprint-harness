@@ -4,11 +4,14 @@
 judges once a JUDGE, at no token cost. Why each sign and limit is what it is: docs/commands/dispatch.md, *A hung command*.
 """
 
+import contextlib
+import ctypes
 import json
 import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,11 +27,14 @@ TOLD = ".told"
 
 COMMAND_TOOLS = ("Bash", "PowerShell")
 # A command is hung only when all three hold: it has stood this long, nothing the session or a subagent of it wrote
-# moved for QUIET, and its process tree used under IDLE_SHARE of one core over the last IDLE_SPAN.
+# moved for QUIET, and it was idle over the last IDLE_SPAN: its processes, as read, used under IDLE_SHARE of one core,
+# and by the system's own total, which also holds those that exited between two reads, under TOTAL_SHARE.
 HANG_AFTER = 30 * 60
 QUIET = 15 * 60
 IDLE_SPAN = 10 * 60
 IDLE_SHARE = 0.10
+# Above a polling loop, whose every pass starts processes, and below a suite of short ones, which keeps a core busy.
+TOTAL_SHARE = 0.20
 # A wait a runbook names stands past COMMAND_MAX_MS before it is judged, so Claude Code's own limit always ends it
 # first: a silent wait on CI is never ended here.
 WAIT_HANG_AFTER = COMMAND_MAX_MS / 1000 + 15 * 60
@@ -84,7 +90,6 @@ def _filetime(value):
 
 
 def _kernel():
-    import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = wintypes.HANDLE
@@ -92,6 +97,11 @@ def _kernel():
     kernel.GetProcessTimes.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4)
     kernel.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.QueryInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+                                                 wintypes.LPVOID)
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
     return kernel
@@ -99,7 +109,6 @@ def _kernel():
 
 def _times(kernel, handle):
     """(started in epoch seconds, CPU seconds) of an open process handle, or None."""
-    import ctypes
     from ctypes import wintypes
     created, exited, system, user = (wintypes.FILETIME() for _ in range(4))
     if not kernel.GetProcessTimes(handle, *map(ctypes.byref, (created, exited, system, user))):
@@ -109,7 +118,6 @@ def _times(kernel, handle):
 
 
 def _windows_processes():
-    import ctypes
     from ctypes import wintypes
 
     class Entry(ctypes.Structure):
@@ -247,19 +255,23 @@ def orphans(procs, pending, seen, lineage=None):
             if proc.ppid not in procs and proc.started >= pending.started - SPAWN_BEFORE and tied(proc)}
 
 
+@contextlib.contextmanager
+def _opened(kernel, proc, access):
+    """A handle to `proc` with `access`, or None where it cannot be had or the pid is another process's by now. The
+    handle holds the process, so the one whose start time matched is the one acted on."""
+    handle = kernel.OpenProcess(access | 0x1000, False, proc.pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    try:
+        times = _times(kernel, handle) if handle else None
+        yield handle if times and abs(times[0] - proc.started) <= START_TOLERANCE else None
+    finally:
+        if handle:
+            kernel.CloseHandle(handle)
+
+
 def _end_windows(proc):
     kernel = _kernel()
-    handle = kernel.OpenProcess(0x1001, False, proc.pid)  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    try:
-        # The handle holds the process, so the one whose start time matched is the one terminated.
-        times = _times(kernel, handle)
-        if not times or abs(times[0] - proc.started) > START_TOLERANCE:
-            return False
-        return bool(kernel.TerminateProcess(handle, 1))
-    finally:
-        kernel.CloseHandle(handle)
+    with _opened(kernel, proc, 0x1) as handle:  # PROCESS_TERMINATE
+        return bool(handle and kernel.TerminateProcess(handle, 1))
 
 
 def _signal(proc, number):
@@ -306,6 +318,78 @@ def end_tree(tree, read=processes):
     late = [proc for proc in read().values() if proc.ppid in gone and proc.pid not in tree
             and proc.started >= gone[proc.ppid].started - START_TOLERANCE]
     return ended + [proc for proc in late if _end_windows(proc)]
+
+
+# What the system counts, exited processes included
+
+class Job:
+    """A Windows job object `executor` is put in as it starts: whatever it starts after that is in it too, and its
+    total keeps what each used once it has exited. A command's own processes would join too late, since `py.exe` puts
+    its Python in a job of its own, and a process in another job is refused; one made inside this job is not. It sets
+    no limit, breakaway included, since an msys process leaves a job that lets it, and its end ends nothing."""
+
+    class Pids(ctypes.Structure):
+        _fields_ = [("assigned", ctypes.c_uint32), ("listed", ctypes.c_uint32), ("pids", ctypes.c_size_t * 8192)]
+
+    def __init__(self, executor):
+        self.kernel = _kernel()
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+        found = processes().get(executor)
+        self.held = found is not None and self._take(found)
+        # What it started before it joined.
+        for proc in descendants(processes(), executor).values():
+            self._take(proc)
+
+    def _take(self, proc):
+        with _opened(self.kernel, proc, 0x101) as handle:  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+            return bool(handle and self.kernel.AssignProcessToJobObject(self.handle, handle))
+
+    def _ask(self, number, answer):
+        return self.kernel.QueryInformationJobObject(self.handle, number, ctypes.byref(answer), ctypes.sizeof(answer),
+                                                     None)
+
+    def spent(self, procs, tree):
+        """(CPU seconds of every process ever in the job, those of `procs` in it now), or None where it holds no
+        executor. The command's are the total's less the live others'."""
+        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, user and kernel time in 100 ns first, then the process id list.
+        times, members = (ctypes.c_longlong * 6)(), self.Pids()
+        if not self.held or not self._ask(1, times) or not self._ask(3, members):
+            return None
+        held = members.pids[:members.listed]
+        return (times[0] + times[1]) / 1e7, {pid: procs[pid] for pid in held if pid in procs}
+
+
+def _linux_spent(pid):
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+    except OSError:
+        return 0.0
+    # utime, stime, cutime and cstime, the 14th to the 17th; the name before the last ")" may hold spaces.
+    return sum(map(int, fields[11:15])) / os.sysconf("SC_CLK_TCK")
+
+
+def _macos_spent(pid):
+    system = ctypes.CDLL(None)
+    # rusage_info_v1 in 64-bit words: a uuid of two, then its user and system time; its children's are at 12 and 13.
+    # They count the machine's own ticks.
+    words, base = (ctypes.c_uint64 * 18)(), (ctypes.c_uint32 * 2)()
+    if system.proc_pid_rusage(pid, 1, words) or system.mach_timebase_info(base):
+        return 0.0
+    return (words[2] + words[3] + words[12] + words[13]) * base[0] / base[1] / 1e9
+
+
+class Waited:
+    """Linux's and macOS's own total: each process holds what the children it waited for used, theirs included, so a
+    command's tree holds the command's and nobody else's."""
+
+    def __init__(self, executor):
+        pass
+
+    def spent(self, procs, tree):
+        return sum(map(_macos_spent if sys.platform == "darwin" else _linux_spent, tree)), {}
+
+
+Account = Job if os.name == "nt" else Waited
 
 
 # The session's own record
@@ -411,10 +495,10 @@ def limit_for(command):
 
 def notice_text(pending, stood):
     return (f"dispatch_run ended this {pending.tool} command as hung after {round(stood / 60)} min: it had stood "
-            f"past its limit, nothing in the session moved for {QUIET // 60} min and its processes used under "
-            f"{IDLE_SHARE:.0%} of one core over {IDLE_SPAN // 60} min. It did "
-            "not fail: it proves nothing, so do not count it as a result. Find why it hung, then fix the defect or "
-            "file it, as /ship says of a command ended as hung.")
+            f"past its limit, nothing in the session moved for {QUIET // 60} min and over {IDLE_SPAN // 60} min its "
+            f"processes used under {IDLE_SHARE:.0%} of one core, and under {TOTAL_SHARE:.0%} with those that exited. "
+            "It did not fail: it proves nothing, so do not count it as a result. Find why it hung, then fix the defect "
+            "or file it, as /ship says of a command ended as hung.")
 
 
 def write_notice(path, pending, stood):
@@ -436,24 +520,31 @@ def _told(path, key):
 class Watch:
     """One executor's commands, read every step and judged once a JUDGE. `find` names the session's transcript, None
     until there is one; `read` lists processes. A failure to read either judges nothing on that step. `done` says
-    whether the executor's result is written; with none given, an executor past its final turn is never ended."""
+    whether the executor's result is written; with none given, an executor past its final turn is never ended.
+    `account` makes, for the executor, what totals a command's CPU with its exited processes' in."""
 
-    def __init__(self, executor, find, notice, read=processes, done=None):
+    def __init__(self, executor, find, notice, read=processes, done=None, account=Account):
         self.executor, self.find, self.notice, self.read, self.done = executor, find, notice, read, done
         self.samples, self.hangs, self.ended, self.lingered = {}, [], None, None
+        self.account = None
+        # Made here, as the executor starts. The reads alone judge without it, and the executor outweighs it.
+        with contextlib.suppress(Exception):
+            self.account = account(executor)
         # Each pending call's tree pids, as read at every judgement, which ties an orphan to its command.
         self.seen = {}
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
         self.lineage = {}
         self.last_end = self.judged = None
 
-    def _idle(self, key, current, measured):
-        """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old.
-        Between each two readings a process counts what it used since the first, or all it used where it started
-        since: a sum over the tree would fall when a busy child exits, and read a working build as idle."""
+    def _idle(self, key, current, procs, measured):
+        """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old,
+        and the system's total of the command under TOTAL_SHARE. Between each two readings a process counts what it
+        used since the first, or all it used where it started since: a sum over the tree would fall when a busy child
+        exits, and read a working build as idle. One that started and exited between them is in the total alone."""
         reading = dict(measured)
+        total = self.account and self.account.spent(procs, measured)
         samples = [sample for sample in self.samples.get(key, []) if current - sample[0] <= IDLE_SPAN * 2]
-        samples.append((current, reading))
+        samples.append((current, reading, total))
         self.samples[key] = samples
         start = max((at for at, sample in enumerate(samples) if current - sample[0] >= IDLE_SPAN), default=None)
         if start is None:
@@ -464,9 +555,16 @@ class Watch:
             same = was is not None and abs(was.started - proc.started) <= START_TOLERANCE
             return max(0.0, proc.cpu - was.cpu) if same else proc.cpu
 
-        used = sum(since(earlier, proc) for (_, earlier), (_, later) in zip(samples[start:], samples[start + 1:])
-                   for proc in later.values())
-        return used < IDLE_SHARE * (current - samples[start][0])
+        pairs = list(zip(samples[start:], samples[start + 1:]))
+        used = sum(since(earlier, proc) for (_, earlier, _), (_, later, _) in pairs for proc in later.values())
+        spent = 0.0
+        for (_, _, earlier), (_, reading, later) in pairs:
+            if earlier and later:
+                others = sum(since(earlier[1], proc) for pid, proc in later[1].items() if pid not in reading)
+                # It falls only where a process left a total uncounted, such as one handed to init.
+                spent += max(0.0, later[0] - earlier[0] - others)
+        span = current - samples[start][0]
+        return used < IDLE_SHARE * span and spent < TOTAL_SHARE * span
 
     def _end_executor(self, procs, why):
         tree = descendants(procs, self.executor)
@@ -519,7 +617,7 @@ class Watch:
                     continue
                 seen = self.seen.setdefault(pending.id, set())
                 seen.update(tree)
-                idle = self._idle(pending.id, current, {**tree, **orphans(procs, pending, seen, self.lineage)})
+                idle = self._idle(pending.id, current, procs, {**tree, **orphans(procs, pending, seen, self.lineage)})
                 if stood < limit_for(pending.command) or not quiet or not idle:
                     continue
                 self._hung(procs, pending, stood, tree, current)
