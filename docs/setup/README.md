@@ -21,10 +21,6 @@ repository, for the role you hold in it.
    `docs/setup/devops.md`.
 5. `blueprint-frontend`: developer `docs/setup/developer.md`, devops
    `docs/setup/devops.md`.
-6. `darkstore-backend`: developer `docs/setup/developer.md`, devops
-   `docs/setup/devops.md`.
-7. `darkstore-frontend`: developer `docs/setup/developer.md`, devops
-   `docs/setup/devops.md`.
 
 ## All of them at once
 
@@ -41,5 +37,5 @@ powershell -ExecutionPolicy Bypass -File payload/.github/setup-gate/doctor.ps1 s
 ```
 
 A repository other than this one is named with the path its documents take
-there, not linked: some are private, and each one's manifest and documents land
-under an issue of its own.
+there, not linked: each one's manifest and documents land under an issue of its
+own. A private target is not listed here: this repository is public.

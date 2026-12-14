@@ -33,6 +33,8 @@ APT_SCRIPT = 'apt-get update; bad=0; for p in "$@"; do apt-get install -y "$p" |
 # The value of a secret's `store` that keeps it as the user's environment variable rather than handing it to a program.
 USER_ENVIRONMENT = "user-environment"
 MARK = "# set by the setup doctor"
+# The harness's private targets, beside the clones: its repository is public, so `targets.json` names none of them.
+PRIVATE = Path(".private") / "harness-targets.json"
 
 
 class Repo(NamedTuple):
@@ -99,6 +101,17 @@ def home(root: Path) -> Path:
     return root.resolve().parent
 
 
+def private_slugs(above: Path) -> list[str]:
+    """The private targets of the owner's list beside the clones, which no document names; none on a machine with none."""
+    path = above / PRIVATE
+    if not path.is_file():
+        return []
+    try:
+        return [entry["repo"] for entry in json.loads(path.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SetupError(f"{path} is not the list of private targets: {type(exc).__name__}") from None
+
+
 def selected(root: Path, name: str | None, everything: bool) -> list[Repo]:
     """This repository, the one named, or all of them in the order to set them up, which only the harness lists."""
     manifest = setup_docs.load(root)
@@ -108,12 +121,13 @@ def selected(root: Path, name: str | None, everything: bool) -> list[Repo]:
     if not (root / setup_docs.TARGETS).is_file():
         raise SetupError(f"only {setup_docs.FIRST[0]} lists the other repositories; run this from its clone")
     above = home(root)
-    repos = [own, *(Repo(slug, above / slug.split("/")[-1]) for slug in setup_docs.ordered(root, manifest)[1:])]
+    others = [*setup_docs.ordered(root, manifest)[1:], *private_slugs(above)]
+    repos = [own, *(Repo(slug, above / slug.split("/")[-1]) for slug in others)]
     if everything:
         return repos
     found = [repo for repo in repos if name in (repo.name, repo.slug)]
     if not found:
-        raise SetupError(f"no repository {name!r}; {setup_docs.TARGETS} has {', '.join(repo.name for repo in repos)}")
+        raise SetupError(f"no repository {name!r}; there is {', '.join(repo.name for repo in repos)}")
     return found
 
 
