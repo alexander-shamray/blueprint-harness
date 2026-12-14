@@ -979,6 +979,16 @@ same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
 
+**A recorded executor is alive only while it has left no session record.** The
+system hands an ended process's pid out again, so a live pid may be another
+program's: one night's `sync-drop` kept a closed sync's worktree for an
+unrelated `tail` that had its executor's number. `run` writes
+`<group>.session.json` once its executor has exited, and a launch removes it
+before it writes the next pid, so a record beside a pid file says that
+executor is over, whoever holds the number now. The `exit` in `state.json`
+says less: it is the last session read, and stays through a live relaunch. An
+executor whose `run` was killed leaves no record, and its pid alone is asked.
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the
