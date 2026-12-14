@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import textwrap
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -28,6 +29,9 @@ IDENTITY = (
 FOOTER = "Opened by the blueprint-harness sync workflow"
 # One page of `gh pr list` is far more open pull requests than a target holds; the closure gate's page size is 100.
 LIST_LIMIT = "200"
+# How long GitHub gets to move the pull request to a push and start its runs, normally under ten seconds, and how many
+# pushes in all may ask it to: three minutes at most, inside sync.yml's limit for the step.
+SETTLE_READS, SETTLE_WAIT, SETTLE_PUSHES = 6, 10, 3
 
 
 class SyncError(Exception):
@@ -84,10 +88,11 @@ def _has_trailer(target: Path, message: str, wanted: str) -> bool:
     return wanted in _git(target, "interpret-trailers", "--parse", stdin=message).splitlines()
 
 
-def _add_trailer(target: Path, branch: str, number: int, expected: str) -> None:
+def _add_trailer(target: Path, branch: str, number: int, expected: str) -> str:
     """git-trailer-pr.sh's shape: `PR: #<n>` appended to the trailer block, published under a lease."""
     _git(target, *IDENTITY, "commit", "-q", "--amend", "--no-edit", "--trailer", f"PR: #{number}")
     _push(target, branch, expected)
+    return _git(target, "rev-parse", "HEAD").strip()
 
 
 def _restore(target: Path) -> None:
@@ -277,16 +282,51 @@ def _holding(harness: Path, target: Path, harness_commit: str, open_prs: list[tu
     return held
 
 
-def _ensure_trailer(target: Path, branch: str, number: int) -> None:
-    """A rerun after a failure between `gh pr create` and the trailer push finishes that push."""
+def _unsettled(gh: GhRunner, number: int, tip: str) -> str:
+    """What keeps the pull request from being taken at `tip`, or nothing."""
+    head = json.loads(gh.run(["pr", "view", str(number), "--json", "headRefOid"]))["headRefOid"]
+    if head != tip:
+        return f"its head is still {head}"
+    try:
+        runs = json.loads(gh.run(["run", "list", "--commit", tip, "--event", "pull_request", "--limit", "1",
+                                  "--json", "databaseId"]))
+    except SyncError as exc:
+        raise SyncError(f"#{number} is open at {tip}, but whether its checks run there cannot be read; a private "
+                        f"target's token needs Actions read (README, The sync workflow): {exc}") from exc
+    return "" if runs else "no pull_request run started there"
+
+
+def _settle(target: Path, gh: GhRunner, branch: str, number: int, tip: str, base: str) -> None:
+    """Hold the pull request to the stamped commit and its runs, pushing that commit again where GitHub has neither.
+
+    A push seconds after the opening can be lost: the head stays at the first commit, or moves and starts no run.
+    The same commit made again is a new push, and by then the opening is over.
+    """
+    for push in range(SETTLE_PUSHES):
+        if push:
+            _git(target, "checkout", "-q", "-B", branch, tip)
+            _git(target, *IDENTITY, "commit", "-q", "--amend", "--no-edit")
+            _push(target, branch, tip)
+            tip = _git(target, "rev-parse", "HEAD").strip()
+            _git(target, "checkout", "-q", base)
+        for _ in range(SETTLE_READS):
+            if not (problem := _unsettled(gh, number, tip)):
+                return
+            time.sleep(SETTLE_WAIT)
+    raise SyncError(f"#{number} was pushed {SETTLE_PUSHES} times, last at {tip}, and {problem}; close it and run the "
+                    "sync again")
+
+
+def _ensure_trailer(target: Path, branch: str, number: int) -> str:
+    """A rerun after a failure between `gh pr create` and the trailer push finishes that push; returns the tip."""
     remote = _remote_tip(target, branch)
     if remote is None:
         raise SyncError(f"#{number} is open for {branch} but origin has no such branch")
     _git(target, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
     if _has_trailer(target, _git(target, "show", "-s", "--format=%B", remote), f"PR: #{number}"):
-        return
+        return remote
     _git(target, "checkout", "-q", "-B", branch, remote)
-    _add_trailer(target, branch, number, remote)
+    return _add_trailer(target, branch, number, remote)
 
 
 def open_sync_pr(
@@ -350,9 +390,11 @@ def open_sync_pr(
     if mine:
         # A rerun for the same commit: the pull request exists, so finish its trailer and supersede, nothing more.
         _restore(target)
-        _ensure_trailer(target, branch, mine[0])
+        tip = _ensure_trailer(target, branch, mine[0])
         _git(target, "checkout", "-q", base)
-        return SyncOutcome("opened", mine[0], _supersede(gh, others, mine[0], harness_commit))
+        superseded = _supersede(gh, others, mine[0], harness_commit)
+        _settle(target, gh, branch, mine[0], tip, base)
+        return SyncOutcome("opened", mine[0], superseded)
 
     try:
         held = _holding(harness, target, harness_commit, open_prs, branch)
@@ -363,9 +405,10 @@ def open_sync_pr(
         number, theirs, head = held
         _restore(target)
         # A run that died past create left the held sync without its trailer, and no later run renames it.
-        _ensure_trailer(target, head, number)
+        tip = _ensure_trailer(target, head, number)
         _git(target, "checkout", "-q", base)
         stale = _supersede(gh, [n for n in others if n != number], number, theirs)
+        _settle(target, gh, head, number, tip, base)
         return SyncOutcome("held", number, stale,
                            f"#{number} already carries this payload at {_short(theirs)}; nothing to open")
 
@@ -386,8 +429,10 @@ def open_sync_pr(
     if found is None:
         raise SyncError(f"gh pr create printed no pull request URL: {url.strip()!r}")
     number = int(found.group(1))
-    _add_trailer(target, branch, number, _git(target, "rev-parse", "HEAD").strip())
+    tip = _add_trailer(target, branch, number, _git(target, "rev-parse", "HEAD").strip())
     _git(target, "checkout", "-q", base)
 
     # 8. Only now is there a newer pull request for the older ones to point at.
-    return SyncOutcome("opened", number, _supersede(gh, others, number, harness_commit))
+    superseded = _supersede(gh, others, number, harness_commit)
+    _settle(target, gh, branch, number, tip, base)
+    return SyncOutcome("opened", number, superseded)
