@@ -114,14 +114,20 @@ only_stuck() {
   printf '%s\n' "$1" | jq '[.[] | select(.state == "pending")] | length > 0 and all(.[]; '"$2"')' | tr -d '\r'
 }
 
-# `settled_reading <repo> <oid>`: `actions_reading` with each stuck job it can settle settled. It reads again only while
-# a job it can settle is all that is pending: beside one still going, the head waits whatever this answers.
+# `settles_more <checks>`: whether another reading can change what a caller does: a stuck failing check is still to be
+# counted, which fails the head whatever else is pending, or a stuck check that can be is all that is.
+settles_more() {
+  [ "$(printf '%s\n' "$1" | jq "$ACTIONS_KNOWN"'[.[] | select(.state == "pending") | .stuck.as]
+    | any(.[]; . != null and (passing | not)) or (length > 0 and all(.[]; . != null))' | tr -d '\r')" = true ]
+}
+
+# `settled_reading <repo> <oid>`: `actions_reading` with each stuck job it can settle settled.
 settled_reading() {
   local checks last="{}"
   while :; do
     checks=$(actions_reading "$1" "$2") || return "$?"
     checks=$(counted "$checks" "$last")
-    [ "$(only_stuck "$checks" '.stuck.as != null')" = true ] || break
+    settles_more "$checks" || break
     last=$(stuck_reads_of "$checks")
     sleep "$STUCK_REREAD"
   done
