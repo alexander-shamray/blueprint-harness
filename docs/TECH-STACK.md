@@ -118,8 +118,10 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
 ## Infrastructure
 
 - **GitHub Actions** on hosted Linux, Windows and macOS runners, with a reusable
-  workflow called at merge time, scheduled and dispatched runs, and secrets
-  scoped to an environment ([`.github/workflows/`](../.github/workflows/)).
+  workflow called at merge time, scheduled and dispatched runs, and the sync's
+  write token held by an environment that deploys from `main` alone
+  ([`.github/workflows/`](../.github/workflows/); [`README.md`](../README.md),
+  *Why an environment*).
 - **Docker and Compose** run a self-hosted runner for each private target that
   asks for one. The images are pinned by digest, and a switch moves a
   repository's jobs onto the runner only once GitHub lists it online
