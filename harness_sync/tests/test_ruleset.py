@@ -524,6 +524,14 @@ class PrivateTargetTests(unittest.TestCase):
             self.assertIn("private target 1", err)
             self.assertNotIn("secret-shop", err.lower())
 
+    def test_a_name_that_opens_another_hides_no_less_of_it(self) -> None:
+        web = private.Target("acme/secret-shop-web", ("till",), {"repo": "acme/secret-shop-web"})
+        for found in ([self.SHOP, web], [web, self.SHOP]):
+            data = with_private(load(DATA), found, True)
+            for number, target in enumerate(found, start=1):
+                for name in (target.repo, target.name.upper()):
+                    self.assertEqual(f"private target {number}: matches", data.hide(f"{name}: matches"))
+
     def test_one_listed_in_the_public_data_too_is_refused(self) -> None:
         with self.assertRaisesRegex(RulesetError, "listed in rulesets/main.json too"):
             with_private(load(DATA), [private.Target(BACKEND, ("build",), {"repo": BACKEND})], False)
