@@ -68,6 +68,14 @@ class WhatItReads(unittest.TestCase):
         for path in (path for held in _files().values() for path in _tracked(*held)):
             self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns), path)
 
+    def test_each_path_asked_for_is_a_pattern(self) -> None:
+        # A plain directory among them replaces the root as the place walked, so a pattern beside it finds nothing else.
+        asked = re.search(r"(?m)^              paths:\n((?:                - .+\n)+)", _jobs(CODEQL)["analyze"])
+        self.assertIsNotNone(asked, "the actions leg spells no paths")
+        paths = [line.strip()[2:].strip("'") for line in asked.group(1).splitlines()]
+        self.assertIn("payload/.github/workflows/**", paths)
+        self.assertEqual([], [path for path in paths if "*" not in path])
+
     def test_the_suite_is_the_default_the_targets_run(self) -> None:
         self.assertNotRegex(_jobs(CODEQL)["analyze"], r"(?m)^\s+(queries|query-filters|packs|paths-ignore):")
 
