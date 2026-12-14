@@ -390,6 +390,33 @@ class HungCommandTests(WatchCase):
         self.assertEqual(["dotnet test"], [hang["command"] for hang in watch.report()])
         self.assertEqual(["toolu_m0"], self.waiting_notices())
 
+    def test_a_background_calls_shell_is_not_counted_as_a_waiting_commands(self):
+        # A server, a hung command and one waiting its turn, in one message: two shells stand, and the third call has none.
+        called = NOW - 40 * 60
+        waiting = [call("toolu_m1", "dotnet test", called + 3, message="msg_one"),
+                   call("toolu_m2", "git commit -m x", called + 6, message="msg_one")]
+        for began in (called + 8, called + 1):
+            with self.subTest(server=began - called):
+                self.hangs_one(call("toolu_m0", "npm start", called, background=True, message="msg_one"), *waiting,
+                               shells=(began, called + 8.1), called=called)
+
+    def hangs_one(self, *records, shells, called):
+        self.write(*records, wrote=called + 9)
+        for notice in self.tmp.glob("G1.hang-notice*"):
+            notice.unlink()
+        table = Table(session(NOW - 5 * 3600) + [hw.Proc(SHELL + at, EXECUTOR, began, 0.0, "bash")
+                                                 for at, began in enumerate(shells)])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 11)
+        self.assertEqual(["dotnet test"], [hang["command"] for hang in watch.report()])
+        self.assertEqual(["toolu_m1"], self.waiting_notices())
+
+    def test_a_hung_command_is_told_beside_a_background_call_whose_shell_is_gone(self):
+        called = NOW - 40 * 60
+        self.hangs_one(call("toolu_m0", "npm start", called, background=True, message="msg_one"),
+                       call("toolu_m1", "dotnet test", called + 3, message="msg_one"), shells=(called + 8,),
+                       called=called)
+
     def test_a_named_wait_keeps_its_limit_beside_a_command_of_its_message(self):
         for commands in (("gh pr checks 12 --watch", "pytest"), ("pytest", "gh pr checks 12 --watch")):
             with self.subTest(commands=commands):
