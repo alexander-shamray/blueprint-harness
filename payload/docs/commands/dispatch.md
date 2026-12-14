@@ -1013,9 +1013,9 @@ judge.
 The limit is a fifth and not a tenth, as for the processes read, because a
 polling loop on a dead container spends on starting processes too, 0.09 of a
 core with `sleep 2` and 0.19 with `sleep 1`, and is still a hang; one that
-polls faster reads as work, and is left to Claude Code's own limit. Four
-of the payload's suites run one after another used 0.32 at their least over
-half a minute, and the shard runner runs eight workers.
+polls faster reads as work, and is left to Claude Code's own limit. Four of
+the payload's suites run one after another used 0.32 at their least over half
+a minute, and the shard runner runs eight workers.
 
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
 watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
