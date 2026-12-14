@@ -558,7 +558,7 @@ Every `wake` of a conducted night runs the same release over the list before
 it chooses, and prints `freed #<n>` for each row it frees: the conductor
 records an answer whenever the owner gives one, and an answer recorded once
 step 0.5 had run would otherwise wait for the repository's next night, which
-the conductor cannot plan while this one runs (blueprint-harness#1076).
+cannot start while this one runs (blueprint-harness#1076).
 
 A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
 group of this run launched an executor on its issue, the last group to hold it

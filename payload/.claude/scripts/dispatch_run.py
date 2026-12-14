@@ -3569,7 +3569,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
-        # than at the repository's next night, which the conductor cannot plan while this one runs.
+        # than at the repository's next night, which cannot start while this one runs.
         tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set, state)
         out += freed
     candidates = groups(tasks)
