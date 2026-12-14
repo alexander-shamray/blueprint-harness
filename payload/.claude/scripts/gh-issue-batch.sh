@@ -65,7 +65,22 @@ comment_items() {
   done < <(printf '%s\n' "$1")
 }
 
-# The body $1 with the row $2 after its last item, before the trailer, which stays last.
+# `lines` is the body's $1, `body` of them, then each item only the comments $2
+# hold, as an open line. The body holds an item by its own `file:line`, or else
+# by its whole text; a mention does not.
+all_items() {
+  local text want
+  split_lines "$1"; body=${#lines[@]}
+  comment_items "$2"
+  for text in ${added[@]+"${added[@]}"}; do
+    want=" $text"
+    [[ ! "$text" =~ $opening ]] || want="${BASH_REMATCH[1]}"
+    find_items "$want"
+    if [ "${#found[@]}" -eq 0 ] || [ -n "$mentioned" ]; then lines+=("- [ ] $text"); fi
+  done
+}
+
+# The body $1 with the row $2 at its end, before the trailer where it has one.
 with_row() {
   local head tail
   head="${1%"$trailer"*}"
@@ -108,33 +123,20 @@ if [ "${1:-}" = tick ]; then
   [ "${known%$'\r'}" = "OPEN"$'\t'"${repo%%/*}"$'\t'"$title" ] ||
     { echo "#$batch is not the owner's open \`$title\`" >&2; exit 2; }
   read_batch || { echo "cannot read batch #$batch" >&2; exit 3; }
-  split_lines "$current"
-  comment_items "$said"
+  all_items "$current" "$said"
 
   # Every item is found before any is ticked; one ticked already stays as it is.
-  ticked=" "; taken=(); seen=$'\n'
+  ticked=" "
   for key in "${keys[@]}"; do
     find_items "$key"
     if [ -n "$mentioned" ] && [ "${#found[@]}" -gt 1 ]; then
       echo "batch #$batch: more than one item mentions $key: tick each by its whole line" >&2; exit 2
     fi
-    if [ "${#found[@]}" -gt 0 ]; then
-      ticked+="${found[*]} "
-      continue
-    fi
-    # Held by a comment alone: it goes into the body ticked, where the close reads it.
-    held=""
-    for text in ${added[@]+"${added[@]}"}; do
-      names "$text" "$key"
-      [ "$how" != 0 ] || continue
-      held=1
-      [[ "$seen" != *$'\n'"$text"$'\n'* ]] || continue
-      taken+=("$text"); seen+="$text"$'\n'
-    done
-    [ -n "$held" ] || { echo "batch #$batch holds no item for ${key# }" >&2; exit 2; }
+    [ "${#found[@]}" -gt 0 ] || { echo "batch #$batch holds no item for ${key# }" >&2; exit 2; }
+    ticked+="${found[*]} "
   done
   updated=""
-  for i in "${!lines[@]}"; do
+  for ((i = 0; i < body; i++)); do
     line="${lines[$i]}"
     if [[ "$ticked" == *" $i "* ]] && [[ "${line%$'\r'}" =~ $box ]] && [ "${BASH_REMATCH[1]}" = " " ]; then
       end=""; [[ "$line" != *$'\r' ]] || { end=$'\r'; line="${line%$'\r'}"; }
@@ -143,23 +145,19 @@ if [ "${1:-}" = tick ]; then
     updated+="$line"$'\n'
   done
   updated="${updated%$'\n'}"
-  for text in ${taken[@]+"${taken[@]}"}; do
-    updated=$(with_row "$updated" "- [x] $text$filed")
+  # An item held by a comment alone goes into the body ticked, where the close reads it.
+  for ((i = body; i < ${#lines[@]}; i++)); do
+    [[ "$ticked" != *" $i "* ]] || updated=$(with_row "$updated" "- [x] ${lines[$i]#"- [ ] "}$filed")
   done
   if [ "$updated" != "$current" ]; then
     printf '%s\n' "$updated" | MSYS2_ARG_CONV_EXCL='*' bounded 60 gh issue edit "$batch" --repo "$repo" --body-file - >/dev/null
   fi
   # Read again before the close, so an item added since the first read keeps the batch open.
   read_batch || { echo "ticked, but cannot read batch #$batch again to close it" >&2; exit 3; }
-  left=$(printf '%s\n' "$current" | grep -cE '^[[:blank:]]*[-*+] \[ \][[:blank:]]' || true)
-  # A comment's item counts until the body holds it.
-  split_lines "$current"
-  comment_items "$said"
-  for text in ${added[@]+"${added[@]}"}; do
-    key=" $text"
-    [[ ! "$text" =~ $opening ]] || key="${BASH_REMATCH[1]}"
-    find_items "$key"
-    [ "${#found[@]}" -gt 0 ] || left=$((left + 1))
+  all_items "$current" "$said"
+  left=0
+  for line in "${lines[@]}"; do
+    [[ ! "${line%$'\r'}" =~ $box ]] || [ "${BASH_REMATCH[1]}" != " " ] || left=$((left + 1))
   done
   if [ "$left" = 0 ]; then
     bounded 60 gh issue close "$batch" --repo "$repo" --reason completed >/dev/null
