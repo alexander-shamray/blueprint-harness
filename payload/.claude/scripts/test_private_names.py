@@ -4,6 +4,7 @@ Each case copies the helpers into a scratch checkout whose configs it writes, an
 answers each repository's visibility from the case's table. The names are invented: this file is public too.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -26,8 +27,10 @@ HAND = "Filed by hand rather than by a sweep: no second auditor verified it at f
 
 class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="private-names-"))
-        self.addCleanup(shutil.rmtree, self.root, True)
+        # A directory of its own around the checkout, since the owner's list sits beside it.
+        self.above = Path(tempfile.mkdtemp(prefix="private-names-"))
+        self.addCleanup(shutil.rmtree, self.above, True)
+        self.root = self.above / "checkout"
         scripts = self.root / ".claude" / "scripts"
         scripts.mkdir(parents=True)
         for name in HELPERS:
@@ -126,16 +129,49 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(self.published())
 
-    def test_a_public_checkout_refuses_a_private_target_named_in_targets(self):
-        # The harness's own checkout: its config is public, and a private target is known from `targets/` alone.
+    def owners_list(self, *repos, words=()):
+        path = self.above / private_names.LIST
+        path.parent.mkdir()
+        path.write_text(json.dumps([{"repo": repo, "checks": ["build"], "config": {
+            "repo": repo, "own_words": [private_names.word_hash(w) for w in words]}} for repo in repos]),
+            encoding="utf-8")
+
+    def test_a_public_checkout_refuses_a_private_target_the_owners_list_names(self):
+        # The harness's own checkout: its config and `targets/` are public, and the list beside it names the private.
         self.checkout = HARNESS
         self.config(HARNESS)
-        self.config(PRIVATE_REPO, path="targets/secret-shop.config.json")
         self.config(PUBLIC_REPO, path="targets/open-shop.config.json")
+        (self.root / private_names.TARGETS).write_text("[]", encoding="utf-8")
+        self.owners_list(PRIVATE_REPO, words=("Bluefin",))
+        self.refused(self.run_helper("gh-issue-hand.sh", "bug", "low", "code", text=self.issue("the bluefin flow")),
+                     "bluefin")
         self.refused(self.run_helper("gh-issue-hand.sh", "bug", "low", "code", text=self.issue("in secret-shop")),
                      "secret-shop")
         self.assertEqual(0, self.run_helper("gh-issue-hand.sh", "bug", "low", "code",
                                             text=self.issue("in open-shop")).returncode)
+
+    def test_the_harness_publishes_nothing_where_the_owners_list_is_missing(self):
+        # Its tracked files name no private target, so with no list a name would pass unseen. Another repository's
+        # checkout, which holds no targets.json, knows itself from its config and needs no list.
+        self.checkout = HARNESS
+        self.config(HARNESS)
+        (self.root / private_names.TARGETS).write_text("[]", encoding="utf-8")
+        result = self.run_helper("gh-issue-hand.sh", "bug", "low", "code", text=self.issue("in secret-shop"))
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertIn("harness-targets.json", result.stderr)
+        self.assertFalse(self.published())
+
+    def test_the_list_is_found_beside_the_main_checkout_from_a_worktree(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                           check=True, capture_output=True)
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "x")
+        git("worktree", "add", "-q", ".claude/worktrees/w")
+        self.owners_list(PRIVATE_REPO)
+        for root in (self.root, self.root / ".claude/worktrees/w"):
+            with self.subTest(root=root.name):
+                self.assertEqual((self.above / private_names.LIST).resolve(), private_names.listed(root).resolve())
 
     def test_a_word_the_private_config_lists_as_its_own_is_refused(self):
         self.config(PRIVATE_REPO, words=("Bluefin",))
@@ -166,11 +202,12 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         result = self.run_helper("gh-issue-batch.sh", "harness", "harness",
                                  text="`b.py:2` a private target's sync, #7, found by review, the fix\n")
         self.assertEqual(0, result.returncode, result.stderr)
-        # The harness tracks the config's copy, so its path is a `file:line` like any other.
+        self.assertTrue(self.published())
+        # The harness tracks no copy of a private target's config, so a path that spells one names it too.
+        (self.stub / "published").unlink()
         result = self.run_helper("gh-issue-batch.sh", "harness", "harness",
                                  text="`targets/secret-shop.config.json:3` #7 left it, found by review, the fix\n")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertTrue(self.published())
+        self.refused(result, "secret-shop")
 
 
 class OwnWordsAreDigests(unittest.TestCase):
