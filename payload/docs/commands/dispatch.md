@@ -570,6 +570,15 @@ issue was filed, placed, launched and handed back by the same night, answered
 two minutes later, and stood on `OWNER` through every later wake
 (blueprint-harness#1214).
 
+**An answer or an approval ends the watch.** While a pair is free, the night's
+`watch` exits on `ready: #<n> …` for a row the next `wake` would free by an
+answer and, on any night, for an issue given `agent-merge-ok` since the last
+`wake` whose row a run once gave back (*An approved pull request*); either
+otherwise waited for an executor's exit, hours away, beside a free pair. `wake`
+records the approvals it read as `woke_approved`, so one it holds, as over red
+checks, ends no second watch. Beside a sync or a claimed merge neither ends
+it, since a `wake` there reads no answer and the watch would end again at once.
+
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
 no entry's question, so on a row no run gave back any entry frees it, unless a
@@ -791,7 +800,8 @@ can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
-ready by an issue's close while a pair is free, the stop file, no executor
+ready by an issue's close, an answer or an approval while a pair is free, the
+stop file, no executor
 left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
 the maximum. It reads nothing into the session until then, so it costs no
@@ -804,9 +814,11 @@ the merge it builds on.
 A close changes nothing the task list says, so a row whose one dependency
 closed would otherwise wait for the next exit beside a free pair
 (blueprint-harness#1099). While a pair is free and a *Remaining* row names an
-issue of this repository in *Depends on*, each step reads the issue list
-once, and nothing else from GitHub: another repository's issue is left to
-the wake, and a failed read is a step unread. The watch exits on
+issue of this repository in *Depends on*, or may be freed by an answer or an
+approval (*The conducted token*), each step reads the issue list once. Nothing
+else is read from GitHub but the text of a row that waits on an answer, and
+that only once the list says its issue changed: another repository's issue is
+left to the wake, and a failed read is a step unread. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
 that started it held that row for a reason of its own. A lift exits it too,

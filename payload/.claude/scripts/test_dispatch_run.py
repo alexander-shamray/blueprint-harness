@@ -3387,7 +3387,7 @@ class WatchTests(InRoot):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(*rows))
 
-    def watch(self, during=lambda step: None, listed=None):
+    def watch(self, during=lambda step: None, listed=None, **sources):
         def sleep(seconds):
             self.slept.append(seconds)
             during(len(self.slept))
@@ -3395,7 +3395,7 @@ class WatchTests(InRoot):
         def no_read():
             raise AssertionError("a watch with no row an issue holds, or no pair free, reads no issue list")
         with mock.patch.object(dr, "SLEEP", sleep):
-            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=listed or no_read).strip()
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=listed or no_read, **sources).strip()
 
     def closing(self, at):
         """An issue list whose one dependency is open until the watch's `at`th sleep, and the count of its reads."""
@@ -3440,6 +3440,109 @@ class WatchTests(InRoot):
         self.list(line(number=1701, gid="A5", depends="after #1440"))
         with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
             self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+
+    ANSWER = "- 2026-11-01: Q: Which side? A: The left one"
+
+    def conduct(self, **fields):
+        """The fixture's run as a conductor's, whose group S8 gave its row back before any answer."""
+        record(RUN, "S8", status="returned", closed_from="handed-back", reason="which side?", decided={"1708": []})
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "conducted": True, **fields})
+        self.list(line(depends="OWNER", number=1708, gid="S8"))
+
+    def answering(self, at, labels=()):
+        """`watch` over a list and a text of S8's issue that show its answer, and `labels`, from the `at`th sleep."""
+        self.reads, self.texts = [], []
+
+        def listed():
+            self.reads.append(len(self.slept))
+            told = len(self.slept) >= at
+            return db.OpenIssues({1708}, known={1708}, labels={1708: {"bug", *(labels if told else ())}},
+                                 updated={1708: "t2" if told else "t1"})
+
+        def body(number):
+            self.texts.append(number)
+            return "Title" + (f"\n\n## Owner decisions\n\n{self.ANSWER}\n" if len(self.slept) >= at else "")
+        with mock.patch.object(dr, "WATCH_LIMIT", 4 * dr.WATCH_STEP):
+            return self.watch(listed=listed, body_source=body)
+
+    NOTHING = f"watched {4 * dr.WATCH_STEP:.0f} s: nothing new to place"
+
+    def test_an_answer_ends_it_while_a_pair_is_free(self):
+        # The row waited for another executor's exit, hours away, with a pair free beside it.
+        self.conduct()
+        self.assertEqual("ready: #1708", self.answering(2))
+        self.assertEqual([0, 1, 2], self.reads, "one read of the list a step")
+        self.assertEqual([1708, 1708], self.texts, "a text is read again only once its issue changed")
+
+    def test_an_answer_given_between_the_wake_and_its_start_is_news(self):
+        self.conduct()
+        self.assertEqual("ready: #1708", self.answering(0))
+
+    def test_an_answer_to_a_row_the_night_placed_ends_it_only_once_the_night_launched_it(self):
+        self.conduct(placed=[1708])
+        self.assertEqual("ready: #1708", self.answering(1))
+        self.slept.clear()
+        state = dr.load_state(state_dir())
+        del state["groups"]["S8"]
+        dr.save_state(state_dir(), state)
+        self.assertEqual(self.NOTHING, self.answering(1))
+
+    def test_no_answer_ends_it_where_the_wake_would_free_nothing(self):
+        # Ended on, each would start a wake that frees nothing and a watch that ends at once, all night long.
+        def beside(status):
+            record(RUN, "S7", kind="sync", keys=[], rows=[], issues=[], status=status)
+        for name, change in (("a plain night", lambda: self.conduct(conducted=False)),
+                             ("beside a sync", lambda: (self.conduct(pairs=3), beside("running"))),
+                             ("beside a claimed merge", lambda: (self.conduct(), beside("merged-claimed"))),
+                             ("no pair free", lambda: self.conduct(pairs=1))):
+            with self.subTest(name):
+                self.slept.clear()
+                change()
+                self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK} if "plain" not in name else ()))
+                # A plain night reads the list for an approval of what it gave back, and no text.
+                self.assertEqual(([0, 1, 2, 3, 4] if "plain" in name else [], []), (self.reads, self.texts))
+                state = dr.load_state(state_dir())
+                state["groups"].pop("S7", None)
+                dr.save_state(state_dir(), state)
+
+    def test_a_question_still_on_the_issue_is_no_answer(self):
+        self.conduct()
+        self.assertEqual(self.NOTHING, self.answering(1, {"question"}))
+
+    def test_an_approval_ends_it_once_on_any_night(self):
+        for conducted in (True, False):
+            with self.subTest(conducted=conducted):
+                self.slept.clear()
+                self.conduct(conducted=conducted, woke_approved=[])
+                with mock.patch.object(self, "ANSWER", ""):
+                    self.assertEqual("ready: #1708", self.answering(2, {dr.MERGE_OK}))
+                    # The wake it starts reads the label, and one it cannot act on ends no second watch.
+                    with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                        run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                body_source=lambda n: "Title", branch_source=NO_BRANCH,
+                                open_source=lambda: db.OpenIssues({1708}, labels={1708: {dr.MERGE_OK}}))
+                    self.assertEqual([1708], dr.load_state(state_dir())["woke_approved"])
+                    self.slept.clear()
+                    self.assertEqual(self.NOTHING, self.answering(0, {dr.MERGE_OK}))
+
+    def test_an_approval_of_a_row_no_run_gave_back_is_not_read(self):
+        self.list(line(depends="OWNER", number=1708, gid="S8"))
+        self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK}))
+        self.assertEqual([], self.reads)
+
+    def test_a_text_that_cannot_be_read_is_a_step_unread(self):
+        self.conduct()
+        self.list(line(depends="OWNER", number=1708, gid="S8"), line(number=1701, gid="A5", depends="after #1440"))
+        listed, _ = self.closing(2)
+
+        def refuse(number):
+            raise db.Refusal("gh-issue-text.sh exited 1")
+        def both(labels=()):
+            return lambda: db.OpenIssues({*listed(), 1708}, known={1440, 1701, 1708}, labels={1708: set(labels)})
+        self.assertEqual("ready: #1701", self.watch(listed=both(), body_source=refuse))
+        # What the list alone says is news all the same.
+        self.assertEqual("ready: #1708", self.watch(listed=both({dr.MERGE_OK}), body_source=refuse).replace(
+            "#1701 ", ""))
 
     def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
         def filed(step):
