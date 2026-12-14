@@ -71,6 +71,8 @@ SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
 SHIMS = frozenset({"cmd"})
 TAIL = 4 << 20
 TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# How the result of a foreground call that outlived its limit ends: the call is answered, and its shell goes on.
+MOVED = re.compile(r"\bmoved to the background \(ID: ")
 NOTIFIED = re.compile(r"<tool-use-id>([A-Za-z0-9_-]{1,128})</tool-use-id>")
 
 
@@ -455,7 +457,7 @@ def pending_commands(path, tail=TAIL):
 
 def command_calls(path, tail=TAIL):
     """Every command call in the transcript's tail by id, when each answered id was, None where its record gives no
-    time, and the ids run in the background."""
+    time, and the ids run in the background, from the start or once moved there."""
     calls, answered, background = {}, {}, set()
     for line in _tail_lines(path, tail):
         try:
@@ -468,6 +470,8 @@ def command_calls(path, tail=TAIL):
                 continue
             if part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
                 answered[part["tool_use_id"]] = _stamp(record.get("timestamp"))
+                if MOVED.search(json.dumps(part.get("content"))):
+                    background.add(part["tool_use_id"])
                 continue
             given = part.get("input")
             if (part.get("type") != "tool_use" or part.get("name") not in COMMAND_TOOLS or not isinstance(given, dict)
@@ -497,8 +501,9 @@ def notified(path, tail=TAIL):
 
 
 def standing_calls(path, tail=TAIL):
-    """The calls that may still hold a shell. One that is over holds none, so it cannot take a shell nearer to it than
-    to the standing call of the same message, whose shells all start once the message has streamed."""
+    """The calls that may still hold a shell. One that is over, answered and not in the background, holds none, so it
+    cannot take a shell nearer to it than to the standing call of the same message, whose shells all start once the
+    message has streamed."""
     calls, answered, background = command_calls(path, tail)
     over = (answered.keys() - background) | (notified(path, tail) if background else set())
     return [call for key, call in calls.items() if key not in over]

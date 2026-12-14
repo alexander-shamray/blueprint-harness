@@ -509,6 +509,26 @@ class OutlivedWaitTests(WatchCase):
                 watch.step(NOW)
                 self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
 
+    def test_a_foreground_command_moved_to_the_background_is_open_until_its_notification(self):
+        # What this session's own was answered with at its limit, while its processes went on.
+        later = self.called + 120
+        moved = answer("toolu_fg", later + 600)
+        moved["message"]["content"][0]["content"] = (
+            "Command did not complete within its 600s timeout and was moved to the background (ID: bj0awa1op). Output "
+            "is being written to: D:\\tmp\\bj0awa1op.output.")
+        foreground = [call("toolu_fg", "dotnet test", later), moved]
+        other = hw.Proc(OTHER, EXECUTOR, later + 1, 0.0, "bash")
+        watch, table = self.waiting(*foreground, procs=[other])
+        self.assertIn("toolu_fg", [pending.id for pending in hw.standing_calls(self.transcript)])
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+        told = woken(later + 700)
+        told["message"]["content"] = "<task-notification><tool-use-id>toolu_fg</tool-use-id></task-notification>"
+        watch, table = self.waiting(*foreground, told)
+        self.assertNotIn("toolu_fg", [pending.id for pending in hw.standing_calls(self.transcript)])
+        watch.step(NOW)
+        self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
+
     def test_a_notification_only_quoted_ends_nothing(self):
         # A command's output may hold one, as a read of a transcript does.
         quoted = "<task-notification><tool-use-id>toolu_ci</tool-use-id></task-notification>"
