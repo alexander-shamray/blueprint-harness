@@ -287,6 +287,37 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
                          [text for text in lines if text.startswith("- ")])
         self.assertEqual(HAND_TRAILER, lines[-1])
 
+    def test_a_comments_items_are_ranked_and_refused_with_the_bodys(self):
+        self.batch_body("[ ] `c.py:4` — left by #801.")
+        self.comments("- [ ] In d.py:5 the loop stops early.", "- [ ] Beside d.py:5 the name is wrong.")
+        result = self.tick("31", keys=["d.py:5"])
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("more than one item mentions d.py:5", result.stderr)
+        self.assertEqual([], self.writes())
+        # A comment's own item is taken before the body's mention of the same line.
+        self.batch_body("[ ] In d.py:5 the README cites the wrong flag.")
+        self.comments("- [ ] d.py:5 — off by one.")
+        result = self.tick("31", keys=["d.py:5"])
+        self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout), result.stderr)
+        self.assertIn("- [ ] In d.py:5 the README cites the wrong flag.\n", self.read("edited"))
+        self.assertIn("- [x] d.py:5 — off by one.\n", self.read("edited"))
+
+    def test_a_mention_in_the_body_does_not_hold_a_comments_item(self):
+        self.batch_body("[x] In e.py:6 the README cites the wrong flag.", "[ ] `c.py:4` — left by #801.")
+        self.comments("- [ ] e.py:6 — off by one.")
+        result = self.tick("31", keys=["c.py:4"])
+        self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout), result.stderr)
+
+    def test_an_item_spaced_wide_after_its_bullet_is_open_to_the_close_and_the_board(self):
+        for row in ("-  [ ] `d.py:5` — spaced.", "-\t[ ] `d.py:5` — tabbed."):
+            with self.subTest(row=row):
+                Path(self.dir, "current").write_text(f"- [ ] `c.py:4` — x.\n{row}\n", encoding="utf-8", newline="")
+                result = self.tick("31", keys=["c.py:4"])
+                self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout),
+                                 result.stderr)
+                # dispatch_board.py's count of a batch's open items reads the same line.
+                self.assertEqual([None], dispatch_board.batch_items(row))
+
     def test_an_item_written_by_hand_is_a_duplicate_too(self):
         for row in ("[ ] payload/a.sh:12 — by hand.", "[ ] In `payload/a.sh:12` the loop stops early."):
             with self.subTest(row=row):
