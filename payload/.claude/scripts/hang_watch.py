@@ -71,6 +71,8 @@ SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
 SHIMS = frozenset({"cmd"})
 TAIL = 4 << 20
 TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+MOVED = re.compile(r"^Command (?:did not complete within its \d+s timeout and )?was moved to the background \(ID: ",
+                   re.M)
 NOTIFIED = re.compile(r"<tool-use-id>([A-Za-z0-9_-]{1,128})</tool-use-id>")
 
 
@@ -453,6 +455,16 @@ def pending_commands(path, tail=TAIL):
     return [call for key, call in calls.items() if key not in answered and key not in background]
 
 
+def _moved(result, content):
+    """Whether a foreground call past its limit was answered and goes on in the background. The session's own record
+    has a field for it; a subagent's has none, so its text is read, which a command's output may hold too."""
+    if result is not None:
+        return isinstance(result, dict) and bool(result.get("backgroundTaskId"))
+    parts = content if isinstance(content, list) else [{"text": content}]
+    return any(MOVED.search(part["text"]) for part in parts
+               if isinstance(part, dict) and isinstance(part.get("text"), str))
+
+
 def command_calls(path, tail=TAIL):
     """Every command call in the transcript's tail by id, when each answered id was, None where its record gives no
     time, and the ids run in the background, from the start or once moved there."""
@@ -468,9 +480,7 @@ def command_calls(path, tail=TAIL):
                 continue
             if part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
                 answered[part["tool_use_id"]] = _stamp(record.get("timestamp"))
-                # A foreground call past its limit is answered and goes on. Its text says so too, but any output may.
-                result = record.get("toolUseResult")
-                if isinstance(result, dict) and result.get("backgroundTaskId"):
+                if _moved(record.get("toolUseResult"), part.get("content")):
                     background.add(part["tool_use_id"])
                 continue
             given = part.get("input")
