@@ -1556,6 +1556,59 @@ class TheQuestions(Workspace):
             self.assertTrue(cb.issue_decisions.run_directory(self.run_name).is_dir())
         self.assertEqual((None, None), dr.open_run(self.parent / BACKEND, self.parent / ".todo" / f"{BACKEND}.md"))
 
+    def test_an_answer_the_running_night_cannot_take_is_said_with_the_reason(self):
+        # An issue was answered and reported as on its way, while its night held the row it had placed.
+        self.planned(step("s1"))
+        self.wake()
+        night = ThePool.dispatched(self, "s1", BACKEND, 3, running=1)
+        state = json.loads(night.read_text(encoding="utf-8"))
+        ours = self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py"
+        placed = {"placed": [7]}
+        back = {"F1": {"status": "returned", "issues": [7]}}
+        held = f"not taken {BACKEND}#7: s1, run {state['run']}, cannot free it: "
+        synced = "the night placed its row, and frees no row it placed until a harness sync lands"
+        for name, fields, labels, copy, options, said in (
+                ("a row the night did not place", {"groups": back}, (), "", (), None),
+                ("placed, launched and given back", {**placed, "groups": back}, (), "def gave_back(", (), None),
+                ("placed and never launched", placed, (), "def gave_back(", (),
+                 held + "the night placed its row and ran nothing on it since, so nobody has read the issue"),
+                ("a target its sync has not reached", {**placed, "groups": back}, (), "", (), held + synced),
+                ("a label the answer left", {}, ("question", "bug"), "", (),
+                 held + "the issue is still labelled question"),
+                ("the label it lifted", {}, ("question",), "", ("--unblock", "question"), None),
+                ("an executor at work on it", {"groups": {"F1": {"status": "running", "keys": ["#7"], "rows": []}}}, (),
+                 "", (), held + "F1 works on it from the text it launched with, and may hand it back as if unanswered"),
+                ("a night the owner started", {"conducted": False}, (), "", (),
+                 held + "it was not started --conducted, so it reads no answer"),
+                ("a closed issue", placed, (), "", ("--close",), None)):
+            with self.subTest(name):
+                self.put(night, json.dumps({**state, **fields}))
+                self.put(ours, copy)
+                self.issue(BACKEND, 7, *labels)
+                cb.save(self.run_dir, "questions.json", {})
+                self.ask("Which one?", "--issue", f"{BACKEND}#7")
+                # This checkout's dispatch_run.py is the rendered root's, which has no gave_back until the sync.
+                last = mock.patch.object(cb.dispatch_run, "gave_back", lambda groups, n: groups.get("F1"), create=True)
+                with last, mock.patch.object(cb, "decide", lambda *args: None):
+                    code, lines = self.answer("Q1", "The first.", *options)
+                self.assertEqual((0, ["released none", *([said] if said else [])]), (code, lines.splitlines()))
+        # The night's end, its stop file or an unread state, is said too; a night that opened no run takes the answer.
+        self.put(night, json.dumps(state))
+        cb.save(self.run_dir, "questions.json", {})
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        self.put(night.parent / "STOP", "")
+        with mock.patch.object(cb.dispatch_run, "gave_back", None, create=True):
+            self.assertEqual(held + "its stop file ends it", cb.untaken(self.run_dir, "Q1"))
+            (night.parent / "STOP").unlink()
+            self.put(night, json.dumps({**state, **placed}))
+            self.assertEqual(held + synced, cb.untaken(self.run_dir, "Q1"))
+            self.put(night, "{")
+            self.assertIn(f"not known whether s1 takes {BACKEND}#7: ", cb.untaken(self.run_dir, "Q1"))
+            with mock.patch.object(cb, "night_run", return_value=None):
+                self.assertIsNone(cb.untaken(self.run_dir, "Q1"))
+            self.ended("s1")
+            self.assertIsNone(cb.untaken(self.run_dir, "Q1"))
+
     def test_a_paused_answer_moves_the_row_out_of_paused_at_once(self):
         self.issue(BACKEND, 7, "paused")
         self.tasks(BACKEND, paused=["| 7 | Fix it | bug, paused | The owner paused it | Asked |"])

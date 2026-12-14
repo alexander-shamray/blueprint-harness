@@ -2151,6 +2151,54 @@ def answer(directory, qid, text, unblock=None, close=False, by=None):
     return free
 
 
+def untaken(directory, qid, unblock=None):
+    """One line where the night running in the repository of `qid`'s issue cannot free its row by the answer, and why,
+    so the issue is not reported as on its way; or None. A night that has opened no run yet reads it at its step 0.5."""
+    asked = load(directory, "questions.json")[qid]
+    if asked["kind"] != "answer" or asked["issue"] is None or asked.get("closed"):
+        return None
+    repo, number = reached(directory, asked["repo"], left=True), asked["issue"]
+    step = next((s for s in plan(directory) if (s["kind"], s["status"], s["repo"]) == ("run", "running", repo.name)),
+                None)
+    if step is None or repo.held:
+        return None
+    issue = f"{repo.name}#{number}"
+    try:
+        run = night_run(repo, load(directory, "children.json").get(step["id"], {}))
+        why = _untaken_why(repo, run, number, unblock) if run else None
+    except (Refusal, OSError, ValueError) as error:
+        # The answer is on record by now, so a failed read is said and refuses nothing.
+        return f"not known whether {step['id']} takes {issue}: {one_line(error, 200)}"
+    return f"not taken {issue}: {step['id']}, run {run}, cannot free it: {why}" if why else None
+
+
+def _untaken_why(repo, run, number, unblock):
+    path = repo.path / "artifacts" / "dispatch" / run
+    state = load_state(path)
+    if (path / "STOP").exists():
+        return "its stop file ends it"
+    if state.get("conducted") is not True:
+        return "it was not started --conducted, so it reads no answer"
+    # The label the answer lifted may still be in a list read this soon after.
+    left = sorted({"question", "paused"} & set(open_issues(repo.path).labels.get(number, ())) - {unblock})
+    if left:
+        return f"the issue is still labelled {' and '.join(left)}"
+    entries = state.get("groups", {})
+    for gid, entry in entries.items():
+        if isinstance(entry, dict) and number in dispatch_run._entry_issues(entry) and (
+                entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)):
+            return f"{gid} works on it from the text it launched with, and may hand it back as if unanswered"
+    if number not in (state.get("placed") or []):
+        return None
+    # Its dispatcher frees rows with its own copy, which a sync of that target alone brings.
+    gave_back = getattr(dispatch_run, "gave_back", None)
+    if gave_back is None or "def gave_back(" not in _read(repo.path / ".claude" / "scripts" / "dispatch_run.py"):
+        return "the night placed its row, and frees no row it placed until a harness sync lands"
+    if gave_back(entries, number) is None:
+        return "the night placed its row and ran nothing on it since, so nobody has read the issue"
+    return None
+
+
 # Approvals
 
 def prompt(event):
@@ -2704,6 +2752,9 @@ def main(argv=None):
         elif args.command == "question":
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
             print(f"released {', '.join(freed) or 'none'}")
+            unmoved = untaken(directory, args.question, args.unblock)
+            if unmoved:
+                print(unmoved)
         elif args.command == "scope" and args.action == "look":
             print("\n".join(look_lines(directory) or ["none"]))
         elif args.command == "scope" and args.action == "add":

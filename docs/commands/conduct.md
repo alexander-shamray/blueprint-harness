@@ -623,6 +623,18 @@ settles the issue is given with `--unblock question`. An issue answered
 since its repository's last night counts to `wake` as work left rather than as
 waiting.
 
+**An answer the running night cannot take is said.** `question answer` prints
+`not taken <repo>#<n>: <step>, run <run>, cannot free it: <why>` after its
+`released` line where that repository's night is ending on its stop file, was
+not started `--conducted`, still sees `question` or `paused` on the issue, has
+an executor at work on it, or placed the row itself and ran nothing on it
+since. A row the night placed, launched and gave back is freed by the answer,
+but only by a `dispatch_run.py` that knows the rule, so until a sync brings one
+to both checkouts the line says that instead. A read that fails prints `not
+known whether …` and refuses nothing, the answer being on record by then. On
+2026-12-14 a conductor answered such a row and reported the issue as on its
+way, and it stood on `OWNER` until the owner asked why (#1214).
+
 **An issue waiting on the owner that no question names is said.** `wake`
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, the set the interview asks about, that no question of the
