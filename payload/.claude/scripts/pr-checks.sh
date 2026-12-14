@@ -104,8 +104,7 @@ while :; do
   code=$(verdict "$checks")
   [[ "$code" =~ ^[018]$ ]] || { echo "the checks of $oid did not reduce to a verdict" >&2; exit 3; }
   if [ "$watch" -eq 0 ]; then
-    if [ "$code" -eq 8 ] && [ "$(only_stuck "$checks" '.stuck.as != null')" = true ]
-    then sleep "$STUCK_REREAD"; continue; fi
+    if [ "$code" -eq 8 ] && settles_more "$checks"; then sleep "$STUCK_REREAD"; continue; fi
     break
   fi
   # GitHub may hold the merge on a check this reading counted. A merge state read before the checks settled can be
