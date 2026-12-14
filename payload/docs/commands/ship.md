@@ -1527,7 +1527,8 @@ onto a red check; 2 is a read or start that failed, or a run still going past
 the helper's own bound, under the two hours the background wait allows; 4 is
 the pull request's head moving between the read and the start, which returns
 to the top of the step as any moved head does; 5 is the guard refusing to
-judge, below.
+judge, below. One failed read while it looks for the run or waits on it is not
+a 2, since the run goes on without it: several in a row are (#1216).
 
 **A guard that refuses a merge built on an older `main` is answered by a
 rebase, not a stop.** GitHub builds a pull request's merge again on a push, on

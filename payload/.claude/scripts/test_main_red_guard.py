@@ -21,6 +21,8 @@ SINCE = "b" * 40
 STUB = (
     "#!/usr/bin/env bash\n"
     'echo "$*" >> "$STUB_DIR/calls"\n'
+    'take() { line=$(head -n 1 "$STUB_DIR/$1"); tail -n +2 "$STUB_DIR/$1" > "$STUB_DIR/rest"\n'
+    '  mv "$STUB_DIR/rest" "$STUB_DIR/$1"; }\n'
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
@@ -28,15 +30,16 @@ STUB = (
     '  "repo view") [ -z "${STUB_REPO_FAIL:-}" ] || exit 1; echo "${STUB_DEFAULT-main}" ;;\n'
     '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
     '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done ;;\n'
-    '  "run list") nonce=$(cat "$STUB_DIR/nonce")\n'
-    '    if [ -n "${STUB_NO_RUN:-}" ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
+    '  "run list") nonce=$(cat "$STUB_DIR/nonce"); take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
+    '    [ "$line" != fail ] || exit 1\n'
+    '    if [ "$line" = none ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
     '      for a; do f=$a; done; printf "%s" "$STUB_JOBS" | jq -r "$f"; exit ;; esac\n'
-    '    line=$(head -n 1 "$STUB_DIR/states"); tail -n +2 "$STUB_DIR/states" > "$STUB_DIR/rest"\n'
-    '    mv "$STUB_DIR/rest" "$STUB_DIR/states"; echo "${line:-${STUB_LAST-completed|success|https://run/9}}" ;;\n'
+    '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
+    '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
     '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
@@ -66,8 +69,9 @@ class MainRedGuard(unittest.TestCase):
         stub.write_text(STUB, encoding="utf-8", newline="\n")
         stub.chmod(0o755)
 
-    def run_helper(self, *args: str, states: tuple[str, ...] = (), **env_extra: str):
-        (self.dir / "states").write_text("".join(f"{s}\n" for s in states), encoding="utf-8", newline="\n")
+    def run_helper(self, *args: str, states: tuple[str, ...] = (), lists: tuple[str, ...] = (), **env_extra: str):
+        for name, answers in (("states", states), ("lists", lists)):
+            (self.dir / name).write_text("".join(f"{a}\n" for a in answers), encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
                "MAIN_RED_GUARD_INTERVAL": "0", "STUB_JOBS": jobs(*REFUSED), "STUB_LOG": "", **env_extra}
         argv = [BASH, str(HELPER), *args]
@@ -83,6 +87,9 @@ class MainRedGuard(unittest.TestCase):
 
     def dispatched(self) -> list[str]:
         return [call for call in self.calls() if call.startswith("workflow run")]
+
+    def reads(self, command: str) -> int:
+        return sum(call.startswith(command) for call in self.calls())
 
     def test_a_green_run_exits_0_and_was_started_on_the_default_branch_for_the_reviewed_head(self) -> None:
         # A branch forked before the guard landed holds no workflow to start, and one behind runs an older CI.
@@ -165,8 +172,55 @@ class MainRedGuard(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertIn("still in_progress", result.stderr)
 
+    def test_a_read_of_the_run_that_fails_is_made_again(self) -> None:
+        # The second sequence misses eight reads, so it passes only where the one that answers sets the count back.
+        for states in (("fail", "completed|success|u"),
+                       ("fail",) * 4 + ("in_progress||u",) + ("fail",) * 4 + ("completed|success|u",)):
+            with self.subTest(states=states):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, states=states)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(len(states), self.reads("run view"))
+                self.assertEqual(1, len(self.dispatched()))
+
+    def test_a_run_no_read_answers_for_cannot_say(self) -> None:
+        result = self.run_helper("12", OID, STUB_LAST="fail")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("cannot read run 9 of main-red-guard.yml, 5 reads in a row", result.stderr)
+        self.assertEqual(5, self.reads("run view"))
+
+    def test_a_failed_read_of_the_run_list_is_made_again(self) -> None:
+        for lists in (("fail", "found"), ("fail",) * 4 + ("none",) + ("fail",) * 4 + ("found",)):
+            with self.subTest(lists=lists):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, lists=lists)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(len(lists), self.reads("run list"))
+                self.assertEqual(1, len(self.dispatched()))
+
+    def test_a_run_list_no_read_answers_for_cannot_say(self) -> None:
+        result = self.run_helper("12", OID, STUB_LAST_LIST="fail")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("cannot list the runs of main-red-guard.yml, 5 reads in a row", result.stderr)
+        self.assertEqual(5, self.reads("run list"))
+
+    def test_the_reads_missed_while_finding_the_run_are_not_counted_against_it(self) -> None:
+        result = self.run_helper("12", OID, lists=("fail",) * 4, states=("fail",) * 4)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_a_failed_read_stays_inside_each_loops_bound(self) -> None:
+        # The list first, so that each count holds one run's reads alone.
+        result = self.run_helper("12", OID, STUB_LAST_LIST="fail", MAIN_RED_GUARD_FIND="2")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("after 2 reads", result.stderr)
+        self.assertEqual(2, self.reads("run list"))
+        result = self.run_helper("12", OID, STUB_LAST="fail", MAIN_RED_GUARD_LIMIT="0")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("main-red-guard still unread after 0 s: run 9", result.stderr)
+        self.assertEqual(1, self.reads("run view"))
+
     def test_a_run_it_cannot_find_is_not_taken_for_another(self) -> None:
-        result = self.run_helper("12", OID, STUB_NO_RUN="1", MAIN_RED_GUARD_FIND="2")
+        result = self.run_helper("12", OID, STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="2")
         self.assertEqual(2, result.returncode)
         self.assertEqual(2, sum(call.startswith("run list") for call in self.calls()))
         self.assertFalse(any(call.startswith("run view") for call in self.calls()))
