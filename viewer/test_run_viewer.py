@@ -262,9 +262,14 @@ class OverviewTests(Case):
                 ("elsewhere", "other", "run", "failed", "2026-01-02T00:00:00+02:00"),
                 ("never", "shop", "run", "failed", None),
                 ("wait", "shop", "wait", "failed", "2026-01-01T00:00:00+02:00"),
+                ("awaited", "shop", "run", "failed", "2026-01-02T00:00:00+02:00"),
+                ("stuck", "shop", "run", "pending", None),
                 ("running", "other", "run", "running", "2026-01-03T00:00:00+02:00"),
                 ("done-earlier", "shop", "run", "done", "2026-01-01T00:00:00+02:00")]
-        self.put(base / "plan.json", [{"id": sid, "repo": repo, "kind": kind, "status": status}
+        # A step the plan still waits on holds it up, whatever ran since.
+        after = {"stuck": ["awaited"], "done-later": ["passed"]}
+        self.put(base / "plan.json", [{"id": sid, "repo": repo, "kind": kind, "status": status,
+                                       "after": after.get(sid, [])}
                                       for sid, repo, kind, status, _ in plan])
         self.put(base / "children.json", {sid: {"launched": at} for sid, *_, at in plan if at})
         steps = self.runs.overview(5)["conducts"][0]["steps"]

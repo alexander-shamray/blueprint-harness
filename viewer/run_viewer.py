@@ -99,10 +99,13 @@ def last_write(transcript):
 
 def superseded_steps(steps, children):
     """The ids of the failed nights whose repository has since had a night done, launched after them. The plan is not
-    in launch order, so only the times say which came after; a step never launched has none, and stays."""
+    in launch order, so only the times say which came after; a step never launched has none, and stays, as does one a
+    pending step is still after."""
+    awaited_still = {str(a) for s in steps if s.get("status") == "pending" and isinstance(s.get("after"), list)
+                     for a in s["after"]}
     nights = [(s, child.get("launched")) for s in steps
               if s.get("kind") == "run" and isinstance(child := children.get(str(s.get("id"))), dict)]
-    return {str(s.get("id")) for s, at in nights if s.get("status") == "failed"
+    return {str(s.get("id")) for s, at in nights if s.get("status") == "failed" and str(s.get("id")) not in awaited_still
             and any(other.get("status") == "done" and other.get("repo") == s.get("repo") and launched_after(begun, at)
                     for other, begun in nights)}
 
