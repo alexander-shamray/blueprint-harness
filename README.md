@@ -11,7 +11,8 @@ repository, each line with its owner.
 
 ## Layout so far
 
-- `targets.json` — the repositories a sync reaches.
+- `targets.json` — the public repositories a sync reaches; it reaches the
+  private ones too (*The private targets*).
 - `harness_sync/` — the sync tool, Python 3.12 standard library only; its
   tests are in `harness_sync/tests/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
@@ -24,18 +25,17 @@ repository, each line with its owner.
   private targets, its switch and its tests; its `README.md` owns them.
 - `setup/` — `manifest.json`, the tools each role here needs, with the file
   that sets a version where one does, and the suite that holds this
-  repository's first-time setup documents and the cross-repository index
-  under `docs/setup/` to what the payload's generator,
-  `payload/.github/setup-gate/setup_docs.py`, writes from it, so a manifest
-  or pin change without them is red in `sync-tool`. The generator is every
+  repository's first-time setup documents and the cross-repository index under
+  `docs/setup/` to what the payload's generator,
+  `payload/.github/setup-gate/setup_docs.py`, writes from it, so a manifest or
+  pin change without them is red in `sync-tool`. The generator is every
   target's, rendered with its gate (that directory's `README.md`); it also
   checks a machine's tools for a role, and its `links` command checks that
   every external URL in the manifest and the documents answers 2xx, which
   `setup-links.yml` runs weekly in every target with a manifest, filing one
-  issue per dead link. Beside it, the doctor (that README, *The doctor*)
-  checks and installs a machine's tools, clones every repository
-  `targets.json` lists, takes the secrets a role needs and runs each first
-  step; `setup-tools.yml` runs its check on a clean
+  issue per dead link. Beside it, the doctor (that README, *The doctor*) checks
+  and installs a machine's tools, clones every target, takes the secrets a role
+  needs and runs each first step; `setup-tools.yml` runs its check on a clean
   Ubuntu, Windows and macOS runner of each public target. The generator writes
   `mkdocs.yml` too, the MkDocs Material site over the documents, which
   `setup-site.yml` publishes at
@@ -54,9 +54,9 @@ repository, each line with its owner.
   `CLAUDE.md` included), whose always-loaded bytes
   `harness_sync/tests/test_always_loaded.py` holds to a budget. Not live here:
   the root is rendered from it (see *The rendered root*).
-- `targets/` — a copy of each other target's `.harness/config.json`, which
-  `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read as
-  the targets' configs, and which *The sync workflow* holds to the original
+- `targets/` — a copy of each other public target's `.harness/config.json`,
+  which `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read
+  as the targets' configs, and which *The sync workflow* holds to the original
   but for `own_words`, which a copy leaves out.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
@@ -170,10 +170,10 @@ its sessions run under the harness it develops.
 ## The conductor
 
 `/conduct` is one session, in the main checkout, that reads the open issues of
-every repository `.harness/conduct.json` lists, orders the work between them,
-and runs each one's `/dispatch` headless in that order until nothing is left
-to move. It asks the owner in the terminal at the start and in Telegram
-afterwards, so the session is started with the channel:
+every repository `.harness/conduct.json` lists and of the private targets,
+orders the work between them, and runs each one's `/dispatch` headless in that
+order until nothing is left to move. It asks the owner in the terminal at the
+start and in Telegram afterwards, so the session is started with the channel:
 
 ```bash
 claude --channels plugin:telegram@claude-plugins-official
@@ -199,40 +199,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watc
 ## The run viewer
 
 A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
-repositories `.harness/conduct.json` lists: each task's state, time, tokens and
-pull request, and the log of the chosen one as its session writes it, newest
-entry first, its subagents' logs included. An open run shows its running nights
-or tasks first and folds its finished ones; finished runs are in an archive
-section, closed until it is opened. An open night's heading counts issues: those
-it finished, those that run, and the *Remaining* and *Paused* rows of the
-repository's task list, *Remaining* including what waits on another issue or on
-the owner. A list that cannot be read leaves its two numbers out. A finished
-night says only how many it finished: the issues of its merged groups, less
-those its `result.json`, where it left one, names as still open. The conductor's
-heading counts its steps and, above them, the issues of the whole run: those
-finished or run by every night begun while it was open, the owner's included,
-but not one a run of `/deps` opens, and by an older one a step of it went on
-with and has not been launched again since, an issue of two nights once, and the
-rows of the task list of every repository it holds or such a night ran in, one
-with no open night included. If one of those lists cannot be read, the two
-numbers are left out. The log closes when its task leaves the list or is folded
-away. A harness sync handed back over an issue is shown as waiting for that
-issue's fix, and is not counted among what waits for the owner, unless the task
-list keeps the issue from every session: it waits on the owner, or is paused or
-tracked. A sync stopped by its closed pull request has been replaced, and so,
-once a later sync of the night has begun, has one shown waiting for a fix or
-stopped short of a merge, since opening the later one closed its pull request
-as stale: it waits on nobody and is folded with the finished, though the
-night's report still lists the last kind as needing a human. One whose claimed
-merge could not be confirmed, which may have landed, and one handed back naming
-no issue, which only a human settles, stay. A running task and an
-open run's conductor say how long their session, its subagents included, has
-written nothing. An executor quiet for 15 minutes is marked as one that may
-hang, as dispatch's hang watch counts silence; a CI wait is as silent, and only
-that watch, which sees the commands, judges a hang. The conductor waits on its
-steps and on the owner in silence, so its time is never marked. The list's edge
-is dragged to set its width, which the browser keeps.
-From the main checkout:
+repositories `.harness/conduct.json` lists and of the private targets: each
+task's state, time, tokens and pull request, and the log of the chosen one as
+its session writes it, newest entry first, its subagents' logs included. An
+open run shows its running nights or tasks first and folds its finished ones;
+finished runs are in an archive section, closed until it is opened. An open
+night's heading counts issues: those it finished, those that run, and the
+*Remaining* and *Paused* rows of the repository's task list, *Remaining*
+including what waits on another issue or on the owner. A list that cannot be
+read leaves its two numbers out. A finished night says only how many it
+finished: the issues of its merged groups, less those its `result.json`, where
+it left one, names as still open. The conductor's heading counts its steps and,
+above them, the issues of the whole run: those finished or run by every night
+begun while it was open, the owner's included, but not one a run of `/deps`
+opens, and by an older one a step of it went on with and has not been launched
+again since, an issue of two nights once, and the rows of the task list of
+every repository it holds or such a night ran in, one with no open night
+included. If one of those lists cannot be read, the two numbers are left out.
+The log closes when its task leaves the list or is folded away. A harness sync
+handed back over an issue is shown as waiting for that issue's fix, and is not
+counted among what waits for the owner, unless the task list keeps the issue
+from every session: it waits on the owner, or is paused or tracked. A sync
+stopped by its closed pull request has been replaced, and so, once a later sync
+of the night has begun, has one shown waiting for a fix or stopped short of a
+merge, since opening the later one closed its pull request as stale: it waits
+on nobody and is folded with the finished, though the night's report still
+lists the last kind as needing a human. One whose claimed merge could not be
+confirmed, which may have landed, and one handed back naming no issue, which
+only a human settles, stay. A running task and an open run's conductor say how
+long their session, its subagents included, has written nothing. An executor
+quiet for 15 minutes is marked as one that may hang, as dispatch's hang watch
+counts silence; a CI wait is as silent, and only that watch, which sees the
+commands, judges a hang. The conductor waits on its steps and on the owner in
+silence, so its time is never marked. The list's edge is dragged to set its
+width, which the browser keeps. From the main checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py
@@ -257,12 +257,13 @@ from each ref's newest commit rather than from now, so a checkout last
 fetched months ago still shows a month of work. Each repository's note gives
 the commits between the two counts, merges aside, and their authors.
 
-It counts each target `targets.json` lists in the checkout of that name
-beside this repository's main checkout, a worktree's run included, and
-reports a target with no checkout there. It reads the committed tree of
-`origin/main`, or `--ref`, and of the newest first-parent commit before the
-cutoff, from git's objects, so a checkout's branch and edits change nothing.
-It does not fetch: the counts are as of each checkout's last fetch.
+It counts each target, the private ones where the owner's list is there (*The
+private targets*), in the checkout of that name beside this repository's main
+checkout, a worktree's run included, and reports a target with no checkout
+there. It reads the committed tree of `origin/main`, or `--ref`, and of the
+newest first-parent commit before the cutoff, from git's objects, so a
+checkout's branch and edits change nothing. It does not fetch: the counts are
+as of each checkout's last fetch.
 
 What a line counts as:
 
@@ -457,13 +458,13 @@ Two things the jobs do not cover or cannot promise:
 
 `.github/workflows/sync.yml` runs every four hours, at 17 minutes past, and on
 dispatch from `main`; dispatch it by hand for an urgent sync, such as a fix to
-a red target. For each repository in `targets.json`, this one included, it
-checks the target out and runs `python -m harness_sync open-pr`. That applies
-the payload at `main`'s tip as the run starts, so a queued or rerun old run
-cannot sync an older payload. It opens one pull request,
-`chore/harness-sync-<short sha>`, in the house form with a `PR: #<n>` trailer
-on its commit. Any older sync pull request still open there is closed with a
-comment naming the new one, and its branch deleted. A rerun for the same
+a red target. For each repository in `targets.json`, this one included, and
+each private target, it checks the target out and runs `python -m harness_sync
+open-pr`. That applies the payload at `main`'s tip as the run starts, so a
+queued or rerun old run cannot sync an older payload. It opens one pull
+request, `chore/harness-sync-<short sha>`, in the house form with a `PR: #<n>`
+trailer on its commit. Any older sync pull request still open there is closed
+with a comment naming the new one, and its branch deleted. A rerun for the same
 commit finds its own pull request and opens no second one. A commit older than
 the target's manifest, or than a sync already open, is refused.
 
@@ -511,12 +512,12 @@ the three options #380 weighs, the schedule was taken:
   in every target.
 
 It needs `HARNESS_SYNC_TOKEN`: a fine-grained token with Contents, Pull
-requests and Workflows read-write on every repository in `targets.json`, this
-one included. Workflows, because the payload ships `.github/workflows/` files
-and GitHub refuses a push that changes one without it. The workflow's own
-`GITHUB_TOKEN` cannot stand in, because a pull request it opens starts none of
-the target's required checks. Until the secret is set, each target is skipped
-with a notice and the run stays green.
+requests and Workflows read-write on every target, this repository included.
+Workflows, because the payload ships `.github/workflows/` files and GitHub
+refuses a push that changes one without it. The workflow's own `GITHUB_TOKEN`
+cannot stand in, because a pull request it opens starts none of the target's
+required checks. Until the secret is set, each target is skipped with a notice
+and the run stays green.
 
 The token is a secret of the `harness-sync` environment, never of the
 repository. The first `sync.yml` run on `main` creates a missing environment
@@ -585,7 +586,10 @@ A difference fails the leg after its sync is open, and a rerun alone does not
 clear it. The session that takes the issue copies the target's file over
 `targets/<name>.config.json`, without `own_words`, in a pull request here,
 whose suites then judge the config the target really has (#894) and refuse a
-copy holding that list: anyone who guesses a word confirms it by its digest.
+copy holding that list: anyone who guesses a word confirms it by its digest. A
+private target's copy is the `config` of its entry in the owner's list, which
+the owner changes and stores again (*The private targets*); it may keep
+`own_words`, and the comparison passes over it.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
@@ -598,6 +602,63 @@ A target's own `.gitignore` must ignore `.claude/worktrees/`: `/branch` and
 `/dispatch` fork worktrees there, and `git-worktree-fork.sh` refuses a path
 git would see as untracked. This repository carries the line; a sibling adds
 it before its first sync.
+
+## The private targets
+
+This repository is public, so no tracked file names a private target, and
+neither does a public run: not its logs, its job names, nor the issues it
+files. #1181 kept the names where a tool reads them; #1188 moved those out too.
+The names stay in the git history and in the runs made before it.
+
+They are one JSON list, kept by the owner in two places and read by
+`harness_sync/private.py`:
+
+```json
+[{"repo": "<owner>/<name>", "checks": ["harness-drift"],
+  "config": {"repo": "<owner>/<name>", "task_list": ".todo/<name>.md"},
+  "runner": true}]
+```
+
+`checks` is the repository's required checks, as `rulesets/main.json` holds a
+public one's; `config` is the whole of its `.harness/config.json`, as `targets/`
+holds a public one's; and `runner` says whether `tools/ci-runner/` runs one for
+it.
+
+- **`.private/harness-targets.json` beside the main checkout**, outside every
+  repository, is what the tools on the owner's machine read: `/conduct`, where
+  `private` in `.harness/conduct.json` says so, the run viewer, the runner's
+  switch, the line counter, the setup doctor, `ruleset-check` and
+  `ruleset-apply`, and the helpers that publish an issue. `/conduct`, the
+  switch, the ruleset commands and this checkout's issue helpers refuse to run
+  without it; the viewer, the counter and the doctor go on with the public ones.
+- **`PRIVATE_TARGETS`, a secret of this repository**, is what Actions reads:
+  the sync, `rulesets.yml` and `sync-tool`'s suites. It is the repository's,
+  not an environment's, for the reason `RULESETS_READ_TOKEN` is (*Changes*): a
+  branch that edits a workflow can read it, and it holds names, checks and
+  configs, never a credential. It is one line: GitHub masks each line of a
+  secret by itself, so a lone brace would be struck out of every log.
+
+The owner stores the secret after each change to the file, from Git Bash in the
+main checkout:
+
+```bash
+jq -c . ../.private/harness-targets.json |
+  gh secret set PRIVATE_TARGETS --repo alexander-shamray/blueprint-harness
+```
+
+A run without the secret is red, a fork's or Dependabot's included, since a
+check that passed over the private targets would say nothing of it. A public
+run calls each one `private target <n>`, its place in the list. The sync's
+matrix holds that place alone, because GitHub empties a job output that holds
+a masked value, and the leg reads the name from the secret and masks it before
+any later step can print it. `ruleset-check` there prints how many differences
+a private target has and not which, so they are read by running it locally.
+
+`harness_sync/tests/test_private_target_names.py` refuses a private target's
+name in any tracked file, or in a file's path, reading the names from the same
+list; on a clone without one it skips, and CI never does. It passes over a
+rendered root file, whose payload source it reads instead, so a name there
+goes with the next sync.
 
 ## Changes
 
@@ -612,45 +673,45 @@ over its slices by `payload-windows`, and `commit-gate`,
 `comment-gate` and `duplication-gate` run on every pull request too and are
 not among them; backend does not require `comment-gate` either.
 
-`rulesets/main.json` owns the eight required checks, and the floor every
-repository's `main` ruleset meets: the rules, no bypass and no approval
-required. `py -3.12 -m harness_sync ruleset-check [--effective] [<repo>...]`
-reads each live ruleset and exits 1 with a line per difference, and
-`ruleset-apply <repo>` applies the data to one repository and then runs the
-check. `--effective` reads the rules in force on `main`, which any token can
-read of a public repository, and compares rules and checks only; without it
-the ruleset is read whole,
-bypass actors included, which needs admin. Both exit 2 when they refuse: a
-repository outside the data, data below the floor, or two rulesets with a name
-in the data.
+`rulesets/main.json` owns the eight required checks, each other public
+target's, and the floor every repository's `main` ruleset meets: the rules, no
+bypass and no approval required. `py -3.12 -m harness_sync ruleset-check
+[--effective] [<repo>...]` reads each live ruleset and exits 1 with a line per
+difference, and `ruleset-apply <repo>` applies the data to one repository and
+then runs the check; a private target's checks come from the owner's list (*The
+private targets*). `--effective` reads the rules in force on `main`, which any
+token can read of a public repository, and compares rules and checks only;
+without it the ruleset is read whole, bypass actors included, which needs
+admin. Both exit 2 when they refuse: a repository outside the data, data below
+the floor, or two rulesets with a name in the data.
 
-`rulesets.yml` runs `ruleset-check --effective` on every pull request, on pushes
-to `main` and daily. Its read carries `RULESETS_READ_TOKEN` where the run has
-it, and the workflow's own token where it has not, as a Dependabot pull
-request's run has not. The secret is a fine-grained token with Metadata
-read-only on the private repositories in `rulesets/main.json` and nothing
-else, and it is a secret of the repository, not of an environment: the check is
-required on pull requests, and `harness-sync`'s secret reaches only a job on
-`main`. So a branch that edits a workflow can read it, which *Why an
-environment* refuses for the sync token; it is accepted here because what the
-token reads is a private repository's name and rules, never its contents.
-The token was created on 2026-12-07 with a year's life, so it expires on
-2027-12-07. An expired one fails the read rather than falling back, which
-turns `rulesets` red on every pull request here: before that date the owner
-creates a new one with the same access and stores it under the same name. A
-branch that changes `rulesets/main.json` is red until the
-change is live, so its order is: the `/ship` loop ends with no open finding,
-`ruleset-apply <repo>` runs from the branch, the `rulesets` job is rerun, and
-the pull request merges. Between the apply and the merge the live ruleset holds
-the new list and `main` the old one, so another pull request pushed in that
-window reads red in the required `rulesets` job though nothing is wrong with it,
-and a new push after the merge clears it. The floor refusal is what stops an
-unmerged branch from taking `main` below the floor: data without a floor rule or
-with no required check is refused before anything is applied. A dropped or
-renamed required check is caught only by the review loop that precedes the
-apply. A scheduled run that is red, a difference such as a ruleset changed by
-hand or a failed read-back, files a `harness`, `high` issue whose body says
-which, or comments on the open one. A read-back that hangs counts as failed:
-each step of the `rulesets` job has a limit, together under the job's, so a hung
-step fails, and a hang outside a step that reaches the job's limit, which reads
-as cancelled, files too; a scheduled run somebody cancels whole files nothing.
+`rulesets.yml` runs `ruleset-check --effective` on every pull request, on
+pushes to `main` and daily. Its read carries `RULESETS_READ_TOKEN` where the
+run has it, and the workflow's own token where it has not, which reads the
+public repositories alone. The secret is a fine-grained token with Metadata
+read-only on the private targets and nothing else, and it is a secret of the
+repository, not of an environment: the check is required on pull requests, and
+`harness-sync`'s secret reaches only a job on `main`. So a branch that edits a
+workflow can read it, which *Why an environment* refuses for the sync token; it
+is accepted here because what the token reads is a private repository's name
+and rules, never its contents. The token was created on 2026-12-07 with a
+year's life, so it expires on 2027-12-07. An expired one fails the read rather
+than falling back, which turns `rulesets` red on every pull request here:
+before that date the owner creates a new one with the same access and stores it
+under the same name. A branch that changes `rulesets/main.json` is red until
+the change is live, so its order is: the `/ship` loop ends with no open
+finding, `ruleset-apply <repo>` runs from the branch, the `rulesets` job is
+rerun, and the pull request merges. Between the apply and the merge the live
+ruleset holds the new list and `main` the old one, so another pull request
+pushed in that window reads red in the required `rulesets` job though nothing
+is wrong with it, and a new push after the merge clears it. The floor refusal
+is what stops an unmerged branch from taking `main` below the floor: data
+without a floor rule or with no required check is refused before anything is
+applied. A dropped or renamed required check is caught only by the review loop
+that precedes the apply. A scheduled run that is red, a difference such as a
+ruleset changed by hand or a failed read-back, files a `harness`, `high` issue
+whose body says which, or comments on the open one. A read-back that hangs
+counts as failed: each step of the `rulesets` job has a limit, together under
+the job's, so a hung step fails, and a hang outside a step that reaches the
+job's limit, which reads as cancelled, files too; a scheduled run somebody
+cancels whole files nothing.

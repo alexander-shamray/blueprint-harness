@@ -18,18 +18,20 @@ turns the required `rulesets` check red on every pull request here. The two
 entries cannot land apart either:
 `test_every_repository_has_a_checks_entry` in
 `harness_sync/tests/test_ruleset.py` holds `targets.json` and the `checks` to
-one set of repositories.
+one set of repositories. A private target's entry is in the owner's list
+instead, which this repository's files never name, and it counts from the
+moment the owner stores it (*What a private target changes*).
 
 | # | Step | Where | Who |
 |---|---|---|---|
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | Open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, its name in `.harness/conduct.json`, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json` | here | a session here |
-| 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges | an admin token, then here | the owner, then the session |
+| 4 | For a public target, open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, its name in `.harness/conduct.json` and in `PUBLIC` in `harness_sync/tests/test_private_target_names.py`, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json`. For a private one, add its entry to the owner's list, and open no pull request (*What a private target changes*) | here, or the owner's list | a session here, or the owner |
+| 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges. For a private one, apply it before the owner stores the secret | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |
-| 8 | Open a second pull request widening the `checks` to the target's whole list, and apply it as in step 5 | here, then an admin token | a session here, then the owner |
+| 8 | Widen the `checks` to the target's whole list, in a second pull request or in the owner's list, and apply it as in step 5 | here, then an admin token | a session here, then the owner |
 
 - **Step 2 can miss silently.** A widened token is not always the one the
   secret holds, and nothing reads a secret back: the first run's `sync` legs
@@ -49,7 +51,7 @@ one set of repositories.
   that as a new ruleset in the target's settings on GitHub:
 
   ```bash
-  py -3.12 -c "import json, sys; from harness_sync.ruleset import *; print(json.dumps(desired(load(DATA_PATH), sys.argv[1])))" <owner>/<name>
+  py -3.12 -c "import json, sys; from harness_sync.private import targets; from harness_sync.ruleset import *; print(json.dumps(desired(with_private(load(DATA_PATH), targets(), False), sys.argv[1])))" <owner>/<name>
   ```
 
   At step 8 the ruleset exists, and an import would add a second `main`,
@@ -82,12 +84,12 @@ one set of repositories.
 - **Step 8 comes last** because a required check must be one the target's
   CI already reports. It takes the list from the target's *Ship checks*, and
   no gate compares the two.
-- **The copy under `targets/` is what the suites read.**
-  `test_ruleset.py` requires `harness-drift` of every repository with a
-  config there, and `test_target_configs.py` holds every config there to
-  its rules, and refuses a target with none. From then on a `Sync` leg is
-  red while the copy differs from the target's own, `own_words` aside
-  (`README.md`, *The sync workflow*).
+- **The copy under `targets/`, or the `config` in the owner's list, is what the
+  suites read.** `test_ruleset.py` requires `harness-drift` of every repository
+  with a config there, and `test_target_configs.py` holds every config there to
+  its rules, and refuses a target with none. From then on a `Sync` leg is red
+  while the copy differs from the target's own, `own_words` aside (`README.md`,
+  *The sync workflow*).
 
 ## What the target holds first
 
@@ -197,16 +199,17 @@ repository and gains the new one by the owner's hand.
 
 ## What a private target changes
 
-- **The repository's name is published, with what a tool reads beside it.**
-  This repository is public, and the files a tool reads, such as
-  `targets.json`, carry every target's name, as do each `Sync` run's job
-  names; `rulesets/main.json` adds its required checks, `targets/` its config
-  without `own_words`, and `tools/ci-runner/compose.yml` its runner, where it
-  has one. Every other file, a suite included, says `a private target` or
-  uses an invented name (#1181).
-  `harness_sync/tests/test_private_target_names.py` lists the files a tool
-  reads and refuses the name in any other; it takes a target for private
-  until its `PUBLIC` lists it.
+- **No tracked file here names it, and the owner's list does.** This
+  repository is public. `README.md`, *The private targets*, owns the list, its
+  two places and how the owner stores it; a target's entry holds its `repo`,
+  the `checks` `rulesets/main.json` would, the `config` `targets/` would, and
+  `runner`. So steps 4 and 8 are the owner's edits of
+  `.private/harness-targets.json`, in this order: the file, `ruleset-apply
+  <repo>`, which reads it, and then the secret, since the `rulesets` check of
+  every pull request here reads the secret and is red until the ruleset it
+  describes is live. A session writes the edit as a hand-back script. Every
+  file, a suite included, says `a private target` or uses an invented name,
+  and `harness_sync/tests/test_private_target_names.py` refuses the name.
 - **The `rulesets` check reads it with a token of its own.** The workflow's
   own token reaches no other private repository, so `rulesets.yml`'s read
   carries `RULESETS_READ_TOKEN` (`README.md`, *Changes*). Before step 4 the

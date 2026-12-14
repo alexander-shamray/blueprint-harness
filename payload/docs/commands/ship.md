@@ -1881,8 +1881,8 @@ session in a target never loads. `gh-issue-harness.sh`, `gh-issue-batch.sh` and
 and, in any repository GitHub does not read as private, refuse with exit 5 a
 title, body or item naming a private target's repository or a word its config
 lists under `own_words`, the private targets known from this checkout's config
-and `targets/` (`docs/harness/working-rules.md`, *Issues and the task list*);
-a raw `gh issue create` or `gh issue comment` holds no
+and the owner's list beside it (`docs/harness/working-rules.md`, *Issues and
+the task list*); a raw `gh issue create` or `gh issue comment` holds no
 such check, so the runbook sends every cross-repository text through them.
 
 **The workspace is the worktree the session starts in**, and nothing new

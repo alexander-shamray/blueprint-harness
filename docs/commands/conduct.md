@@ -17,7 +17,8 @@ them, while work that does not depend on the answer carries on.
 **Goals**
 
 - One command starts, and the same command resumes, a run over the checkouts
-  beside each other that `.harness/conduct.json` lists.
+  beside each other that `.harness/conduct.json` lists, and, where its
+  `private` is true, the private targets' (`README.md`, *The private targets*).
 - The plan orders work between repositories — a harness merge, then the sync
   pull requests it causes, then the targets' own issues; an issue that names
   another repository's as its dependency — and is rewritten as steps finish,
@@ -919,7 +920,7 @@ from outside it, so the owner closes it or turns sleep off. Only the native
 install runs as `claude.exe`; the npm one runs `node` behind `claude.cmd`, so
 where `claude` on `PATH` is not `claude.exe` the check refuses, and nothing
 sleeps. It says `stay:` too while a `/deps` night, or the chain between two
-of its nights, runs in a checkout `conduct.json` lists: either holds the
+of its nights, runs in a checkout of any of them: either holds the
 machine awake by a power request (`docs/commands/deps.md`, *Power and the
 schedule*), which an explicit suspend does not honour. Before the suspend,
 each step that failed and each hand-back still waiting on the owner is told in
