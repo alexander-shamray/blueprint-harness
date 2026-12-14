@@ -91,6 +91,7 @@ class Pending:
     tool: str
     command: str
     started: float
+    message: str = ""
 
 
 # Processes
@@ -231,24 +232,33 @@ def _host(under, executor):
     return host
 
 
-def command_tree(procs, executor, pending, calls=()):
-    """The processes of `pending`'s command: each shell Claude Code started within seconds of its tool call, and
-    everything under it. Claude Code is the executor, or the one process its Windows shim started; the executor, its
-    MCP servers, what those start and every earlier command are left out. A shell nearer another of `calls`, the
-    session's standing calls with their start times, is that call's: a parallel or background command is not this."""
+def command_tree(procs, executor, group, calls=()):
+    """The processes of `group`'s commands, the standing foreground calls of one message: each shell Claude Code started
+    within seconds of one of them, and everything under it. Claude Code is the executor, or the one process its Windows
+    shim started; the executor, its MCP servers, what those start and every earlier command are left out. A shell
+    nearer another of `calls`, the session's standing calls with their start times, is that call's: another message's,
+    or a background one's."""
     under = descendants(procs, executor)
-    host = _host(under, executor)
+    host, own = _host(under, executor), {call.id for call in group}
 
-    def nearest(proc):
-        gap = abs(pending.started - proc.started)
-        return not any(call.id != pending.id and abs(call.started - proc.started) < gap for call in calls)
+    def theirs(proc):
+        near = [abs(call.started - proc.started) for call in group
+                if call.started - SPAWN_BEFORE <= proc.started <= call.started + SPAWN_AFTER]
+        return near and not any(call.id not in own and abs(call.started - proc.started) < min(near) for call in calls)
 
     roots = [pid for pid, proc in under.items() if proc.ppid == host and pid != host and _kind(proc.name) in SHELLS
-             and pending.started - SPAWN_BEFORE <= proc.started <= pending.started + SPAWN_AFTER and nearest(proc)]
+             and theirs(proc)]
     tree = {}
     for pid in roots:
         tree.update(descendants(under, pid))
     return tree
+
+
+def running(group, tree):
+    """The calls of `group` whose shells `tree` holds: the first of them, as many as it has shells. The shells of one
+    message all start once it has streamed, so nothing ties one to its call; but Claude Code starts them in order, and
+    a command it does not run beside another waits for the one before it."""
+    return group[:sum(proc.ppid not in tree for proc in tree.values())]
 
 
 def background_tree(procs, executor, pending, answered, job):
@@ -489,7 +499,8 @@ def command_calls(path, tail=TAIL):
                 continue
             started = _stamp(record.get("timestamp"))
             if started is not None:
-                calls[part["id"]] = Pending(part["id"], part["name"], given["command"], started)
+                calls[part["id"]] = Pending(part["id"], part["name"], given["command"], started,
+                                            str(record["message"].get("id") or part["id"]))
                 if given.get("run_in_background") is True:
                     background.add(part["id"])
     return calls, answered, background
@@ -580,20 +591,23 @@ def notice_text(pending, stood):
             "it hung, then fix the defect or file it, as /ship says of a command ended as hung.")
 
 
+def _notice_for(path, key):
+    return Path(f"{path}.{key}")
+
+
 def write_notice(path, pending, stood):
-    """The notice `.claude/hooks/hang-notice.sh` hands the executor beside the ended command's result: its id on one
-    line, the text JSON-escaped on the next, written whole or not at all."""
+    """The notice `.claude/hooks/hang-notice.sh` hands the executor beside the ended command's result, a file of that
+    command's own, named by its id, since two of one message end together: the text JSON-escaped on one line, written
+    whole or not at all."""
     text = json.dumps(notice_text(pending, stood), ensure_ascii=True)[1:-1]
-    staged = Path(f"{path}.new")
-    staged.write_text(f"{pending.id}\n{text}\n", encoding="ascii", newline="\n")
-    os.replace(staged, path)
+    own = _notice_for(path, pending.id)
+    staged = Path(f"{own}.new")
+    staged.write_text(f"{text}\n", encoding="ascii", newline="\n")
+    os.replace(staged, own)
 
 
 def _told(path, key):
-    try:
-        return Path(f"{path}{TOLD}").read_text(encoding="ascii").split("\n", 1)[0] == key
-    except OSError:
-        return False
+    return Path(f"{_notice_for(path, key)}{TOLD}").is_file()
 
 
 class Watch:
@@ -607,11 +621,13 @@ class Watch:
         self.executor, self.find, self.notice, self.read, self.done = executor, find, notice, read, done
         self.over = over
         self.samples, self.hangs, self.ended, self.lingered = {}, [], None, None
+        # How often something hung: two commands of one message that hung together are once.
+        self.times = 0
         self.account = None
         # Made here, as the executor starts. The reads alone judge without it, and the executor outweighs it.
         with contextlib.suppress(Exception):
             self.account = account(executor)
-        # Each pending call's tree pids, as read at every judgement, which ties an orphan to its command.
+        # Each message's tree pids, as read at every judgement, which ties an orphan to its commands.
         self.seen = {}
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
         self.lineage = {}
@@ -688,20 +704,26 @@ class Watch:
         quiet = current - wrote >= QUIET
         transcripts = [path for path in files if path.suffix == ".jsonl"]
         calls = [call for path in transcripts for call in standing_calls(path)]
+        recorded = {hang["id"] for hang in self.hangs}
         for path in transcripts:
+            messages = {}
             for pending in pending_commands(path):
-                stood = current - pending.started
-                if any(hang["id"] == pending.id for hang in self.hangs):
-                    continue
-                tree = command_tree(procs, self.executor, pending, calls)
+                if pending.id not in recorded:
+                    messages.setdefault(pending.message, []).append(pending)
+            for message, group in messages.items():
+                # Judged and ended together: which of a message's shells is which call's cannot be read.
+                tree = command_tree(procs, self.executor, group, calls)
                 if not tree:
                     continue
-                seen = self.seen.setdefault(pending.id, set())
+                seen = self.seen.setdefault(message, set())
                 seen.update(tree)
-                idle = self._idle(pending.id, current, procs, {**tree, **orphans(procs, pending, seen, self.lineage)})
-                if stood < limit_for(pending.command) or not quiet or not idle:
+                idle = self._idle(message, current, procs,
+                                  {**tree, **orphans(procs, group[0], seen, self.lineage)})
+                hung = running(group, tree)
+                limit = max(limit_for(call.command) for call in hung)
+                if current - hung[-1].started < limit or not quiet or not idle:
                     continue
-                self._hung(procs, pending, stood, tree, current)
+                self._hung(procs, hung, tree, current)
                 if self.ended:
                     return
         if quiet and self.over is not None:
@@ -724,9 +746,8 @@ class Watch:
             return
         pending, tree = found[0]
         named = checks_waited(pending.command)
-        stood = current - pending.started
-        if named and stood >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
-            self._hung(procs, pending, stood, tree, current, "it was a background wait on checks, and every run of "
+        if named and current - pending.started >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
+            self._hung(procs, [pending], tree, current, "it was a background wait on checks, and every run of "
                        f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
 
     def _job(self, procs):
@@ -734,24 +755,30 @@ class Watch:
         counted = self.account and self.account.spent(procs, {})
         return counted[1] if counted else {}
 
-    def _hung(self, procs, pending, stood, tree, current, followed=None):
-        """End the command, or the executor on its last allowed hang. Where nothing could be ended, nothing is
-        recorded, so the call is judged again at the next judgement. `followed` is a background wait's: its end wakes
-        the session, and no hook hands that a notice, so none is written."""
-        if len(self.hangs) + 1 >= EXECUTOR_HANGS:
+    def _hung(self, procs, hung, tree, current, followed=None):
+        """End the `hung` commands, whose processes `tree` holds, or the executor on its last allowed hang. Where
+        nothing could be ended, nothing is recorded, so the calls are judged again at the next judgement. `followed` is
+        a background wait's: its end wakes the session, and no hook hands that a notice, so none is written."""
+        def record(count, followed):
+            self.times += 1
+            self.hangs += [self._record(call, current - call.started, count, current, followed) for call in hung]
+
+        if self.times + 1 >= EXECUTOR_HANGS:
             why = f"its commands hung {EXECUTOR_HANGS} times"
             if self._end_executor(procs, why):
-                self.hangs.append(self._record(pending, stood, len(tree), current, "the executor was ended: " + why))
+                record(len(tree), "the executor was ended: " + why)
             return
-        # Written first, so the notice is waiting when the ended call's result reaches the hook.
+        # Written first, so each notice is waiting when its ended call's result reaches the hook.
         if followed is None:
-            write_notice(self.notice, pending, stood)
+            for call in hung:
+                write_notice(self.notice, call, current - call.started)
         ended = end_tree(tree, self.read)
         if not ended:
             if followed is None:
-                Path(self.notice).unlink(missing_ok=True)
+                for call in hung:
+                    _notice_for(self.notice, call.id).unlink(missing_ok=True)
             return
-        self.hangs.append(self._record(pending, stood, len(ended), current, followed))
+        record(len(ended), followed)
         self.last_end = current
 
     @staticmethod
