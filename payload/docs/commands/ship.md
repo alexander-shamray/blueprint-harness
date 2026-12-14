@@ -1414,6 +1414,12 @@ merge, since the merge is still the server's to refuse. A read without
 `--watch` makes the three reads itself, seconds apart, so it answers as the
 wait did.
 
+A Dependabot night's three reads settle such a job the same way, through the
+same `gh-checks-actions.sh`: the listing, `main`'s checks and the merge. Read
+as pending there, it held a green bump for a night that never saw it settle. A
+rollup says nothing of a job's run, so each reads the head's jobs once a check
+run in it holds a conclusion and is not completed, and only then.
+
 **Where that does not help, the wait ends with the job's name.** Once every
 check still pending is a stuck one that nothing settles, ten reads in a row,
 the watch exits 7 and names each with its job and its run. So does a head all

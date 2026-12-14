@@ -29,15 +29,15 @@ ACTIONS_STUCK='def stuck($run): (.conclusion // "") as $end
     elif (.completed_at // "") != "" or $run.state != "pending" then {as: null, why: "it holds no conclusion"}
     else null end;'
 
-# A rollup holds every run's check runs on the head, so a run that a newer one superseded and cancelled, as Gates'
-# concurrency group does on a label or a description edit, leaves its cancelled check beside the newer one's. A
-# judge of a rollup reads each check's newest, by workflow and name: one still going if any is, else the one
-# started last. Only a rollup check run carries `startedAt`; `actions_rollup`'s are each workflow's newest already,
-# and two of its jobs of one name in two workflows are two checks.
+# A rollup holds every run's check runs on the head, so a cancelled run a newer one superseded leaves its check beside
+# the newer one's. A judge of a rollup reads each check's newest, by workflow and name: one still going if any is, and
+# one left unfinished with a conclusion is not, else the one started last. Only a rollup check run carries `startedAt`;
+# `actions_rollup`'s are each workflow's newest already, and two of one name are two workflows' checks.
 ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" and has("startedAt");
   def newest: . as $all
     | ([ $all[] | select(rollup_run) ] | group_by([.name, (.workflowName // "")])
-       | map(max_by([(.status != "COMPLETED"), (.startedAt // "")])))
+       | map(max_by([(.status != "COMPLETED" and (.conclusion // "") == ""),
+                                                                           (.startedAt // "")])))
       + [ $all[] | select(rollup_run | not) ];'
 
 # `actions_reading <repo> <oid>`: every check of the commit as `[{name, state, key, what, stuck}]` on stdout, sorted by
@@ -93,10 +93,63 @@ actions_reading() {
   printf '%s%s\n' "$all" "$from_status" | jq -s 'add | sort_by(.name)'
 }
 
-# `actions_checks <repo> <oid>`: the same read as `[{name, state}]` alone.
+# A stuck check is counted by its conclusion once this many reads in a row found it so, since a job just finishing
+# shows the same for a moment; both are the suites' to shorten.
+STUCK_READS="${PR_CHECKS_STUCK_READS:-3}"
+STUCK_REREAD="${PR_CHECKS_REREAD_SECONDS:-20}"
+
+# `counted <checks> <last>`: the checks with each stuck one's reads in a row, `reads`, carried from the reading before,
+# `last`, and one read often enough settled as the conclusion it may be counted as, marked `counted`.
+counted() {
+  printf '%s\n' "$1" | jq --argjson last "$2" --argjson reads "$STUCK_READS" '
+    map(if .stuck == null then . else .reads = ($last[.key] // 0) + 1
+        | if .stuck.as != null and .reads >= $reads then .state = .stuck.as | .counted = true else . end end)'
+}
+
+# `stuck_reads_of <checks>`: each stuck check's reads in a row, for the reading after.
+stuck_reads_of() { printf '%s\n' "$1" | jq -c '[.[] | select(.reads) | {key, value: .reads}] | from_entries'; }
+
+# `only_stuck <checks> <test>`: whether something is pending and each such check passes the jq test.
+only_stuck() {
+  printf '%s\n' "$1" | jq '[.[] | select(.state == "pending")] | length > 0 and all(.[]; '"$2"')' | tr -d '\r'
+}
+
+# `settled_reading <repo> <oid>`: `actions_reading` with each stuck job it can settle settled. It reads again only while
+# a job it can settle is all that is pending: beside one still going, the head waits whatever this answers.
+settled_reading() {
+  local checks last="{}"
+  while :; do
+    checks=$(actions_reading "$1" "$2") || return "$?"
+    checks=$(counted "$checks" "$last")
+    [ "$(only_stuck "$checks" '.stuck.as != null')" = true ] || break
+    last=$(stuck_reads_of "$checks")
+    sleep "$STUCK_REREAD"
+  done
+  printf '%s\n' "$checks"
+}
+
+# A rollup or a listing of check runs says no run's state, so a job of one left unfinished with a conclusion is settled
+# from that reading. `ended_job` is such a check run's job id, which its `detailsUrl` ends in, or null for any other;
+# `settle($jobs)` gives it the state `settled_jobs` found, and leaves every other check as it came.
+ROLLUP_ENDED='def ended_job: if type == "object" and .__typename == "CheckRun" and .status != "COMPLETED"
+    and (.conclusion // "") != ""
+    then [.detailsUrl // "" | tostring | match("/actions/runs/[0-9]+/job/([0-9]+)$").captures[0].string] | first
+    else null end;
+  def settle($jobs): (ended_job // "" | $jobs[.]) as $state
+    | if $state != null then .status = "COMPLETED" | .conclusion = ($state | ascii_upcase) else . end;'
+
+# `settled_jobs <repo> <oid>`: the state of each stuck job `settled_reading` settled, by job id, as one object.
+settled_jobs() {
+  local checks
+  checks=$(settled_reading "$1" "$2") || return "$?"
+  printf '%s\n' "$checks" |
+    jq -c '[.[] | select(.counted) | {key: (.key | ltrimstr("job ")), value: .state}] | from_entries'
+}
+
+# `actions_checks <repo> <oid>`: `settled_reading` as `[{name, state}]` alone.
 actions_checks() {
   local checks
-  checks=$(actions_reading "$1" "$2") || return "$?"
+  checks=$(settled_reading "$1" "$2") || return "$?"
   printf '%s\n' "$checks" | jq 'map({name, state})'
 }
 
