@@ -41,6 +41,8 @@ class Table:
     def __init__(self, procs):
         self.procs = {proc.pid: proc for proc in procs}
         self.ended = []
+        # What the system counts that no read shows: the CPU of processes that started and exited between two reads.
+        self.exited = 0.0
 
     def __call__(self):
         return dict(self.procs)
@@ -51,6 +53,9 @@ class Table:
             del self.procs[proc.pid]
         self.ended += ended
         return ended
+
+    def spent(self, procs, tree):
+        return None if self.exited is None else (self.exited + sum(proc.cpu for proc in procs.values()), dict(procs))
 
     def spend(self, pid, cpu):
         proc = self.procs[pid]
@@ -74,7 +79,8 @@ class WatchCase(unittest.TestCase):
         os.utime(self.transcript, (wrote, wrote))
 
     def watch(self, table, done=None):
-        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table, done=done)
+        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table, done=done,
+                         account=lambda executor: table)
         patch = mock.patch.object(hw, "end_tree", table.end)
         patch.start()
         self.addCleanup(patch.stop)
@@ -121,6 +127,8 @@ class HungCommandTests(WatchCase):
             table.spend(SHELL, 1.5)
             table.procs.pop(400 + minute - 1, None)
             table.procs[400 + minute] = hw.Proc(400 + minute, SHELL, NOW + minute * 60, 0.05)
+            # Measured on Windows, the whole loop, its shell included, costs 0.19 of a core with `sleep 1`.
+            table.exited += 0.16 * 60
 
         self.steps(watch, table, NOW, 12, spend)
         self.assertIn(SHELL, {proc.pid for proc in table.ended})
@@ -171,6 +179,65 @@ class HungCommandTests(WatchCase):
         self.steps(watch, table, NOW, 15, spend)
         self.assertEqual([], table.ended)
 
+    def short_children(self, table):
+        called = NOW - 60 * 60
+        self.write(call("toolu_short", "py -3.12 .claude/scripts/shard-harness-suite.py", called), wrote=called)
+        table.procs[SHELL] = hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash")
+        return self.watch(table)
+
+    def test_a_command_whose_whole_load_is_children_shorter_than_a_judgement_is_never_idle(self):
+        # A suite of thousands of `git` and `bash` runs, ended at 31 minutes while it worked: no read held its load.
+        table = Table(session(NOW - 3600 * 3))
+        watch = self.short_children(table)
+
+        def spend(table, minute):
+            table.exited += 45.0
+
+        self.steps(watch, table, NOW, 40, spend)
+        self.assertEqual([], table.ended)
+        self.assertEqual([], watch.hangs)
+
+    def test_a_command_whose_short_children_stopped_is_ended(self):
+        # It worked for ten minutes and then blocked: what they used holds it only while it is within IDLE_SPAN.
+        table = Table(session(NOW - 3600 * 3))
+        watch = self.short_children(table)
+
+        def spend(table, minute):
+            table.exited += 45.0 if minute < 10 else 0.0
+
+        self.steps(watch, table, NOW, 13, spend)
+        self.assertEqual([], table.ended)
+        self.steps(watch, table, NOW + 13 * 60, 7)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
+    def test_where_the_system_gives_no_total_the_reads_alone_judge(self):
+        table = Table(session(NOW - 3600 * 3))
+        table.exited = None
+        self.steps(self.short_children(table), table, NOW, 11)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
+    def test_what_the_executors_other_processes_use_is_not_the_commands(self):
+        # The total is the whole executor's: its own CPU and a live server's say nothing of the command.
+        table = Table(session(NOW - 3600 * 3))
+        watch = self.short_children(table)
+
+        def spend(table, minute):
+            table.spend(EXECUTOR, 30.0)
+            table.spend(MCP, 30.0)
+
+        self.steps(watch, table, NOW, 11, spend)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
+    def test_a_watch_whose_account_cannot_be_made_still_judges(self):
+        called = NOW - 60 * 60
+        self.write(call("toolu_bare", "pytest", called), wrote=called)
+        table = Table([*session(NOW - 3600 * 3), hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash")])
+        self.watch(table)
+        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table,
+                         account=mock.Mock(side_effect=OSError))
+        self.steps(watch, table, NOW, 11)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
+
     def test_a_busy_process_whose_parent_exited_keeps_the_command_from_idle(self):
         # An msys `exec` leaves the command's own process under a parent that has exited: out of the tree, but busy.
         called = NOW - 60 * 60
@@ -217,7 +284,8 @@ class HungCommandTests(WatchCase):
         self.write(call("toolu_r", "pytest", called), wrote=called)
         table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
         found = []
-        watch = hw.Watch(EXECUTOR, lambda: found.append(1) or str(self.transcript), self.notice, read=table)
+        watch = hw.Watch(EXECUTOR, lambda: found.append(1) or str(self.transcript), self.notice, read=table,
+                         account=lambda executor: table)
         for tick in range(int(2 * hw.JUDGE / hw.TRACK)):
             watch.step(NOW + tick * hw.TRACK)
         self.assertEqual(2, len(found))
@@ -541,6 +609,77 @@ class RealProcessTests(unittest.TestCase):
         moved = {pid: hw.Proc(pid, proc.ppid, proc.started - 3600, proc.cpu, proc.name) for pid, proc in tree.items()}
         self.assertEqual([], hw.end_tree(moved))
         self.assertIsNone(child.poll())
+
+
+@unittest.skipUnless(shutil.which("sh"), "no sh to run a command under")
+class RealCommandTests(unittest.TestCase):
+    """A shell under a process standing for the executor, judged by the platform's own table and accounting."""
+
+    # Waits for a line, as Claude Code waits on the model, then runs its arguments as a command and says it is done.
+    EXECUTOR = "import subprocess, sys; input(); subprocess.run(sys.argv[1:]); print('done', flush=True); input()"
+    BURN = "import sys, time\nwhile time.process_time() < float(sys.argv[1]): pass"
+    # The launcher puts its Python in a job of its own, as each `py -3.12` a runbook spells does.
+    PYTHON = ["py", "-3.12"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+
+    def executor(self, script, *args):
+        child = subprocess.Popen([sys.executable, "-P", "-c", self.EXECUTOR, shutil.which("sh"), "-c", script, "sh",
+                                  *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.stdin.close)
+        self.addCleanup(lambda: hw.end_tree(hw.descendants(hw.processes(), child.pid)))
+        return child
+
+    def go(self, child):
+        child.stdin.write(b"go\n")
+        child.stdin.flush()
+
+    def judged(self, script, *args):
+        """The hangs the watch records over a shortened span while `script` runs under sh, and its samples' times
+        and totals."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        transcript = tmp / "session.jsonl"
+        child = self.executor(script, *args)
+        watch = hw.Watch(child.pid, lambda: str(transcript), tmp / "notice")
+        transcript.write_text(json.dumps(call("toolu_real", "x", time.time())) + "\n", encoding="utf-8")
+        self.go(child)
+        # TOTAL_SHARE is lowered for a runner whose other suites leave the command little of a core.
+        with mock.patch.multiple(hw, JUDGE=2.0, IDLE_SPAN=6.0, HANG_AFTER=0, QUIET=0, TOTAL_SHARE=0.05):
+            deadline = time.time() + 60
+            while time.time() < deadline and not watch.hangs and len(watch.samples.get("toolu_real", ())) < 5:
+                watch.step(time.time())
+                time.sleep(0.5)
+        self.assertIn("toolu_real", watch.samples, "the command's shell was never found, so nothing was judged")
+        return watch.hangs, [(round(at), total and total[0]) for at, _, total in watch.samples["toolu_real"]]
+
+    def test_a_command_whose_children_each_work_a_moment_is_not_hung(self):
+        loop = ("import subprocess, sys, time\nend = time.time() + 90\n"
+                "while time.time() < end: subprocess.run([sys.executable, '-P', '-c', sys.argv[1], '0.15'])")
+        hangs, totals = self.judged('"$@"; :', *self.PYTHON, "-c", loop, self.BURN)
+        self.assertEqual([], hangs, totals)
+
+    def test_a_command_that_waits_for_what_never_comes_is_hung(self):
+        # The shell itself waits: a `sleep` it started would be an msys orphan on Windows, which nothing here ends.
+        hangs, totals = self.judged("read never")
+        self.assertEqual(1, len(hangs), totals)
+
+    def test_what_an_exited_child_used_stays_in_the_total(self):
+        child = self.executor('"$@"; :', *self.PYTHON, "-c", self.BURN, "1")
+        account = hw.Account(child.pid)
+
+        def total():
+            procs = hw.processes()
+            return account.spent(procs, hw.descendants(procs, child.pid))[0]
+
+        before = total()
+        self.go(child)
+        self.assertEqual(b"done", child.stdout.readline().strip())
+        self.assertGreater(total() - before, 0.9)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows accounts by a job object")
+    def test_a_job_with_no_executor_in_it_gives_no_total(self):
+        self.assertIsNone(hw.Job(0).spent({}, {}))
 
 
 class WiringTests(unittest.TestCase):

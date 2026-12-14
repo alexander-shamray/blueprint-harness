@@ -598,7 +598,7 @@ BATCH_ITEMS = 5
 BATCH_DAYS = 3
 # What opens the reason a batch is held for, by which `wake` tells it from a row's own.
 BATCH_HELD = "a low findings batch"
-OPEN_ITEM = re.compile(r"^[ \t]*[-*+] \[ \][ \t]+(\S.*)$", re.MULTILINE)
+OPEN_ITEM = re.compile(r"^[ \t]*[-*+][ \t]+\[ \][ \t]+(\S.*)$", re.MULTILINE)
 # The date that helper ends an item on.
 ITEM_ADDED = re.compile(r"\(added (\d{4}-\d{2}-\d{2})\)\s*$")
 

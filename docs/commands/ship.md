@@ -1738,6 +1738,17 @@ the closure gate accepts of a dispatched group's issue, and
 `gh-issue-batch.sh tick` closes it: it ticks the items handed to it, reads the
 issue again and closes it only when no open item is left.
 
+**An item written by hand counts as one**, because nothing stops the owner
+typing into an issue, so refusing the shape where it is added has no place to
+stand. The helper takes a checklist line with any bullet, its `file:line`
+backticked, bare or later in the text, and an item with none is ticked by its
+whole line. A mention answers only on a line that opens with no `file:line` of
+its own, and two such mentions are refused rather than guessed between. In the
+owner's comments an unticked checklist line, or a line opening with a
+backticked `file:line`, is an item too: it holds the batch open until the body
+holds it, which a tick arranges. `dispatch_board.py` counts the body's items
+alone, so a comment's neither ages a batch nor counts towards its five.
+
 **A fixed item is ticked after the merge, a filed one at once.** A tick says
 the finding is settled. A fix on a branch that never lands settles nothing, and
 an item ticked early would then be lost, while a fix merged and not yet ticked

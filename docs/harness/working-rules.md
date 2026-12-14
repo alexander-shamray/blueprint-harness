@@ -150,7 +150,8 @@ reason and its limits.
 - **A CodeQL alert is a defect in the pull request that raised it, and it
   is fixed there**: break the reported path at its source rather than
   policing the sink, or argue in the commit body why the path cannot be
-  taken.
+  taken. The one exception is the alert `.github/setup-gate/README.md`,
+  *What it does not claim*, names: its path is taken on purpose.
 
 ## What counts as a finding
 
