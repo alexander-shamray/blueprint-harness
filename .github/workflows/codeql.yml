@@ -3,8 +3,8 @@ name: CodeQL
 # Code scanning over the payload as well as this repository's own code, so an alert is seen on the pull request that
 # raises it rather than on the syncs of the targets that scan. The query suite is the default, as theirs is: a narrower
 # one here would leave an alert to appear there first. No ruleset requires its checks, which a pull request touching no
-# Python and no workflow does not report; `/ship` step 6 waits for every check a pull request has (`README.md`,
-# *Changes*).
+# Python, workflow or action file does not report; `/ship` step 6 waits for every check a pull request has
+# (`README.md`, *Changes*).
 on:
   pull_request:
     paths:
