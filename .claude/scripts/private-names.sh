@@ -1,7 +1,7 @@
 # Sourced by the issue helpers that publish, never run: `refuse_private_names <repo> <text>` returns 0 when <text> may
 # go to <repo>, and otherwise 5, the text naming a private target, or 3, a read failing, with nothing published. Only a
-# repository GitHub reads as private takes any text; elsewhere each repository private_names.py lists from this
-# checkout's configs is private unless GitHub reads it public, so a failed read refuses its name rather than passing it.
+# repository GitHub reads as private takes any text; elsewhere each repository private_names.py lists, from this
+# checkout's configs and the owner's list beside it, is private unless GitHub reads it public, so a failed read refuses its name rather than passing it.
 # Why: docs/harness/working-rules.md, *Issues and the task list*.
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/pick-python.sh"

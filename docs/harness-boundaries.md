@@ -3767,7 +3767,10 @@ at all being the test, both guards refuse a write under a main checkout's
 `artifacts/dispatch/`, one whose `.git` is a directory, as spelled and as
 resolved and folded for case: `guard-edit-target.py` an editing tool's, and
 `git_argv_guard.py`, which owns the predicate `dispatcher_state`, a
-redirection's or a writing verb's, a parent `rm -r` names included. The
+redirection's or a writing verb's, a parent `rm -r` names included. A
+checkout under the executor's own temp root that the session does not stand
+in or below is exempt, as it is from the denies: a clone the executor made
+there holds no dispatcher's state, and it has to be removable (#1184). The
 executor's result goes under its own worktree's `artifacts/dispatch/`, which
 a `.git` file marks, and stays writable. The granted `tasks` prefixes reach
 `--run`, whose `--root` could name the main checkout, so `dispatch_board.py`
