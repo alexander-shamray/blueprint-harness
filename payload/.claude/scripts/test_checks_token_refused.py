@@ -354,6 +354,15 @@ class AJobGitHubLeftUnfinished(APrivateRepository):
             self.states(helper, STUB_OPEN="1")
             self.assertEqual(3, self.called().count("actions/runs?head_sha"), helper)
 
+    def test_a_listing_out_of_time_leaves_it_pending_for_the_next(self):
+        self.answered(left())
+        for route, reads in zip(self.ROUTES, (0, 1)):
+            with self.subTest(route=route):
+                self.calls.unlink(missing_ok=True)
+                self.assertEqual({"e2e": "pending"}, self.states("pr-dependabot-list.sh", **route,
+                                                                 PR_DEPENDABOT_SETTLE_SECONDS="0"))
+                self.assertEqual(reads, self.called().count("actions/runs?head_sha"))
+
     def test_a_check_still_going_costs_no_read_of_the_jobs(self):
         self.answered(job("build"), job("e2e", status="in_progress", conclusion=None, job_id=7))
         for helper in self.READS:
