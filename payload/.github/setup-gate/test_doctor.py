@@ -190,7 +190,8 @@ class SecretStatusTests(unittest.TestCase):
                                        (listed, (0, "TOKEN_OLD\t2026-01-01\n"), "missing"),
                                        (listed, (1, "HTTP 403"), "unknown"), ({}, (0, ""), "by hand")):
             with self.subTest(secret=secret, answer=answer):
-                self.assertEqual(doctor.secret_status(secret, lambda argv, answer=answer: answer, {}), status)
+                item = doctor.Listed("TOKEN", "A token.", "Ask for one.", **secret)
+                self.assertEqual(doctor.presence(item, lambda argv, answer=answer: answer, {}), status)
 
 
 class InstallTests(DoctorTree):
@@ -455,8 +456,8 @@ class SecretsTests(DoctorTree):
         self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(change))
         ran, kept, environ = [], [], {}
 
-        def keep(secret, value, system, environ):
-            kept.append((secret["name"], value))
+        def keep(item, value, system, environ):
+            kept.append((item.name, value))
             environ["GH_TOKEN"] = value
             return ""
 
@@ -469,6 +470,10 @@ class SecretsTests(DoctorTree):
         self.assertEqual(self.secrets(change, "s3cret"), (0, [], [("GH_TOKEN", "s3cret")]))
         self.assertIn("Create it at https://example.com/new", self.out.getvalue())
         self.assertNotIn("s3cret", self.out.getvalue())
+
+    def test_a_key_of_a_newer_manifest_is_passed_over(self) -> None:
+        self.assertEqual(self.secrets({"env": "GH_TOKEN", "expires": "yearly"}), (1, [], []))
+        self.assertIn("GH_TOKEN (blueprint-harness developer): missing", self.out.getvalue())
 
     def test_an_empty_answer_keeps_nothing_and_the_secret_is_named_as_missing(self) -> None:
         self.assertEqual(self.secrets({"env": "GH_TOKEN", "store": doctor.USER_ENVIRONMENT}), (1, [], []))
@@ -499,6 +504,10 @@ class SecretsTests(DoctorTree):
 
 
 class KeepTests(unittest.TestCase):
+    @staticmethod
+    def listed(**fields) -> doctor.Listed:
+        return doctor.Listed("TOKEN", "A token.", "Ask for one.", **fields)
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -525,16 +534,16 @@ class KeepTests(unittest.TestCase):
         environ = {}
         with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}), \
                 mock.patch.object(Path, "home", lambda: self.home):
-            reason = doctor.keep({"store": doctor.USER_ENVIRONMENT, "env": "TOKEN"}, "s3cret", "linux", environ)
+            reason = doctor.keep(self.listed(store=doctor.USER_ENVIRONMENT, env="TOKEN"), "s3cret", "linux", environ)
         self.assertEqual((reason, environ), ("set TOKEN where /usr/bin/fish reads it", {}))
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_a_program_is_handed_the_value_on_its_input_and_a_failure_hides_it(self) -> None:
         store = [sys.executable, "-P", "-c", "import sys; sys.exit(0 if sys.stdin.read() == 's3cret' else 1)"]
-        self.assertEqual(doctor.keep({"store": store}, "s3cret", "linux", {}), "")
+        self.assertEqual(doctor.keep(self.listed(store=store), "s3cret", "linux", {}), "")
         echo = [sys.executable, "-P", "-c", "import sys; sys.exit('refused ' + sys.stdin.read())"]
-        self.assertEqual(doctor.keep({"store": echo}, "s3cret", "linux", {}), "refused ***")
-        self.assertEqual(doctor.keep({"store": ["no-such-program"]}, "s3cret", "linux", {}),
+        self.assertEqual(doctor.keep(self.listed(store=echo), "s3cret", "linux", {}), "refused ***")
+        self.assertEqual(doctor.keep(self.listed(store=["no-such-program"]), "s3cret", "linux", {}),
                          "no-such-program is not installed")
 
 
