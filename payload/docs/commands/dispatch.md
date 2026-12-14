@@ -1102,9 +1102,10 @@ as the last one, and the other read as failed, with no notice. So the shells
 are read as one tree against the longest limit among the commands it holds, a
 named wait's beside another command included. Claude Code starts a message's
 commands in order, and one it does not run beside another waits for the one
-before it, so as many of the first standing calls are ended as there are
-shells; one not started yet gets no notice. Commands ended together count once
-toward the executor's three hangs.
+before it, so the commands ended are those among the first standing calls, as
+many as there are shells, a background call's counted with them; one not
+started yet gets no notice. Commands ended together count once toward the
+executor's three hangs.
 
 **The executor is told it was ended as hung.** Before ending the tree `run`
 writes `<group>.hang-notice.<tool_use_id>` in the run directory for each command
