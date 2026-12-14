@@ -721,19 +721,20 @@ unread, which is what the hook is there to prevent. Now `prompt` reads the line
 as bash does, each command of it with those in its substitutions, its `bash -c`
 text and the heredoc a shell is fed, and is silent where the helper is followed
 by a subcommand of its own that is no approval, spelled out, and where the word
-stands in a comment or in the words of a program that only reads them, such as
-`grep`, `sed`, `echo` or `cat`.
+stands in a comment, in the words of a program that only reads them, such as
+`grep`, `sed`, `echo` or `cat`, or in what a script file is fed on stdin.
 
 The doubt goes to the owner. It asks for a line it does not follow, a `case`
 among them; a subcommand, or a whole command, in a variable, a substitution or
-a glob; an `eval`, an `alias` or `xargs`; a variable set to a whole approval;
-text piped into a shell or Python; a file the line writes and then runs, where
-the line names an approval; and any
-other program handed the helper and an approval, or an expansion that may hold
-them, so `timeout 60 … status --run "$R"` is asked about and the same `status`
-without `timeout` is not. A PowerShell line is not read: it is silent only where
-no approval is named in it and each mention of the helper has a subcommand after
-it. A line that never names `conduct_board` is not looked at.
+a glob; an `eval`, an `alias` or `xargs`; a variable set to a whole approval; a
+shell or Python that runs what is piped into it, with no script or `-c` text of
+its own; a file the line writes and then runs, where the line names an
+approval; and any other program handed the helper and an approval, or an
+expansion that may hold them, so `timeout 60 … status --run "$R"` is asked
+about and the same `status` without `timeout` is not. A PowerShell line is not
+read: it is silent only where no approval is named in it and each mention of
+the helper has a subcommand after it. A line that never names `conduct_board`
+is not looked at.
 
 What it does not catch is a command that runs an approval and does not show it:
 a script written by an earlier command, or the helper's name put together from

@@ -2233,7 +2233,8 @@ RESERVED = frozenset({"!", "{", "}", "if", "then", "elif", "else", "fi", "while"
                       "coproc"})
 SHELLS = frozenset({"bash", "sh", "dash", "zsh", "ksh"})
 PYTHON = re.compile(r"py(?:thon)?w?[\d.]*")
-# The commands whose words are data. One missing here costs the owner a prompt, so none that can run its words is in.
+# The commands whose words are data. One missing here costs the owner a prompt, so none is in whose ordinary use runs
+# them; docs/commands/conduct.md, *Approvals*, says which can be made to.
 QUIET = frozenset("""
     : [ [[ break cd continue declare exit export false for getopts hash jobs kill let local mapfile popd printf pushd
     pwd read readarray readonly return select set shift shopt test true type typeset ulimit umask unset wait
