@@ -13,7 +13,20 @@ token_refused() { grep -qF "$READ_REFUSAL" "$1" 2> /dev/null; }
 ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
   or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale" or . == "error"
   or . == "pending" then . else error("state") end;
-  def settled: if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end | known;'
+  def settled: if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end | known;
+  def passing: . == "success" or . == "skipped" or . == "neutral";'
+
+# A stuck job is one GitHub leaves unsettled though it is over: it holds a conclusion or a `completed_at`, or its run
+# has completed. `stuck($run)` is null for any other, and else `{as, why}`: `as` the conclusion it may be counted as,
+# a failing one as it stands and a passing one only once its run completed and passed too, or null where nothing says
+# how it ended, which `why` words. Why a conclusion and not a rerun: docs/commands/ship.md, *Step 6: the wait*.
+ACTIONS_STUCK='def stuck($run): (.conclusion // "") as $end
+  | if settled != "pending" then null
+    elif $end != "" and (($end | known | passing | not) or ($run.state | passing)) then {as: $end, why: null}
+    elif $end != "" and $run.state == "pending" then {as: null, why: "its run has not completed"}
+    elif $end != "" then {as: null, why: "its run ended \($run.state)"}
+    elif (.completed_at // "") != "" or $run.state != "pending" then {as: null, why: "it holds no conclusion"}
+    else null end;'
 
 # A rollup holds every run's check runs on the head, so a run that a newer one superseded and cancelled, as Gates'
 # concurrency group does on a label or a description edit, leaves its cancelled check beside the newer one's. A
@@ -26,10 +39,11 @@ ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" an
        | map(max_by([(.status != "COMPLETED"), (.startedAt // "")])))
       + [ $all[] | select(rollup_run | not) ];'
 
-# `actions_checks <repo> <oid>`: every check of the commit as `[{name, state}]` on stdout, sorted by name, in
-# pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not arrive
-# as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count.
-actions_checks() {
+# `actions_reading <repo> <oid>`: every check of the commit as `[{name, state, key, what, stuck}]` on stdout, sorted by
+# name, in pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not
+# arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count. A stuck check
+# is `pending` here: `key` and `what` name its job and run, so a caller that reads again can count it.
+actions_reading() {
   local repo="$1" oid="$2" runs kept cut id jobs one status from_status all=""
   runs=$(gh_read api "repos/$repo/actions/runs?head_sha=$oid&per_page=100" --paginate) ||
     { echo "cannot read the workflow runs of $oid" >&2; return 3; }
@@ -55,13 +69,17 @@ actions_checks() {
     # that is simply absent; and a run still going is pending under that name though every job listed so far
     # has settled, since a job that waits on another is listed only once it starts.
     one=$(printf '%s\n' "$jobs" | jq -s --argjson run "$(printf '%s\n' "$kept" | jq --argjson id "$id" \
-            '.runs[] | select(.id == $id)')" "$ACTIONS_KNOWN"'
+            '.runs[] | select(.id == $id)')" "$ACTIONS_KNOWN$ACTIONS_STUCK"'
       if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number" or (.jobs | type) != "array")
       then error("shape") else . end
       | if .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
-      | [ .[].jobs[] | {name, state: settled} ]
+      | [ .[].jobs[] | {name, state: settled, key: "job \(.id)", what: "job \(.id) of run \($run.id)",
+                        stuck: stuck($run)} ]
       | if length == 0 then [ {name: $run.name, state: $run.state} ]
-        elif $run.state == "pending" then . + [ {name: $run.name, state: "pending"} ] else . end' 2> /dev/null) ||
+        elif $run.state == "pending" then . + [ {name: $run.name, state: "pending", key: "run \($run.id)",
+          what: "run \($run.id)",
+          stuck: (if any(.[]; .state == "pending" and .stuck == null) then null
+                  else {as: null, why: "every job it lists is over"} end)} ] else . end' 2> /dev/null) ||
       { echo "the jobs of run $id did not arrive whole, as the JSON expected" >&2; return 3; }
     all="$all$one"$'\n'
   done < <(printf '%s\n' "$kept" | jq '.runs[].id')
@@ -72,6 +90,47 @@ actions_checks() {
     | [ .[].statuses[] | {name: .context, state: (.state | known)} ]' 2> /dev/null) ||
     { echo "the statuses of $oid did not arrive as the JSON expected" >&2; return 3; }
   printf '%s%s\n' "$all" "$from_status" | jq -s 'add | sort_by(.name)'
+}
+
+# `actions_checks <repo> <oid>`: the same read as `[{name, state}]` alone.
+actions_checks() {
+  local checks
+  checks=$(actions_reading "$1" "$2") || return "$?"
+  printf '%s\n' "$checks" | jq 'map({name, state})'
+}
+
+# `app_checks <repo> <oid>`: the check runs another app than Actions posted on the commit, such as code scanning's
+# verdict, in `actions_reading`'s shape, each name's newest; `[]` where the token is refused check runs. No run says
+# such a check is over, so one left with a passing conclusion is stuck and never counted.
+app_checks() {
+  local repo="$1" oid="$2" refusal rows rc=0 cut
+  refusal=$(mktemp)
+  rows=$(gh_read api "repos/$repo/commits/$oid/check-runs?per_page=100" --paginate 2> "$refusal") || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if token_refused "$refusal"; then rm -f "$refusal"; echo "[]"; return 0; fi
+    cat "$refusal" >&2
+    rm -f "$refusal"
+    echo "cannot read the check runs of $oid" >&2
+    return 3
+  fi
+  rm -f "$refusal"
+  rows=$(printf '%s\n' "$rows" | jq -s "$ACTIONS_KNOWN$ACTIONS_STUCK"'
+    if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
+                               or (.check_runs | type) != "array")
+    then error("shape") else . end
+    | { total: .[0].total_count, seen: ([.[].check_runs[]] | length),
+        checks: [ [.[].check_runs[]] | map(select(.app.slug != "github-actions"))
+                  | group_by([.app.slug, .name])[] | max_by([(settled == "pending"), (.started_at // "")])
+                  | {name, state: settled, key: "check run \(.id)",
+                     what: "check run \(.id) of \(.app.slug // "an app")",
+                     stuck: (stuck({state: "pending"})
+                             | if . != null and .as == null then .why = "no run says it is over" else . end)} ] }
+    ' 2> /dev/null) ||
+    { echo "the check runs of $oid did not arrive as the JSON expected" >&2; return 3; }
+  cut=$(printf '%s\n' "$rows" | jq '.total != .seen' | tr -d '\r')
+  [ "$cut" = false ] ||
+    { echo "the check runs of $oid are short of the count GitHub gave, so the listing may be cut" >&2; return 4; }
+  printf '%s\n' "$rows" | jq .checks
 }
 
 # `actions_rollup <repo> <oid>`: the same checks in the shape `statusCheckRollup` gives, each a `CheckRun`, so a
