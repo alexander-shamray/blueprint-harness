@@ -206,7 +206,7 @@ task's state, time, tokens and pull request, and the log of the chosen one as
 its session writes it, newest entry first, its subagents' logs included. An
 open run shows its running nights or tasks first and folds its finished ones,
 with them a failed conductor step that was a night, once a night of the same
-repository launched after it is done;
+repository launched after it is done and no pending step is still after it;
 finished runs are in an archive section, closed until it is opened. An open
 night's heading counts issues: those it finished, those that run, and the
 *Remaining* and *Paused* rows of the repository's task list, *Remaining*
