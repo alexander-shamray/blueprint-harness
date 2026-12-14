@@ -177,10 +177,10 @@ executor's tag holds numbers and no labels. An ordinary group is not marked
 and hands back whole: its issues share files or one argument, so half of it
 is seldom a change worth landing, and its worktree is what a resume needs.
 
-What the rule does not cover is a stop. A red check or a refused push ends
-the batch as it ends any group, finished issues included, and a batch claims
-every file its rows name, so fewer groups are free beside it. Both grow with
-its size, which is why it has a ceiling.
+What the rule does not cover is a stop. A red check `/ship` step 6 does not
+repair, or a refused push, ends the batch as it ends any group, finished
+issues included, and a batch claims every file its rows name, so fewer groups
+are free beside it. Both grow with its size, which is why it has a ceiling.
 
 ## The low findings batch
 

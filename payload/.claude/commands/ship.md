@@ -40,7 +40,7 @@ checkout and removes the worktree, however the review ended.
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
-| CI is not green at step 6 | A merge onto a red `main` is not a judgement call; step 6 repairs the two gates that judge this PR's own text |
+| CI is not green at step 6 | A merge onto a red `main` is not a judgement call; step 6 repairs the gates that judge this PR's own text or lines |
 | `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **A refused push stops the chain before any PR exists**: it has no exit
@@ -511,10 +511,9 @@ target*)
    them again. Reconcile a contradiction a check finds to whichever side the
    rest of the system depends on, and record the direction in the commit body.
    Where a finding has two defensible answers, take the one the surrounding
-   argument supports and put both, and the one rejected, in the report. **Do not
-   skip these to reach the PR sooner**; one skipped for a reason has the reason
-   in the PR body and in the report. (why: docs/commands/ship.md, *Step 2:
-   checks*)
+   argument supports and put both in the report. **Do not skip these to reach
+   the PR sooner**; one skipped for a reason has the reason in the PR body and
+   in the report. (why: docs/commands/ship.md, *Step 2: checks*)
 
 3. **`/commit`**. Skip if the tree is clean. Never collapse the split to save
    a step. (why: docs/commands/ship.md, *Step 3: /commit*)
@@ -675,7 +674,7 @@ target*)
    review is unconverged; report findings per round and whether the rate was
    still flat when the budget ran out.
 
-   Five things gate it, and none is a judgement:
+   Six things gate it, none a judgement:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
@@ -694,9 +693,9 @@ target*)
 
    - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, once more if that limit or its
-     own (8) stops it, and read nothing until it exits; no agent waits: its Bash
-     is cut at 180 s. The wait passes only when the list names every required
-     check `docs/harness-local.md` *Ship checks* names and `mergeable` reads
+     own (8) stops it, and read nothing until it exits; no agent waits. The wait
+     passes only when the list names every required check
+     `docs/harness-local.md` *Ship checks* names and `mergeable` reads
      `MERGEABLE`; a list missing one fails it, whatever the exit, as does a
      *Ship checks* naming none. Its exit 7, a stuck check, is the CI-not-green
      stop, its line the `reason`. One with no list or reason was ended from
@@ -711,7 +710,8 @@ target*)
    - **Poll while `mergeable` reads `UNKNOWN`**, and take `headRefOid` from
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
-     head; a check failing stops, bar the two below and a sync's one rebase.
+     head; a check failing stops, bar the next two rows' gates and a sync's
+     one rebase.
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
      .claude/scripts/commit-form.sh <n>` names each commit, and is run again
@@ -732,13 +732,15 @@ target*)
      checks <n>` link is the old run's is waited for again. The same gate red in
      a run newer than the repair stops.
      (why: docs/commands/ship.md, *Step 6: the gates*)
+   - **A gate red on lines this PR adds, as `comment-gate` is, is fixed too**,
+     in its own commit, a sync's aside: push, and recheck the head as below.
+     The same gate red on it stops.
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3
      names each one and is the CI-not-green stop, unless this run was started
      for the one issue it names, as `/ship #<n>` or under `--dispatched` with
      `<n>` its leading tag's only number: its revert or fix is what turns
-     `main` green. 2 is the read failing, and stops too. (why:
-     docs/commands/ship.md, *Step 6: the gates*)
+     `main` green. 2 is the read failing, and stops too.
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
@@ -757,11 +759,10 @@ target*)
      step**; 5, a merge of an older `main`, takes the rebase below. A later
      head passes the last guarded one. (why: docs/commands/ship.md, *Step 6:
      the guard*)
-   - A rebase landing refused after `MERGEABLE` read yes, GitHub's refusal,
-     where the helper exits non-zero: report the refusal rather than reaching
-     for another method. A refusal with no exit code is the refused-merge stop
-     instead. What resolves GitHub's, and a
-     `CONFLICTING` read at any point, is a rebase:
+   - A rebase landing refused by GitHub after `MERGEABLE`, where the helper
+     exits non-zero: report it and try no other method. One with no exit code is
+     the refused-merge stop. What resolves GitHub's, and a `CONFLICTING` read
+     at any point, is a rebase:
 
    ```bash
    bash .claude/scripts/git-rebase-onto-main.sh <branch> start
@@ -796,9 +797,8 @@ target*)
    mergeability; never refresh it after the checks wait. Never land by a push
    to `main`. (why: docs/commands/ship.md, *Step 6: the landing*)
 
-   Now put the workspace back the way step 0 wants to find it. **The order is
-   the instruction**, and four of the nine lines depend on which outcome
-   step 1 produced:
+   Now put the workspace back as step 0 wants it. **The order is the
+   instruction**, and four of the nine lines depend on step 1's outcome:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>                 # 1. MERGED, with an oid
@@ -892,8 +892,8 @@ In this order:
   full. A run that took none says so in one line.
 - **The merge and the workspace**: whether the PR merged and its merge oid,
   the literal `gh-pr-merge.sh` and `git-worktree-remove.sh` lines that ran,
-  or which of the two gates stopped it; that `main` was pulled, the HEAD it
-  is now at, and that it contains the merge oid; the worktree removed, or
+  or which gate stopped it; that `main` was pulled, the HEAD it is now at,
+  and that it contains the merge oid; the worktree removed, or
   the one left behind and why the helper refused it; and whether the merged
   branch was dropped, or why the helper kept it. Under `--dispatched`, the
   pull, containment and removal are the dispatcher's: say "teardown left to
