@@ -204,7 +204,9 @@ A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
 repositories `.harness/conduct.json` lists and of the private targets: each
 task's state, time, tokens and pull request, and the log of the chosen one as
 its session writes it, newest entry first, its subagents' logs included. An
-open run shows its running nights or tasks first and folds its finished ones;
+open run shows its running nights or tasks first and folds its finished ones,
+with them a failed conductor step that was a night, once a night of the same
+repository launched after it is done;
 finished runs are in an archive section, closed until it is opened. An open
 night's heading counts issues: those it finished, those that run, and the
 *Remaining* and *Paused* rows of the repository's task list, *Remaining*
