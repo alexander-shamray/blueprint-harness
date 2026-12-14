@@ -1007,6 +1007,56 @@ class LaunchTests(InRoot):
         result.write_text("{}", encoding="utf-8")
         self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
 
+    def test_the_watch_asks_whether_a_pull_requests_runs_are_over(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        given = {}
+
+        class Asked(dr.hang_watch.Watch):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                given["over"] = self.over
+
+        with mock.patch.object(dr.hang_watch, "Watch", Asked):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        with mock.patch.object(dr, "_runs_over", lambda root, pr, by: (pr, by)):
+            self.assertEqual((12, 5.0), given["over"](12, 5.0))
+
+    def test_a_pull_requests_runs_are_over_only_once_each_completed_in_time(self):
+        oid = "c" * 40
+        # blueprint-backend's run 49251992665 as GitHub answered it on 2026-12-14, its last write after a rerun.
+        done = {"id": 49251992665, "status": "completed", "conclusion": "success", "updated_at": "2026-12-14T10:04:19Z"}
+        at = datetime(2026, 12, 14, 10, 4, 19, tzinfo=timezone.utc).timestamp()
+
+        def over(runs, by=at, total=None, head=oid, code=0):
+            asked = []
+
+            def child(argv, cwd, timeout):
+                asked.append((argv[1:], cwd))
+                if argv[1] == "pr":
+                    return code, f"{head}\n".encode(), b""
+                page = runs if isinstance(runs, str) else json.dumps(
+                    {"total_count": len(runs) if total is None else total, "workflow_runs": runs})
+                return code, page.encode(), b""
+
+            with mock.patch.object(dr, "path_which", lambda name: name), mock.patch.object(dr, "run_bounded", child):
+                return dr._runs_over("root", 2771, by), asked
+
+        answer, asked = over([done, done])
+        self.assertTrue(answer)
+        self.assertEqual(["pr", "view", "2771"], asked[0][0][:3])
+        self.assertIn(f"head_sha={oid}", asked[1][0][1])
+        self.assertEqual({"root"}, {cwd for _, cwd in asked})
+        for name, given in {"one goes on": dict(runs=[done, {**done, "status": "in_progress"}]),
+                            "one completed later": dict(runs=[done], by=at - 1), "none": dict(runs=[]),
+                            "a page is missing": dict(runs=[done], total=2), "no commit": dict(runs=[done], head="x"),
+                            "the read failed": dict(runs=[done], code=1), "no JSON": dict(runs="<html>"),
+                            "another shape": dict(runs="[]"), "no time": dict(runs=[{"status": "completed"}])}.items():
+            with self.subTest(name):
+                self.assertFalse(over(**given)[0])
+        slow = mock.Mock(side_effect=dr.subprocess.TimeoutExpired("gh", 20))
+        with mock.patch.object(dr, "path_which", lambda name: name), mock.patch.object(dr, "run_bounded", slow):
+            self.assertFalse(dr._runs_over("root", 2771, at))
+
     def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         session = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
