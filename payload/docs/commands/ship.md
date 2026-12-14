@@ -1201,7 +1201,9 @@ ends. A sync's branch takes no commit, so there the red is the stop.
 
 **Every other red check stops**, a sync's one rebase aside. A build, a test or a
 drift gate is red over the tree, the base or `main`, and which of them it is has
-to be found before anything is changed.
+to be found before anything is changed. The stop ends this run and not the rule
+that a red check is fixed at once (`docs/harness/working-rules.md`, *CI*): the
+session that takes the branch up again makes that fix.
 
 **One commit at a time, and the form is asked again after each.** A reword
 rewrites every commit above the one it names, so a second SHA from the first
