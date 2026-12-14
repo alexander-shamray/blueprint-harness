@@ -433,7 +433,9 @@ def woken(at):
 class OutlivedWaitTests(WatchCase):
     """A background wait on checks stood half an hour past its pull request's last run on 2026-12-14."""
 
-    WAIT = "gh pr checks 2771 --watch --fail-fast --interval 60 > checks.log 2>&1; echo \"exit $?\""
+    # As that session spelled it.
+    WAIT = ("gh pr checks 2771 --watch --fail-fast --interval 60 > \"$TMP/checks.log\" 2>&1; echo \"exit $?\"; "
+            "sort -u \"$TMP/checks.log\" | tail -60")
 
     def setUp(self):
         super().setUp()
@@ -455,7 +457,8 @@ class OutlivedWaitTests(WatchCase):
         return self.watch(table, over=over or self.over()), table
 
     def test_a_wait_that_outlived_its_runs_is_ended_and_reported(self):
-        for command in (self.WAIT, "bash .claude/scripts/pr-checks.sh 2771 --watch"):
+        for command in (self.WAIT, "bash .claude/scripts/pr-checks.sh 2771 --watch",
+                        "bash .claude/scripts/pr-checks.sh 2771 --watch &> c.log\nrc=$?\ncat c.log; exit $rc"):
             with self.subTest(command=command):
                 self.asked.clear()
                 watch, table = self.waiting(command=command)
@@ -546,7 +549,10 @@ class OutlivedWaitTests(WatchCase):
 
     def test_a_background_wait_on_anything_else_is_never_asked_about(self):
         for command in ("gh run watch 12", "py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
-                        "bash .claude/scripts/main-red-guard.sh 12 abc"):
+                        "bash .claude/scripts/main-red-guard.sh 12 abc",
+                        "bash .claude/scripts/pr-checks.sh 12 --watch; bash .claude/scripts/main-red-guard.sh 12 abc",
+                        "gh pr checks 12 && py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
+                        "dotnet test & gh pr checks 12 --watch"):
             with self.subTest(command=command):
                 watch, table = self.waiting(command=command)
                 watch.step(NOW)

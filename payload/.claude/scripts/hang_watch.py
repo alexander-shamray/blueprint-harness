@@ -44,6 +44,9 @@ NAMED_WAITS = re.compile(r"\bgh\s+pr\s+checks\b|\bpr-checks\.sh\b|\bgh\s+run\s+w
 # once it has outlived every run of that pull request by this long: nothing it could still wait for is coming.
 CHECKS_WAIT = re.compile(r"(?:\bgh\s+pr\s+checks|\bpr-checks\.sh)\s+([1-9][0-9]{0,8})\b")
 CHECKS_OVER = 15 * 60
+# What may stand beside that wait in one command line and is no work of its own: it shows or keeps the wait's answer.
+STEPS = re.compile(r"&&|\|\|?|;|\n|(?<!>)&(?!>)")
+SHOWS = re.compile(r"\s*(?:(?:echo|printf|cat|sort|uniq|cut|head|tail|grep|tee|exit|true|:)(?:\s|$)|\w+=\S*\s*$|$)")
 # An executor that hangs this often, or writes nothing for SILENT_AFTER once its command was ended, is ended itself,
 # and `absorb` reads its session as a crash.
 EXECUTOR_HANGS = 3
@@ -542,6 +545,14 @@ def last_write(paths):
     return max(stamps, default=None)
 
 
+def checks_waited(command):
+    """The pull request whose checks `command` does nothing but wait on, or None. A step not known to be idle, a guard
+    or a suite after the wait, makes it work; so does a spelling this cannot split, such as a quoted separator."""
+    waits = [step for step in STEPS.split(command) if not SHOWS.match(step)]
+    named = CHECKS_WAIT.search(waits[0]) if len(waits) == 1 else None
+    return int(named[1]) if named else None
+
+
 def limit_for(command):
     return WAIT_HANG_AFTER if NAMED_WAITS.search(command) else HANG_AFTER
 
@@ -697,11 +708,11 @@ class Watch:
         if len(found) != 1:
             return
         pending, tree = found[0]
-        named = CHECKS_WAIT.search(pending.command)
+        named = checks_waited(pending.command)
         stood = current - pending.started
-        if named and stood >= CHECKS_OVER and self.over(int(named[1]), current - CHECKS_OVER):
+        if named and stood >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
             self._hung(procs, pending, stood, tree, current, "it was a background wait on checks, and every run of "
-                       f"pull request #{named[1]} had been over for {CHECKS_OVER // 60} min")
+                       f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
 
     def _job(self, procs):
         """The processes the system counts as the executor's, orphans among them, where it says; else none."""

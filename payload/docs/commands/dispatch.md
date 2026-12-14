@@ -1027,12 +1027,13 @@ whose turn ended on one waits for its exit alone, and one stood half an hour
 past the last run of its pull request (blueprint-harness#1210). `pr-checks.sh`
 settles or names the stuck check that held it (docs/commands/ship.md, *Step 6:
 the wait*), and this is for every other cause. At the same minute's read `run`
-ends the command when it is a `gh pr checks <n>` or a `pr-checks.sh <n>`, it is
-the session's only open command, it has stood 15 minutes with nothing written
-in the session for as long, and every workflow run on the pull request's head
-completed 15 minutes ago or more. That last is asked of GitHub only once the
-rest holds, in two reads of 20 seconds at most; no run, a run still going or a
-read that fails leaves the wait alone.
+ends the command when it is a `gh pr checks <n>` or a `pr-checks.sh <n>` with
+nothing beside it but steps that show its answer, such as `echo` or `tail`, it
+is the session's only open command, it has stood 15 minutes with nothing
+written in the session for as long, and every workflow run on the pull
+request's head completed 15 minutes ago or more. That last is asked of GitHub
+only once the rest holds, in two reads of 20 seconds at most; no run, a run
+still going or a read that fails leaves the wait alone.
 
 A background call's result comes as its shell starts, so openness is read from
 elsewhere: the call is over once the transcript holds its notification, or no
