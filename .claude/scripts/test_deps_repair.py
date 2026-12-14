@@ -803,6 +803,11 @@ class TheCommandLinesBehindTools(InRoot):
         self.assertFalse(tools.executor_alive(run, "D1"))
         (dr.run_dir(self.root, run) / "D1.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
         self.assertTrue(tools.executor_alive(run, "D1"))
+        # The record says the executor ended, so the live pid beside it is another program's.
+        record = dr.run_dir(self.root, run) / "D1.session.json"
+        record.write_text("{}\n", encoding="utf-8")
+        self.assertFalse(tools.executor_alive(run, "D1"))
+        record.unlink()
         (dr.run_dir(self.root, run) / "D1.pid").write_text("not a pid\n", encoding="utf-8")
         self.assertFalse(tools.executor_alive(run, "D1"))
 

@@ -449,10 +449,9 @@ class Tools:
 
     def executor_alive(self, run: str, gid: str) -> bool:
         try:
-            pid = runs._pid(runs.run_dir(self.root, run), gid)
+            return runs._running(runs.run_dir(self.root, run), gid)
         except Refusal:
             return False
-        return pid is not None and runs.alive(pid)
 
 
 class _Child:
