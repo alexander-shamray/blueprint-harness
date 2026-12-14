@@ -130,6 +130,15 @@ All of it is the target's own: no sync writes or deletes any of these.
   `docs/harness-boundaries.md`, *Managed files*, fixes. Before step 7,
   *Ship checks* cannot yet name the required checks; it names them in the
   pull request that adds the job.
+- **An allowance in its secret scan, where it has one**, for
+  `.harness/manifest.json` and `.claude/scripts/test_git_argv_guard.py`,
+  both of which the first sync brings. gitleaks' default rules report
+  `generic-api-key` on them though neither holds a secret: on the manifest's
+  sha256 of a file whose path contains `token`, and on the suite's line
+  that sets its stand-in `winreg`'s key constants. For gitleaks, that is a
+  `.gitleaks.toml` that extends the default rules and allows the two paths.
+  It is merged before the target's ruleset is applied (step 5): from there
+  until the first sync pull request merges, no other pull request can land.
 
 ## The target's CI
 
