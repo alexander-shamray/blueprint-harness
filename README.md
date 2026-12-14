@@ -118,6 +118,8 @@ repository, each line with its owner.
   that turns either red is seen in that run and is reverted as any other. A
   `ci.yml` GitHub cannot start reports no required check, so its pull request
   cannot land.
+- `.github/workflows/codeql.yml` — CodeQL's default suite over this
+  repository's Python and workflows, the payload's included (*Changes*).
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
   in each target, every four hours or on dispatch (*The sync workflow*).
 
@@ -148,9 +150,9 @@ its sessions run under the harness it develops.
   `.harness/config.json` is the one input written by hand.
 - **Its own**: `payload/**`, `harness_sync/**`, `measure/**`, `viewer/**`,
   `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
-  `.github/workflows/ci.yml`, `.github/workflows/main-red-rerun.yml`,
-  `.github/workflows/rulesets.yml`, `.github/workflows/sync.yml`,
-  `.github/workflows/main-red-guard.yml` with
+  `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`,
+  `.github/workflows/main-red-rerun.yml`, `.github/workflows/rulesets.yml`,
+  `.github/workflows/sync.yml`, `.github/workflows/main-red-guard.yml` with
   `.github/main-red-guard/causes.json`, `setup/`, `tools/`, `rulesets/`,
   `targets.json`, `.github/duplication-gate/baseline.json`, `.gitattributes`
   and `.gitignore`, `.harness/conduct.json`, `.harness/sweep-rows.tsv`,
@@ -685,6 +687,22 @@ over its slices by `payload-windows`, and `commit-gate`,
 
 `comment-gate` and `duplication-gate` run on every pull request too and are
 not among them; backend does not require `comment-gate` either.
+
+`codeql.yml` is not among them either: a pull request touching no Python and
+no workflow does not start it, and a required check that never reports holds a
+pull request forever. `/ship` step 6 waits for every check a pull request has,
+so an alert a payload change adds is seen before it merges, not on the sync of
+a target that scans (#1200). The `CodeQL` check beside its two `Analyze` jobs
+is the one that turns red on a new alert, at GitHub's default threshold. The
+weekly run and the push to `main` keep the baseline a pull request is compared
+with; a red one of those files no issue.
+
+An alert is fixed in the pull request that raised it
+(`docs/harness/working-rules.md`, *Review*). One accepted by design is
+dismissed by the owner, here and again in each target that scans, because a
+dismissal belongs to one repository's alerts and does not travel with a sync.
+Here it can take two: the payload's file and the rendered root's copy of it
+are two files, and the second raises its alert on this repository's own sync.
 
 `rulesets/main.json` owns the eight required checks, each other public
 target's, and the floor every repository's `main` ruleset meets: the rules, no

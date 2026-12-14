@@ -54,8 +54,9 @@ Beyond `docs/harness-boundaries.md`'s own, two:
 - **The action pins move by hand.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/` name
   `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
-  by commit SHA, and `payload/.github/workflows/setup-site.yml` names
-  `actions/upload-pages-artifact` and `actions/deploy-pages` so too, each
+  by commit SHA, `.github/workflows/codeql.yml` names `github/codeql-action`'s
+  `init` and `analyze` so too, and `payload/.github/workflows/setup-site.yml`
+  names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
   with its tag in a trailing comment (#715), and no Dependabot or
   Renovate config moves them: a `/` entry would edit the rendered root
   workflows, which the drift gate refuses, and a
