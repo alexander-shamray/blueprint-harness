@@ -27,7 +27,7 @@ jobs:
   # makes every pull request wait for a check that never reports.
   rulesets:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     outputs:
       differences: ${{ steps.check.outputs.differences }}
       status: ${{ steps.check.outputs.status }}
@@ -43,14 +43,23 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Every name the private list holds is struck out of this job's log from here on (README, *The private targets*).
+      # The list is a repository secret for the read token's reason, and a run without it is red here.
+      - name: Mask the private targets' names
+        timeout-minutes: 1
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: python -m harness_sync private-mask
+
       # The output is data: it goes to a job output through the file command,
       # under a delimiter the text cannot guess, and the exit code is the
       # check's own, so a difference or a refusal still turns the job red.
       - id: check
         timeout-minutes: 5
         env:
-          # A run with no secret, Dependabot's or a fork's, reads as before.
+          # The job's own token reads a public repository's rules alone.
           GH_TOKEN: ${{ secrets.RULESETS_READ_TOKEN || github.token }}
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: |
           set -uo pipefail
           status=0

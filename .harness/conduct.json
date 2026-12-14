@@ -1,10 +1,9 @@
 {
+  "private": true,
   "repos": [
     "blueprint-harness",
     "blueprint-backend",
     "blueprint-frontend",
-    "blueprint-admin",
-    "darkstore-backend",
-    "darkstore-frontend"
+    "blueprint-admin"
   ]
 }

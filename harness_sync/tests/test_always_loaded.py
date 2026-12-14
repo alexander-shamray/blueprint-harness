@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from harness_sync.apply import glob_match
+from harness_sync.tests.private_configs import config_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 PAYLOAD = ROOT / "payload"
@@ -169,10 +170,9 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(loaded_bytes(crlf, self.tmp), loaded_bytes(lf, self.tmp))
 
     def test_agent_rules_is_managed(self) -> None:
-        """The configs this repository holds, the copies under `targets/` and its own; a config a target already
+        """The configs this repository holds, the copies of the targets' and its own; a config a target already
         keeps in its own tree is not read here."""
-        configs = sorted((ROOT / "targets").glob("*.config.json")) + [ROOT / ".harness" / "config.json"]
-        for config in configs:
+        for config in config_paths(self):
             data = json.loads(config.read_text(encoding="utf-8"))
             for kind in ("exclude", "local"):
                 for glob in data.get(kind, []):

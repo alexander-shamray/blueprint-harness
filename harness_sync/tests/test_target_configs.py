@@ -3,6 +3,7 @@ to the config its target has (plan 5 Task 5, plan 6 Task 4)."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from pathlib import Path
 from harness_sync.apply import glob_match
 from harness_sync.config import load_config
 from harness_sync.render import RETIRED_DENIES, render_settings
+from harness_sync.tests.private_configs import config_paths
 from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,22 +43,18 @@ def real_base() -> dict:
     return json.loads(BASE.read_text(encoding="utf-8"))
 
 
-def every_config() -> list[Path]:
-    """This repository's own config and the copy of each other target's, which `sync.yml` holds to the original."""
-    return sorted((ROOT / "targets").glob("*.config.json")) + [ROOT / ".harness" / "config.json"]
-
-
 class EveryConfigTests(unittest.TestCase):
     def test_every_config_is_read(self) -> None:
         # The subject is the list the check below walks: a config it missed would be checked by nothing.
-        names = {path.name for path in every_config()}
+        names = {path.name for path in config_paths(self)}
         self.assertLessEqual({FRONTEND.name, ADMIN.name, *(path.name for path in OTHERS)}, names)
 
     def test_every_target_has_its_config_here(self) -> None:
         # The name is the one `sync.yml` looks for, so a copy under another is read by the suites and held to nothing.
         targets = {entry["repo"] for entry in json.loads((ROOT / "targets.json").read_text(encoding="utf-8"))}
-        self.assertEqual(targets, {load_config(path).repo for path in every_config()})
-        for path in (ROOT / "targets").glob("*.config.json"):
+        copies = sorted((ROOT / "targets").glob("*.config.json"))
+        self.assertEqual(targets, {load_config(path).repo for path in [*copies, ROOT / ".harness" / "config.json"]})
+        for path in copies:
             self.assertEqual(path.name, load_config(path).repo.split("/")[1] + ".config.json")
 
     def test_every_target_is_conducted(self) -> None:
@@ -64,6 +62,8 @@ class EveryConfigTests(unittest.TestCase):
         targets, conduct = (json.loads((ROOT / rel).read_text(encoding="utf-8"))
                             for rel in ("targets.json", ".harness/conduct.json"))
         self.assertEqual(sorted(entry["repo"].split("/")[1] for entry in targets), sorted(conduct["repos"]))
+        # The private ones come from the owner's list, which /conduct reads only where this says so.
+        self.assertIs(True, conduct["private"])
 
     def test_no_configs_local_globs_take_a_payload_file(self) -> None:
         """A glob that matched a payload file would leave that file unmanaged in its target, and stale after a sync."""
@@ -72,7 +72,7 @@ class EveryConfigTests(unittest.TestCase):
         self.assertGreater(len(files), 100)
         self.assertTrue(glob_match(".claude/scripts/test_*_frontend.py", ".claude/scripts/test_x_frontend.py"))
         self.assertTrue(glob_match(".claude/scripts/test_*_admin.py", ".claude/scripts/test_x_admin.py"))
-        for path in every_config():
+        for path in config_paths(self):
             for glob in load_config(path).local:
                 with self.subTest(config=path.name, glob=glob):
                     self.assertEqual([], [rel for rel in files if glob_match(glob, rel)])
@@ -144,7 +144,7 @@ class NoConfigDeniesAnEditTests(unittest.TestCase):
 
     def test_no_config_carries_an_edit_deny_or_a_manifest_list(self) -> None:
         # The subject is every config a sync applies, so a target added later is held too.
-        for path in every_config():
+        for path in config_paths(self):
             raw = json.loads(path.read_text(encoding="utf-8"))
             with self.subTest(config=path.name):
                 self.assertEqual([], [rule for rule in raw.get("settings", {}).get("deny", [])
@@ -166,7 +166,7 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
     """A target's config changes in a pull request there, which touches nothing here, so each `Sync` leg compares the two
     files it has checked out. The step is cut from the workflow and run."""
 
-    STEP = "Hold the copy under targets/ to the target's config"
+    STEP = "Hold the harness's copy to the target's config"
 
     def step(self) -> str:
         found = [s for s in _jobs(ROOT / ".github/workflows/sync.yml")["sync"].split("\n      - ")
@@ -174,7 +174,8 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
         self.assertEqual(1, len(found), "sync.yml's sync job has no such step")
         return found[0]
 
-    def run_step(self, copy: str | None, live: str | None, repo: str = "o/t") -> subprocess.CompletedProcess[str]:
+    def run_step(self, copy: str | None, live: str | None, repo: str = "o/t", label: str | None = None,
+                 index: str = "", private: str = "") -> subprocess.CompletedProcess[str]:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         script = textwrap.dedent(self.step().split("        run: |\n", 1)[1].split("\n\n", 1)[0])
@@ -183,7 +184,8 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
                 if text is not None:
                     (Path(scratch) / rel).parent.mkdir(parents=True)
                     (Path(scratch) / rel).write_text(text, encoding="utf-8")
-            env = {**os.environ, "TARGET": repo, "GITHUB_REPOSITORY": "o/harness"}
+            env = {**os.environ, "TARGET": repo, "GITHUB_REPOSITORY": "o/harness", "LABEL": label or repo,
+                   "INDEX": index, "PRIVATE_TARGETS": private}
             return subprocess.run([bash, "-e", "-c", script], cwd=scratch, env=env, capture_output=True, text=True,
                                   encoding="utf-8", check=False)
 
@@ -196,6 +198,19 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
                 # A run's log here is public, and a target may be private.
                 self.assertNotIn("secret-name", done.stdout + done.stderr)
 
+    def test_a_private_targets_copy_is_its_entrys_config_and_a_difference_names_neither(self) -> None:
+        held = json.dumps([{"repo": "o/a", "config": {}}, {"repo": "o/secret-shop", "config": {"local": ["a"]}}])
+        run = {"repo": "o/secret-shop", "label": "private target 2", "index": "1"}
+        live = json.dumps({"local": ["a"], "own_words": ["ab" * 32]})
+        self.assertEqual(0, self.run_step(None, live, private=held, **run).returncode)
+        # The file is no copy of a private target's: one put there by mistake is not what is compared.
+        for copy, private, config in ((None, held, '{"local": ["b"]}'), (live, "", live), (None, held, "not json")):
+            with self.subTest(private=private, config=config):
+                done = self.run_step(copy, config, private=private, **run)
+                self.assertEqual(1, done.returncode, done.stderr)
+                self.assertIn("private target 2", done.stdout)
+                self.assertNotIn("secret-shop", done.stdout + done.stderr)
+
     def test_a_copy_that_holds_the_same_json_passes(self) -> None:
         done = self.run_step('{"repo": "o/t", "local": ["a"]}', '{\n  "local": ["a"],\n  "repo": "o/t"\n}\n')
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
@@ -205,7 +220,7 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
         done = self.run_step('{"repo": "o/t"}', live)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertEqual(1, self.run_step(live, live).returncode, "a copy that publishes the digests passed")
-        for path in every_config():
+        for path in (ROOT / "targets").glob("*.config.json"):
             with self.subTest(path=path.name):
                 self.assertNotIn("own_words", json.loads(path.read_text(encoding="utf-8")))
 
@@ -221,7 +236,7 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
     def test_it_runs_after_the_sync_so_a_stale_copy_costs_no_target_its_sync(self) -> None:
         job = _jobs(ROOT / ".github/workflows/sync.yml")["sync"]
         self.assertLess(job.index("harness_sync open-pr"), job.index(self.STEP))
-        self.assertNotIn("secrets.", self.step())
+        self.assertEqual(["PRIVATE_TARGETS"], re.findall(r"secrets\.(\w+)", self.step()))
 
 
 if __name__ == "__main__":

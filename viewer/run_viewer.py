@@ -1,10 +1,11 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads: the runs and task lists of the checkouts .harness/conduct.json lists, and the sessions' transcripts.
+It only reads: the runs and task lists of the checkouts /conduct works in, and the sessions' transcripts.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -17,11 +18,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / ".claude" / "scripts"))
+sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created,  # noqa: E402
                           _superseded, alive, project_slug)
+from harness_sync import private  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -218,10 +220,15 @@ class Runs:
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
 
     def repos(self):
-        names = read_json(self.root / ".harness" / "conduct.json").get("repos")
-        beside = self.root.parent
-        return {name: beside / name for name in names if isinstance(name, str) and (beside / name).is_dir()
-                } if isinstance(names, list) else {}
+        conduct = read_json(self.root / ".harness" / "conduct.json")
+        names, beside = conduct.get("repos"), self.root.parent
+        if not isinstance(names, list):
+            return {}
+        if conduct.get("private"):
+            # A list that cannot be read leaves the page the public ones; /conduct itself refuses to start without it.
+            with contextlib.suppress(private.PrivateError):
+                names = names + [target.name for target in private.read(beside / private.FILE)]
+        return {name: beside / name for name in names if isinstance(name, str) and (beside / name).is_dir()}
 
     def _repo(self, name):
         path = self.repos().get(name)

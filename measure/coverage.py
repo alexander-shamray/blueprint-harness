@@ -210,7 +210,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
     parser.add_argument("repos", nargs="*", type=pathlib.Path,
-                        help="checkouts to measure in place of the targets targets.json lists")
+                        help="checkouts to measure in place of every target")
     args = parser.parse_args(argv)
     repos = [(path.resolve().name, path) for path in args.repos] or lines.targets(lines.ROOT)
     out = pathlib.Path(tempfile.mkdtemp(prefix="coverage-"))

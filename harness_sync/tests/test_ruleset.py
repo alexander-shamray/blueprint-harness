@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from harness_sync import private
 from harness_sync.__main__ import main
 from harness_sync.ruleset import (
     RulesetError,
@@ -22,7 +23,9 @@ from harness_sync.ruleset import (
     normal_form,
     run_apply,
     run_check,
+    with_private,
 )
+from harness_sync.tests.private_configs import config_paths, held
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "rulesets" / "main.json"
@@ -99,7 +102,7 @@ def reported_checks(directory: Path) -> set[str]:
 
 class RulesetTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.data = load(DATA)
+        self.data = with_private(load(DATA), held(), False)
 
     def want(self) -> dict:
         return normal_form(desired(self.data, BACKEND))
@@ -137,19 +140,20 @@ class RulesetTests(unittest.TestCase):
 
     def test_every_repository_has_a_checks_entry(self) -> None:
         """A repository with no entry is one whose protection the tool cannot
-        state: each one targets.json lists, and no others."""
+        state: each one targets.json lists, and no others. A private target's
+        entry carries its checks, or `private.parse` refuses it."""
         targets = {t["repo"] for t in json.loads((ROOT / "targets.json").read_text(encoding="utf-8"))}
         self.assertLessEqual({BACKEND, FRONTEND, HARNESS, ADMIN}, targets)
-        self.assertEqual(set(self.data.checks), targets)
+        self.assertEqual(set(load(DATA).checks), targets)
+        self.assertEqual(set(self.data.checks), targets | {target.repo for target in held()})
 
     def test_every_synced_repository_requires_harness_drift(self) -> None:
         """The drift gate refuses a changed managed file only where a ruleset
         requires it; elsewhere it reads red and the pull request merges. Read
-        from `targets/`, so a target onboarded later is covered too."""
-        configs = sorted((ROOT / "targets").glob("*.config.json"))
-        repos = {json.loads(p.read_text(encoding="utf-8"))["repo"] for p in configs}
-        self.assertTrue(repos, "no target config under targets/")
-        missing = sorted(r for r in repos | {HARNESS} if "harness-drift" not in self.data.checks.get(r, []))
+        from the configs, so a target onboarded later is covered too."""
+        repos = {json.loads(p.read_text(encoding="utf-8"))["repo"] for p in config_paths(self)}
+        self.assertLessEqual({BACKEND, FRONTEND, HARNESS, ADMIN}, repos)
+        missing = sorted(r for r in repos if "harness-drift" not in self.data.checks.get(r, []))
         self.assertEqual(missing, [], "harness-drift is not required")
 
     def test_harness_checks_are_its_job_ids(self) -> None:
@@ -460,7 +464,8 @@ class RulesetCommandTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("o/other", err)
         self.assertEqual(gh.calls, [])
-        code, _, err = run(main, ["ruleset-apply", "o/other"])
+        with mock.patch.object(private, "targets", lambda: []):
+            code, _, err = run(main, ["ruleset-apply", "o/other"])
         self.assertEqual(code, 2)
         self.assertIn("o/other", err)
 
@@ -472,6 +477,62 @@ class RulesetCommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("deletion", err)
         self.assertEqual((out, gh.calls), ("", []))
+
+
+class PrivateTargetTests(unittest.TestCase):
+    """A public run's output, which its log and the issue it files carry, names no private target and no check of one."""
+
+    SHOP = private.Target("acme/secret-shop", ("till", "harness-drift"), {"repo": "acme/secret-shop"})
+
+    def data(self, public: bool):
+        return with_private(load(DATA), [self.SHOP], public)
+
+    def flat(self, *contexts: str) -> list[dict]:
+        rules = desired(self.data(False), self.SHOP.repo)["rules"]
+        rule({"rules": rules}, "required_status_checks")["parameters"]["required_status_checks"] = [
+            {"context": c, "integration_id": 15368} for c in contexts]
+        return rules
+
+    def check(self, public: bool, *contexts: str) -> tuple[int, str, str]:
+        gh = FakeGh(effective={self.SHOP.repo: self.flat(*contexts)})
+        return run(run_check, gh, self.data(public), [self.SHOP.repo], True)
+
+    def test_its_checks_are_read_like_any_repositorys(self) -> None:
+        self.assertEqual((0, "acme/secret-shop: matches\n", ""), self.check(False, "till", "harness-drift"))
+        code, out, _ = self.check(False, "harness-drift")
+        self.assertEqual(1, code)
+        self.assertIn("acme/secret-shop: required check missing: till", out)
+
+    def test_a_public_run_says_only_whether_it_differs(self) -> None:
+        self.assertEqual((0, "private target 1: matches\n", ""), self.check(True, "till", "harness-drift"))
+        code, out, _ = self.check(True, "harness-drift")
+        self.assertEqual(1, code)
+        self.assertTrue(out.startswith("private target 1: 1 difference(s)"), out)
+        self.assertNotIn("till", out)
+
+    def test_a_public_runs_refusal_and_failure_name_the_label(self) -> None:
+        class Failing:
+            def call(self, method, path, body=None, paginate=False):
+                raise RulesetError(f"gh api {method} {path} failed: Secret-Shop is gone")
+
+        weak = self.data(True)
+        weak.floor["rules"].remove("deletion")
+        for gh, data, repos in ((Failing(), self.data(True), [self.SHOP.repo]), (FakeGh(), self.data(True), ["o/x"]),
+                                (FakeGh(), weak, [self.SHOP.repo])):
+            code, out, err = run(run_check, gh, data, repos, True)
+            self.assertEqual((2, ""), (code, out))
+            self.assertIn("private target 1", err)
+            self.assertNotIn("secret-shop", err.lower())
+
+    def test_one_listed_in_the_public_data_too_is_refused(self) -> None:
+        with self.assertRaisesRegex(RulesetError, "listed in rulesets/main.json too"):
+            with_private(load(DATA), [private.Target(BACKEND, ("build",), {"repo": BACKEND})], False)
+
+    def test_the_command_refuses_where_the_list_cannot_be_read(self) -> None:
+        with mock.patch.object(private, "targets", side_effect=private.PrivateError("PRIVATE_TARGETS is not set")):
+            code, out, err = run(main, ["ruleset-check", "--effective"])
+        self.assertEqual((2, ""), (code, out))
+        self.assertIn("PRIVATE_TARGETS is not set", err)
 
 
 class GhApiTests(unittest.TestCase):

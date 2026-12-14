@@ -5,10 +5,13 @@ the body the API takes; `normal_form` reduces a body to the fields they name,
 so `compare` judges a live ruleset without its ids, timestamps and name."""
 
 import json
+import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from harness_sync import private
 
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
 
@@ -43,10 +46,18 @@ class Rulesets:
     names: tuple[str, ...]
     floor: dict
     checks: dict[str, list[str]]
+    # What a public run prints in place of a private target's repository.
+    labels: dict[str, str] = field(default_factory=dict)
+
+    def hide(self, text: str) -> str:
+        for repo, label in self.labels.items():
+            for name in (repo, repo.split("/")[1]):
+                text = re.sub(re.escape(name), label, text, flags=re.IGNORECASE)
+        return text
 
 
 def load(path: Path) -> Rulesets:
-    """Read `rulesets/main.json`; raise RulesetError naming what is wrong."""
+    """Read `rulesets/main.json`, the public targets' data; raise RulesetError naming what is wrong."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         name, names, floor = raw["name"], raw["names"], raw["floor"]
@@ -68,6 +79,15 @@ def load(path: Path) -> Rulesets:
         if not isinstance(entry, list) or not all(isinstance(c, str) for c in entry):
             raise RulesetError(f"{path}: checks for {repo} must be a list of strings")
     return Rulesets(name, tuple(names), floor, checks)
+
+
+def with_private(data: Rulesets, found: list[private.Target], public: bool) -> Rulesets:
+    """The data with each private target's checks added; where the output is `public`, no repository is named in it."""
+    checks = {**data.checks, **{target.repo: list(target.checks) for target in found}}
+    if len(checks) != len(data.checks) + len(found):
+        raise RulesetError("a private target is listed in rulesets/main.json too")
+    labels = {target.repo: private.label(number) for number, target in enumerate(found, start=1)} if public else {}
+    return replace(data, checks=checks, labels=labels)
 
 
 def desired(data: Rulesets, repo: str) -> dict:
@@ -319,7 +339,7 @@ def check(gh, data: Rulesets, repo: str, effective: bool = False) -> list[str]:
 def _outside(data: Rulesets, repos: list[str]) -> str | None:
     for repo in repos:
         if repo not in data.checks:
-            return f"{repo} is not a repository in rulesets/main.json: {sorted(data.checks)}"
+            return f"{repo} is not a repository in rulesets/main.json or a private target: {sorted(data.checks)}"
     return None
 
 
@@ -329,22 +349,26 @@ def run_check(gh, data: Rulesets, repos: list[str] | None, effective: bool) -> i
     repos = list(repos or data.checks)
     refusal = _outside(data, repos)
     if refusal:
-        print(f"ruleset-check: {refusal}", file=sys.stderr)
+        print(f"ruleset-check: {data.hide(refusal)}", file=sys.stderr)
         return 2
     for repo in repos:
         breaches = floor_breaches(desired(data, repo))
         if breaches:
-            print(f"ruleset-check: the data for {repo} is below the floor: {'; '.join(breaches)}", file=sys.stderr)
+            why = data.hide(f"the data for {repo} is below the floor: {'; '.join(breaches)}")
+            print(f"ruleset-check: {why}", file=sys.stderr)
             return 2
     code = 0
     try:
         for repo in repos:
             lines = check(gh, data, repo, effective)
-            for line in lines or [f"{repo}: matches"]:
-                print(line)
             code = 1 if lines else code
+            if lines and repo in data.labels:
+                # A difference names the target's checks, which a public log does not show either.
+                lines = [f"{repo}: {len(lines)} difference(s), not printed in a public run: run `ruleset-check` locally"]
+            for line in lines or [f"{repo}: matches"]:
+                print(data.hide(line))
     except RulesetError as exc:
-        print(f"ruleset-check: {exc}", file=sys.stderr)
+        print(f"ruleset-check: {data.hide(str(exc))}", file=sys.stderr)
         return 2
     return code
 

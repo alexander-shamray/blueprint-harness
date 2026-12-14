@@ -35,19 +35,28 @@ jobs:
           ref: main
 
       # Every slug is checked before it reaches a matrix, a checkout and a
-      # concurrency group, so a malformed line fails here and names itself.
-      - name: Read targets.json
+      # concurrency group, so a malformed line fails here and names itself. A
+      # private target goes in as its place in PRIVATE_TARGETS alone: a job's
+      # name is public, and GitHub empties a job output that holds a masked
+      # value. A secret unset or out of shape still gets one leg, which is red.
+      - name: Read targets.json and count the private targets
         id: read
         timeout-minutes: 1
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: |
           set -euo pipefail
           jq -e 'type == "array" and length > 0 and all(.[];
                    type == "object" and (.repo | type) == "string"
                    and (.repo | test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' targets.json > /dev/null ||
             { echo "::error::targets.json must be a non-empty array of {\"repo\": \"owner/name\"}"; exit 1; }
-          echo "matrix=$(jq -c . targets.json)" >> "$GITHUB_OUTPUT"
+          private=$(jq -e 'if type == "array" then length else empty end' <<<"$PRIVATE_TARGETS" 2> /dev/null) || private=1
+          matrix=$(jq -c --argjson private "$private" \
+            'map({label: .repo}) + [range($private) | {label: "private target \(. + 1)", index: .}]' targets.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   sync:
+    name: sync (${{ matrix.target.label }})
     needs: targets
     runs-on: ubuntu-latest
     # A step past its limit fails, the plain red, so every step has one and
@@ -70,7 +79,7 @@ jobs:
     # event), so each run syncs main's tip as the job starts, and open-pr
     # refuses a commit older than the target's manifest or an open sync.
     concurrency:
-      group: harness-sync-${{ matrix.target.repo }}
+      group: harness-sync-${{ matrix.target.label }}
       cancel-in-progress: false
     steps:
       # Until the owner stores the token, every target is skipped with a
@@ -80,7 +89,7 @@ jobs:
         timeout-minutes: 1
         env:
           TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
-          TARGET: ${{ matrix.target.repo }}
+          TARGET: ${{ matrix.target.label }}
         run: |
           if [ -z "$TOKEN" ]; then
             echo "::notice::HARNESS_SYNC_TOKEN is not set; skipping the sync of $TARGET"
@@ -88,6 +97,28 @@ jobs:
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # A private target's repository is read here, in the one job that needs
+      # it, and struck out of this job's log before any step can print it.
+      - name: Name the target
+        id: target
+        if: steps.token.outputs.present == 'true'
+        timeout-minutes: 1
+        env:
+          LABEL: ${{ matrix.target.label }}
+          INDEX: ${{ matrix.target.index }}
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: |
+          set -euo pipefail
+          repo="$LABEL"
+          if [ -n "$INDEX" ]; then
+            repo=$(jq -er --argjson i "$INDEX" \
+              '.[$i].repo | select(test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))' <<<"$PRIVATE_TARGETS" 2> /dev/null) ||
+              { echo "::error::PRIVATE_TARGETS names no repository for $LABEL (README, The private targets)"; exit 1; }
+            echo "::add-mask::$repo"
+            echo "::add-mask::${repo#*/}"
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
 
       # Main's tip, with history: the tip is what is synced, and the history
       # is what open-pr orders commits by. Every git call on it is local.
@@ -106,7 +137,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ matrix.target.repo }}
+          repository: ${{ steps.target.outputs.repo }}
           token: ${{ secrets.HARNESS_SYNC_TOKEN }}
           path: target
           fetch-depth: 0
@@ -127,7 +158,7 @@ jobs:
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
-          TARGET: ${{ matrix.target.repo }}
+          TARGET: ${{ steps.target.outputs.repo }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -145,21 +176,30 @@ jobs:
       # The suites here read the copy as the target's config, and a change to the
       # config in the target touches nothing here. Last, so the sync is already
       # open; the difference is not printed, since this log is public. The copy
-      # leaves out `own_words`, whose digests a guessed word confirms.
-      - name: Hold the copy under targets/ to the target's config
+      # leaves out `own_words`, whose digests a guessed word confirms. A private
+      # target's copy is the `config` of its entry in PRIVATE_TARGETS.
+      - name: Hold the harness's copy to the target's config
         if: steps.token.outputs.present == 'true'
         timeout-minutes: 1
         env:
-          TARGET: ${{ matrix.target.repo }}
+          TARGET: ${{ steps.target.outputs.repo }}
+          LABEL: ${{ matrix.target.label }}
+          INDEX: ${{ matrix.target.index }}
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: |
           set -euo pipefail
           live=target/.harness/config.json
           copy="targets/${TARGET##*/}.config.json"
           if [ "$TARGET" = "$GITHUB_REPOSITORY" ] || [ ! -f "$live" ]; then exit 0; fi
-          want=$(jq -cS 'del(.own_words)' "$live" 2> /dev/null) || { echo "::error::$TARGET's .harness/config.json is not JSON"; exit 1; }
-          have=$(jq -cS . "$copy" 2> /dev/null) || have=""
-          [ "$have" = "$want" ] ||
-            { echo "::error::$copy is not $TARGET's .harness/config.json less own_words: copy it here so in a pull request"; exit 1; }
+          want=$(jq -cS 'del(.own_words)' "$live" 2> /dev/null) || { echo "::error::$LABEL's .harness/config.json is not JSON"; exit 1; }
+          if [ -n "$INDEX" ]; then
+            have=$(jq -cS --argjson i "$INDEX" '.[$i].config | del(.own_words)' <<<"$PRIVATE_TARGETS" 2> /dev/null) || have=""
+            fix="PRIVATE_TARGETS holds another config for $LABEL than its .harness/config.json: the owner stores it again (README, The private targets)"
+          else
+            have=$(jq -cS . "$copy" 2> /dev/null) || have=""
+            fix="$copy is not $LABEL's .harness/config.json less own_words: copy it here so in a pull request"
+          fi
+          [ "$have" = "$want" ] || { echo "::error::$fix"; exit 1; }
 
   # Apart from sync-issue, whose group keeps one waiting job, so that a run read
   # as having nothing red cannot take a waiting one's place. At a job's limit
@@ -266,7 +306,8 @@ jobs:
               'A target whose job failed may have no finished sync pull request for this' \
               'payload; a rerun of the failed jobs or the next scheduled run settles it' \
               '(README.md, *The sync workflow*). One whose last step failed has its sync, and' \
-              'its copy under `targets/` is stale. This stops no landing. Close this issue' \
+              'its copy under `targets/`, or in `PRIVATE_TARGETS`, is stale. This stops no' \
+              'landing. Close this issue' \
               'once a `Sync` run is green.' \
               '' \
               'Filed by the sync-issue job in sync.yml, not by hand or by a sweep.' |

@@ -1,4 +1,4 @@
-"""Command line for the harness sync: `py -3.12 -m harness_sync apply|check|open-pr|legs|guard ...`."""
+"""Command line for the harness sync: `py -3.12 -m harness_sync apply|check|open-pr|legs|guard|... ...`."""
 
 import argparse
 import importlib.util
@@ -10,8 +10,9 @@ from harness_sync.config import ConfigError
 from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
-from harness_sync import render
-from harness_sync.ruleset import DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check
+from harness_sync import private, render
+from harness_sync.ruleset import (DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check,
+                                  with_private)
 from harness_sync.render import RenderError
 
 
@@ -38,18 +39,19 @@ def _build_parser() -> argparse.ArgumentParser:
     grd = sub.add_parser("guard", help="print the legs and recurring causes main-red-guard runs on this merge ref")
     grd.add_argument("--since", default="", help="the head the guard last passed on: run only what changed after it")
     exits = "exit 0: matches; 1: differs, one line per difference; 2: refused (repository outside the data, data below the floor, two matching rulesets) or a gh call failed"
-    rck = sub.add_parser("ruleset-check", help="compare the live main ruleset of each repository with rulesets/main.json", epilog=exits)
+    rck = sub.add_parser("ruleset-check", help="compare the live main ruleset of each repository with rulesets/main.json and the private targets' checks", epilog=exits)
     rck.add_argument("--effective", action="store_true", help="read the rules in force on main (any token; no bypass list) and compare rules and checks only")
     rck.add_argument("repos", nargs="*", metavar="repo", help="owner/name keys of the data's checks; all when omitted")
-    rap = sub.add_parser("ruleset-apply", help="PUT rulesets/main.json to a repository's main ruleset, or POST it when there is none, then check it", epilog=exits)
+    rap = sub.add_parser("ruleset-apply", help="PUT a repository's data to its main ruleset, or POST it when there is none, then check it", epilog=exits)
     rap.add_argument("repo", help="owner/name, a key of the data's checks")
+    sub.add_parser("private-mask", help="print the workflow commands that mask each private target's name in a job's log")
     return parser
 
 
 def _rulesets(args: argparse.Namespace) -> int:
     try:
-        data = load_rulesets(DATA_PATH)
-    except RulesetError as exc:
+        data = with_private(load_rulesets(DATA_PATH), private.targets(), private.in_actions())
+    except (RulesetError, private.PrivateError) as exc:
         print(f"harness_sync: {exc}", file=sys.stderr)
         return 2
     if args.command == "ruleset-check":
@@ -96,6 +98,13 @@ def main(argv: list[str] | None = None) -> int:
             print(outputs(decide(Path.cwd(), args.since)))
         except GuardError as exc:
             print(f"harness_sync: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "private-mask":
+        try:
+            print(private.mask_commands(private.targets()))
+        except private.PrivateError as exc:
+            print(f"::error::{exc}")
             return 1
         return 0
     if args.command in ("ruleset-check", "ruleset-apply"):

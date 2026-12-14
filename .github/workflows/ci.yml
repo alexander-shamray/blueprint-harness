@@ -13,6 +13,11 @@ on:
         description: The ref to test, a pull request's merge ref
         required: true
         type: string
+    # A called run reads no secret its caller does not hand it.
+    secrets:
+      PRIVATE_TARGETS:
+        description: The private targets, which `sync-tool`'s suites read
+        required: true
 
 # Read-only: the jobs test the tree and write nothing back. `main-red`, which reads only its recorder from the tree,
 # opens or comments on an issue.
@@ -53,7 +58,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - run: python -m unittest discover -s harness_sync/tests -t .
+      # Every name the private list holds is struck out of this job's log from here on (README, *The private targets*).
+      - name: Mask the private targets' names
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: python -m harness_sync private-mask
+
+      - env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: python -m unittest discover -s harness_sync/tests -t .
 
       - run: python -m unittest discover -s measure -t .
 
