@@ -632,7 +632,7 @@ holds:
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
 | `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
-| `hangs` | Each command `run` ended as hung, by group, with how long it stood and what followed (*A hung command*) |
+| `hangs` | Each command `run` ended as hung, or as a wait that outlived its runs, by group, with how long it stood and what followed (*A hung command*) |
 | `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
@@ -1020,7 +1020,34 @@ a minute, and the shard runner runs eight workers.
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
 watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
 quarter, so Claude Code's own limit always ends it first. A background command
-is never judged: its session is free.
+is never judged so: its session is free.
+
+**A background wait on checks is ended once it outlives its runs.** A session
+whose turn ended on one waits for its exit alone, and one stood half an hour
+past the last run of its pull request (blueprint-harness#1210). `pr-checks.sh`
+settles or names the stuck check that held it (docs/commands/ship.md, *Step 6:
+the wait*), and this is for every other cause. At the same minute's read `run`
+ends the command when it is a `gh pr checks <n>` or a `pr-checks.sh <n>`, it is
+the session's only open command, it has stood 15 minutes with nothing written
+in the session for as long, and every workflow run on the pull request's head
+completed 15 minutes ago or more. That last is asked of GitHub only once the
+rest holds, in two reads of 20 seconds at most; no run, a run still going or a
+read that fails leaves the wait alone.
+
+A background call's result comes as its shell starts, so openness is read from
+elsewhere: the call is over once the transcript holds its notification, or no
+shell of it stands. Its shells are the ones Claude Code started between the call
+and that result. On Windows the script such a shell runs is an orphan, left by
+an msys `exec`, and ending the shells alone was measured to wake the session and
+leave the script polling; so a shell the executor's job holds, whose parent is
+gone and which started just after the call's own, is ended with them.
+
+The end is the wake: the session goes
+on and, finding no list, reads the checks once, as `/ship` says. No notice is
+written, since the hook that hands one over sees foreground commands only, so
+the end is told in the night's `hangs`, whose `followed` says what it was. It
+counts among the executor's three hangs, so a session that only starts the
+same wait again does not go round for good.
 
 **Only the command's process tree is ended.** Its processes are the shells
 Claude Code started within seconds of the call, under Claude Code itself or
