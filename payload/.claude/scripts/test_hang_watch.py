@@ -341,6 +341,21 @@ class HungCommandTests(WatchCase):
         self.steps(watch, table, NOW, 11)
         self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
 
+    def test_a_hung_command_keeps_its_shell_beside_a_later_call_that_is_over(self):
+        # Both calls' shells start once their one message has streamed, so this one is nearer the later call.
+        called = NOW - 40 * 60
+        quick = [call("toolu_q", "git status", called + 6), answer("toolu_q", called + 8)]
+        told = woken(called + 9)
+        told["message"]["content"] = "<task-notification><tool-use-id>toolu_q</tool-use-id></task-notification>"
+        back = [call("toolu_q", "sleep 1", called + 6, background=True), answer("toolu_q", called + 7), told]
+        for later in (quick, back):
+            with self.subTest(later=later[0]["message"]):
+                self.write(call("toolu_h", "dotnet test", called), *later, wrote=called + 9)
+                table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 6.5, 0.0, "bash")])
+                watch = self.watch(table)
+                self.steps(watch, table, NOW, 11)
+                self.assertEqual(["dotnet test"], [hang["command"] for hang in watch.report()])
+
     def test_a_session_still_writing_is_not_hung(self):
         called = NOW - 60 * 60
         self.write(call("toolu_q", "pytest", called), wrote=NOW - 60)
