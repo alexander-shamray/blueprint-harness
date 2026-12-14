@@ -7,7 +7,8 @@ here once, and a sync tool renders them into each target through an ordinary
 pull request.
 
 [`docs/FEATURES.md`](docs/FEATURES.md) lists what the harness gives a
-repository, each line with its owner.
+repository, and [`docs/TECH-STACK.md`](docs/TECH-STACK.md) what it is built
+with and why, each line with its owner.
 
 ## Layout so far
 
@@ -15,6 +16,10 @@ repository, each line with its owner.
   private ones too (*The private targets*).
 - `harness_sync/` — the sync tool, Python 3.12 standard library only; its
   tests are in `harness_sync/tests/`.
+- `docs/` — this repository's own documents beside the rendered ones (*The
+  rendered root*): `FEATURES.md` and `TECH-STACK.md`, the two pages for a
+  first-time reader, `harness-local.md`, `onboarding-a-target.md`,
+  `commands/conduct.md` and the generated `setup/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
   November baseline it produced. Beside it the line counter, `lines.py`
   (*Counting lines*), and the coverage run, `coverage.py` (*Measuring
