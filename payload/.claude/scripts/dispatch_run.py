@@ -31,8 +31,8 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
-                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, scope_lists,
-                            strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
+                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, run_bounded,
+                            scope_lists, strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
                             issue_paths)
 import hang_watch
 from issue_decisions import entries
@@ -1960,7 +1960,8 @@ def run_session(root, run, gid, open_source=None):
     # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
     result = _result_path(worktree, run, gid)
     watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
-                             _notice(directory, gid), done=result.is_file)
+                             _notice(directory, gid), done=result.is_file,
+                             over=lambda pr, by: _runs_over(root, pr, by))
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
@@ -1981,6 +1982,32 @@ def run_session(root, run, gid, open_source=None):
 
 
 HANG_STEP = hang_watch.TRACK
+# The watch asks between two reads of the processes, so a slow GitHub answers nothing rather than hold it.
+OVER_TIMEOUT = 20
+
+
+def _runs_over(root, pr, by):
+    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds. No run, more
+    than one page of them, or a read that fails or is not its shape says no, so the wait goes on."""
+    gh = path_which("gh")
+    if not gh:
+        return False
+
+    def read(*args):
+        code, out, _ = run_bounded([gh, *args], root, OVER_TIMEOUT)
+        return out.decode("utf-8", errors="replace") if code == 0 else ""
+
+    try:
+        oid = read("pr", "view", str(pr), "--json", "headRefOid", "--jq", ".headRefOid").strip()
+        if not _oid(oid):
+            return False
+        page = json.loads(read("api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={oid}&per_page=100"))
+        runs = page["workflow_runs"]
+        return bool(runs) and len(runs) == page["total_count"] and all(
+            run["status"] == "completed" and datetime.fromisoformat(run["updated_at"]).timestamp() <= by
+            for run in runs)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def _result_path(worktree, run, gid):
