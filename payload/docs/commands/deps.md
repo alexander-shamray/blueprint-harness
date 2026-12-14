@@ -59,7 +59,9 @@ A pull request merges only when every check is settled, none failed, at
 least one succeeded, and GitHub reports it `CLEAN`: mergeable and not
 behind a required update. `skipped` and `neutral` are settled and not
 failed; `cancelled`, `timed_out`, `action_required`, `startup_failure`,
-`stale` and `error` are failed; anything else waits. A rollup with no
+`stale` and `error` are failed; anything else waits. A finished job GitHub
+leaves unfinished is settled by its conclusion, as `/ship`'s wait settles it
+(`docs/commands/ship.md`, *Step 6: the wait*). A rollup with no
 success in it is not green, because `gh-pr-merge-dependabot.sh` refuses
 one, and a night that called it green would be refused on every pass.
 

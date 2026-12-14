@@ -1,7 +1,7 @@
-"""The three reads a Dependabot night makes, in a repository whose check runs the token cannot read.
+"""The three reads a Dependabot night makes, where a check is settled by the Actions jobs.
 
 The stub `gh` refuses the rollup and the check runs as a private repository refuses a fine-grained token. Each helper
-must then answer from the Actions jobs and the statuses, and must not for a failure of any other kind.
+must then answer from the jobs and the statuses, and only for that failure. `STUB_OPEN` answers both instead.
 """
 
 import json
@@ -18,19 +18,23 @@ SHA = "c" * 40
 
 STUB = """#!/usr/bin/env bash
 echo "$*" >> "$STUB_CALLS"
+open() { [ -n "${STUB_OPEN-}" ] && cat "$STUB_DIR/$1.json" && exit 0; }
 refuse() { echo "${STUB_FAILURE-GraphQL: $STUB_REFUSAL (repository.pullRequest.statusCheckRollup)}" >&2; exit 1; }
 case "$1 $2" in
   "repo view") printf '%s' acme/widgets; exit 0 ;;
   "pr view")
-    case "$*" in *statusCheckRollup*) refuse ;; *author*) cat "$STUB_DIR/VIEW.json" ;; *) cat "$STUB_DIR/STATE.json" ;;
+    case "$*" in
+      *statusCheckRollup*) open STATE; refuse ;;
+      *author*) cat "$STUB_DIR/VIEW.json" ;;
+      *) cat "$STUB_DIR/STATE.json" ;;
     esac
     exit "${STUB_STATE_EXIT:-0}" ;;
   "pr list")
-    case "$*" in *statusCheckRollup*) refuse ;; esac
+    case "$*" in *statusCheckRollup*) open ROWS; refuse ;; esac
     cat "$STUB_DIR/ROWS.json"; exit 0 ;;
   "api repos/"*"/pulls/"*) cat "$STUB_DIR/COMMITS.json"; exit 0 ;;
   "api repos/"*"/commits/heads/main") printf '%s' "$STUB_SHA"; exit 0 ;;
-  "api repos/"*"/check-runs"*) refuse ;;
+  "api repos/"*"/check-runs"*) open CHECKS; refuse ;;
   "api repos/"*"/actions/runs/"*"/jobs"*)
     id="${2#*/actions/runs/}"; id="${id%%/*}"
     cat "$STUB_DIR/JOBS.$id.json"; exit "${STUB_JOBS_EXIT:-0}" ;;
@@ -44,8 +48,8 @@ echo "unexpected gh call: $*" >&2; exit 9
 """
 
 
-def job(name="ci", status="completed", conclusion="success"):
-    return {"name": name, "status": status, "conclusion": conclusion}
+def job(name="ci", status="completed", conclusion="success", job_id=100):
+    return {"id": job_id, "name": name, "status": status, "conclusion": conclusion}
 
 
 def row(number, oid, login="app/dependabot"):
@@ -83,7 +87,7 @@ class APrivateRepository(unittest.TestCase):
     def helper(self, name, *args, **more):
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
                "STUB_CALLS": self.calls.as_posix(), "STUB_LOG": self.log.as_posix(), "STUB_SHA": SHA,
-               "STUB_REFUSAL": REFUSAL, **more}
+               "STUB_REFUSAL": REFUSAL, "PR_CHECKS_REREAD_SECONDS": "0", **more}
         return subprocess.run([BASH, str(SCRIPTS / name), *args], capture_output=True, text=True, encoding="utf-8",
                               env=env)
 
@@ -260,6 +264,116 @@ class TheDependabotMerge(APrivateRepository):
     def test_jobs_that_cannot_be_read_refuse(self):
         self.head(OID, job("build"))
         self.refused(self.merge(STUB_JOBS_EXIT="1"), "cannot read the checks of pull request #7")
+
+
+def left(name="e2e", conclusion="success", job_id=7):
+    """A finished job GitHub leaves `in_progress` for good, as the Actions jobs give it."""
+    return job(name, status="in_progress", conclusion=conclusion, job_id=job_id)
+
+
+def rolled(one, **more):
+    """That job's check run in a rollup, its id in the URL alone."""
+    return {"__typename": "CheckRun", "name": one["name"], "workflowName": "CI", "status": one["status"].upper(),
+            "conclusion": (one["conclusion"] or "").upper(), "startedAt": "2026-12-14T09:00:00Z",
+            "detailsUrl": f"https://github.com/acme/widgets/actions/runs/1/job/{one['id']}", **more}
+
+
+class AJobGitHubLeftUnfinished(APrivateRepository):
+    """Each read settles it by its conclusion, as pr-checks.sh does, whether the token may read check runs or not."""
+
+    def setUp(self):
+        super().setUp()
+        self.put("VIEW", view())
+        self.put("COMMITS", [commit()])
+
+    def answered(self, *jobs, rollup=None, **run):
+        """Give every read the head's jobs, over the rollup, the check runs and the jobs alike."""
+        checks = [rolled(one) for one in jobs] if rollup is None else rollup
+        self.calls.unlink(missing_ok=True)
+        for oid in (OID, SHA):
+            self.head(oid, *jobs, **run)
+        self.put("ROWS", [{**row(1, OID), "statusCheckRollup": checks}])
+        self.put("STATE", {"headRefOid": OID, "mergeStateStatus": "CLEAN", "statusCheckRollup": checks})
+        self.put("CHECKS", {"total_count": len(jobs),
+                            "check_runs": [{**one, "app": {"slug": "github-actions"}} for one in jobs]})
+
+    def states(self, helper, **more):
+        r = self.helper(helper, **more)
+        self.assertEqual(0, r.returncode, r.stderr)
+        answer = json.loads(r.stdout)
+        return {check["name"]: check["state"] for check in (answer[0]["checks"] if "list" in helper else answer)}
+
+    def merge(self, **more):
+        return self.helper("gh-pr-merge-dependabot.sh", "7", OID, **more)
+
+    ROUTES = ({"STUB_OPEN": "1"}, {})
+    READS = ("pr-dependabot-list.sh", "pr-main-checks.sh")
+
+    def test_one_that_passed_is_green_to_every_read(self):
+        for route in self.ROUTES:
+            with self.subTest(route=route):
+                self.answered(job("build"), left())
+                for helper in self.READS:
+                    self.assertEqual({"build": "success", "e2e": "success"}, self.states(helper, **route), helper)
+                self.log.unlink(missing_ok=True)
+                r = self.merge(**route)
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertTrue(self.log.exists())
+
+    def test_one_that_failed_is_failed_to_every_read(self):
+        for route in self.ROUTES:
+            with self.subTest(route=route):
+                self.answered(job("build"), left(conclusion="failure"))
+                for helper in self.READS:
+                    self.assertEqual("failure", self.states(helper, **route)["e2e"], helper)
+                self.assertIn("check e2e ended FAILURE", self.merge(**route).stderr)
+                self.assertFalse(self.log.exists())
+
+    def test_one_whose_run_goes_on_is_still_pending(self):
+        for route in self.ROUTES:
+            with self.subTest(route=route):
+                self.answered(job("build"), left(), status="in_progress", conclusion=None)
+                for helper in self.READS:
+                    self.assertEqual("pending", self.states(helper, **route)["e2e"], helper)
+                self.assertIn("is not settled", self.merge(**route).stderr)
+                self.assertFalse(self.log.exists())
+
+    def test_it_is_found_so_by_three_reads_in_a_row(self):
+        self.answered(left())
+        for helper in self.READS:
+            self.calls.unlink(missing_ok=True)
+            self.states(helper, STUB_OPEN="1")
+            self.assertEqual(3, self.called().count("actions/runs?head_sha"), helper)
+
+    def test_a_check_still_going_costs_no_read_of_the_jobs(self):
+        self.answered(job("build"), job("e2e", status="in_progress", conclusion=None, job_id=7))
+        for helper in self.READS:
+            self.assertEqual("pending", self.states(helper, STUB_OPEN="1")["e2e"], helper)
+        self.assertIn("check e2e is not settled", self.merge(STUB_OPEN="1").stderr)
+        self.assertNotIn("actions/runs", self.called())
+
+    def test_jobs_that_cannot_be_read_are_an_unread_answer(self):
+        self.answered(left())
+        for helper in self.READS:
+            r = self.helper(helper, STUB_OPEN="1", STUB_JOBS_EXIT="1")
+            self.assertEqual((3, ""), (r.returncode, r.stdout), helper)
+        self.assertIn("cannot read the checks", self.merge(STUB_OPEN="1", STUB_JOBS_EXIT="1").stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_one_a_newer_run_superseded_holds_nothing(self):
+        # A rerun gives the job a new record, and the rollup keeps the one left unfinished beside it.
+        new = job("e2e", job_id=8)
+        self.answered(new, rollup=[rolled(left()), rolled(new, startedAt="2026-12-14T10:00:00Z")])
+        self.assertEqual({"e2e": "success"}, self.states("pr-dependabot-list.sh", STUB_OPEN="1"))
+        r = self.merge(STUB_OPEN="1")
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_another_apps_check_left_unfinished_is_not_settled(self):
+        # No run says such a check is over, so nothing here does.
+        self.answered(job("build"), rollup=[rolled(job("build")), rolled(
+            left("CodeQL"), detailsUrl="https://github.com/acme/widgets/runs/7")])
+        self.assertEqual("pending", self.states("pr-dependabot-list.sh", STUB_OPEN="1")["CodeQL"])
+        self.assertIn("check CodeQL is not settled", self.merge(STUB_OPEN="1").stderr)
 
 
 if __name__ == "__main__":
