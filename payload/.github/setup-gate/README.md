@@ -172,7 +172,9 @@ the check exits 2 or prints no JSON.
 - The doctor judges a tool by its check, never by an installer's exit code,
   which for winget is not 0 where the package is already the newest.
 - A variable kept in the shell's profile is there in plain text, readable by
-  its owner alone, until the owner removes the line.
+  its owner alone, until the owner removes the line. CodeQL reports that
+  write, `keep_in_profile()`, as clear-text storage in a target it scans, and
+  rightly: the owner dismisses the alert there as intended.
 - On Windows a process a step starts and lets go of, its parent gone, is out
   of reach when the step is stopped.
 - A tool marked `"optional": true` is checked and its fix printed, but its
