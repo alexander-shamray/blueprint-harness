@@ -1,6 +1,6 @@
 """No payload file assigns a credential-shaped name a quoted literal, which a target's secret scan refuses.
 
-A target cannot mend the line, since the file is managed, so every sync carrying it stays red there.
+A target cannot mend the line, since the file is managed; short of allowing the path, its syncs stay red.
 """
 
 import re
