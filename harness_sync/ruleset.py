@@ -50,10 +50,12 @@ class Rulesets:
     labels: dict[str, str] = field(default_factory=dict)
 
     def hide(self, text: str) -> str:
-        for repo, label in self.labels.items():
-            for name in (repo, repo.split("/")[1]):
-                text = re.sub(re.escape(name), label, text, flags=re.IGNORECASE)
-        return text
+        names = {name.lower(): label for repo, label in self.labels.items() for name in (repo, repo.split("/")[1])}
+        if not names:
+            return text
+        # Longest first: a name that opens another would leave the rest of it in the text.
+        pattern = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+        return re.sub(pattern, lambda found: names[found[0].lower()], text, flags=re.IGNORECASE | re.ASCII)
 
 
 def load(path: Path) -> Rulesets:
