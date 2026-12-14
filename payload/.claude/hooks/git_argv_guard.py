@@ -3663,15 +3663,16 @@ DISPATCH_STATE = ("artifacts", "dispatch")
 def dispatcher_state(path, whole=False):
     """Whether a dispatched session's write to `path` reaches a main checkout's `artifacts/dispatch/`.
 
-    A main checkout's `.git` is a directory, and it is no `scratch_checkout` the session stands outside. Every such
-    ancestor is asked, so a `.git` made below one hides nothing. Folded as `denied_path`; `whole` counts a parent.
-    """
+    A main checkout's `.git` is a directory, and it is no `scratch_checkout` the session stands outside nor a clone
+    below its own linked worktree. Every such ancestor is asked, so a `.git` made below one hides nothing. `whole`
+    counts a parent."""
     if DISPATCHED not in os.environ or elsewhere(path):
         return False
-    session = real_path(os.path.abspath(EVENT_CWD or os.getcwd()))
+    stands = os.path.abspath(EVENT_CWD or os.getcwd())
+    session, own = real_path(stands), real_path(checkout_of(stands)) if in_linked_worktree(stands) else None
     root = os.path.abspath(path)
     while True:
-        if os.path.isdir(os.path.join(root, ".git")) and (
+        if os.path.isdir(os.path.join(root, ".git")) and not (own and beneath(real_path(root), own)) and (
                 beneath(session, real_path(root)) or not scratch_checkout(real_path(root))):
             parts = [part.lower() for part in re.split(r"[\\/]+", os.path.relpath(path, root))
                      if part not in ("", ".")]

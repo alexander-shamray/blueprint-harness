@@ -3773,7 +3773,10 @@ resolved and folded for case: `guard-edit-target.py` an editing tool's, and
 redirection's or a writing verb's, a parent `rm -r` names included. A
 checkout under the executor's own temp root that the session does not stand
 in or below is exempt, as it is from the denies: a clone the executor made
-there holds no dispatcher's state, and it has to be removable (#1184). The
+there holds no dispatcher's state, and it has to be removable (#1184). So is a
+clone below the linked worktree the session stands in, as under its ignored
+`artifacts/`: no dispatcher runs from there, and one that cannot be removed is
+left for teardown. The
 executor's result goes under its own worktree's `artifacts/dispatch/`, which
 a `.git` file marks, and stays writable. The granted `tasks` prefixes reach
 `--run`, whose `--root` could name the main checkout, so `dispatch_board.py`
