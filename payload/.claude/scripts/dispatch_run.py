@@ -655,8 +655,7 @@ def row_end(root, tasks_path, row):
         return (f"from the main checkout, tasks back {named} ends it, and the next reconcile deletes the row it "
                 "returns")
     with contextlib.suppress(Refusal):
-        pid = _pid(directory, gid) if status in ACTIVE else None
-        if pid is not None and alive(pid):
+        if status in ACTIVE and _running(directory, gid):
             return None
     return (f"run {run} holds {gid} as {one_line(status or UNFINISHED[None], 60)}; from the main checkout, "
             f"resume {run} names what it needs")
@@ -1875,11 +1874,11 @@ def _sync_may_launch(root, directory, entries, gid, red_source):
     # A sync holds no rows, so a report can close its run with the executor alive, in the worktree a re-take reuses.
     for earlier in sorted(p.parent for p in directory.parent.glob(f"*/{gid}.pid")):
         try:
-            pid = _pid(earlier, gid)
+            running = _running(earlier, gid)
         except Refusal as unknown:
             # An earlier run's file, so the owner is told which one to read or clear.
             raise Refusal(f"{gid} in run {earlier.name}: {unknown}: {earlier / f'{gid}.pid'}") from None
-        if alive(pid):
+        if running:
             raise Refusal(f"{gid}'s executor from run {earlier.name} is still running")
         found = _earlier_hold(earlier, gid) if earlier != directory else None
         if found:
@@ -1966,10 +1965,10 @@ def run_session(root, run, gid, open_source=None):
     # worktree; and a held group would be launched straight back into its hold, which `resume` lifts for an account
     # and the reset ends for a week. A pid file that cannot be read is `_launch`'s to clear, as before.
     try:
-        pid = _pid(directory, gid)
+        running = _running(directory, gid)
     except Refusal:
-        pid = None
-    if pid is not None and alive(pid):
+        running = False
+    if running:
         raise Refusal(f"{gid}'s executor is still running")
     if status == "account":
         raise Refusal(f"{gid} is held on the account until `resume` lifts it")
@@ -2758,6 +2757,15 @@ def _pid(directory, gid):
         raise Refusal("its pid file holds no pid, so whether its executor runs is unknown") from None
 
 
+def _running(directory, gid):
+    """Whether a group's last executor still runs; a pid file `_pid` refuses is refused here too.
+
+    The system hands an ended executor's pid out again, so a live pid alone may be another program's. `run` writes the
+    session record once the executor has exited, and a launch removes it before it writes the next pid."""
+    pid = _pid(directory, gid)
+    return pid is not None and not (Path(directory) / f"{gid}.session.json").exists() and alive(pid)
+
+
 def _read_already(directory, gid, entry):
     """Whether the session record on disk is one `result` already read, a relaunch's earlier session's."""
     try:
@@ -2860,8 +2868,7 @@ def _unrecorded(directory, state, gid, entry, line):
         decision = "relaunch" if _week_passed(entry, now()) else "week"
         return [f"{gid}: {decision} - run refused on the week's hold: {why}", "transcript: not found"]
     path = Path(directory) / f"{gid}.pid"
-    pid = _pid(directory, gid)
-    if pid is not None and alive(pid):
+    if _running(directory, gid):
         raise Refusal(f"{gid} has no session record and its executor is still running")
     if path.exists():
         # It ran and may have merged, but nothing records how it ended, so a human reads its worktree.
@@ -3200,8 +3207,7 @@ def _remove_sync_tree(root, branch):
     """Remove the worktree that holds an ended sync's branch, and say which: a clean one, as the helper asks, that no
     live executor and no sync the newest run has yet to close needs. An older run closes nothing more."""
     for path in Path(root).glob("artifacts/dispatch/*/sync-*.pid"):
-        pid = _pid(path.parent, path.stem)
-        if pid is not None and alive(pid) and _entry(load_state(path.parent), path.stem).get("branch") == branch:
+        if _running(path.parent, path.stem) and _entry(load_state(path.parent), path.stem).get("branch") == branch:
             raise Refusal(f"{path.stem}'s executor from run {path.parent.name} is still running")
     # A Dependabot night is a run there too, which may open beside this one and holds no sync.
     runs = sorted(p for p in Path(root).glob("artifacts/dispatch/*") if RUN_NAME.fullmatch(p.name) and not _deps_run(p))
@@ -3253,8 +3259,7 @@ def sync_close(root, run, gid):
     # Every active status is read for a live executor and an unread exit, a kept worktree's too: a relaunch keeps
     # `window`, which a sync may otherwise close, while its executor runs.
     if entry.get("status") in ACTIVE:
-        pid = _pid(directory, gid)
-        if pid is not None and alive(pid):
+        if _running(directory, gid):
             raise Refusal(f"{gid}'s executor is still running")
         record = directory / f"{gid}.session.json"
         if _refused(directory, gid, entry) is not None or (record.exists()
@@ -3662,11 +3667,11 @@ def resume(root, run, only=None):
         sync = entry.get("kind") == "sync"
         if status in ACTIVE:
             try:
-                pid = _pid(directory, gid)
+                running = _running(directory, gid)
             except Refusal as unknown:
                 out.append(f"refused {gid}: {unknown}")
                 continue
-            if pid is not None and alive(pid):
+            if running:
                 out.append(f"refused {gid}: its executor is still running")
                 continue
             try:
