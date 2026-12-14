@@ -2647,7 +2647,8 @@ class WakeTests(InRoot):
                 ("launched, and refused when launched again", {**refused, "sent_back": sent}, both, True)):
             for berserk in (False, True):
                 with self.subTest(name, berserk=berserk):
-                    shutil.rmtree(state_dir(), ignore_errors=True)
+                    if state_dir().is_dir():
+                        shutil.rmtree(state_dir())
                     dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True,
                                                 "berserk": berserk, "placed": [1711], "groups": {}})
                     if entry is not None:
