@@ -2184,11 +2184,15 @@ def _untaken_why(repo, run, number, unblock):
     if left:
         return f"the issue is still labelled {' and '.join(left)}"
     entries = state.get("groups", {})
-    for gid, entry in entries.items():
-        if isinstance(entry, dict) and number in dispatch_run._entry_issues(entry) and (
-                entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)):
+    held = [(gid, entry) for gid, entry in entries.items()
+            if isinstance(entry, dict) and number in dispatch_run._entry_issues(entry)]
+    for gid, entry in held:
+        if entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry):
             return f"{gid} works on it from the text it launched with, and may hand it back as if unanswered"
     if number not in (state.get("placed") or []):
+        return None
+    if held and held[-1][1].get("status") not in ("returned", "done", dispatch_run.PRE_LAUNCH):
+        # Its executor ended and its row is on the way back, or it waits to launch again: either takes the answer.
         return None
     # Its dispatcher frees rows with its own copy, which a sync of that target alone brings.
     gave_back = getattr(dispatch_run, "gave_back", None)
