@@ -2191,13 +2191,17 @@ def _untaken_why(repo, run, number, unblock):
             return f"{gid} works on it from the text it launched with, and may hand it back as if unanswered"
     if number not in (state.get("placed") or []):
         return None
-    if held and held[-1][1].get("status") not in ("returned", "done", dispatch_run.PRE_LAUNCH):
-        # Its executor ended and its row is on the way back, or it waits to launch again: either takes the answer.
+    last = held[-1][1].get("status") if held else None
+    if last == "pending":
+        # Its row went back unmarked, so the launch it waits for reads the answer.
         return None
     # Its dispatcher frees rows with its own copy, which a sync of that target alone brings.
     gave_back = getattr(dispatch_run, "gave_back", None)
     if gave_back is None or "def gave_back(" not in _read(repo.path / ".claude" / "scripts" / "dispatch_run.py"):
         return "the night placed its row, and frees no row it placed until a harness sync lands"
+    if last not in (None, "returned", "done", dispatch_run.PRE_LAUNCH):
+        # Its executor ended and its row is on the way back, with no answer on record that it had read.
+        return None
     if gave_back(entries, number) is None:
         return "the night placed its row and ran nothing on it since, so nobody has read the issue"
     return None
