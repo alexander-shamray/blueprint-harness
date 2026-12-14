@@ -119,8 +119,11 @@ All of it is the target's own: no sync writes or deletes any of these.
   `.github/`, `.harness/` and `docs/`), one for the files at the root, and
   the `-` line after every directory's row.
 - **`.gitignore`** carrying `.claude/worktrees/`, which
-  `git-worktree-fork.sh` requires, and `artifacts/`, where a review round's
-  inputs and a hand-back script are written.
+  `git-worktree-fork.sh` requires; `artifacts/`, where a review round's
+  inputs and a hand-back script are written; and `__pycache__/` and
+  `.claude/cache/`, what the guards and the code index leave in every
+  checkout. Without those two a worktree holds untracked files once a guard
+  has run in it, and `git-worktree-remove.sh` refuses it.
 - **`CLAUDE.md`** with `@.harness/agent-rules.md` on a line of its own. The
   file it imports arrives with the first sync.
 - **`docs/harness-local.md`** with the four headings
