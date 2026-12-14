@@ -46,7 +46,7 @@ jobs:
                 - payload/.github/workflows
                 - '**/action.yml'
                 - '**/action.yaml'
-            files: .github/workflows/*.yml payload/.github/workflows/*.yml
+            files: '.github/workflows/*.yml payload/.github/workflows/*.yml :(glob)**/action.yml :(glob)**/action.yaml'
           - language: python
             config: ''
             files: '*.py'
