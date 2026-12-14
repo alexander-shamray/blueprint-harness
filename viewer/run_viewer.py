@@ -105,9 +105,10 @@ def superseded_steps(steps, children):
                      for a in s["after"]}
     nights = [(s, child.get("launched")) for s in steps
               if s.get("kind") == "run" and isinstance(child := children.get(str(s.get("id"))), dict)]
-    return {str(s.get("id")) for s, at in nights if s.get("status") == "failed" and str(s.get("id")) not in awaited_still
-            and any(other.get("status") == "done" and other.get("repo") == s.get("repo") and launched_after(begun, at)
-                    for other, begun in nights)}
+    failed = [(s, at) for s, at in nights if s.get("status") == "failed" and str(s.get("id")) not in awaited_still]
+    return {str(s.get("id")) for s, at in failed
+            if any(other.get("status") == "done" and other.get("repo") == s.get("repo") and launched_after(begun, at)
+                   for other, begun in nights)}
 
 
 # Transcripts
