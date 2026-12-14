@@ -1746,7 +1746,8 @@ whole line. A mention answers only on a line that opens with no `file:line` of
 its own, and two such mentions are refused rather than guessed between. In the
 owner's comments an unticked checklist line, or a line opening with a
 backticked `file:line`, is an item too: it holds the batch open until the body
-holds it, which a tick arranges.
+holds it, which a tick arranges. `dispatch_board.py` counts the body's items
+alone, so a comment's neither ages a batch nor counts towards its five.
 
 **A fixed item is ticked after the merge, a filed one at once.** A tick says
 the finding is settled. A fix on a branch that never lands settles nothing, and
