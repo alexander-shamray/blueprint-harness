@@ -881,7 +881,8 @@ class RealCommandTests(unittest.TestCase):
             call("toolu_ci", "bash pr-checks.sh 7 --watch", called, background=True),
             answer("toolu_ci", time.time()))), encoding="utf-8")
         with mock.patch.multiple(hw, QUIET=0, CHECKS_OVER=0):
-            watch.step(time.time())
+            # A moment on: Windows stamps a file finer than its clock ticks, so one just written can be newer than now.
+            watch.step(time.time() + 1)
         self.assertEqual(1, len(watch.hangs))
         self.assertEqual(b"done", child.stdout.readline().strip(), "the executor did not go on")
         time.sleep(1)
