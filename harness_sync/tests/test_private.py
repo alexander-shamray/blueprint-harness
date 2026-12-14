@@ -151,6 +151,25 @@ class APublicRunNamesNoneTests(unittest.TestCase):
                 text = _jobs(WORKFLOWS / workflow)[job]
                 self.assertLess(text.index("harness_sync private-mask"), text.index(reader))
 
+    def test_the_guard_refuses_a_forks_pull_request_before_its_code_runs(self) -> None:
+        # The guard runs on `main`, where a secret GitHub keeps from a fork's own runs would reach the fork's suites.
+        job = _jobs(WORKFLOWS / "main-red-guard.yml")["decide"]
+        name = "name: The pull request's head is in this repository\n"
+        self.assertLess(job.index(name), job.index("uses: actions/checkout"))
+        script = textwrap.dedent(job.split(name, 1)[1].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+        with tempfile.TemporaryDirectory() as stub:
+            gh = Path(stub) / "gh"
+            gh.write_text('#!/usr/bin/env bash\n[ "$2" = repos/o/harness/pulls/7 ] && printf "%s\\n" "$HEAD_REPO"\n',
+                          encoding="utf-8", newline="\n")
+            gh.chmod(0o755)
+            for head, code in (("o/harness", 0), ("fork/harness", 1), ("", 1)):
+                with self.subTest(head=head):
+                    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "HEAD_REPO": head,
+                           "GITHUB_REPOSITORY": "o/harness", "PR": "7"}
+                    done = subprocess.run([shutil.which("bash"), "-e", "-c", script], env=env, capture_output=True,
+                                          text=True, encoding="utf-8", check=False)
+                    self.assertEqual(code, done.returncode, done.stdout + done.stderr)
+
     def test_the_guard_hands_ci_the_secret_a_called_run_does_not_inherit(self) -> None:
         self.assertIn("      PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}\n",
                       _jobs(WORKFLOWS / "main-red-guard.yml")["ci"] + "\n")

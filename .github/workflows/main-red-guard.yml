@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
       legs: ${{ steps.decide.outputs.legs }}
@@ -56,6 +57,18 @@ jobs:
           [[ "$HEAD_OID" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::head is not a 40-hex commit"; exit 1; }
           [[ -z "$SINCE" || "$SINCE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::since is not a 40-hex commit"; exit 1; }
           echo "ref=refs/pull/$PR/merge" >> "$GITHUB_OUTPUT"
+
+      # `ci` hands the merge ref's suites PRIVATE_TARGETS, which GitHub keeps from a fork's own runs, and this run is
+      # `main`'s: a fork's pull request is refused before any of its code runs.
+      - name: The pull request's head is in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.repo.full_name // ""')
+          [ "$head" = "$GITHUB_REPOSITORY" ] ||
+            { echo "::error::the pull request's head is in another repository, whose code gets no secret here"; exit 1; }
 
       # Whole history, so the merge's parents and `since` are both here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
