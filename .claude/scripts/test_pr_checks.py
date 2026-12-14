@@ -276,10 +276,11 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
         # Whatever its run says: nothing a run answers makes a failed job a pass.
         for conclusion in ("failure", "cancelled", "timed_out"):
             for run_more in ({}, {"status": "in_progress", "conclusion": None}):
-                with self.subTest(conclusion=conclusion, run=run_more):
-                    r = self.recorded("--watch", run_more=run_more, job_more={"conclusion": conclusion})
-                    self.assertEqual(1, r.returncode, r.stderr)
-                    self.assertIn(("changes", conclusion), self.rows(r))
+                for args in ((), ("--watch",)):
+                    with self.subTest(conclusion=conclusion, run=run_more, args=args):
+                        r = self.recorded(*args, run_more=run_more, job_more={"conclusion": conclusion})
+                        self.assertEqual(1, r.returncode, r.stderr)
+                        self.assertIn(("changes", conclusion), self.rows(r))
 
     def test_a_passing_conclusion_in_a_run_still_going_waits_for_the_run(self):
         # Its next jobs are not listed yet, so the run's own state is what says the head is done.

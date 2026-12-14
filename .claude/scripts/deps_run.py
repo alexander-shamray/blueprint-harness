@@ -289,6 +289,9 @@ REPAIR_TIMEOUT = 600
 # How long the listing may take. A token refused the rollup has every head's checks read one head after another, some
 # seconds each, and the helper lists up to 199; half of HELD_SECONDS, so a night still listing is not taken for dead.
 LIST_TIMEOUT = 900
+# How long `main`'s checks and a merge may take: each reads one head, three times over some waits where GitHub left a
+# job of it unfinished, and one reading of 23 checks took 25 s.
+SETTLED_TIMEOUT = 300
 # How many passes a head GitHub calls clean may show no check at all before it stops counting as waiting.
 BARE_PASSES = 3
 # How many passes a head Dependabot was asked to rebase may stay the listed one before it stops counting as waiting.
@@ -341,12 +344,6 @@ class Tools:
     def __init__(self, root):
         self.root = root
 
-    def _run(self, script, *args):
-        try:
-            return board._child([board.git_bash(), f".claude/scripts/{script}", *args], self.root)
-        except Refusal as error:
-            return -1, "", str(error)
-
     def _read(self, script, limit=board.CHILD_TIMEOUT):
         code, out, err = self.call(script, limit=limit)
         if code:
@@ -368,7 +365,7 @@ class Tools:
         return rows
 
     def main_checks(self) -> dict[str, str]:
-        rows = self._read("pr-main-checks.sh")
+        rows = self._read("pr-main-checks.sh", SETTLED_TIMEOUT)
         problem = _checks_problem(rows)
         if problem:
             raise Unread(f"pr-main-checks.sh printed {problem}")
@@ -390,18 +387,18 @@ class Tools:
 
     def own(self, pr: int, oid: str) -> tuple[int, str]:
         """(0, "") for a pull request wholly Dependabot's, (3, why) for a foreign one, (2, why) when it cannot say."""
-        code, _, err = self._run("dependabot-own-read.sh", str(pr), oid)
+        code, _, err = self.call("dependabot-own-read.sh", str(pr), oid, limit=board.CHILD_TIMEOUT)
         line = _last_line(err)
         if code == 0:
             return 0, ""
         return (3 if code == 3 and line.startswith("foreign:") else 2), line
 
-    def _write(self, script, pr, oid):
-        code, out, err = self._run(script, str(pr), oid)
+    def _write(self, script, pr, oid, limit=board.CHILD_TIMEOUT):
+        code, out, err = self.call(script, str(pr), oid, limit=limit)
         return code, _last_line(err or out) if code else ""
 
     def merge(self, pr: int, oid: str) -> tuple[int, str]:
-        return self._write("gh-pr-merge-dependabot.sh", pr, oid)
+        return self._write("gh-pr-merge-dependabot.sh", pr, oid, SETTLED_TIMEOUT)
 
     def rebase(self, pr: int, oid: str) -> tuple[int, str]:
         return self._write("gh-pr-dependabot-rebase.sh", pr, oid)

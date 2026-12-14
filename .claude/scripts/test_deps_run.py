@@ -942,18 +942,23 @@ class TheHelpersBehindTools(InRoot):
                 with self.assertRaises(deps.Unread):
                     self.printing("pr-dependabot-list.sh", printed).list_prs()
 
-    def test_the_list_alone_is_given_the_time_many_heads_take(self):
-        # A token refused the rollup has each head's checks read in turn, which every other read's limit cannot hold.
+    def test_each_read_of_checks_is_given_the_time_it_takes(self):
+        # A token refused the rollup has each head's checks read in turn, and a job left unfinished is read three times.
         with mock.patch.object(db, "run_bounded", wraps=db.run_bounded) as bounded:
             rows = [pr(number) for number in range(1, 200)]
             self.assertEqual(rows, self.printing("pr-dependabot-list.sh", rows).list_prs())
             self.printing("pr-main-checks.sh", []).main_checks()
             self.printing("gh-issue-list.sh", []).issues()
-        self.assertEqual([deps.LIST_TIMEOUT, db.CHILD_TIMEOUT, db.CHILD_TIMEOUT],
+            self.helper("gh-pr-merge-dependabot.sh", "exit 0\n").merge(7, OID)
+            self.helper("gh-pr-dependabot-rerun.sh", "exit 0\n").rerun(7, OID)
+        self.assertEqual([deps.LIST_TIMEOUT, deps.SETTLED_TIMEOUT, db.CHILD_TIMEOUT, deps.SETTLED_TIMEOUT,
+                          db.CHILD_TIMEOUT],
                          [call.args[2] for call in bounded.call_args_list])
         source = (SCRIPTS / "pr-dependabot-list.sh").read_text(encoding="utf-8")
         limit = int(re.search(r"^LIMIT=(\d+)$", source, re.MULTILINE)[1])
         self.assertGreaterEqual(deps.LIST_TIMEOUT, 4 * limit, "under four seconds a head at the helper's own limit")
+        settles = int(re.search(r"PR_DEPENDABOT_SETTLE_SECONDS:-(\d+)", source)[1])
+        self.assertLessEqual(settles + deps.SETTLED_TIMEOUT, deps.LIST_TIMEOUT, "the last head settled overruns the list")
         self.assertLessEqual(2 * deps.LIST_TIMEOUT, deps.HELD_SECONDS, "a night still listing would read as dead")
 
     def test_a_list_past_its_limit_is_unread(self):
