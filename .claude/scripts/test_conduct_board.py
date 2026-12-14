@@ -69,6 +69,20 @@ def ticking(clock):
     return tick
 
 
+class Clock:
+    """`time` for conduct_board.py, where a wait passes at once and is kept."""
+
+    def __init__(self):
+        self.at, self.slept = 0.0, []
+
+    def monotonic(self):
+        return self.at
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.at += seconds
+
+
 class Workspace(unittest.TestCase):
     """The harness's main checkout and its siblings, all conducted but `example-frontend`, which has no config."""
 
@@ -2004,16 +2018,28 @@ class TheAutomerge(Workspace):
         self.checks, self.checked, self.label = 0, HEAD, 0
         self.files = [("src/app.ts", ""), ("docs/b.md", "docs/a.md")]
         self.closes = [f"https://github.com/o/{BACKEND}/pull/5"]
+        # What the next reads of the state and of the checks answer, before `read` and `checks` do.
+        self.reads, self.checks_first, self.clock, self.silent, self.states = [], [], Clock(), "", 0
         for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
-                      mock.patch.object(cb, "helper", lambda *_: json.dumps(self.read))):
+                      mock.patch.object(cb, "helper", self.state), mock.patch.object(cb, "time", self.clock)):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def state(self, *_):
+        self.states += 1
+        read = self.reads.pop(0) if self.reads else self.read
+        if isinstance(read, Exception):
+            raise read
+        return json.dumps({**self.read, **read})
 
     def child(self, argv, cwd):
         self.calls.append(argv[1:])
         self.assertEqual(self.parent / BACKEND, Path(cwd))
+        if self.silent and self.silent in " ".join(argv):
+            return 3 if "pr-checks" in self.silent else 1, "", "error connecting to api.github.com"
         if argv[1].endswith("pr-checks.sh"):
-            return self.checks, "tests\tsuccess\n", f"the checks of {self.checked}\n"
+            code = self.checks_first.pop(0) if self.checks_first else self.checks
+            return code, "tests\tsuccess\n", f"the checks of {self.checked}\n"
         if argv[1:3] == ["api", "--paginate"]:
             self.assertEqual(f"repos/o/{BACKEND}/pulls/5/files", argv[3])
             return 0, "".join(f"{path}\t{before}\n" for path, before in self.files), ""
@@ -2107,7 +2133,129 @@ class TheAutomerge(Workspace):
 
     def test_an_unknown_mergeability_is_the_owners(self):
         self.automerge()
-        self.refused("reads UNKNOWN, UNKNOWN", mergeable="UNKNOWN", mergeStateStatus="UNKNOWN")
+        self.refused("GitHub did not answer: PR #5 reads UNKNOWN, UNKNOWN", mergeable="UNKNOWN",
+                     mergeStateStatus="UNKNOWN")
+
+    def answered(self, said):
+        self.assertEqual((0, f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it"), said)
+        self.assertEqual(1, len(self.labelled()))
+
+    def test_a_read_that_fails_and_then_answers_is_answered(self):
+        self.automerge()
+        self.reads = [cb.Refusal("pr-state.sh 5 exited 1: error connecting to api.github.com")]
+        self.checks_first = [3]
+        self.answered(self.merge_asked())
+        self.assertEqual(3, self.states)
+        self.assertEqual(2, len(self.clock.slept))
+
+    def test_an_unknown_merge_state_that_turns_clean_is_answered(self):
+        self.automerge()
+        self.reads = [{"mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"}, {"mergeStateStatus": "UNKNOWN"}]
+        self.answered(self.merge_asked())
+        self.assertEqual(3, self.states)
+
+    def test_a_read_that_never_answers_is_the_owners_after_a_bounded_time(self):
+        for silent in ("pr-checks.sh", "api --paginate", "pr view", "issue view"):
+            with self.subTest(silent=silent):
+                self.setUp()
+                self.automerge()
+                self.silent = silent
+                self.refused("to the owner, GitHub did not answer: ")
+                # The wait of the question, and then the shorter one of the wake `refused` makes.
+                self.assertLessEqual(self.clock.at, cb.ASKED_WAIT + cb.WAKE_WAIT)
+                self.assertGreater(len(self.clock.slept), 2)
+
+    def test_a_refusal_is_not_tried_again_now_or_at_a_wake(self):
+        for field, value in (("checks", 1), ("checks", 8), ("read", {"mergeable": "CONFLICTING",
+                                                                     "mergeStateStatus": "UNKNOWN"}),
+                             ("files", [("CLAUDE.md", "")]), ("closes", [])):
+            with self.subTest(field=field, value=value):
+                self.setUp()
+                self.automerge()
+                setattr(self, field, {**self.read, **value} if field == "read" else value)
+                self.assertNotIn("did not answer", self.merge_asked()[1])
+                self.assertEqual(["ask Q1"], self.wake())
+                self.assertEqual((1, []), (self.states, self.clock.slept))
+
+    def test_a_head_that_moves_between_two_tries_is_the_owners(self):
+        self.automerge()
+        self.checks_first = [3]
+        self.reads = [{"headRefOid": HEAD}]
+        # Every read of the second try agrees on the new head, so only the first try's tells that it moved.
+        self.checked = "c" * 40
+        self.refused(f"PR #5 moved from {HEAD} while it was read", headRefOid="c" * 40)
+        self.assertEqual(2, self.states)
+
+    def test_what_changes_during_the_wait_leaves_the_merge_to_the_owner(self):
+        for why, change in (("the setting is off", lambda: self.automerge("off")),
+                            ("the run is stopped", lambda: self.main("stop", "--run", self.run_name)),
+                            ("Q2 on the issue is still open", lambda: self.ask("Which?", "--issue", f"{BACKEND}#7")),
+                            ("it is answered already", lambda: self.answer("Q1", "no"))):
+            with self.subTest(why=why):
+                self.setUp()
+                self.automerge()
+                self.checks_first = [3]
+                with mock.patch.object(self.clock, "sleep", lambda _: change()):
+                    self.assertEqual((0, f"Q1, asked: automerge leaves it to the owner, {why}"), self.merge_asked())
+                self.assertEqual((2, []), (self.states, self.labelled()))
+
+    def unanswered(self):
+        self.automerge()
+        self.silent = "pr-checks.sh"
+        self.assertIn("GitHub did not answer", self.merge_asked()[1])
+
+    def test_a_merge_github_did_not_answer_for_is_answered_at_the_next_wake(self):
+        self.unanswered()
+        self.silent = ""
+        self.assertEqual([f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it",
+                          f"launch s2 {BACKEND} --pairs 4"], self.wake())
+        asked = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual(("yes", "automerge", None), (asked["answer"], asked["by"], asked["asked"]))
+
+    def test_one_the_owner_was_asked_about_closes_by_itself_at_a_later_wake(self):
+        self.unanswered()
+        self.assertEqual(["ask Q1"], self.wake())
+        self.silent = ""
+        self.assertIn("Q1 answered yes by automerge", self.wake()[0])
+        self.assertEqual(1, len(self.labelled()))
+
+    def test_a_wake_that_finds_a_refusal_says_it_once_and_tries_no_more(self):
+        for field, value, why in (("checks", 1, "checks are not all green"),
+                                  ("read", {"headRefOid": "c" * 40}, f"moved from {HEAD}")):
+            with self.subTest(field=field):
+                self.setUp()
+                self.unanswered()
+                self.silent = ""
+                setattr(self, field, {**self.read, **value} if field == "read" else value)
+                said = self.wake()
+                self.assertIn(f"Q1, asked: automerge leaves it to the owner, PR #5", said[0])
+                self.assertIn(why, said[0])
+                self.assertEqual("ask Q1", said[1])
+                states = self.states
+                self.assertNotIn("Q1, asked", " ".join(self.wake()))
+                self.assertEqual((states, []), (self.states, self.labelled()))
+
+    def test_a_wake_tries_none_the_owner_answered_nor_while_off_or_stopped(self):
+        for how in ("answered", "off", "stopped"):
+            with self.subTest(how=how):
+                self.setUp()
+                self.unanswered()
+                self.silent, states = "", self.states
+                if how == "answered":
+                    self.answer("Q1", "no")
+                elif how == "off":
+                    self.automerge("off")
+                else:
+                    self.main("stop", "--run", self.run_name)
+                self.assertNotIn("by automerge", " ".join(self.wake()))
+                self.assertEqual((states, []), (self.states, self.labelled()))
+
+    def test_a_question_opened_on_the_issue_since_holds_the_merge_at_the_wake(self):
+        self.unanswered()
+        self.silent = ""
+        self.ask("Which option?", "--issue", f"{BACKEND}#7")
+        self.assertEqual("Q1, asked: automerge leaves it to the owner, Q2 on the issue is still open", self.wake()[0])
+        self.assertEqual([], self.labelled())
 
     def test_a_closed_pull_request_is_the_owners(self):
         self.automerge()

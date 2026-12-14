@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -76,6 +77,9 @@ APPROVALS = (*ANSWERED, "automerge")
 # loads; CI and its gates; and a guard or a ruleset by name.
 GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
                      r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
+# How many seconds a merge question is read again for while GitHub does not answer: as it is added, and at each wake
+# after, for all such questions together.
+ASKED_WAIT, WAKE_WAIT = 180, 30
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
 DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
@@ -1717,6 +1721,8 @@ def skip_idle(directory, steps, entries, questions):
 
 def wake(directory):
     """What to start now, each marked as started. With nothing to start, why, or `end`."""
+    # First, so a merge answered now is not asked, and its night is among those that start.
+    merges = automerge_again(directory)
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries, waiting = load(directory, "children.json"), set(_open(questions))
@@ -1753,7 +1759,7 @@ def wake(directory):
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
-    lines = [*idle, *lines, *ask, *ready, *tail]
+    lines = [*merges, *idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
     return lines
 
@@ -2801,20 +2807,41 @@ def _label_merge(directory, qid, repo, asked, why):
     return night
 
 
-def _not_automerged(repo, pr, number):
+class Unanswered(Refusal):
+    """A read GitHub did not answer, or a merge state it has yet to settle: nothing is known against the merge."""
+
+
+def _answered(read, *args):
+    """What `read` gives, its refusal, a read that failed or did not end, raised as Unanswered."""
+    try:
+        return read(*args)
+    except Refusal as error:
+        raise Unanswered(str(error)) from None
+
+
+def _not_automerged(repo, pr, number, heads):
     """Why the automerge setting leaves the merge of `pr` to the owner, or None: it answers only an open pull request
     that closes issue `number`, merges clean, every check on its head passed and none pending, and changes no GUARDED
-    path, by its name before a rename or after."""
+    path, by its name before a rename or after. `heads` keeps the head of each try, which are all to be one."""
     try:
-        read = json.loads(helper(repo.path, "pr-state.sh", pr))
+        read = json.loads(_answered(helper, repo.path, "pr-state.sh", pr))
         state, head, merges = read["state"], read["headRefOid"], (read["mergeable"], read["mergeStateStatus"])
     except (ValueError, LookupError, TypeError):
-        return f"pr-state.sh {pr} did not print a pull request"
+        raise Unanswered(f"pr-state.sh {pr} did not print a pull request") from None
+    heads.append(head)
+    if heads[0] != head:
+        return f"PR #{pr} moved from {heads[0]} while it was read"
     if state != "OPEN":
         return f"PR #{pr} is {state}, not open"
     if merges != ("MERGEABLE", "CLEAN"):
-        return f"PR #{pr} reads {merges[0]}, {merges[1]}, not MERGEABLE, CLEAN"
-    code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
+        why = f"PR #{pr} reads {merges[0]}, {merges[1]}, not MERGEABLE, CLEAN"
+        if merges[0] in ("MERGEABLE", "UNKNOWN") and merges[1] in ("CLEAN", "UNKNOWN"):
+            raise Unanswered(why)
+        return why
+    code, out, err = _answered(_child, [git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
+    # It exits 1 for a check that failed and 8 for one pending; with any other code it read no checks.
+    if code not in (0, 1, 8):
+        raise Unanswered(f"PR #{pr}'s checks did not read, pr-checks.sh exited {code}: {one_line(err or out, 200)}")
     if code:
         return f"PR #{pr}'s checks are not all green, pr-checks.sh exited {code}: {one_line(out or err, 200)}"
     # Each read names the head it read, so a push between them is no green head beside another's files.
@@ -2825,21 +2852,21 @@ def _not_automerged(repo, pr, number):
         return "no gh on PATH"
     # REST, not `gh pr view`'s list, which names a renamed file by its new path alone: a guarded file moved away is a
     # guarded file changed.
-    code, out, err = _child([gh, "api", "--paginate", f"repos/{repo.slug}/pulls/{pr}/files", "--jq",
-                             '.[] | [.filename, (.previous_filename // "")] | @tsv'], repo.path)
+    code, out, err = _answered(_child, [gh, "api", "--paginate", f"repos/{repo.slug}/pulls/{pr}/files", "--jq",
+                                        '.[] | [.filename, (.previous_filename // "")] | @tsv'], repo.path)
     if code:
-        return f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}"
+        raise Unanswered(f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}")
     rows = [line.split("\t") for line in out.splitlines() if line]
     paths = [path for row in rows for path in row if path]
-    code, out, err = _child([gh, "pr", "view", pr, "--repo", repo.slug, "--json", "headRefOid,changedFiles"],
-                            repo.path)
+    code, out, err = _answered(_child, [gh, "pr", "view", pr, "--repo", repo.slug, "--json",
+                                        "headRefOid,changedFiles"], repo.path)
     if code:
-        return f"PR #{pr} did not read, gh exited {code}: {one_line(err or out, 200)}"
+        raise Unanswered(f"PR #{pr} did not read, gh exited {code}: {one_line(err or out, 200)}")
     try:
         read = json.loads(out)
         files_head, count = read["headRefOid"], read["changedFiles"]
     except (ValueError, LookupError, TypeError):
-        return f"PR #{pr} did not read as a pull request"
+        raise Unanswered(f"PR #{pr} did not read as a pull request") from None
     # Read after the files, so a push since the state's read is a head that moved, whatever the files read showed.
     if files_head != head:
         return f"PR #{pr} moved from {head} while it was read"
@@ -2847,14 +2874,14 @@ def _not_automerged(repo, pr, number):
         return f"PR #{pr} lists {len(rows)} of its {count} files"
     # The label names the issue and the night finishes the pull request sent back for it, so this one must be the only
     # pull request that closes the issue.
-    code, out, err = _child([gh, "issue", "view", str(number), "--repo", repo.slug, "--json",
-                             "closedByPullRequestsReferences"], repo.path)
+    code, out, err = _answered(_child, [gh, "issue", "view", str(number), "--repo", repo.slug, "--json",
+                                        "closedByPullRequestsReferences"], repo.path)
     if code:
-        return f"#{number} did not read, gh exited {code}: {one_line(err or out, 200)}"
+        raise Unanswered(f"#{number} did not read, gh exited {code}: {one_line(err or out, 200)}")
     try:
         closing = {str(each["url"]).casefold() for each in json.loads(out)["closedByPullRequestsReferences"]}
     except (ValueError, LookupError, TypeError):
-        return f"#{number}'s pull requests did not read as a list"
+        raise Unanswered(f"#{number}'s pull requests did not read as a list") from None
     if closing != {f"https://github.com/{repo.slug}/pull/{pr}".casefold()}:
         return f"#{number} is closed by {len(closing)} pull request(s), not by PR #{pr} alone"
     guarded = [path for path in paths if GUARDED.search(path)]
@@ -2864,25 +2891,77 @@ def _not_automerged(repo, pr, number):
     return None
 
 
-def automerge(directory, qid):
-    """What the run's automerge setting made of the merge question `qid`, just added: answered yes and labelled, or
-    left open, and why, for the owner to answer."""
+def _judged(repo, pr, number, heads, until):
+    """What `_not_automerged` says, read again while GitHub does not answer and `until` is ahead, and whether it never
+    did."""
+    pause = 5
+    while True:
+        try:
+            return _not_automerged(repo, pr, number, heads), False
+        except Unanswered as error:
+            if time.monotonic() + pause > until:
+                return f"GitHub did not answer: {error}", True
+        time.sleep(pause)
+        pause = min(2 * pause, 40)
+
+
+def _not_the_settings(directory, qid):
+    """Why the automerge setting may not answer the question `qid` as the run stands now, or None."""
     questions = load(directory, "questions.json")
     asked = questions[qid]
-    repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
+    if asked["answered"] is not None:
+        return "it is answered already"
+    if stopped(directory):
+        return "the run is stopped"
+    if not load(directory, "state.json").get("automerge"):
+        return "the setting is off"
     # The label lifts a reserved decision too, which the owner answers in a question of its own before the merge.
     held = [q for q in _open(questions) if q != qid and (questions[q]["repo"], questions[q]["issue"]) ==
             (asked["repo"], asked["issue"])]
+    return f"{held[0]} on the issue is still open" if held else None
+
+
+def automerge(directory, qid, wait=ASKED_WAIT):
+    """What the run's automerge setting made of the open merge question `qid`: answered yes and labelled, or left
+    open, and why, for the owner to answer. One left only because GitHub did not answer in `wait` seconds keeps
+    `unanswered`, with the head read, for `automerge_again`."""
+    asked, unanswered = load(directory, "questions.json")[qid], False
+    head = asked.get("unanswered", {}).get("head")
+    heads = [head] if head else []
     try:
-        why = f"{held[0]} on the issue is still open" if held else _not_automerged(repo, pr, asked["issue"])
+        repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
+        why = _not_the_settings(directory, qid)
+        if why is None:
+            why, unanswered = _judged(repo, pr, asked["issue"], heads, time.monotonic() + wait)
+        # Again, since the owner may have turned it off, stopped the run or answered during the wait.
+        why = why or _not_the_settings(directory, qid)
         if why is None:
             night = _label_merge(directory, qid, repo, asked, f"the automerge setting answered {qid}, PR #{pr}")
     except Refusal as error:
         why = str(error)
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid].pop("unanswered", None)
+        if unanswered:
+            questions[qid]["unanswered"] = {"head": heads[0] if heads else None}
+        save(directory, "questions.json", questions)
     if why:
         return f"{qid}, asked: automerge leaves it to the owner, {one_line(why, 300)}"
     answer(directory, qid, "yes", by="automerge")
     return f"{qid} answered yes by automerge: label {MERGE_OK} on {repo.name}#{asked['issue']}, {night} runs it"
+
+
+def automerge_again(directory):
+    """Try again each merge question left to the owner only because GitHub did not answer; a line for each that is
+    answered now or turns out to be the owner's. They share one wait, and each is read once whatever is left of it."""
+    if stopped(directory) or not load(directory, "state.json").get("automerge"):
+        return []
+    questions, until, lines = load(directory, "questions.json"), time.monotonic() + WAKE_WAIT, []
+    for qid in (each for each in _by_number(_open(questions)) if "unanswered" in questions[each]):
+        line = automerge(directory, qid, until - time.monotonic())
+        if "unanswered" not in load(directory, "questions.json")[qid]:
+            lines.append(line)
+    return lines
 
 
 # The report

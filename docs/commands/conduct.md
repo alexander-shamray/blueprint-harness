@@ -834,20 +834,38 @@ It passes only a pull request that is open, reads `MERGEABLE` and `CLEAN`, and
 whose every check passed with none pending by `pr-checks.sh`. The label names
 the issue, and the night finishes the pull request sent back for it, so the one
 judged must be the only pull request GitHub lists as closing the issue. The head
-is read before the checks and again after the files, and one that moved between
-is not passed. GitHub must list the files whole, and no changed path, by its
-name before a rename or after, may be under `.claude/`, where the settings hold
-the denies, the hooks guard, the commands' and agents' frontmatter grant, deny
-and hook, and the gates run the scripts; under `.harness/` or `harness_sync/`,
-which render them; under `.github/`, whose workflows are the checks a ruleset
-requires; a `CLAUDE*.md`, `.mcp.json` or `.claude.json`, which a session loads;
-or a path naming a guard or a ruleset. A payload's copy counts as the file. The
-list reads paths, not what a hunk changes, so it leaves to the owner a command
-whose prose alone changed: a frontmatter line cannot be told from a hunk without
-the whole file, and a question too many is what the owner had before. Whatever
-it does not pass, and a read or a label that fails, leaves the question open
-with the reason `question add` prints, and it goes to the owner as any other. A
-merge question asked before the setting was turned on stays theirs.
+is read before the checks and again after the files, and one that moved between,
+or between two of the tries below, is not passed. GitHub must list the files
+whole, and no changed path, by its name before a rename or after, may be under
+`.claude/`, where the settings hold the denies, the hooks guard, the commands'
+and agents' frontmatter grant, deny and hook, and the gates run the scripts;
+under `.harness/` or `harness_sync/`, which render them; under `.github/`, whose
+workflows are the checks a ruleset requires; a `CLAUDE*.md`, `.mcp.json` or
+`.claude.json`, which a session loads; or a path naming a guard or a ruleset. A
+payload's copy counts as the file. The list reads paths, not what a hunk
+changes, so it leaves to the owner a command whose prose alone changed: a
+frontmatter line cannot be told from a hunk without the whole file, and a
+question too many is what the owner had before. Whatever it does not pass, and a
+label that fails, leaves the question open with the reason `question add`
+prints, and it goes to the owner as any other. A merge question asked before the
+setting was turned on stays theirs.
+
+**A read GitHub did not answer says nothing against the merge.** The same run
+left a pull request to the owner over one dropped connection, its checks green a
+minute later, and another over the `UNKNOWN` GitHub reads for some seconds after
+`main` moves; one stood 20 minutes (#1221). So a read that fails, and a merge
+state of `UNKNOWN` with nothing else wrong beside it, are read again, the whole
+judgement from its first read, for `ASKED_WAIT`, three minutes. Where none
+answered, the question goes to the owner with `GitHub did not answer` in its
+`asked:` line, and each later `wake` tries it again, for `WAKE_WAIT`, half a
+minute shared by all such questions, until it passes, is refused or is answered,
+while the setting is on and the run is not stopped. Both, and that the question
+is still open and alone on its issue, are read again before the label goes on,
+since the owner may have spoken during the wait. One that passes there is
+answered before the `wake` asks it or starts a night, so it closes by itself,
+sent or not. A refusal is final: a check that failed or is pending, a conflict,
+a guarded path, another pull request closing the issue, or a head that is not
+the first one read is not tried again, and a `wake` that finds one says so once.
 
 **A reserved decision is asked on its own first.** The label answers the
 decision an issue leaves to the owner and a resource only they have, beside the
