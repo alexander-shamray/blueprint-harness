@@ -174,7 +174,9 @@ the check exits 2 or prints no JSON.
 - A variable kept in the shell's profile is there in plain text, readable by
   its owner alone, until the owner removes the line. CodeQL reports that
   write, `keep_in_profile()`, as clear-text storage in a target it scans, and
-  rightly: the owner dismisses the alert there as intended.
+  rightly. It is the one exception to the rule on a CodeQL alert in
+  `docs/harness/working-rules.md`, *Review*: the path is taken on
+  purpose, so no code breaks it, and the owner alone may dismiss the alert.
 - On Windows a process a step starts and lets go of, its parent gone, is out
   of reach when the step is stopped.
 - A tool marked `"optional": true` is checked and its fix printed, but its
