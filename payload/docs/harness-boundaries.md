@@ -804,9 +804,8 @@ interpreter.** It is how a dispatched executor learns that `run` ended its
 command as hung rather than that the command failed
 (`docs/commands/dispatch.md`, *A hung command*). Every session but an
 executor leaves on its first test, since only `run` sets
-`HARNESS_HANG_NOTICE`; an executor's call leaves on its second unless a
-notice is waiting, and that notice reaches only the result whose
-`tool_use_id` it names. It exits 0 on every path, and never refuses or
+`HARNESS_HANG_NOTICE`; an executor's call leaves unless a notice named by its
+own `tool_use_id` is waiting. It exits 0 on every path, and never refuses or
 changes a call: it adds `additionalContext` to a result already failed.
 
 **`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It

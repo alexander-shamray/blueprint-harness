@@ -1953,7 +1953,7 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
 def run_session(root, run, gid, open_source=None):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
-    It writes only its own <group>.pid and <group>.session.json, its <group>.hang-notice when it ends a hung command,
+    It writes only its own <group>.pid and <group>.session.json, a <group>.hang-notice.<id> for a hung command it ends,
     or <group>.refused.json when it launches nothing, never state.json, which only the dispatcher writes, so parallel executors never race one record.
     """
     directory = run_dir(root, run)
@@ -2081,8 +2081,8 @@ def _launch(root, directory, run, gid, entry, flag=False, open_source=None):
     # read as absent beside a marker or a refusal line. Its pid goes too: `result --refused` reads a pid file as an
     # executor started, and one this removal missed as the cautious side.
     notice = _notice(directory, gid)
-    _remove_stale(directory / f"{gid}.json", directory / f"{gid}.session.json", directory / f"{gid}.pid", notice,
-                  Path(f"{notice}{hang_watch.TOLD}"))
+    _remove_stale(directory / f"{gid}.json", directory / f"{gid}.session.json", directory / f"{gid}.pid",
+                  *notice.parent.glob(f"{notice.name}*"))
     # Until the executor's pid replaces it, the file names this process, which is alive while it launches: with no
     # file a `resume` in that window would read no executor and relaunch beside this one. A refusal removes it, so
     # `result` reads no pid file as nothing launched, as before.
