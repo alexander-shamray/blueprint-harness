@@ -71,8 +71,6 @@ SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
 SHIMS = frozenset({"cmd"})
 TAIL = 4 << 20
 TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-# How the result of a foreground call that outlived its limit ends: the call is answered, and its shell goes on.
-MOVED = re.compile(r"\bmoved to the background \(ID: ")
 NOTIFIED = re.compile(r"<tool-use-id>([A-Za-z0-9_-]{1,128})</tool-use-id>")
 
 
@@ -470,7 +468,9 @@ def command_calls(path, tail=TAIL):
                 continue
             if part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
                 answered[part["tool_use_id"]] = _stamp(record.get("timestamp"))
-                if MOVED.search(json.dumps(part.get("content"))):
+                # A foreground call past its limit is answered and goes on. Its text says so too, but any output may.
+                result = record.get("toolUseResult")
+                if isinstance(result, dict) and result.get("backgroundTaskId"):
                     background.add(part["tool_use_id"])
                 continue
             given = part.get("input")
