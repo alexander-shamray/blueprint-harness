@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
+from conduct_board import later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created,  # noqa: E402
                           _superseded, alive, project_slug)
@@ -92,6 +93,18 @@ def last_write(transcript):
     folder = transcript.with_suffix("")
     files = [transcript, *(p for p in folder.rglob("*") if p.is_file())] if folder.is_dir() else [transcript]
     return max((at for at in map(modified, files) if at is not None), default=None)
+
+
+# A conductor's steps
+
+def superseded_steps(steps, children):
+    """The ids of the failed nights whose repository has since had a night done, launched after them. The plan is not
+    in launch order, so only the times say which came after; a step never launched has none, and stays."""
+    nights = [(s, child.get("launched")) for s in steps
+              if s.get("kind") == "run" and isinstance(child := children.get(str(s.get("id"))), dict)]
+    return {str(s.get("id")) for s, at in nights if s.get("status") == "failed"
+            and any(other.get("status") == "done" and other.get("repo") == s.get("repo") and launched_after(begun, at)
+                    for other, begun in nights)}
 
 
 # Transcripts
@@ -421,10 +434,12 @@ class Runs:
         if ended:
             until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
         log = self._conductor(run)
+        superseded = superseded_steps(steps, read_json(directory / "children.json"))
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "activity": last_write(log) if is_open and log else None,
                 "counts": self._total(run, until, names, is_open) if names else None,
-                "steps": [{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")} for s in steps],
+                "steps": [{**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")},
+                           "superseded": str(s.get("id")) in superseded} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
                               for q, v in questions.items() if isinstance(v, dict)],
                 "log": log is not None}
