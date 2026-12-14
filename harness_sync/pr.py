@@ -388,7 +388,7 @@ def open_sync_pr(
     others = [number for number, head in open_prs if head != branch]
     mine = [number for number, head in open_prs if head == branch]
     if mine:
-        # A rerun for the same commit: the pull request exists, so finish its trailer and supersede, nothing more.
+        # A rerun for the same commit: the pull request exists, so finish its trailer, supersede and settle it.
         _restore(target)
         tip = _ensure_trailer(target, branch, mine[0])
         _git(target, "checkout", "-q", base)
