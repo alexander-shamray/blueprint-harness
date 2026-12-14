@@ -103,8 +103,11 @@ scripts, hooks, prompts and workflows that other repositories run.
   and a run's lock is the platform's own file lock, on Windows and POSIX alike
   ([`dispatch_board.py`](../payload/.claude/scripts/dispatch_board.py),
   [`dispatch_run.py`](../payload/.claude/scripts/dispatch_run.py)).
-- **Content hashes**: a SHA-256 per managed file is the whole basis of drift
-  detection ([`manifest.py`](../harness_sync/manifest.py)).
+- **Content hashes**: drift is measured by a SHA-256 per managed file, and the
+  manifest that holds them is itself compared with the payload at the commit it
+  names ([`manifest.py`](../harness_sync/manifest.py);
+  [`harness-drift/`](../payload/.github/harness-drift/README.md), *Trust
+  model*).
 - **SQLite**, the code index's own store, which the refresh hook copies into a
   new worktree and compacts
   ([`refresh-index.py`](../payload/.claude/hooks/refresh-index.py)).
