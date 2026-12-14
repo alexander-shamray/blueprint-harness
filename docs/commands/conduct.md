@@ -714,15 +714,16 @@ no run nothing, and one that runs without it is a defect.
 
 **The hook asks about what a command runs, not about a word in it.** It matched
 the helper's name followed anywhere by an approval's, so in the run
-`20261208-202554` it prompted for a `status` piped into a `grep` for
-`automerge changed`, and for a `question add` with a `sed` over the helper's
-source behind it (#1221). A prompt for nothing teaches the owner to press Allow
-unread, which is what the hook is there to prevent. Now `prompt` reads the line
-as bash does, each command of it with those in its substitutions, its `bash -c`
-text and the heredoc a shell is fed, and is silent where the helper is followed
-by a subcommand of its own that is no approval, spelled out, and where the word
+`20261208-202554` it prompted for a `status` piped into a `grep` for `automerge
+changed`, and for a `question add` with a `sed` over the helper's source behind
+it (#1221). A prompt for nothing teaches the owner to press Allow unread, which
+is what the hook is there to prevent. Now `prompt` reads the line as bash does,
+each command of it with those in its substitutions, its `bash -c` text and the
+heredoc a shell is fed, and is silent where the helper is followed by a
+subcommand of its own that is no approval, spelled out, and where the word
 stands in a comment, in the words of a program that only reads them, such as
-`grep`, `sed`, `echo` or `cat`, or in what a script file is fed on stdin.
+`grep`, `sed`, `echo` or `cat`, or in what a script file handed to a shell or
+Python is fed on stdin.
 
 The doubt goes to the owner. It asks for a line it does not follow, a `case`
 among them; a subcommand, or a whole command, in a variable, a substitution or
