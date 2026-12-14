@@ -1,11 +1,17 @@
 # The CI runner switch
 
 A self-hosted GitHub Actions runner on the owner's machine for the private
-targets `REPOSITORIES` in `ci-runner.py` lists, whose Actions minutes are
-billed. It is meant to be on while their budget is spent, until the
-included minutes reset on 2027-01-01, and off otherwise.
+targets whose entry in the owner's list says `runner` (`README.md`, *The
+private targets*), whose Actions minutes are billed. It is meant to be on while
+their budget is spent, until the included minutes reset on 2027-01-01, and off
+otherwise.
 
-- `compose.yml` runs one Linux runner container per private target, built
+- `compose.yml` writes one service and one volume, for a stand-in named
+  `private-target`, since this repository names no private target. The switch
+  writes them out once per runner, under each repository's own name, and hands
+  Compose the result on its stdin, so `docker compose -f compose.yml` alone
+  only builds the image.
+- Compose runs one Linux runner container per private target, built
   from `Dockerfile`, and keeps each registration in a volume, so a runner
   registers once. Each container is capped at 6 CPUs and 12 GB.
 - Each runner's work directory is `/var/lib/ci-runner/<repo>`, at the same
@@ -43,7 +49,7 @@ included minutes reset on 2027-01-01, and off otherwise.
 
 The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
 from nowhere else, and prints nothing of it. Make it a fine-grained personal
-access token whose repository access is the repositories `REPOSITORIES` lists
+access token whose repository access is the private targets with a runner
 alone, with three permissions:
 
 - **Administration**, read and write, to fetch a runner registration token
@@ -103,13 +109,12 @@ py -3.12 tools/ci-runner/ci-runner.py status <repo>...
 py -3.12 tools/ci-runner/ci-runner.py off <repo>...
 ```
 
-Each `<repo>` is one `REPOSITORIES` lists, as `name` or
-`alexander-shamray/name`. The first `on`
-builds the image, which takes a few minutes. `on` over a runner already
-running and online only sets the variable, so the job it holds runs on. A
-runner stopped by `off` keeps
-its registration, and `restart: unless-stopped` brings a running one back
-after a reboot and leaves a stopped one stopped.
+Each `<repo>` is a private target with a runner, as `name` or
+`alexander-shamray/name`; `status` with none reads every one. The first `on`
+builds the image, which takes a few minutes. `on` over a runner already running
+and online only sets the variable, so the job it holds runs on. A runner
+stopped by `off` keeps its registration, and `restart: unless-stopped` brings a
+running one back after a reboot and leaves a stopped one stopped.
 
 GitHub removes a self-hosted runner that has been offline for two weeks. `on`
 finds a registration GitHub no longer lists and clears its volume, so the
@@ -131,12 +136,12 @@ as its `ci.yml`, move only once their `runs-on` reads it the same way.
 py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 ```
 
-The suite holds the switch's refusals, its order on and off, that it prints
-no token, and that `compose.yml` runs a runner for each repository the switch
-names, under the label it sets, with its work directory off `/tmp` and
-Testcontainers pointed at `host.docker.internal` and its tool cache and
-Android SDK kept on the host, and that the image carries
-the `shellcheck` a target's `workflow-lint` job needs (#1051).
-`harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
-runs on `ubuntu-latest` with the variable unset. The two base images in
-`Dockerfile` are pinned by digest and moved by hand.
+The suite holds the switch's refusals, its order on and off, that it prints no
+token, and that what it hands Compose runs a runner for each repository it
+serves, under the label it sets, with its work directory off `/tmp` and
+Testcontainers pointed at `host.docker.internal` and its tool cache and Android
+SDK kept on the host, and that the image carries the `shellcheck` a target's
+`workflow-lint` job needs (#1051). `harness_sync/tests/test_gate_workflows.py`
+holds that each `gates.yml` job runs on `ubuntu-latest` with the variable
+unset. The two base images in `Dockerfile` are pinned by digest and moved by
+hand.
