@@ -222,9 +222,10 @@ repository and gains the new one by the owner's hand.
 - **Rulesets may not be offered at all.** GitHub offers rulesets on a
   private repository of a personal account only on a paid plan, which this
   account had when the first two were applied. Without one
-  step 5 has nothing to apply, step 4's `rulesets` check stays red, and the
-  repository cannot become a target as the suites stand; the owner checks
-  the plan before step 1.
+  step 5 has nothing to apply, the `rulesets` check of every pull request
+  here stays red once the secret holds the entry, and the repository cannot
+  become a target as the suites stand; the owner checks the plan before
+  step 1.
 - **Actions minutes are billed.** A public repository's runs are free; a
   private one's are not, and a macOS or Windows minute costs several Linux
   ones. The three-host `harness` job is where that shows, so which hosts a
