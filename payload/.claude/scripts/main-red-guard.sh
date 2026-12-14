@@ -67,7 +67,7 @@ asks_rebase() {
   [ -n "$job" ] || return 1
   log=$(gh_read api "repos/{owner}/{repo}/actions/jobs/$job/logs" | tr -d '\r') ||
     { echo "cannot read the log of job $job, so it stays red" >&2; return 1; }
-  sed -nE 's/^[0-9TZ:.-]+ ##\[error\](.*rebase the branch onto main.*)$/\1/p' <<<"$log" | grep .
+  printf '%s\n' "$log" | sed -nE 's/^[0-9TZ:.-]+ ##\[error\](.*rebase the branch onto main.*)$/\1/p' | grep .
 }
 
 id="" pass=0
