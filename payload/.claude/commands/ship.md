@@ -760,8 +760,8 @@ target*)
    - A rebase landing refused after `MERGEABLE` read yes, GitHub's refusal,
      where the helper exits non-zero: report the refusal rather than reaching
      for another method. A refusal with no exit code is the refused-merge stop
-     instead. What resolves GitHub's, and a `CONFLICTING` read at any point, is
-     a rebase:
+     instead. What resolves GitHub's, and a
+     `CONFLICTING` read at any point, is a rebase:
 
    ```bash
    bash .claude/scripts/git-rebase-onto-main.sh <branch> start
