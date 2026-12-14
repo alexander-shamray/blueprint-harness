@@ -49,6 +49,7 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
                     exit 0
                     ;;
                   "issue view "*"--json state,author,title"*) cat {(d / 'known').as_posix()!r}; exit 0 ;;
+                  "issue view "*"--json comments"*) cat {(d / 'comments').as_posix()!r} 2>/dev/null; exit 0 ;;
                   "issue view"*) cat {(d / 'current').as_posix()!r}; exit 0 ;;
                   "issue edit"*)
                     cat > {(d / 'edited').as_posix()!r}
@@ -223,6 +224,78 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("closed batch #31", result.stdout)
         self.assertIn(b"- [x] `c.py:4` \xe2\x80\x94 x.; filed as #77\r\n", Path(self.dir, "edited").read_bytes())
+
+    def comments(self, *lines, newline="\n"):
+        Path(self.dir, "comments").write_text("".join(line + newline for line in lines), encoding="utf-8", newline="")
+
+    def test_an_item_written_by_hand_is_ticked_by_its_file_and_line(self):
+        for row, key in (("- [ ] c.py:4 — left by #801.", "c.py:4"),
+                         ("* [ ] `c.py:4` — left by #801.", "c.py:4"),
+                         ("  + [ ] **c.py:4**: left by #801.", "c.py:4"),
+                         ("- [ ] In `dir/c.py:4` the loop stops early (#801).", "dir/c.py:4")):
+            with self.subTest(row=row):
+                Path(self.dir, "current").write_text(f"Left open.\n\n{row}\n\n{HAND_TRAILER}\n",
+                                                     encoding="utf-8", newline="")
+                result = self.tick("31", keys=[key])
+                self.assertEqual((0, "closed batch #31: every item is ticked\n"),
+                                 (result.returncode, result.stdout), result.stderr)
+                self.assertIn(row.replace("[ ]", "[x]") + "\n", self.read("edited"))
+
+    def test_a_mention_does_not_tick_an_item_opening_with_its_own_file_and_line(self):
+        self.batch_body("[ ] `c.py:4` — and d.py:5 too.", "[ ] In d.py:5 the loop stops early.")
+        result = self.tick("31", keys=["d.py:5"])
+        self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout), result.stderr)
+        self.assertIn("- [ ] `c.py:4` — and d.py:5 too.\n", self.read("edited"))
+        self.assertIn("- [x] In d.py:5 the loop stops early.\n", self.read("edited"))
+
+    def test_an_item_with_no_file_and_line_is_ticked_by_its_whole_line(self):
+        self.batch_body("[ ] The README names no owner.", "[ ] The README names no owner. Nor a licence.")
+        result = self.tick("31", keys=["- [ ] The README names no owner."])
+        self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout), result.stderr)
+        self.assertIn("- [x] The README names no owner.\n", self.read("edited"))
+        self.assertIn("- [ ] The README names no owner. Nor a licence.\n", self.read("edited"))
+
+    def test_two_items_that_only_mention_one_file_and_line_are_not_guessed_between(self):
+        self.batch_body("[ ] In d.py:5 the loop stops early.", "[ ] Beside d.py:5 the name is wrong.")
+        result = self.tick("31", keys=["d.py:5"])
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("more than one item mentions d.py:5", result.stderr)
+        self.assertEqual([], self.writes())
+
+    def test_an_item_added_as_a_comment_keeps_the_batch_open(self):
+        for line in ("- [ ] e.py:6 — left by #803.", "`e.py:6` — left by #803.", "- `e.py:6` — left by #803.",
+                     "- [ ] The README names no owner."):
+            with self.subTest(line=line):
+                self.batch_body("[ ] `c.py:4` — left by #801.")
+                self.comments("#1208 landed it. Left: the fourth, `z.py:1`.", line, "- [x] `y.py:2` — done.")
+                result = self.tick("31", keys=["c.py:4"])
+                self.assertEqual((0, "batch #31 keeps 1 open\n"), (result.returncode, result.stdout), result.stderr)
+                self.assertNotIn("issue close", " ".join(self.writes()))
+        # Only the owner's comments hold items: a stranger's is filtered out by the read itself.
+        self.assertTrue([c for c in self.calls() if "--json comments" in c and '== "someone"' in c], self.calls())
+
+    def test_a_tick_takes_a_comment_item_into_the_body_and_closes(self):
+        self.batch_body("[ ] `c.py:4` — left by #801.")
+        self.comments("- [ ] e.py:6 — left by #803.", "- [ ] The README names no owner.", newline="\r\n")
+        result = self.tick("31", "77", keys=["c.py:4", "e.py:6", "- [ ] The README names no owner."])
+        self.assertEqual((0, "closed batch #31: every item is ticked\n"), (result.returncode, result.stdout),
+                         result.stderr)
+        lines = self.read("edited").rstrip().splitlines()
+        self.assertEqual(["- [x] `c.py:4` — left by #801.; filed as #77",
+                          "- [x] e.py:6 — left by #803.; filed as #77",
+                          "- [x] The README names no owner.; filed as #77"],
+                         [text for text in lines if text.startswith("- ")])
+        self.assertEqual(HAND_TRAILER, lines[-1])
+
+    def test_an_item_written_by_hand_is_a_duplicate_too(self):
+        for row in ("[ ] payload/a.sh:12 — by hand.", "[ ] In `payload/a.sh:12` the loop stops early."):
+            with self.subTest(row=row):
+                Path(self.dir, "argv").unlink(missing_ok=True)
+                self.open_issues((31, TITLE), owner="someone")
+                self.batch_body(row)
+                result = self.run_helper("here", "harness")
+                self.assertEqual(4, result.returncode, result.stderr)
+                self.assertEqual([], [c for c in self.calls() if c.startswith("issue edit")])
 
     def test_a_tick_the_batch_does_not_hold_or_of_no_batch_writes_nothing(self):
         self.batch_body("[ ] `c.py:4` — left by #801.")

@@ -83,8 +83,8 @@ checkout and removes the worktree, however the review ended.
   cannot fix is filed as an issue of its own at its severity, with
   `gh-issue-hand.sh` as step 5's ceiling says, and ticked with that number at
   once, as is one found fixed on `main`, with no number; those its PR fixes are
-  ticked once step 6's line 1 reads `MERGED`, each one's `file:line` a line on
-  stdin:
+  ticked once step 6's line 1 reads `MERGED`, each one's `file:line`, or its
+  whole line where it has none, a line on stdin:
 
   ```bash
   bash .claude/scripts/gh-issue-batch.sh tick <n> [<issue>]
