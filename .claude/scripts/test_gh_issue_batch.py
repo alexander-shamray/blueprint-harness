@@ -15,8 +15,8 @@ from pathlib import Path
 
 import dispatch_board
 from review_helpers import (
-    SCRIPTS,
     BASH,
+    issue_helpers,
     setUpModule,
 )
 
@@ -29,9 +29,8 @@ ADDED = f"{ITEM} (added {date.today().isoformat()})"
 
 
 class LowFindingsGoOnOneBatch(unittest.TestCase):
-    HELPER = SCRIPTS / "gh-issue-batch.sh"
-
     def setUp(self):
+        self.helper = issue_helpers(self) / "gh-issue-batch.sh"
         self.dir = tempfile.mkdtemp(prefix="batch-stub-")
         d = Path(self.dir)
         gh = d / "gh"
@@ -81,7 +80,7 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
         env["PATH"] = self.dir + os.pathsep + env["PATH"]
         # A dispatched run places no task-list row, so the filing writes none here either.
         env["HARNESS_DISPATCHED"] = "1"
-        return subprocess.run([BASH, str(self.HELPER), *args], capture_output=True, text=True,
+        return subprocess.run([BASH, str(self.helper), *args], capture_output=True, text=True,
                               encoding="utf-8", input=item, env=env)
 
     def calls(self):

@@ -33,7 +33,7 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
                             pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, scope_lists,
                             strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
-                            extract_paths)
+                            issue_paths)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -879,12 +879,12 @@ def _made_own(tree, branch, committed):
 
 
 def launch_paths(directory, group):
-    """The paths the run's copy of each of the group's issues names as its executor launches, the text it starts
-    from; None when a copy is missing, so nothing says what it started from."""
-    texts = [Path(directory) / "bodies" / f"{row.number}.txt" for row in group.rows]
-    if not all(path.is_file() for path in texts):
+    """The paths each of the group's issues claims (`issue_paths`) as its executor launches, by its row and the run's
+    copy, the text it starts from; None when a copy is missing, so nothing says what it started from."""
+    texts = [(row, Path(directory) / "bodies" / f"{row.number}.txt") for row in group.rows]
+    if not all(path.is_file() for _, path in texts):
         return None
-    return sorted(frozenset().union(*(extract_paths(_read(path)) for path in texts)))
+    return sorted(frozenset().union(*(issue_paths(row.cells[TASK], _read(path)) for row, path in texts)))
 
 
 def executor_paths(root, entry, branch_source):

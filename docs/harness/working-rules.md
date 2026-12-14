@@ -66,8 +66,10 @@ reason and its limits.
   date with it to merge, so rebase an open pull request only when GitHub
   reports it conflicting or refuses its rebase landing, or once the revert
   or fix for a check that belongs to `main` has landed (*CI*), and only a
-  branch this session owns.
-  `git-rebase-onto-main.sh <branch> start` is the
+  branch this session owns. A sync pull request has one case more: one
+  whose checks failed while its head is behind `main` takes one rebase a
+  run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
+  this target*). `git-rebase-onto-main.sh <branch> start` is the
   update: it fetches `origin/main`, replays the branch onto it and
   publishes under a lease. Set `git config rerere.enabled true` once per
   clone. `/ship` step 6 merges after its own wait on the checks.
@@ -310,15 +312,15 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   drained as they are, not merged into the batch; a `nit` is not filed
   (`docs/commands/ship.md`, *Step 5: the local review*).
 - **An issue, comment or batch item in a public repository names no private
-  target**: neither its repository, but as the harness's path
-  `targets/<name>.config.json`, nor a word its `.harness/config.json` lists
-  under `own_words`; write `a private target` in its place.
+  target**: neither its repository nor a word its `.harness/config.json`
+  lists under `own_words`; write `a private target` in its place.
   `gh-issue-create.sh`, `gh-issue-harness.sh` and `gh-issue-batch.sh` refuse
   such a text with exit 5 before anything is published, taking the private
-  targets from this checkout's config and `targets/` by each repository's
-  visibility (a target, holding no `targets/`, knows only itself; the
-  copies there leave `own_words` out, so only the target's own checkout
-  refuses its words). So an
+  targets, by each repository's visibility, from this checkout's config and
+  from the owner's list, `.private/harness-targets.json` beside the main
+  checkout. The harness names no private target in its own files, so its
+  checkout publishes nothing where that list is missing; a target's knows
+  itself alone there. So an
   issue or comment in another repository goes through them, never a raw `gh
   issue create` or `gh issue comment`.
 - **An issue's comments are read before it is judged unblocked**: the

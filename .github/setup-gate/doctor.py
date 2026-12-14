@@ -33,6 +33,8 @@ APT_SCRIPT = 'apt-get update; bad=0; for p in "$@"; do apt-get install -y "$p" |
 # The value of a secret's `store` that keeps it as the user's environment variable rather than handing it to a program.
 USER_ENVIRONMENT = "user-environment"
 MARK = "# set by the setup doctor"
+# The harness's private targets, beside the clones: its repository is public, so `targets.json` names none of them.
+PRIVATE = Path(".private") / "harness-targets.json"
 
 
 class Repo(NamedTuple):
@@ -50,6 +52,20 @@ class Step(NamedTuple):
     line: str
     elevated: bool
     settings: bool
+
+
+class Listed(NamedTuple):
+    """A secret as the manifest lists it: what to call it, how to get it and where its value goes, never the value."""
+
+    name: str
+    what: str
+    how: str
+    create: str = ""
+    login: str = ""
+    env: str = ""
+    check: dict | None = None
+    store: str | list[str] = ""
+    optional: bool = False
 
 
 def say(text: str = "") -> None:
@@ -85,6 +101,17 @@ def home(root: Path) -> Path:
     return root.resolve().parent
 
 
+def private_slugs(above: Path) -> list[str]:
+    """The private targets of the owner's list beside the clones, which no document names; none on a machine with none."""
+    path = above / PRIVATE
+    if not path.is_file():
+        return []
+    try:
+        return [entry["repo"] for entry in json.loads(path.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SetupError(f"{path} is not the list of private targets: {type(exc).__name__}") from None
+
+
 def selected(root: Path, name: str | None, everything: bool) -> list[Repo]:
     """This repository, the one named, or all of them in the order to set them up, which only the harness lists."""
     manifest = setup_docs.load(root)
@@ -94,12 +121,13 @@ def selected(root: Path, name: str | None, everything: bool) -> list[Repo]:
     if not (root / setup_docs.TARGETS).is_file():
         raise SetupError(f"only {setup_docs.FIRST[0]} lists the other repositories; run this from its clone")
     above = home(root)
-    repos = [own, *(Repo(slug, above / slug.split("/")[-1]) for slug in setup_docs.ordered(root, manifest)[1:])]
+    others = [*setup_docs.ordered(root, manifest)[1:], *private_slugs(above)]
+    repos = [own, *(Repo(slug, above / slug.split("/")[-1]) for slug in others)]
     if everything:
         return repos
     found = [repo for repo in repos if name in (repo.name, repo.slug)]
     if not found:
-        raise SetupError(f"no repository {name!r}; {setup_docs.TARGETS} has {', '.join(repo.name for repo in repos)}")
+        raise SetupError(f"no repository {name!r}; there is {', '.join(repo.name for repo in repos)}")
     return found
 
 
@@ -136,25 +164,30 @@ def doctor_line(manifest: dict, system: str) -> str:
 # The check.
 
 
-def secret_status(secret: dict, runner, environ) -> str:
+def listed(role: dict) -> list[Listed]:
+    """The role's secrets; a key this doctor does not know is passed over, as a newer clone's manifest may hold one."""
+    return [Listed(**{key: entry[key] for key in Listed._fields if key in entry}) for entry in role["secrets"]]
+
+
+def presence(item: Listed, runner, environ) -> str:
     """`ok`, `missing`, `unknown` where the list that would name it cannot be read, or `by hand` where the manifest
     gives no way to tell. Its presence alone is read, never its value."""
-    if "env" in secret:
-        return "ok" if environ.get(secret["env"]) else "missing"
-    if "check" not in secret:
+    if item.env:
+        return "ok" if environ.get(item.env) else "missing"
+    if item.check is None:
         return "by hand"
-    names = secret["check"].get("names")
-    result = runner(secret["check"]["run"])
+    names = item.check.get("names")
+    result = runner(item.check["run"])
     if result is None or result[0] != 0:
         return "unknown" if names else "missing"
     return "ok" if not names or names in result[1].split() else "missing"
 
 
-def secret_row(secret: dict, line: str, runner, environ) -> tuple[str, ...]:
-    status = secret_status(secret, runner, environ)
-    fix = "" if status == "ok" else secret.get("login") or (line if "store" in secret else secret["how"])
-    shown = status + (", optional" if secret.get("optional") and status not in ("ok", "by hand") else "")
-    return secret["name"], "yes" if status == "ok" else "-", "present", shown, fix
+def secret_row(item: Listed, line: str, runner, environ) -> tuple[str, ...]:
+    status = presence(item, runner, environ)
+    fix = "" if status == "ok" else item.login or (line if item.store else item.how)
+    shown = status + (", optional" if item.optional and status not in ("ok", "by hand") else "")
+    return item.name, "yes" if status == "ok" else "-", "present", shown, fix
 
 
 def check(repos: list[Repo], role: str | None, system: str, line: str, own: str, runner, environ) -> dict:
@@ -170,7 +203,7 @@ def check(repos: list[Repo], role: str | None, system: str, line: str, own: str,
         for name in roles:
             tools, ok = setup_docs.check_tools(repo.path, name, system, runner)
             again = f"{line} secrets --role {name}" + ("" if repo.slug == own else f" --repo {repo.name}")
-            held = [secret_row(secret, again, runner, environ) for secret in manifest["roles"][name]["secrets"]]
+            held = [secret_row(item, again, runner, environ) for item in listed(manifest["roles"][name])]
             ok = ok and all(row[3] in ("ok", "by hand") or row[3].endswith(", optional") for row in held)
             entry["roles"][name] = {"ok": ok, "items": [dict(zip(FIELDS, row)) for row in [*tools, *held]]}
             entry["ok"] = entry["ok"] and ok
@@ -551,22 +584,22 @@ def keep_in_registry(name: str, value: str) -> None:
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 1000, None)
 
 
-def keep(secret: dict, value: str, system: str, environ) -> str:
+def keep(item: Listed, value: str, system: str, environ) -> str:
     """Store a value only where the manifest says: empty when stored, otherwise why not, the value never in it."""
-    if secret["store"] == USER_ENVIRONMENT:
+    if item.store == USER_ENVIRONMENT:
         if system == "windows":
-            keep_in_registry(secret["env"], value)
+            keep_in_registry(item.env, value)
         else:
             path = profile()
             if path is None:
-                return f"set {secret['env']} where {os.environ['SHELL']} reads it"
-            keep_in_profile(secret["env"], value, path)
-        environ[secret["env"]] = value
+                return f"set {item.env} where {os.environ['SHELL']} reads it"
+            keep_in_profile(item.env, value, path)
+        environ[item.env] = value
         return ""
-    program = shutil.which(secret["store"][0])
+    program = shutil.which(item.store[0])
     if program is None:
-        return f"{secret['store'][0]} is not installed"
-    done = subprocess.run([program, *secret["store"][1:]], input=value, capture_output=True, text=True,
+        return f"{item.store[0]} is not installed"
+    done = subprocess.run([program, *item.store[1:]], input=value, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
     return "" if done.returncode == 0 else (done.stdout + done.stderr).strip().replace(value, "***") or "it failed"
 
@@ -582,31 +615,29 @@ def secrets(repos: list[Repo], role: str | None, system: str, runner, environ, a
     absent, seen = [], set()
     for repo, _, manifest, roles in survey(repos, role):
         for name in roles:
-            for secret in manifest["roles"][name]["secrets"]:
-                key = (secret["name"], secret.get("env"), json.dumps(secret.get("check")))
+            for item in listed(manifest["roles"][name]):
+                key = (item.name, item.env, json.dumps(item.check))
                 if key in seen:
                     continue
                 seen.add(key)
-                status = secret_status(secret, runner, environ)
-                say(f"{secret['name']} ({repo.name} {name}): {status}")
+                status = presence(item, runner, environ)
+                say(f"{item.name} ({repo.name} {name}): {status}")
                 if status == "ok":
                     continue
                 stored = False
-                say(f"  {secret['what']}\n  {secret['how']}" + (f"\n  Create it at {secret['create']}"
-                                                                if "create" in secret else ""))
-                if "login" in secret:
-                    if asker(f"  Run `{secret['login']}` now? [y/N] "):
-                        executor(shlex.split(secret["login"]))
-                elif "store" in secret:
-                    value = reader(secret["env"] if "env" in secret else secret["name"])
+                say(f"  {item.what}\n  {item.how}" + (f"\n  Create it at {item.create}" if item.create else ""))
+                if item.login:
+                    if asker(f"  Run `{item.login}` now? [y/N] "):
+                        executor(shlex.split(item.login))
+                elif item.store:
+                    value = reader(item.env or item.name)
                     if value:
-                        reason = keeper(secret, value, system, environ)
+                        reason = keeper(item, value, system, environ)
                         stored = not reason
                         say("  stored" if stored else f"  not stored: {reason}")
                 # One just stored stands even where the list that would name it cannot be read.
-                if (not stored and not secret.get("optional")
-                        and secret_status(secret, runner, environ) not in ("ok", "by hand")):
-                    absent.append(secret["name"])
+                if not stored and not item.optional and presence(item, runner, environ) not in ("ok", "by hand"):
+                    absent.append(item.name)
     if absent:
         say(f"still missing: {', '.join(absent)}")
     return 1 if absent else 0

@@ -848,7 +848,7 @@ def required(*contexts):
 
 
 class RequiredChecksTests(SyncCase):
-    """darkstore-backend's sync: one cut before `build` became a required job never ran it, so every check it reported
+    """A private target's sync: one cut before `build` became a required job never ran it, so every check it reported
     was green and GitHub refused the merge by policy. The ruleset's checks are compared with the head's."""
 
     RULES = [{"type": "deletion", "parameters": {}}, required("sync-tool", "build")]

@@ -1337,6 +1337,17 @@ class ADispatchedSessionLeavesTheDispatchersState(GuardCase):
             self.skipTest("this filesystem tells the two spellings apart")
         self.assertThisRule(os.path.join(self.root, "Artifacts", "DISPATCH", "handbacks.json"))
 
+    def test_a_clone_in_the_executors_own_temp_holds_no_dispatcher_state(self):
+        temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        os.makedirs(os.path.join(temp, "clone", ".git"))
+        place = os.path.join(temp, "clone", "artifacts", "dispatch", "x.json")
+        own = self.DISPATCHED | dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp)
+        self.assertNotIn("dispatcher's own state", self.judge(place, **self.from_worktree(env=own)) or "")
+        # A session that stands in the clone, the hook's own process elsewhere, is judged by where it stands.
+        self.assertIn("dispatcher's own state",
+                      self.assertRefused(place, cwd=os.path.join(temp, "clone"), project=self.worktree, env=own))
+
     def test_the_executors_own_result_and_the_rest_of_main_are_admitted(self):
         for path in (os.path.join(self.worktree, "artifacts", "dispatch", "20261117-152904", "G1.json"),
                      os.path.join("artifacts", "dispatch", "20261117-152904", "G1.json"),
