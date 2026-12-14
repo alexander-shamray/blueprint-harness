@@ -1042,31 +1042,32 @@ an msys `exec`, and ending the shells alone was measured to wake the session and
 leave the script polling; so a shell the executor's job holds, whose parent is
 gone and which started just after the call's own, is ended with them.
 
-The end is the wake: the session goes
-on and, finding no list, reads the checks once, as `/ship` says. No notice is
-written, since the hook that hands one over sees foreground commands only, so
-the end is told in the night's `hangs`, whose `followed` says what it was. It
-counts among the executor's three hangs, so a session that only starts the
-same wait again does not go round for good.
+The end is the wake: the session goes on and, finding no list, reads the checks
+once, as `/ship` says. No notice is written, since the hook that hands one over
+sees foreground commands only, so the end is told in the night's `hangs`, whose
+`followed` says what it was. It counts among the executor's three hangs, so a
+session that only starts the same wait again does not go round for good.
 
 **Only the command's process tree is ended.** Its processes are the shells
 Claude Code started within seconds of the call, under Claude Code itself or
 the one process a Windows `claude.cmd` shim started, and everything under
 them; a child counts only if it started after its parent, since a parent's pid
 may have been handed out again. A shell nearer another command call's start, a
-parallel or a background one, is that call's. The executor, its MCP servers,
-what they start and every earlier command are left alone, and so is an orphan
-the idle sign counted, since only its parent's pid, now gone, ties it to the
-command. Each process is known by its pid and its start time, and ended only
-while both still match: on Windows the handle that terminates it is the one
-whose start time was read, and on Linux and macOS the start time is read again
-just before the tree is stopped. A child one of them started meanwhile is
-ended too: on Windows by its parent's pid once the parents are ended, and on
-Linux and macOS, where a killed parent's children go to init, by stopping
-the whole tree, each child a stopped process started included, before any of
-it is killed. The act is the script's, so no session issues a
-`taskkill` the auto-mode classifier would have to judge. Where nothing could
-be ended, nothing is recorded and the call is judged again a minute later.
+parallel or a background one, is that call's, unless that call is over: the
+shells of one message's calls all start once it has streamed, so the last call
+is the nearest to each, and one already answered holds none. The executor, its
+MCP servers, what they start and every earlier command are left alone, and so
+is an orphan the idle sign counted, since only its parent's pid, now gone, ties
+it to the command. Each process is known by its pid and its start time, and
+ended only while both still match: on Windows the handle that terminates it is
+the one whose start time was read, and on Linux and macOS the start time is
+read again just before the tree is stopped. A child one of them started
+meanwhile is ended too: on Windows by its parent's pid once the parents are
+ended, and on Linux and macOS, where a killed parent's children go to init, by
+stopping the whole tree, each child a stopped process started included, before
+any of it is killed. The act is the script's, so no session issues a `taskkill`
+the auto-mode classifier would have to judge. Where nothing could be ended,
+nothing is recorded and the call is judged again a minute later.
 
 **The executor is told it was ended as hung.** Before ending the tree `run`
 writes `<group>.hang-notice` in the run directory, named to the executor in

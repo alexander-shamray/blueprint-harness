@@ -230,7 +230,7 @@ def command_tree(procs, executor, pending, calls=()):
     """The processes of `pending`'s command: each shell Claude Code started within seconds of its tool call, and
     everything under it. Claude Code is the executor, or the one process its Windows shim started; the executor, its
     MCP servers, what those start and every earlier command are left out. A shell nearer another of `calls`, the
-    session's command calls with their start times, is that call's: a parallel or background command is not this."""
+    session's standing calls with their start times, is that call's: a parallel or background command is not this."""
     under = descendants(procs, executor)
     host = _host(under, executor)
 
@@ -493,6 +493,14 @@ def notified(path, tail=TAIL):
     return found
 
 
+def standing_calls(path, tail=TAIL):
+    """The calls that may still hold a shell. One that is over holds none, so it cannot take a shell nearer to it than
+    to the standing call of the same message, whose shells all start once the message has streamed."""
+    calls, answered, background = command_calls(path, tail)
+    over = (answered.keys() - background) | (notified(path, tail) if background else set())
+    return [call for key, call in calls.items() if key not in over]
+
+
 def turn_ended(path, tail=TAIL):
     """Whether the transcript's last turn has ended: its last message is the assistant's, with no tool call, and its
     Stop hook summary follows it. A turn a background task, a plugin or a blocking Stop hook started again writes a
@@ -653,7 +661,7 @@ class Watch:
                 return
         quiet = current - wrote >= QUIET
         transcripts = [path for path in files if path.suffix == ".jsonl"]
-        calls = [call for path in transcripts for call in command_calls(path)[0].values()]
+        calls = [call for path in transcripts for call in standing_calls(path)]
         for path in transcripts:
             for pending in pending_commands(path):
                 stood = current - pending.started
