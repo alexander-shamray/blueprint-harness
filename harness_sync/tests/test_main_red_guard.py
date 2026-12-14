@@ -187,6 +187,13 @@ class TheWorkflows(unittest.TestCase):
                 with self.subTest(job=name, scope=scope):
                     self.assertIn(caller.get(scope), (level, "write"))
 
+    def test_no_job_of_the_guard_or_of_ci_can_save_a_cache(self) -> None:
+        # A job's own `cache-mode` overrides the workflow's, so none may name one.
+        self.assertRegex(GUARD.read_text(encoding="utf-8"), r"(?m)^cache-mode: read$")
+        for name, job in [*self.guard.items(), *self.ci.items()]:
+            with self.subTest(job=name):
+                self.assertNotRegex(job, r"(?m)^ +cache-mode:")
+
     def test_no_unquoted_value_holds_a_comment_marker(self) -> None:
         # In a plain YAML scalar ` #` starts a comment, which cut the cause jobs' names to `cause`.
         lines = [line for line in GUARD.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
