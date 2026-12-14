@@ -80,12 +80,9 @@ repository, each line with its owner.
   *Red main tracker*, labelled `tracking`, which the payload's recorder
   `payload/.github/main-red/record.sh` files when none is open (both
   workflows run the payload's copy rather than the rendered one, so a
-  change to it is live here before a sync renders it; a target's own
-  filing job runs the rendered `.github/main-red/record.sh` once it is
-  changed to call it, which none is yet: that change, and each target's own
-  merge-time `main-red-guard` workflow, are blueprint-admin#1177,
-  blueprint-backend#2706, blueprint-frontend#889 and an issue in each private
-  target; its cases are in
+  change to it is live here before a sync renders it; each target's own
+  filing job runs the rendered `.github/main-red/record.sh`, and each has a
+  merge-time `main-red-guard` workflow of its own; the recorder's cases are in
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
   failure line of its log, so a cause that recurs can be counted (#1113).
@@ -133,7 +130,7 @@ its sessions run under the harness it develops.
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, `main-red/`,
-  the recorder a target's `main is red` filing is to run, `gates.yml`,
+  the recorder a target's `main is red` filing runs, `gates.yml`,
   the one workflow running the closure, comment, commit and drift gates, and
   the locality gate of a target whose base carries
   `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
