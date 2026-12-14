@@ -1,0 +1,83 @@
+name: CodeQL
+
+# Code scanning over the payload as well as this repository's own code, so an alert is seen on the pull request that
+# raises it rather than on the syncs of the targets that scan. The query suite is the default, as theirs is: a narrower
+# one here would leave an alert to appear there first. No ruleset requires its checks, which a pull request touching no
+# Python and no workflow does not report; `/ship` step 6 waits for every check a pull request has (`README.md`,
+# *Changes*).
+on:
+  pull_request:
+    paths:
+      - '**.py'
+      - '.github/workflows/**'
+      - 'payload/.github/workflows/**'
+      - '**/action.yml'
+      - '**/action.yaml'
+  # Unfiltered, so `main` keeps a baseline in both categories that a pull request's alerts are compared with.
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No concurrency group: in a cancelling one a rerun of an older head's run would cancel the newest head's.
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    # Bounds a step that never exits. Headroom over the usual run, not a duration.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # By default the Actions analysis reads the root's `.github/workflows/` and any `action.yml`, and no workflow
+          # under `payload/`. `paths` replaces that default, so it names the root's workflows again.
+          - language: actions
+            config: |
+              paths:
+                - .github/workflows
+                - payload/.github/workflows
+                - '**/action.yml'
+                - '**/action.yaml'
+            files: .github/workflows/*.yml payload/.github/workflows/*.yml
+          - language: python
+            config: ''
+            files: '*.py'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: ${{ matrix.config }}
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: analyze
+        with:
+          category: /language:${{ matrix.language }}
+
+      # A release that changes which paths are read by default would leave the payload out with every check green, so
+      # the database's own copy of the sources is held to the files git tracks.
+      - name: The analysis read every file it is here for
+        env:
+          DATABASE: ${{ fromJSON(steps.analyze.outputs.db-locations)[matrix.language] }}
+          FILES: ${{ matrix.files }}
+        run: |
+          set -euo pipefail
+          read -ra patterns <<<"$FILES"
+          git ls-files -- "${patterns[@]}" | sort > "$RUNNER_TEMP/tracked"
+          [ -s "$RUNNER_TEMP/tracked" ] || { echo "::error::git tracks no file matching $FILES"; exit 1; }
+          unzip -Z1 "$DATABASE/src.zip" | sed "s|^${GITHUB_WORKSPACE#/}/||" | sort > "$RUNNER_TEMP/read"
+          unread=$(comm -23 "$RUNNER_TEMP/tracked" "$RUNNER_TEMP/read")
+          [ -z "$unread" ] || { printf '::error::CodeQL did not read these files\n%s\n' "$unread"; exit 1; }
+          echo "CodeQL read all $(wc -l < "$RUNNER_TEMP/tracked") files"
