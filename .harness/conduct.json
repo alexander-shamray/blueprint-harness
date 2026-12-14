@@ -4,6 +4,7 @@
     "blueprint-harness",
     "blueprint-backend",
     "blueprint-frontend",
-    "blueprint-admin"
+    "blueprint-admin",
+    "guidance-assistant"
   ]
 }

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OWNER = "alexander-shamray"
 # Listed here too, so a private target put in `targets.json` is refused with no list to know its name by.
 PUBLIC = {f"{OWNER}/{name}" for name in ("blueprint-harness", "blueprint-backend", "blueprint-frontend",
-                                         "blueprint-admin")}
+                                         "blueprint-admin", "guidance-assistant")}
 
 
 def subjects() -> list[str]:

@@ -87,6 +87,9 @@
       "locality-gate",
       "closure-gate",
       "harness-drift"
+    ],
+    "alexander-shamray/guidance-assistant": [
+      "harness-drift"
     ]
   }
 }
