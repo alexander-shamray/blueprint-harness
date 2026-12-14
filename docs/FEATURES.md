@@ -29,9 +29,9 @@ A command with much to argue keeps its runbook in
   with the paths it may touch where the target has a change contract
   ([`commands/`](../payload/.claude/commands/)).
 - **`/bug-sweep`** and **`/security-sweep`** audit in rounds with read-only
-  agents, over slices of a throwaway worktree, and verify each finding before
-  filing one issue for it. A clean sweep marks the commit it read, so the next
-  reads what changed since
+  agents, over slices of a throwaway worktree, verify each finding before
+  anything is filed, and file one issue per cause. A clean sweep marks the
+  commit it read, so the next reads what changed since
   ([`bug-sweep.md`](../payload/docs/commands/bug-sweep.md),
   [`security-sweep.md`](../payload/docs/commands/security-sweep.md),
   [`sweep-slices.sh`](../payload/.claude/scripts/sweep-slices.sh)).
