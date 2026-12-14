@@ -646,7 +646,9 @@ jq -c . ../.private/harness-targets.json |
   gh secret set PRIVATE_TARGETS --repo alexander-shamray/blueprint-harness
 ```
 
-A run without the secret is red, a fork's or Dependabot's included, since a
+The merge-time guard runs on `main`, where the secret reaches whatever it
+tests, so it refuses a pull request from a fork before any of its code runs. A
+run without the secret is red, a fork's or Dependabot's included, since a
 check that passed over the private targets would say nothing of it. A public
 run calls each one `private target <n>`, its place in the list. The sync's
 matrix holds that place alone, because GitHub empties a job output that holds
