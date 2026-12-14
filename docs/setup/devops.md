@@ -160,7 +160,7 @@ session or echoed.
 
 | Name | What it is | Where and how |
 |---|---|---|
-| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write on every target; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write and Actions read on every target; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment. Create it at <https://github.com/settings/personal-access-tokens/new> |
 | RULESETS_READ_TOKEN | A fine-grained token with Metadata read-only on the private targets; the rulesets check reads them with it. | README.md, *Changes*: an Actions secret of this repository. Create it at <https://github.com/settings/personal-access-tokens/new> |
 | PRIVATE_TARGETS | The private targets as one line of JSON, which the sync, the rulesets check and the suites read; a run without it is red. | README.md, *The private targets*: an Actions secret of this repository, the same list as the file beside the main checkout |
 | CI_RUNNER_TOKEN | Optional. A fine-grained token on the private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container. | tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt. Create it at <https://github.com/settings/personal-access-tokens/new> |

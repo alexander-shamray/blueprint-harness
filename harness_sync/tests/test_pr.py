@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -44,8 +45,11 @@ class FakeGh:
     """Answers the `gh pr` calls the sync makes; a created pull request joins the open list, as on GitHub."""
 
     def __init__(self, origin: Path, open_prs: list[dict] | None = None, number: int = 42, fail_after_create=False,
-                 fail_on_list=False):
+                 fail_on_list=False, lost_heads=0, lost_runs=0, runs_refused=False):
         self.origin = origin
+        # GitHub's lapses: the first pushed tips it reads that it leaves the pull request's head behind, or runs nothing on.
+        self.lost_heads, self.lost_runs, self.runs_refused = lost_heads, lost_runs, runs_refused
+        self.tips: list[str] = []
         self.open_prs = list(open_prs or [])
         self.number = number
         self.fail_after_create = fail_after_create
@@ -72,6 +76,16 @@ class FakeGh:
             if self.fail_after_create:
                 raise SyncError("simulated failure after the pull request was created")
             return f"https://github.com/o/r/pull/{self.number}\n"
+        if args[:2] == ["pr", "view"]:
+            tip = self._tip([pr["headRefName"] for pr in self.open_prs if str(pr["number"]) == args[2]][-1])
+            if tip not in self.tips:
+                self.tips.append(tip)
+            return json.dumps({"headRefOid": "0" * 40 if tip in self.tips[:self.lost_heads] else tip})
+        if args[:2] == ["run", "list"]:
+            if self.runs_refused:
+                raise SyncError("gh run list failed: HTTP 403: Resource not accessible by personal access token")
+            lost = args[args.index("--commit") + 1] in self.tips[:self.lost_runs]
+            return json.dumps([] if lost else [{"databaseId": 1}])
         if args[:2] == ["pr", "close"]:
             if "--head" in self.created:
                 self.tip_at_close.append(self._tip(self.created["--head"]))
@@ -104,6 +118,16 @@ class SyncTestCase(unittest.TestCase):
         git(self.target, "remote", "add", "origin", str(self.origin))
         self.put(self.target, ".harness/config.json", json.dumps(CONFIG))
         self.put(self.target, "README.md", "target\n")
+        # No test waits; a wait moves git's clock instead, so a commit made again after one is a new commit.
+        self.now = 1_800_000_000
+        for patch in (mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{self.now} +0000"}),
+                      mock.patch("harness_sync.pr.time.sleep", self.wait)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait(self, seconds: float) -> None:
+        self.now += int(seconds)
+        os.environ["GIT_COMMITTER_DATE"] = f"{self.now} +0000"
 
     def harness_commit(self, message: str) -> str:
         git(self.harness, *SEED, "commit", "-q", "--allow-empty", "-m", message)
@@ -376,6 +400,52 @@ class OpenedTests(SyncTestCase):
         self.assertEqual((outcome.state, outcome.pr), ("opened", 42))
         self.assertEqual(self.trailers(self.remote_tip(self.branch()))[-1], "PR: #42")
 
+    def assert_pushed_again(self, gh: FakeGh) -> None:
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr), ("opened", 42))
+        first, second = gh.tips
+        self.assertEqual(self.remote_tip(self.branch()), second)
+        self.assertEqual(self.message(second), self.message(first))
+        self.assertEqual(git(self.origin, "rev-parse", f"{second}^{{tree}}", f"{second}^"),
+                         git(self.origin, "rev-parse", f"{first}^{{tree}}", f"{first}^"))
+        self.assert_clean()
+        self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
+
+    def test_a_pull_request_left_at_its_first_commit_is_pushed_again(self) -> None:
+        # GitHub once kept the pull request at the commit it was opened on, though the branch had moved.
+        self.assert_pushed_again(FakeGh(self.origin, lost_heads=1))
+
+    def test_a_stamped_head_with_no_runs_is_pushed_again(self) -> None:
+        self.assert_pushed_again(FakeGh(self.origin, lost_runs=1))
+
+    def test_a_head_that_never_gets_runs_fails_and_names_the_pull_request(self) -> None:
+        for lapse, said in (({"lost_runs": 99}, "no pull_request run"), ({"lost_heads": 99}, "0" * 40)):
+            with self.subTest(lapse):
+                gh = FakeGh(self.origin, open_prs=[
+                    {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False}], **lapse)
+                with self.assertRaises(SyncError) as caught:
+                    self.sync(gh)
+                self.assertIn("#42", str(caught.exception))
+                self.assertIn(said, str(caught.exception))
+                # The new sync is open and stamped all the same, so the older one is still superseded.
+                self.assertEqual([call[2] for call in gh.closes()], ["5"])
+                self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
+
+    def test_runs_the_token_cannot_read_fail_and_name_the_permission(self) -> None:
+        gh = FakeGh(self.origin, runs_refused=True)
+        with self.assertRaisesRegex(SyncError, "#42.*Actions read.*HTTP 403"):
+            self.sync(gh)
+        self.assertEqual(len(gh.tips), 1)
+
+    def test_rerun_mends_a_sync_whose_stamped_head_has_no_runs(self) -> None:
+        gh = FakeGh(self.origin)
+        self.sync(gh)
+        gh.lost_runs = 1
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, len(gh.tips)), ("opened", 42, 2))
+        self.assertEqual(self.remote_tip(self.branch()), gh.tips[1])
+        self.assertEqual(self.trailers(gh.tips[1])[-1], "PR: #42")
+
     def test_old_run_syncs_the_tip_and_reuses_the_newer_pr(self) -> None:
         # R30: a queued or rerun old run takes harness main's tip at run time, as sync.yml does, so it finds the
         # newer sync already open and reuses it rather than replacing it with its own older commit.
@@ -493,7 +563,8 @@ class HeldSyncTests(SyncTestCase):
         outcome = self.sync(self.gh, self.tip)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 42, []))
         self.assertIn("#42 already carries this payload", outcome.reason)
-        self.assertEqual([call[:2] for call in self.gh.calls[calls:]], [["pr", "list"]])
+        self.assertEqual([call[:2] for call in self.gh.calls[calls:]],
+                         [["pr", "list"], ["pr", "view"], ["run", "list"]])
         self.assertEqual(self.remote_branches(), [self.branch(self.old), "main"])
         self.assertEqual(self.remote_tip(self.branch(self.old)), self.held_tip)
         self.assert_clean()
@@ -512,6 +583,16 @@ class HeldSyncTests(SyncTestCase):
         ])
         outcome = self.sync(gh, self.tip)
         self.assertEqual((outcome.state, outcome.pr), ("held", 42))
+        self.assertEqual(self.trailers(self.remote_tip(self.branch(self.old)))[-1], "PR: #42")
+        self.assert_clean()
+        self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
+
+    def test_held_sync_left_at_its_first_commit_is_pushed_again(self) -> None:
+        # The same lapse, held: the run after the one that opened it held it, green, with its head still the first commit.
+        self.gh.lost_heads = 1
+        outcome = self.sync(self.gh, self.tip)
+        self.assertEqual((outcome.state, outcome.pr), ("held", 42))
+        self.assertNotEqual(self.remote_tip(self.branch(self.old)), self.held_tip)
         self.assertEqual(self.trailers(self.remote_tip(self.branch(self.old)))[-1], "PR: #42")
         self.assert_clean()
         self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")

@@ -468,6 +468,15 @@ with a comment naming the new one, and its branch deleted. A rerun for the same
 commit finds its own pull request and opens no second one. A commit older than
 the target's manifest, or than a sync already open, is refused.
 
+The trailer takes the pull request's number, so the stamped commit is a second
+push seconds after the opening, and GitHub can lose it: the pull request stays
+at its first commit, or moves and starts no run (#1196). So a run ends by
+reading that the pull request's head is the stamped commit and that a
+`pull_request` run started there, for a sync it opened, found or left open
+alike. Where either is missing for a minute it pushes the same commit, made
+again, up to twice, and then fails, with the sync open and the older ones
+closed.
+
 A target holding `setup/manifest.json` gets its setup documents with the
 generator that writes them: apply runs the rendered
 `.github/setup-gate/setup_docs.py` after the managed files land and commits
@@ -512,9 +521,11 @@ the three options #380 weighs, the schedule was taken:
   in every target.
 
 It needs `HARNESS_SYNC_TOKEN`: a fine-grained token with Contents, Pull
-requests and Workflows read-write on every target, this repository included.
-Workflows, because the payload ships `.github/workflows/` files and GitHub
-refuses a push that changes one without it. The workflow's own `GITHUB_TOKEN`
+requests and Workflows read-write, and Actions read-only, on every target, this
+repository included. Workflows, because the payload ships `.github/workflows/`
+files and GitHub refuses a push that changes one without it. Actions, because a
+private target's runs are not listed without it, and its leg then fails once
+the sync is open. The workflow's own `GITHUB_TOKEN`
 cannot stand in, because a pull request it opens starts none of the target's
 required checks. Until the secret is set, each target is skipped with a notice
 and the run stays green.
