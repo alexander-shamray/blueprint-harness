@@ -512,7 +512,10 @@ outage*). A plain night's hand-back reads `OWNER` alone, which
 is the row the flag is for. `tasks place` writes `OWNER` as the cautious value:
 lifted, whatever opened during the night, or a follow-up an executor filed,
 would launch unread and could feed itself, so a row in `state.json`'s `placed`
-stays held and is reported as it is on any night.
+stays held and is reported as it is on any night. One the night launched and
+gave back stays held by the flag too, whose lift asks for no answer; on a
+conducted night an answer takes `OWNER` off it, flag or no flag (*The conducted
+token*).
 
 `wake` records what it released, with the reason, from the read that launched
 it, so the report need not re-derive a row that has left the list. **Decided
@@ -552,11 +555,20 @@ line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that holds the row by itself.
 Every `wake` of a conducted night runs the same release over the list before
-it chooses, and prints `freed #<n>` for each row it frees, but for a row in
-`state.json`'s `placed`, which stays held as under `--berserk`: the conductor
+it chooses, and prints `freed #<n>` for each row it frees: the conductor
 records an answer whenever the owner gives one, and an answer recorded once
 step 0.5 had run would otherwise wait for the repository's next night, which
 the conductor cannot plan while this one runs (blueprint-harness#1076).
+
+A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
+group of this run launched an executor on its issue, the last group to hold it
+went back or left it open by its merge, and a decision was recorded since. Until
+then nobody has read an issue the night itself filed, so a row that never
+launched stays held whatever its text says, a launch refused and a `run` that
+started nothing included. Without the condition every placed row was held: one
+issue was filed, placed, launched and handed back by the same night, answered
+two minutes later, and stood on `OWNER` through every later wake
+(blueprint-harness#1214).
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads

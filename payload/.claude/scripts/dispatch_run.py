@@ -320,20 +320,52 @@ def unanswered(root, tasks, bodies):
     return sorted(_given_back(root, waiting, bodies).values())
 
 
+def _row_labels(row):
+    return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
+
+
+def _asks(row):
+    """Whether a human wait holds the row by its own cells."""
+    return "question" in _row_labels(row) or bool(OWNER.search(row.cells[DEPENDS]))
+
+
 def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
     and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
     `paused` on GitHub, and holds a decision its last hand-back did not: a row `unanswered` names stays held."""
-    def labels(row):
-        return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
-
-    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
-            and ("question" in labels(row) or OWNER.search(row.cells[DEPENDS]))]
+    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
-               and "paused" not in labels(row) and _decisions(bodies[row.number])]
+               and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
     given_back = _given_back(root, answers, bodies, strict=True)
     return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
+
+
+def gave_back(entries, issue):
+    """The last group of a run's `entries` to hold `issue`, once the run launched an executor on the issue and that
+    group went back or its merge left the issue open; else None. A launch refused, or a `run` that started nothing,
+    had no session read the issue. A group moved again keeps only where it was sent back from."""
+    held = [entry for entry in entries.values() if isinstance(entry, dict) and issue in _entry_issues(entry)]
+    ran = any(entry.get("sent_back") or entry.get("launched")
+              and (entry.get("closed_from") != PRE_LAUNCH or entry.get("absorbed") is not None) for entry in held)
+    return held[-1] if ran and held[-1].get("status") in ("returned", "done") else None
+
+
+def _unread(state, bodies):
+    """The issues the night placed that no answer frees: every one but a row `gave_back` names with a decision recorded
+    since. Lifted on any less, an issue filed mid-night would launch before anyone had read it."""
+    def since(issue):
+        entry = gave_back(state.get("groups", {}), issue)
+        decided = entry.get("decided") if entry else None
+        known = decided.get(str(issue)) if isinstance(decided, dict) else None
+        return known is not None and collections.Counter(_decisions(bodies[issue])) - collections.Counter(known)
+    return {n for n in state.get("placed") or [] if _number(n) and not (n in bodies and since(n))}
+
+
+def _settled(root, state, tasks, bodies, listed):
+    """The rows a conducted night's `wake` frees, and its `watch` ends on."""
+    unread = _unread(state, bodies)
+    return [n for n in answered(root, tasks, bodies, listed)[0] if n not in unread]
 
 
 def _given_back(root, waiting, bodies, strict=False):
@@ -460,7 +492,8 @@ def _note_released(directory, lifted):
 
 def berserk(state):
     """Whether the run holds --berserk, and the rows it does not lift: a row the night placed waits on OWNER as the
-    cautious value, so lifting it would launch a filed issue nobody read."""
+    cautious value, so lifting it would launch a filed issue nobody read. One it launched and gave back stays among
+    them, since the flag would lift it unanswered: a conducted `wake` takes OWNER off an answered one all the same."""
     if state.get("berserk") is not True:
         return False, frozenset()
     return True, frozenset(f"#{number}" for number in state.get("placed") or [] if _number(number))
@@ -3506,8 +3539,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
         # than at the repository's next night, which the conductor cannot plan while this one runs.
-        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set,
-                                      {f"#{n}" for n in state.get("placed") or [] if _number(n)})
+        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set, state)
         out += freed
     candidates = groups(tasks)
     flag, kept = berserk(state)
@@ -3566,11 +3598,11 @@ def _note_held_back(directory, held):
         save_state(directory, {**load_state(directory), "held_back": held})
 
 
-def _lift_answered(root, tasks_path, tasks, bodies, listed, placed):
+def _lift_answered(root, tasks_path, tasks, bodies, listed, state):
     """(the list, a `freed` line per row) after `tasks lift`'s release of each Remaining row the issue's answers settle,
     written to `tasks_path` read again at the write, so another write since this wake read it is kept. A row the night
-    placed stays held, as under --berserk: lifted, an issue filed mid-night would launch unread."""
-    freed = [n for n in answered(root, tasks, bodies, listed)[0] if f"#{n}" not in placed]
+    placed stays held until `_unread` lets it go."""
+    freed = _settled(root, state, tasks, bodies, listed)
     if not freed:
         return tasks, []
     text = _read(tasks_path)
