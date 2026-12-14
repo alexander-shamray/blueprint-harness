@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dispatch_board import run_bounded
 from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
 
 HELPER = SCRIPTS / "main-red-guard.sh"
@@ -37,11 +38,12 @@ STUB = (
     '    line=$(head -n 1 "$STUB_DIR/states"); tail -n +2 "$STUB_DIR/states" > "$STUB_DIR/rest"\n'
     '    mv "$STUB_DIR/rest" "$STUB_DIR/states"; echo "${line:-${STUB_LAST-completed|success|https://run/9}}" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
-    '    printf "%s\\n" "$STUB_LOG" ;;\n'
+    '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
 )
 
+LIMIT = 120
 RED = ("completed|failure|https://run/9",)
 # What a run whose `decide` refused holds, as blueprint-backend's run 49261103522 did: nothing after it ran.
 REFUSED = (("decide", "failure"), ("verdict", "failure"), ("cause", "skipped"), ("ci", "skipped"))
@@ -68,7 +70,12 @@ class MainRedGuard(unittest.TestCase):
         (self.dir / "states").write_text("".join(f"{s}\n" for s in states), encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
                "MAIN_RED_GUARD_INTERVAL": "0", "STUB_JOBS": jobs(*REFUSED), "STUB_LOG": "", **env_extra}
-        return subprocess.run([BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8", env=env)
+        argv = [BASH, str(HELPER), *args]
+        try:
+            code, out, err = run_bounded(argv, self.dir, LIMIT, env=env)
+        except subprocess.TimeoutExpired:
+            self.fail(f"the helper did not return within {LIMIT} s")
+        return subprocess.CompletedProcess(argv, code, out.decode("utf-8"), err.decode("utf-8"))
 
     def calls(self) -> list[str]:
         path = self.dir / "calls"
@@ -102,6 +109,16 @@ class MainRedGuard(unittest.TestCase):
         self.assertEqual(5, result.returncode, result.stderr)
         self.assertIn("https://run/9", result.stdout)
         self.assertIn("whose .github/workflows/ci.yml it lacks", result.stdout)
+
+    def test_the_refusal_is_read_in_a_log_past_a_pipes_size(self) -> None:
+        # A here-string of 65,541 bytes hung Git Bash (docs/harness/pitfalls.md), and a job's log is often longer.
+        line = "2026-12-14T10:05:20Z fetched\n"
+        for size in (65_541, 400_000):
+            with self.subTest(size=size):
+                padding = (line * (size // len(line) + 1))[:size - len(ASKS) - 2]
+                (self.dir / "log").write_text(f"{padding}\n{ASKS}\n", encoding="utf-8", newline="\n")
+                self.assertEqual(size, (self.dir / "log").stat().st_size)
+                self.assertEqual(5, self.run_helper("12", OID, states=RED).returncode)
 
     def test_a_red_run_that_tested_the_change_exits_3_whatever_a_log_says(self) -> None:
         # The log is the first job's, so a helper that read any failed job's would answer 5 here.
