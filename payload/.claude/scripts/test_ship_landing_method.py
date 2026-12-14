@@ -47,7 +47,7 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
         rule = " ".join((ROOT / "docs" / "harness" / "working-rules.md").read_text(encoding="utf-8").split())
         self.assertIn("only when GitHub reports it conflicting", rule)
         # At any point: `main` can move during the checks wait, and that wait passes only on MERGEABLE.
-        self.assertIn("What resolves GitHub's, the guard's 5, and a CONFLICTING read at any point, is a rebase:", self.text)
+        self.assertIn("What resolves GitHub's, and a CONFLICTING read at any point, is a rebase:", self.text)
         self.assertNotIn("Conflicts are the caller's tree", self.text)
         # The route is the one a refused landing already takes, and the helper is what it runs.
         at = self.text.index("a CONFLICTING read at any point")
@@ -60,7 +60,7 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
     def test_the_guards_stale_merge_takes_the_rebase_and_its_red_stops(self):
         guard = self.text[self.text.index("**The guard runs last, on a reviewed head**"):]
         self.assertIn("3 is the CI-not-green stop", guard)
-        self.assertIn("5, a merge built on an older main, takes the rebase below", guard)
+        self.assertIn("5, a merge of an older main, takes the rebase below", guard)
         self.assertLess(guard.index("takes the rebase below"), guard.index("git-rebase-onto-main.sh <branch> start"))
         self.assertIn("main-red-guard.sh's 4 and 5,", self.text)
 
