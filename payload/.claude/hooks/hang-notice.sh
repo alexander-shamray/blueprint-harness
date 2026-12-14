@@ -8,18 +8,21 @@
 LC_ALL=C
 export LC_ALL
 
-# `run` names the file only in an executor's environment: every other session, and every call with no notice
-# waiting, leaves here at once.
-notice="${HARNESS_HANG_NOTICE:-}"
-[ -n "$notice" ] && [ -f "$notice" ] || exit 0
-id=$(sed -n 1p "$notice")
-text=$(sed -n 2p "$notice")
-# The id is the ended call's tool_use_id, and the text JSON-escaped ASCII; anything else is no notice of `run`'s.
-case "$id" in '' | *[!A-Za-z0-9_-]*) exit 0 ;; esac
-case "$text" in '' | *[!\ -~]*) exit 0 ;; esac
+# `run` names the notices only in an executor's environment: every other session leaves here at once.
+[ -n "${HARNESS_HANG_NOTICE:-}" ] || exit 0
 event=$(cat)
-# Only the ended call's own result carries the notice; another command failing meanwhile leaves it waiting.
-case "$event" in *"\"$id\""*) ;; *) exit 0 ;; esac
+# Each ended call has a notice of its own, named by its tool_use_id, so another command failing meanwhile leaves it
+# waiting. A command's own text holds that key only with its quotes escaped, so the first one bare is the call's.
+case "$event" in *'"tool_use_id"'*) ;; *) exit 0 ;; esac
+id=${event#*'"tool_use_id"'}
+id=${id#*'"'}
+id=${id%%'"'*}
+case "$id" in '' | *[!A-Za-z0-9_-]*) exit 0 ;; esac
+notice="$HARNESS_HANG_NOTICE.$id"
+[ -f "$notice" ] || exit 0
+# The text is one JSON-escaped ASCII line; anything else is no notice of `run`'s.
+text=$(cat "$notice")
+case "$text" in '' | *[!\ -~]*) exit 0 ;; esac
 # Moved before it is printed, so `run` reads the executor as told only once, and a second failure never repeats it.
 mv -f "$notice" "$notice.told" 2>/dev/null || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"%s"}}\n' "$text"
