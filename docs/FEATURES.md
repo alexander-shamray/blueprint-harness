@@ -20,9 +20,9 @@ A command with much to argue keeps its runbook in
   teardown, without stopping to ask
   ([`ship.md`](../payload/.claude/commands/ship.md)).
 - **It resumes, and it knows when to stop**: a second `/ship` reads the
-  branch's state and runs only what is owed, and a short table lists the only
-  things that end it early ([`ship.md`](../payload/docs/commands/ship.md),
-  *Resume, don't restart*).
+  branch's state and runs only what is owed, and a short table lists what stops
+  the chain early ([`ship.md`](../payload/.claude/commands/ship.md), *Resume,
+  don't restart*, *It runs to the end, and the end is a merged PR*).
 - **`/branch`**, **`/commit`** and **`/pr`** are its three parts: a correctly
   named branch, in a worktree of its own from a clean `main`; semantic commits
   whose bodies argue the change; and a pull request body in the house form,
