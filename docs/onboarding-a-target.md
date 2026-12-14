@@ -137,8 +137,8 @@ All of it is the target's own: no sync writes or deletes any of these.
   sha256 of a file whose path contains `token`, and on the suite's line
   that sets its stand-in `winreg`'s key constants. For gitleaks, that is a
   `.gitleaks.toml` that extends the default rules and allows the two paths.
-  It is merged before the target's ruleset is applied (step 5): from there
-  until the first sync pull request merges, no other pull request can land.
+  It lands before the target's ruleset is applied (step 5): from there
+  until the first sync pull request merges, no other pull request can.
 
 ## The target's CI
 
