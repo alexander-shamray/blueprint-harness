@@ -6,36 +6,27 @@ answers each repository's visibility from the case's table. The names are invent
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401  setUpModule is the shared harness's
+from review_helpers import BASH, issue_helpers, setUpModule  # noqa: F401  setUpModule is the shared harness's
 
 import private_names
 
 HARNESS = "alexander-shamray/blueprint-harness"
 PRIVATE_REPO = "acme/secret-shop"
 PUBLIC_REPO = "acme/open-shop"
-HELPERS = ("gh-issue-harness.sh", "gh-issue-create.sh", "gh-issue-batch.sh", "gh-issue-hand.sh",
-           "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh", "private-names.sh", "private_names.py")
 HAND = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
 
 
 class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
     def setUp(self):
-        # A directory of its own around the checkout, since the owner's list sits beside it.
-        self.above = Path(tempfile.mkdtemp(prefix="private-names-"))
-        self.addCleanup(shutil.rmtree, self.above, True)
-        self.root = self.above / "checkout"
-        scripts = self.root / ".claude" / "scripts"
-        scripts.mkdir(parents=True)
-        for name in HELPERS:
-            shutil.copy2(SCRIPTS / name, scripts / name)
-        self.scripts = scripts
+        self.scripts = issue_helpers(self)
+        self.root = self.scripts.parents[1]
+        self.above = self.root.parent  # where the owner's list sits
         self.stub = self.root / "stub"
         self.stub.mkdir()
         self.visibility = {HARNESS: "PUBLIC", PRIVATE_REPO: "PRIVATE", PUBLIC_REPO: "PUBLIC"}
