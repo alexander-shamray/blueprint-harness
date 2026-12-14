@@ -295,20 +295,19 @@ green, and GitHub refuses the merge by policy, saying only that. A ruleset whose
 `strict_required_status_checks_policy` is false never asks for the rebase that
 would bring the job in. A private target's sync stopped so (#994).
 `sync_pr.py required-checks` reads the checks main's rules require and the ones
-`pr-checks.sh` reads on the pinned head, which are Actions jobs and commit
-statuses, a fine-grained token's read, and prints the missing ones and whether
-the head is behind `main`. Behind, a rebase onto `main` is what runs the new
-job, and step 6 already holds the rebase helper and the verify after it, so the
-sync takes it once and waits for the new head's checks. Level with `main`, or
-still missing after that rebase, no branch update is left that would bring the
-check in, so it is the CI-not-green stop, and the reason names the checks,
-since the policy sentence names none. For a missing check the read follows a
-refused landing and never precedes the merge: of the cases for which
-`docs/harness/working-rules.md` *Pull requests* rebases an open pull request,
-a check that never reported meets only GitHub's refusal, and that comes at the
-merge.
-A check an app other than Actions reports is not in that read, so a
-ruleset that requires one reads it as missing; none of the targets' does.
+`pr-checks.sh` reads on the pinned head, the wait's own reading, and prints the
+missing ones and whether the head is behind `main`. Behind, a rebase onto
+`main` is what runs the new job, and step 6 already holds the rebase helper and
+the verify after it, so the sync takes it once and waits for the new head's
+checks. Level with `main`, or still missing after that rebase, no branch update
+is left that would bring the check in, so it is the CI-not-green stop, and the
+reason names the checks, since the policy sentence names none. For a missing
+check the read follows a refused landing and never precedes the merge: of the
+cases for which `docs/harness/working-rules.md` *Pull requests* rebases an open
+pull request, a check that never reported meets only GitHub's refusal, and that
+comes at the merge. A check an app other than Actions reports is in that read
+only where the token may read check runs, so a private target whose ruleset
+required one would read it as missing; none of the targets' does.
 
 **A sync whose checks failed before `main` moved takes the same one rebase.** A
 sync can bring a managed file that needs a target-local change first, and its
@@ -1093,9 +1092,8 @@ mergeable does not become less so because the reviewer had more to say.
 Report the state plainly — findings per round and whether the rate was
 still flat when the budget ran out is the useful signal — and merge.
 
-**Of the reads in the runbook's step 6 gate block, `pr-state.sh`, `gh pr
-checks`, or `pr-checks.sh` in its place, and `main-red-open.sh` read the
-remote, and `git status --short
+**Of the reads in the runbook's step 6 gate block, `pr-state.sh`,
+`pr-checks.sh` and `main-red-open.sh` read the remote, and `git status --short
 --untracked-files=all` and `git log <headRefOid>..HEAD` read the workspace.**
 `headRefOid`, the checks and `--match-head-commit` all agree happily about a
 head this checkout has since moved past: a commit made after the last review, or
@@ -1154,18 +1152,15 @@ the gate reads empty on the next pass. Stopping would hand back a
 question whose answer the resume table already contains.
 
 **`--watch` is what makes this a wait rather than a sample.** Plain
-`gh pr checks` reports whatever the checks are *now* and exits non-zero
+`pr-checks.sh` reports whatever the checks are *now* and exits non-zero
 while any is pending — so on the ordinary path, a push followed
 immediately by this gate reads pending, the chain treats a non-zero exit as
 a step that did not run, and it stops one line short of the merge it exists
 to perform. The rule is to wait for the run on the pushed head; `--watch`
-is the spelling that actually does, and `--fail-fast` returns the moment
-one check fails rather than sitting out the rest.
-
-**`--interval 60` is what keeps the wait cheap.** Off a terminal `--watch`
-prints the whole table again every interval, ten seconds by default. A minute is
-a sixth of the repeats and costs at most that much latency on a run of minutes;
-blueprint-admin read about a quarter less text a call (its #225).
+is the spelling that actually does, and it returns the moment one check
+fails rather than sitting out the rest. It reads once a minute and prints the
+list once, at its end; `gh pr checks --watch`, the wait before it, printed the
+whole table again on every read.
 
 **`headRefOid` is read here, before the checks and before the merge**, and
 it is the `<oid>` the merge below matches on. Reading it afterwards would
@@ -1204,13 +1199,13 @@ are not excused: they ran on a commit that is no longer the head, and the run
 returns to the top of the step for them. A rebase is the other case, since a
 replay onto a new base can change content, and it takes a recheck.
 
-**The wait after a new description drops `--fail-fast`.** The edit starts a new
-run on the same head, and until that run reports its own leg the newest
-`closure-gate` is the red one the edit answers, on which `--fail-fast` returns
-at once. Without it the watch lasts while anything is pending, which is nothing
-in the seconds before GitHub lists the new run, so a red that still links the
-old run has not read the new text and is waited for again. `pr-checks.sh` prints
-no link: there the wait starts a minute after the edit. A gate red in a run
+**The wait after a new description starts a minute after it.** The edit starts
+a new run on the same head, and until GitHub lists that run the newest
+`closure-gate` is the red one the edit answers, on which the watch returns at
+once. Listed, the new run answers for its workflow alone. `pr-checks.sh` prints
+no link, so a red it still gives is looked up in `gh pr checks <n>`: one that
+links the old run has not read the new text and is waited for again. A gate red
+in a run
 newer than the repair stops, so the repair ends. A sync's text is
 `harness_sync`'s, and its branch takes no commit, so a red gate there is not
 reworded: it is the stop, once the sync's one rebase has answered or does not
@@ -1346,7 +1341,7 @@ merge would fail on a branch that was fine. Only a *known* non-mergeable
 result is acted on.
 
 **CI runs on the head commit, not on the PR**, so check the oid: a review
-round that pushed a fix invalidates the previous run, and `gh pr checks`
+round that pushed a fix invalidates the previous run, and a checks read
 reporting green for a commit that is no longer the head is a verdict on
 a commit the merge will not take. Wait for the run on the pushed head
 rather than reading whichever finished last.
@@ -1359,7 +1354,7 @@ suites, and a session that sleeps pays for its context at every wake.** A
 2026-10-10, so what matters is how many times the wait wakes it.
 
 **The wait runs in this session as one background task.**
-`run_in_background` detaches `gh pr checks --watch`, nothing is sent while it
+`run_in_background` detaches `pr-checks.sh --watch`, nothing is sent while it
 runs, and the harness re-invokes the session once, when it exits. That one
 wake is owed by any route, since the merge is this session's to make: an
 agent's reply wakes it the same way. Reading the task's output before the
@@ -1371,27 +1366,70 @@ waits.
 A dispatched run is a `claude -p`, which stops a background command that names
 none after ten minutes, and each stop is a wake that learned nothing
 (blueprint-harness#937). 7200000 is the longest such a session takes unless
-its environment raises it, and it is past the hour `pr-checks.sh --watch`
-gives itself, so the helper's own line is what ends that wait. A wait the
+its environment raises it, and it is past the limit `pr-checks.sh --watch`
+gives itself, so the helper's own line is what ends that wait. A wait either
 limit stopped says nothing about the checks, so it is started once more;
-stopped again, the checks have been pending for four hours, and that is the
-gate not having run.
+stopped again, the checks have been pending for nearly four hours, and that is
+the gate not having run.
 
-**Where `gh pr checks` is refused, `pr-checks.sh <n> --watch` is the wait.**
-`gh pr checks` reads check runs. Any token reads those of a public
-repository; a fine-grained token reads none of a private one, having no
-permission for them, and answers `Resource not accessible by personal access
-token` (#899, met on the first private targets). The same checks are the
-jobs of the head's workflow runs, which the Actions permission reads, so the
-helper lists those and the commit statuses and exits as the watch does, but
-gives up at a limit where the watch waits on; its own comments hold the exit
-codes and the limit. It is the route for that refusal alone, run as the same one
-background task, and not a second try at a wait that answered: a list from
-`gh pr checks` that names a red check is the verdict. What the wait must
-show is unchanged, every required check named and `mergeable` reading
-`MERGEABLE`. It reads only what Actions and the statuses report, so a check
-another app posts as a check run is absent from its list, and a required
-one absent fails the wait as any absent check does.
+**`pr-checks.sh` is every target's one reading of the checks.** It came as the
+route where `gh pr checks` is refused: that reads check runs, and a
+fine-grained token reads none of a private repository, having no permission for
+them, and answers `Resource not accessible by personal access token` (#899, met
+on the first private targets). The same checks are the jobs of the head's
+workflow runs, which the Actions permission reads, so the helper lists those
+and the commit statuses; its own comments hold the exit codes and the limit.
+Since #1210 it is the wait everywhere, and a sync's `required-checks` and a
+night's `agent-merge-ok` read ask it too, so nothing passes a check the next
+gate still calls pending. What the wait must show is unchanged, every required
+check named and `mergeable` reading `MERGEABLE`. A check another app posts as a
+check run, as code scanning does, is listed where the token can read it, so a
+red one still fails the wait, and is absent where it cannot; a required one
+absent fails the wait as any absent check does. Such a check alone is no list:
+an app may answer before the workflows have started. A check run a workflow
+posts itself under the Actions app is no job and is not listed.
+
+**A stuck check is settled by its conclusion.** GitHub can leave a job
+unfinished for good after it is over. On 2026-12-14 one job of
+blueprint-backend's run 49251992665 kept `status: in_progress` beside
+`conclusion: success` and a `completed_at`; its run had completed with
+`success`, its pull request read `CLEAN`, and the executor's `gh pr checks
+--watch`, which reads such a job as pending, stood half an hour until the owner
+saw it (#1210). A check is stuck where it holds a conclusion or a
+`completed_at`, or its run has completed, while its own status says otherwise.
+A job just finishing shows the same for a moment, so it has to be found so by
+three reads in a row. Then its conclusion is its result:
+
+- A passing one counts only once its run has completed and passed on the same
+  head. The run is GitHub's own second word that the job is over.
+- A failing one counts as it stands, whatever its run says, so nothing turns
+  it into a pass.
+- A check with no conclusion is never settled.
+
+Running the job again was the other cure, and was rejected. It runs every job
+that depends on it again too, nearly the whole of that pull request's CI and
+nine minutes more, it needs a write where this is a read, and it cannot start
+while the run goes on. Counting the conclusion costs nothing and risks no wrong
+merge, since the merge is still the server's to refuse. A read without
+`--watch` makes the three reads itself, seconds apart, so it answers as the
+wait did.
+
+**Where that does not help, the wait ends with the job's name.** Once every
+check still pending is a stuck one that nothing settles, ten reads in a row,
+the watch exits 7 and names each with its job and its run. So does a head all
+green here whose merge state stays `BLOCKED`, where a conclusion was counted:
+the server then holds the merge on that check. Ten and not three, since a run
+may list its next jobs late, and all it lists is over until it does. Exit 7 is
+the CI-not-green stop, and its line is the result's `reason`; what is left for
+a human is `gh run rerun --job <job>`, which gives the job a new record.
+
+**A wait ended from outside is read once more, not started again.** A night's
+`run` ends a background wait that outlives every run of its pull request
+(docs/commands/dispatch.md, *A hung command*). The ended task prints no list,
+and on Windows its exit is 1, which read alone is a failed check. So a wait with
+no list and no line of its own is answered by one read without `--watch`: that
+one cannot stand, and a check it still calls pending is the stop, since every
+run was over.
 
 **The helper's watch ends where no check will come.** With a conflict GitHub
 builds no merge ref, so no `pull_request` workflow runs on the head and the
@@ -1429,7 +1467,7 @@ were still pending, and the parent ran the watch itself to merge (#1667).
 
 **An exit of 0 is not a pass on its own.** On a pull request whose
 `mergeable` reads `CONFLICTING`, GitHub starts none of the `pull_request`
-workflows, so the list holds only the CodeQL checks and `--fail-fast` exits 0
+workflows, so the list held only the CodeQL checks and `gh pr checks` exited 0
 with nothing failing (#936, found shipping PR 934). The wait therefore
 passes only when the list names every required check and `mergeable` reads
 `MERGEABLE`; an absent check is

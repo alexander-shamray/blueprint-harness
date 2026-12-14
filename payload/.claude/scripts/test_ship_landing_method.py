@@ -223,19 +223,17 @@ class ARefusedMergeIsAStop(unittest.TestCase):
 
 
 class TheCiWaitIsCheap(unittest.TestCase):
-    """Off a terminal `--watch` reprints the table every ten seconds by default, all of it read at the wake."""
+    """Off a terminal `gh pr checks --watch` reprints the table on every read, all of it read at the wake."""
 
-    def test_every_spelling_of_the_wait_names_the_interval(self):
-        text = SHIP.read_text(encoding="utf-8")
-        waits = re.findall(r"^\s*gh pr checks .*$", text, re.M)
-        self.assertTrue(waits, "the runbook's wait went away")
-        for wait in waits:
-            with self.subTest(wait=wait):
-                self.assertIn("--watch --fail-fast --interval 60", wait)
+    def test_the_runbooks_one_wait_is_the_helper_that_prints_its_list_once(self):
+        waits = re.findall(r"^\s*\S.*pr[- ]checks.*--watch.*$", SHIP.read_text(encoding="utf-8").split("```bash", 1)[1],
+                           re.M)
+        spelled = [wait.strip() for wait in waits if wait.strip().startswith(("bash ", "gh "))]
+        self.assertEqual(["bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict"], spelled)
 
     def test_the_argument_says_why(self):
         argument = (ROOT / "docs" / "commands" / "ship.md").read_text(encoding="utf-8")
-        self.assertIn("**`--interval 60`", argument)
+        self.assertIn("prints the\nlist once, at its end", argument)
 
 
 class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
