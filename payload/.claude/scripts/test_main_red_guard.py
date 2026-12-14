@@ -4,6 +4,7 @@ Behind a stubbed `gh` that records each call: the helper's risks are a green rea
 it was not asked about, and a wait that never ends.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -30,11 +31,29 @@ STUB = (
     '    if [ -n "${STUB_NO_RUN:-}" ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
-    '  "run view") line=$(head -n 1 "$STUB_DIR/states"); tail -n +2 "$STUB_DIR/states" > "$STUB_DIR/rest"\n'
+    '  "run view") case "$*" in *"--json jobs"*)\n'
+    '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
+    '      for a; do f=$a; done; printf "%s" "$STUB_JOBS" | jq -r "$f"; exit ;; esac\n'
+    '    line=$(head -n 1 "$STUB_DIR/states"); tail -n +2 "$STUB_DIR/states" > "$STUB_DIR/rest"\n'
     '    mv "$STUB_DIR/rest" "$STUB_DIR/states"; echo "${line:-${STUB_LAST-completed|success|https://run/9}}" ;;\n'
+    '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
+    '    printf "%s\\n" "$STUB_LOG" ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
 )
+
+RED = ("completed|failure|https://run/9",)
+# What a run whose `decide` refused holds, as blueprint-backend's run 49261103522 did: nothing after it ran.
+REFUSED = (("decide", "failure"), ("verdict", "failure"), ("cause", "skipped"), ("ci", "skipped"))
+ASKS = ("2026-12-14T10:05:21.6576554Z ##[error]main-red-guard: GitHub's merge is into 1111111, older than main's "
+        "2222222, whose .github/workflows/ci.yml it lacks: rebase the branch onto main, whose push has GitHub build "
+        "the merge again")
+
+
+def jobs(*named: tuple[str, str]) -> str:
+    """`gh run view --json jobs` for these, the first holding the one id the stub has a log for."""
+    return json.dumps({"jobs": [{"databaseId": 21 + n, "name": name, "conclusion": conclusion}
+                                for n, (name, conclusion) in enumerate(named)]})
 
 
 class MainRedGuard(unittest.TestCase):
@@ -48,7 +67,7 @@ class MainRedGuard(unittest.TestCase):
     def run_helper(self, *args: str, states: tuple[str, ...] = (), **env_extra: str):
         (self.dir / "states").write_text("".join(f"{s}\n" for s in states), encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
-               "MAIN_RED_GUARD_INTERVAL": "0", **env_extra}
+               "MAIN_RED_GUARD_INTERVAL": "0", "STUB_JOBS": jobs(*REFUSED), "STUB_LOG": "", **env_extra}
         return subprocess.run([BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def calls(self) -> list[str]:
@@ -77,6 +96,43 @@ class MainRedGuard(unittest.TestCase):
         self.assertEqual(3, result.returncode)
         self.assertIn("failure", result.stdout)
         self.assertIn("https://run/9", result.stdout)
+
+    def test_a_guard_that_refuses_a_merge_into_an_older_main_exits_5(self) -> None:
+        result = self.run_helper("12", OID, states=RED, STUB_LOG=f"2026-12-14T10:05:21Z setup\n{ASKS}\nafter")
+        self.assertEqual(5, result.returncode, result.stderr)
+        self.assertIn("https://run/9", result.stdout)
+        self.assertIn("whose .github/workflows/ci.yml it lacks", result.stdout)
+
+    def test_a_red_run_that_tested_the_change_exits_3_whatever_a_log_says(self) -> None:
+        # The log is the first job's, so a helper that read any failed job's would answer 5 here.
+        for named in ((("ci / suites", "failure"), ("decide", "success"), ("verdict", "failure")),
+                      (("decide", "failure"), ("legs", "failure"), ("verdict", "failure")),
+                      (("decide", "failure"), ("legs", "cancelled"), ("verdict", "failure")),
+                      (("decide", "timed_out"), ("verdict", "failure")),
+                      (("verdict", "failure"), ("decide", "success")),
+                      ()):
+            with self.subTest(named=named):
+                result = self.run_helper("12", OID, states=RED, STUB_JOBS=jobs(*named), STUB_LOG=ASKS)
+                self.assertEqual(3, result.returncode, result.stderr)
+
+    def test_a_cancelled_run_is_never_the_refusal(self) -> None:
+        result = self.run_helper("12", OID, states=("completed|cancelled|u",), STUB_LOG=ASKS)
+        self.assertEqual(3, result.returncode)
+
+    def test_a_decide_job_red_for_another_reason_exits_3(self) -> None:
+        # The step's own text is printed into the log before it runs, so the words outside an error are no refusal.
+        for log in ("", "2026-12-14T10:05:21Z ##[error]main-red-guard: causes.json: no `causes` list",
+                    "2026-12-14T10:05:21Z   echo \"::error::rebase the branch onto main\"",
+                    "2026-12-14T10:05:21Z ##[notice]rebase the branch onto main"):
+            with self.subTest(log=log):
+                self.assertEqual(3, self.run_helper("12", OID, states=RED, STUB_LOG=log).returncode)
+
+    def test_a_red_run_whose_jobs_or_log_cannot_be_read_stays_red(self) -> None:
+        for env in ({"STUB_JOBS_FAIL": "1"}, {"STUB_LOG_FAIL": "1"}):
+            with self.subTest(env=env):
+                result = self.run_helper("12", OID, states=RED, STUB_LOG=ASKS, **env)
+                self.assertEqual(3, result.returncode)
+                self.assertIn("so it stays red", result.stderr)
 
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)

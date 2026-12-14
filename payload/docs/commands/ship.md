@@ -1526,7 +1526,27 @@ whatever the cause, a flake included, since a merge onto a red guard is a merge
 onto a red check; 2 is a read or start that failed, or a run still going past
 the helper's own bound, under the two hours the background wait allows; 4 is
 the pull request's head moving between the read and the start, which returns
-to the top of the step as any moved head does.
+to the top of the step as any moved head does; 5 is the guard refusing to
+judge, below.
+
+**A guard that refuses a merge built on an older `main` is answered by a
+rebase, not a stop.** GitHub builds a pull request's merge again on a push, on
+a new merge base or after twelve hours, and not when `main` moves
+([its changelog](https://github.blog/changelog/2026-02-19-changes-to-test-merge-commit-generation-for-pull-requests/)),
+so the merge a guard reads may lack what `main` has gained while the pull
+request still reads `MERGEABLE`. blueprint-backend's guard refuses such a merge
+where the head no longer merges with `main`, or where `main` has since changed
+the CI or the list of causes it is to run. Nothing is wrong with the change, and
+read as 3 it stopped a landing one rebase clears (#1212). So the helper reads
+the red run: where its one failed job, `verdict` aside, is `decide`, which
+every testing job needs, and that job's log raises an error saying `rebase the
+branch onto main`, it exits 5, and step 6 takes the route a `CONFLICTING` read
+takes: the rebase, the recheck, the top of the step. A target's guard asks for
+one by those two job names and those words. Every other red stays 3, a
+`decide` that fails for another reason and a job or log that cannot be read
+included. The text of the refusal decides and not the age of the merge, since
+a red test on an older merge is a red test. What is left of the stop is 5 again
+on a head that already holds the `origin/main` still current.
 
 **It is not a required check**: a ruleset requiring it would hold every pull
 request a session did not start it on, and a ruleset is the owner's to change.

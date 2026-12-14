@@ -64,9 +64,10 @@ reason and its limits.
 - **A branch is updated for a conflict, never because another pull request
   merged.** `main` lands by rebase alone and a branch need not be up to
   date with it to merge, so rebase an open pull request only when GitHub
-  reports it conflicting or refuses its rebase landing, or once the revert
-  or fix for a check that belongs to `main` has landed (*CI*), and only a
-  branch this session owns. A sync pull request has one case more: one
+  reports it conflicting or refuses its rebase landing, when the target's
+  merge-time guard asks for it (`main-red-guard.sh`'s exit 5), or once the
+  revert or fix for a check that belongs to `main` has landed (*CI*), and
+  only a branch this session owns. A sync pull request has one case more: one
   whose checks failed while its head is behind `main` takes one rebase a
   run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
   this target*). `git-rebase-onto-main.sh <branch> start` is the
