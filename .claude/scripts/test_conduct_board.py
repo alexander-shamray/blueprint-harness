@@ -2917,6 +2917,11 @@ hooks:
                 f"echo '{script} apply' | tee x.sh; chmod +x x.sh; ./x.sh",
                 f"echo '{script} apply' > x.sh; timeout 60 bash x.sh",
                 f"echo '{script} apply' > x.sh; cp x.sh y.sh; bash y.sh",
+                # A launcher named by its path, and a shell fed its script by name.
+                f"/usr/bin/env bash <<'E'\n{script} apply Q1\nE", f"echo '{script} apply Q1' | /usr/bin/env bash",
+                f"/usr/bin/env bash -c '{script} $c Q1'", f"/usr/bin/timeout 60 {script} $c",
+                f"echo '{script} apply' > x.sh; /usr/bin/timeout 60 bash x.sh",
+                f"source /dev/stdin <<'E'\n{script} apply Q1\nE", f"echo '{script} apply Q1' | bash /dev/stdin",
                 f"PAGER='{script} apply Q1' git log", f"export PAGER='{script} apply Q1'; git log",
                 # The script run through another program.
                 f"timeout 60 {script} apply Q1", f"env A=1 {script} automerge on", f"nohup {script} approve-merge Q1 &",
@@ -2948,6 +2953,8 @@ hooks:
                 f"for r in a b; do {script} survey --repos $r --run r; done", f"bash -c '{script} status --run r'",
                 f'n=$(({script.count("p")} + 1)); {script} status --run r', f"{script} --help",
                 f"py -3.12 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
+                f"bash .claude/scripts/gh-issue-hand.sh bug low harness <<'E'\nconduct_board.py apply fails\nE",
+                f"/usr/bin/grep -n automerge {path}",
                 f"{script} status --run r | awk '{{print $1}}' | sort -u",
                 "py -3.12 -m unittest test_conduct_board.TheAutomerge"):
             with self.subTest(line=line):

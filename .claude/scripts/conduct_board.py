@@ -2508,8 +2508,9 @@ def _file_approves(path, words, written):
     name = _named(path)
     if name == "conduct_board.py":
         return _subcommand_approves(words)
-    # A file the command writes itself holds what the command says.
-    return not name or name in written or _words_approve(words, alone=False)
+    # A file the command writes itself holds what the command says, and one under these what it is fed.
+    return (not name or name in written or path.text.startswith(("/dev/", "/proc/"))
+            or _words_approve(words, alone=False))
 
 
 def _python_approves(words, fed, written):
@@ -2584,9 +2585,9 @@ def _run_approves(words, fed, written):
         return False
     if name in ("source", "."):
         return bool(rest) and _file_approves(rest[0], rest[1:], written)
-    if name == "conduct_board.py" or "/" in first.text:
-        return _file_approves(first, rest, written)
-    return any(_named(word) in written for word in rest) or _words_approve([*words, *fed])
+    if name == "conduct_board.py":
+        return _subcommand_approves(rest)
+    return any(_named(word) in written for word in words) or _words_approve([*words, *fed])
 
 
 def _approves(command, written=frozenset()):
