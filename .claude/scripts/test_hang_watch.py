@@ -78,8 +78,8 @@ class WatchCase(unittest.TestCase):
         self.transcript.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
         os.utime(self.transcript, (wrote, wrote))
 
-    def watch(self, table, done=None):
-        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table, done=done,
+    def watch(self, table, done=None, over=None):
+        watch = hw.Watch(EXECUTOR, lambda: str(self.transcript), self.notice, read=table, done=done, over=over,
                          account=lambda executor: table)
         patch = mock.patch.object(hw, "end_tree", table.end)
         patch.start()
@@ -341,6 +341,21 @@ class HungCommandTests(WatchCase):
         self.steps(watch, table, NOW, 11)
         self.assertEqual({SHELL}, {proc.pid for proc in table.ended})
 
+    def test_a_hung_command_keeps_its_shell_beside_a_later_call_that_is_over(self):
+        # Both calls' shells start once their one message has streamed, so this one is nearer the later call.
+        called = NOW - 40 * 60
+        quick = [call("toolu_q", "git status", called + 6), answer("toolu_q", called + 8)]
+        told = woken(called + 9)
+        told["message"]["content"] = "<task-notification><tool-use-id>toolu_q</tool-use-id></task-notification>"
+        back = [call("toolu_q", "sleep 1", called + 6, background=True), answer("toolu_q", called + 7), told]
+        for later in (quick, back):
+            with self.subTest(later=later[0]["message"]):
+                self.write(call("toolu_h", "dotnet test", called), *later, wrote=called + 9)
+                table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 6.5, 0.0, "bash")])
+                watch = self.watch(table)
+                self.steps(watch, table, NOW, 11)
+                self.assertEqual(["dotnet test"], [hang["command"] for hang in watch.report()])
+
     def test_a_session_still_writing_is_not_hung(self):
         called = NOW - 60 * 60
         self.write(call("toolu_q", "pytest", called), wrote=NOW - 60)
@@ -413,6 +428,189 @@ def woken(at):
     """A background command's notification, which starts a turn after the summary."""
     return {"type": "user", "timestamp": stamp(at), "origin": {"kind": "task-notification"},
             "message": {"role": "user", "content": "<task-notification> <tool-use-id>toolu_ci</tool-use-id>"}}
+
+
+class OutlivedWaitTests(WatchCase):
+    """A background wait on checks stood half an hour past its pull request's last run on 2026-12-14."""
+
+    # As that session spelled it.
+    WAIT = ("gh pr checks 2771 --watch --fail-fast --interval 60 > \"$TMP/checks.log\" 2>&1; echo \"exit $?\"; "
+            "sort -u \"$TMP/checks.log\" | tail -60")
+
+    def setUp(self):
+        super().setUp()
+        self.called = NOW - 40 * 60
+        self.asked = []
+
+    def over(self, answer=True):
+        def asked(pr, by):
+            self.asked.append((pr, by))
+            return answer
+        return asked
+
+    def waiting(self, *more, command=WAIT, wrote=None, procs=(), over=None):
+        """The watch over a session whose turn ended on the wait, with `more` in its transcript."""
+        self.write(call("toolu_ci", command, self.called, background=True), answer("toolu_ci", self.called + 3),
+                   *more, wrote=wrote or self.called + 60)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, self.called + 1, 0.2, "bash"),
+                                                hw.Proc(TESTS, SHELL, self.called + 2, 0.4), *procs])
+        return self.watch(table, over=over or self.over()), table
+
+    def test_a_wait_that_outlived_its_runs_is_ended_and_reported(self):
+        for command in (self.WAIT, "bash .claude/scripts/pr-checks.sh 2771 --watch",
+                        "bash .claude/scripts/pr-checks.sh 2771 --watch &> c.log\nrc=$?\ncat c.log; exit $rc"):
+            with self.subTest(command=command):
+                self.asked.clear()
+                watch, table = self.waiting(command=command)
+                watch.step(NOW)
+                self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
+                self.assertIn(EXECUTOR, table.procs)
+                self.assertEqual([(2771, NOW - hw.CHECKS_OVER)], self.asked)
+                self.assertFalse(self.notice.exists(), "a notice no hook delivers would wait for another command")
+                (hang,) = watch.report()
+                self.assertEqual((command, 2400), (hang["command"], hang["seconds"]))
+                self.assertEqual("it was a background wait on checks, and every run of pull request #2771 had been "
+                                 "over for 15 min", hang["followed"])
+
+    def test_a_wait_whose_runs_are_not_over_goes_on(self):
+        watch, table = self.waiting(over=self.over(False))
+        self.steps(watch, table, NOW, 5)
+        self.assertEqual(5, len(self.asked))
+        self.assertEqual([], table.ended)
+        self.assertEqual([], watch.hangs)
+
+    def test_a_wait_beside_another_open_command_is_left_alone(self):
+        later = self.called + 120
+        other = hw.Proc(OTHER, EXECUTOR, later + 1, 0.0, "bash")
+        for name, more, procs in (
+                ("a foreground one", [call("toolu_fg", "dotnet test", later)], [other]),
+                ("one with no process yet", [call("toolu_fg", "dotnet test", later)], []),
+                ("a background one", [call("toolu_bg", "sleep 9999", later, background=True),
+                                      answer("toolu_bg", later + 2)], [other])):
+            with self.subTest(open=name):
+                watch, table = self.waiting(*more, procs=procs)
+                watch.step(NOW)
+                self.assertEqual([], self.asked)
+                self.assertEqual([], table.ended)
+
+    def test_a_command_that_is_over_is_not_an_open_one(self):
+        # A foreground one with its result, and a background one whose processes are gone, or whose end the session
+        # was told of though a shell of that moment stands.
+        later = self.called + 120
+        gone = [call("toolu_bg", "sleep 1", later, background=True), answer("toolu_bg", later + 2),
+                call("toolu_fg", "git status", later + 60), answer("toolu_fg", later + 61)]
+        told = {"type": "queue-operation", "operation": "enqueue", "timestamp": stamp(later + 9), "content":
+                "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n"
+                "<status>completed</status>\n</task-notification>"}
+        other = hw.Proc(OTHER, EXECUTOR, later + 1, 0.0, "bash")
+        for more, procs in ((gone, ()), ([*gone, told], (other,))):
+            with self.subTest(told=len(more)):
+                watch, table = self.waiting(*more, procs=procs)
+                watch.step(NOW)
+                self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
+
+    def test_a_foreground_command_moved_to_the_background_is_open_until_its_notification(self):
+        # How a live session recorded one answered at its limit while its processes went on.
+        later = self.called + 120
+        moved = {**answer("toolu_fg", later + 600), "toolUseResult": {
+            "stdout": "", "interrupted": False, "backgroundTaskId": "bj0awa1op", "timedOutAfterMs": 600000}}
+        foreground = [call("toolu_fg", "dotnet test", later), moved]
+        other = hw.Proc(OTHER, EXECUTOR, later + 1, 0.0, "bash")
+        watch, table = self.waiting(*foreground, procs=[other])
+        self.assertIn("toolu_fg", [pending.id for pending in hw.standing_calls(self.transcript)])
+        watch.step(NOW)
+        self.assertEqual([], table.ended)
+        told = woken(later + 700)
+        told["message"]["content"] = "<task-notification><tool-use-id>toolu_fg</tool-use-id></task-notification>"
+        watch, table = self.waiting(*foreground, told)
+        self.assertNotIn("toolu_fg", [pending.id for pending in hw.standing_calls(self.transcript)])
+        watch.step(NOW)
+        self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
+
+    def test_a_result_that_only_quotes_a_move_to_the_background_is_over(self):
+        quoting = answer("toolu_fg", NOW)
+        text = "Command did not complete within its 600s timeout and was moved to the background (ID: bj0awa1op)."
+        quoting["message"]["content"][0]["content"] = text
+        quoting["toolUseResult"] = {"stdout": text, "interrupted": False}
+        self.write(call("toolu_fg", "cat session.jsonl", NOW - 1), quoting, wrote=NOW)
+        self.assertEqual([], hw.standing_calls(self.transcript))
+
+    def test_a_subagents_moved_command_is_known_by_its_text(self):
+        # A subagent's record holds no field of its own for the move.
+        for text in ("Command was moved to the background (ID: bgrrgnrog).", "some output\nCommand did not complete "
+                     "within its 180s timeout and was moved to the background (ID: b1)."):
+            for content in (text, [{"type": "text", "text": text}]):
+                with self.subTest(content=content):
+                    moved = answer("toolu_fg", NOW)
+                    moved["message"]["content"][0]["content"] = content
+                    self.write(call("toolu_fg", "dotnet test", NOW - 1), moved, wrote=NOW)
+                    self.assertEqual(["toolu_fg"], [pending.id for pending in hw.standing_calls(self.transcript)])
+
+    def test_a_notification_only_quoted_ends_nothing(self):
+        # A command's output may hold one, as a read of a transcript does.
+        quoted = "<task-notification><tool-use-id>toolu_ci</tool-use-id></task-notification>"
+        shown = answer("toolu_fg", self.called + 5)
+        shown["message"]["content"][0]["content"] = quoted
+        self.write(shown, {"type": "assistant", "message": {"content": quoted}}, wrote=NOW)
+        self.assertEqual(set(), hw.notified(self.transcript))
+        self.write(woken(NOW), wrote=NOW)
+        self.assertEqual({"toolu_ci"}, hw.notified(self.transcript))
+
+    def test_the_shell_is_the_waits_though_a_later_call_of_its_message_is_nearer(self):
+        # Seen on a live session: the shell started 6.5 s after its call, once the message's other call had streamed.
+        self.write(call("toolu_ci", self.WAIT, self.called, background=True),
+                   call("toolu_fg", "git status", self.called + 6), answer("toolu_ci", self.called + 7),
+                   answer("toolu_fg", self.called + 8), wrote=self.called + 60)
+        table = Table(session(NOW - 3600 * 3) + [hw.Proc(SHELL, EXECUTOR, self.called + 6.5, 0.2, "bash")])
+        watch = self.watch(table, over=self.over())
+        watch.step(NOW)
+        self.assertEqual([SHELL], [proc.pid for proc in table.ended])
+
+    def test_the_script_an_msys_exec_orphaned_is_ended_too_and_no_other_orphan(self):
+        orphan, its, later, daemon = 501, 502, 503, 504
+        watch, table = self.waiting(procs=[
+            hw.Proc(orphan, 999, self.called + 1.2, 0.1, "bash.exe"), hw.Proc(its, orphan, NOW - 20, 0.0, "sleep.exe"),
+            hw.Proc(later, 998, self.called + 300, 0.1, "bash.exe"),
+            hw.Proc(daemon, 997, self.called + 1.3, 9.0, "dotnet.exe")])
+        watch.step(NOW)
+        self.assertEqual({SHELL, TESTS, orphan, its}, {proc.pid for proc in table.ended})
+
+    def test_a_session_still_working_or_a_young_wait_is_left_alone(self):
+        watch, table = self.waiting(wrote=NOW - 60)
+        watch.step(NOW)
+        self.called = NOW - hw.CHECKS_OVER + 60
+        young, its = self.waiting(wrote=NOW - hw.QUIET)
+        young.step(NOW)
+        self.assertEqual([], self.asked)
+        self.assertEqual([], table.ended + its.ended)
+
+    def test_a_background_wait_on_anything_else_is_never_asked_about(self):
+        for command in ("gh run watch 12", "py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
+                        "bash .claude/scripts/main-red-guard.sh 12 abc",
+                        "bash .claude/scripts/pr-checks.sh 12 --watch; bash .claude/scripts/main-red-guard.sh 12 abc",
+                        "gh pr checks 12 && py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
+                        "dotnet test & gh pr checks 12 --watch"):
+            with self.subTest(command=command):
+                watch, table = self.waiting(command=command)
+                watch.step(NOW)
+                self.assertEqual([], self.asked)
+                self.assertEqual([], table.ended)
+
+    def test_an_executor_the_ends_wake_again_and_again_is_ended(self):
+        # Each end wakes it, and it starts the same wait: that counts as its commands hanging, so it cannot go round.
+        watch, table = self.waiting()
+        records, current = [], self.called
+        for count in range(hw.EXECUTOR_HANGS):
+            records += [call(f"toolu_{count}", self.WAIT, current, background=True),
+                        answer(f"toolu_{count}", current + 2)]
+            self.write(*records, wrote=current)
+            table.procs[SHELL] = hw.Proc(SHELL, EXECUTOR, current + 1, 0.0, "bash")
+            watch.step(current + 1)
+            current += 16 * 60
+            watch.step(current)
+            current += 10
+        self.assertEqual(hw.EXECUTOR_HANGS, len(watch.hangs))
+        self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
 
 
 class LingerTests(WatchCase):
@@ -676,6 +874,32 @@ class RealCommandTests(unittest.TestCase):
         self.go(child)
         self.assertEqual(b"done", child.stdout.readline().strip())
         self.assertGreater(total() - before, 0.9)
+
+    def test_a_background_wait_run_as_a_script_is_found_and_ended_whole(self):
+        # What `bash pr-checks.sh <n> --watch` is: a script that sleeps between reads, under the call's own shell.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        script, transcript, beat = tmp / "pr-checks.sh", tmp / "session.jsonl", tmp / "beat"
+        script.write_text('for i in $(seq 300); do echo "$i" > "$1"; sleep 0.2; done\n', encoding="utf-8", newline="\n")
+        child = self.executor('sh "$1" "$2"; :', script.as_posix(), beat.as_posix())
+        watch = hw.Watch(child.pid, lambda: str(transcript), tmp / "notice", over=lambda pr, by: True)
+        called = time.time()
+        self.go(child)
+        deadline = time.time() + 30
+        while not beat.exists() and time.time() < deadline:
+            time.sleep(0.1)
+        transcript.write_text("".join(json.dumps(record) + "\n" for record in (
+            call("toolu_ci", "bash pr-checks.sh 7 --watch", called, background=True),
+            answer("toolu_ci", time.time()))), encoding="utf-8")
+        with mock.patch.multiple(hw, QUIET=0, CHECKS_OVER=0):
+            # A moment on: Windows stamps a file finer than its clock ticks, so one just written can be newer than now.
+            watch.step(time.time() + 1)
+        self.assertEqual(1, len(watch.hangs))
+        self.assertEqual(b"done", child.stdout.readline().strip(), "the executor did not go on")
+        time.sleep(1)
+        last = beat.read_text(encoding="utf-8")
+        time.sleep(1)
+        self.assertEqual(last, beat.read_text(encoding="utf-8"), "the script the shell ran goes on")
 
     @unittest.skipUnless(os.name == "nt", "only Windows accounts by a job object")
     def test_a_job_with_no_executor_in_it_gives_no_total(self):

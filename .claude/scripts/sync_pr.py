@@ -604,7 +604,7 @@ def reported_checks(number, pin):
     """The names of the checks pr-checks.sh reads on the pull request's head, which must be `pin`.
 
     Its read is the Actions jobs and the commit statuses, which a fine-grained token can read where check runs are
-    refused. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
+    refused, and other apps' check runs where they are not. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
     code, out, err = run([GIT_BASH, ".claude/scripts/pr-checks.sh", str(number)], timeout=CHECKS_TIMEOUT)
     read_head = CHECKS_OF.search(err)
     if code not in (0, 1, 8) or read_head is None:
