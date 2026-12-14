@@ -191,8 +191,10 @@ Which suites there are and how each runs is [`README.md`](../README.md)'s,
 
 What each gate claims is [`FEATURES.md`](FEATURES.md)'s, *Gates*.
 
-- **Judged from the base commit**: a pull request's own code does not judge it,
-  and the workflow's header says what that leaves open
+- **Judged from the base commit**: the commit, closure, comment, drift, locality
+  and duplication gates are taken from the base, so a pull request's own code
+  does not judge it there, and the workflow's header says what that leaves
+  open. The setup gate runs the head's copy
   ([`gates.yml`](../payload/.github/workflows/gates.yml)).
 - **One job, many verdicts**: the cheap gates share a job and each posts a
   commit status of its own, since a job is billed by the whole minute (same
