@@ -31,8 +31,8 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
                             _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
                             held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
-                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, scope_lists,
-                            strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
+                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, run_bounded,
+                            scope_lists, strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
                             issue_paths)
 import hang_watch
 from issue_decisions import entries
@@ -320,20 +320,52 @@ def unanswered(root, tasks, bodies):
     return sorted(_given_back(root, waiting, bodies).values())
 
 
+def _row_labels(row):
+    return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
+
+
+def _asks(row):
+    """Whether a human wait holds the row by its own cells."""
+    return "question" in _row_labels(row) or bool(OWNER.search(row.cells[DEPENDS]))
+
+
 def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
     and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
     `paused` on GitHub, and holds a decision its last hand-back did not: a row `unanswered` names stays held."""
-    def labels(row):
-        return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
-
-    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies
-            and ("question" in labels(row) or OWNER.search(row.cells[DEPENDS]))]
+    held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
-               and "paused" not in labels(row) and _decisions(bodies[row.number])]
+               and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
     given_back = _given_back(root, answers, bodies, strict=True)
     return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
+
+
+def gave_back(entries, issue):
+    """The last group of a run's `entries` to hold `issue`, once the run launched an executor on the issue and that
+    group went back or its merge left the issue open; else None. A launch refused, or a `run` that started nothing,
+    had no session read the issue. A group moved again keeps only where it was sent back from."""
+    held = [entry for entry in entries.values() if isinstance(entry, dict) and issue in _entry_issues(entry)]
+    ran = any(entry.get("sent_back") or entry.get("launched")
+              and (entry.get("closed_from") != PRE_LAUNCH or entry.get("absorbed") is not None) for entry in held)
+    return held[-1] if ran and held[-1].get("status") in ("returned", "done") else None
+
+
+def _unread(state, bodies):
+    """The issues the night placed that no answer frees: every one but a row `gave_back` names with a decision recorded
+    since. Lifted on any less, an issue filed mid-night would launch before anyone had read it."""
+    def since(issue):
+        entry = gave_back(state.get("groups", {}), issue)
+        decided = entry.get("decided") if entry else None
+        known = decided.get(str(issue)) if isinstance(decided, dict) else None
+        return known is not None and collections.Counter(_decisions(bodies[issue])) - collections.Counter(known)
+    return {n for n in state.get("placed") or [] if _number(n) and not (n in bodies and since(n))}
+
+
+def _settled(root, state, tasks, bodies, listed):
+    """The rows a conducted night's `wake` frees, and its `watch` ends on."""
+    unread = _unread(state, bodies)
+    return [n for n in answered(root, tasks, bodies, listed)[0] if n not in unread]
 
 
 def _given_back(root, waiting, bodies, strict=False):
@@ -460,7 +492,8 @@ def _note_released(directory, lifted):
 
 def berserk(state):
     """Whether the run holds --berserk, and the rows it does not lift: a row the night placed waits on OWNER as the
-    cautious value, so lifting it would launch a filed issue nobody read."""
+    cautious value, so lifting it would launch a filed issue nobody read. One it launched and gave back stays among
+    them, since the flag would lift it unanswered: a conducted `wake` takes OWNER off an answered one all the same."""
     if state.get("berserk") is not True:
         return False, frozenset()
     return True, frozenset(f"#{number}" for number in state.get("placed") or [] if _number(number))
@@ -1532,9 +1565,9 @@ def _labelled(numbers, open_issues):
                         and MERGE_OK in getattr(open_issues, "labels", {}).get(n, ())))
 
 
-def _sent_from_places(root, issues):
-    """Each worktree and branch a run sent a group of exactly `issues` back from, as the runs' state.json record it."""
-    base, places = Path(root) / "artifacts" / "dispatch", []
+def _returns(root):
+    """(the issues, the worktree and branch) of each group a run sent back, as the runs' state.json record it."""
+    base = Path(root) / "artifacts" / "dispatch"
     for path in sorted(p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)) if base.is_dir() else ():
         try:
             entries = load_state(path).get("groups", {}).values()
@@ -1545,12 +1578,13 @@ def _sent_from_places(root, issues):
             sent = entry if isinstance(entry, dict) and entry.get("status") == "returned" and entry.get("worktree") \
                 else entry.get("sent_back") if isinstance(entry, dict) else None
             if (isinstance(sent, dict) and _path_text(sent.get("worktree")) and isinstance(sent.get("branch"), str)
-                    and BRANCH_NAME.fullmatch(sent["branch"]) and _numbers_list(sent.get("issues"))
-                    and set(sent["issues"]) == issues):
-                place = (_slash(sent["worktree"]), sent["branch"])
-                if place not in places:
-                    places.append(place)
-    return places
+                    and BRANCH_NAME.fullmatch(sent["branch"]) and _numbers_list(sent.get("issues"))):
+                yield frozenset(sent["issues"]), (_slash(sent["worktree"]), sent["branch"])
+
+
+def _sent_from_places(root, issues):
+    """Each worktree and branch a run sent a group of exactly `issues` back from."""
+    return list(dict.fromkeys(place for held, place in _returns(root) if held == issues))
 
 
 def _open_pull(root, branch):
@@ -1960,7 +1994,8 @@ def run_session(root, run, gid, open_source=None):
     # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
     result = _result_path(worktree, run, gid)
     watch = hang_watch.Watch(child.pid, lambda: transcript_path(str(worktree), None, started.timestamp()),
-                             _notice(directory, gid), done=result.is_file)
+                             _notice(directory, gid), done=result.is_file,
+                             over=lambda pr, by: _runs_over(root, pr, by))
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
@@ -1981,6 +2016,32 @@ def run_session(root, run, gid, open_source=None):
 
 
 HANG_STEP = hang_watch.TRACK
+# The watch asks between two reads of the processes, so a slow GitHub answers nothing rather than hold it.
+OVER_TIMEOUT = 20
+
+
+def _runs_over(root, pr, by):
+    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds. No run, more
+    than one page of them, or a read that fails or is not its shape says no, so the wait goes on."""
+    gh = path_which("gh")
+    if not gh:
+        return False
+
+    def read(*args):
+        code, out, _ = run_bounded([gh, *args], root, OVER_TIMEOUT)
+        return out.decode("utf-8", errors="replace") if code == 0 else ""
+
+    try:
+        oid = read("pr", "view", str(pr), "--json", "headRefOid", "--jq", ".headRefOid").strip()
+        if not _oid(oid):
+            return False
+        page = json.loads(read("api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={oid}&per_page=100"))
+        runs = page["workflow_runs"]
+        return bool(runs) and len(runs) == page["total_count"] and all(
+            run["status"] == "completed" and datetime.fromisoformat(run["updated_at"]).timestamp() <= by
+            for run in runs)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def _result_path(worktree, run, gid):
@@ -3353,21 +3414,42 @@ def _on_issues(tasks_path):
             if r.number is not None and ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS]))]
 
 
-def _freed(rows, open_source, today):
-    """(the rows an open issue of this repository's holds, the rows nothing holds) by one read of the issue list.
+def _freed(rows, listed, today):
+    """(the rows an open issue of this repository's holds, the rows nothing holds) by the issue list `listed`.
     Another repository's issue is left unread, so a step costs that one read: a row it holds waits for the wake."""
-    listed = OpenIssues.of(open_source())
     local = OpenIssues(listed, known=getattr(listed, "known", None), labels=getattr(listed, "labels", None))
     why = {r.number: _blocker(r, local, today) for r in rows}
     return ({n for n, text in why.items() if text and text.startswith("depends on open #")},
             {n for n, text in why.items() if text is None})
 
 
-def watch(root, run, tasks_path, open_source=None, today=None):
+def _awaited(root, state, tasks):
+    """(the Remaining rows an answer may free, the issues whose approval may send a group to its merge), both empty
+    beside a sync or a claimed merge: `wake` reads neither there, so a watch that ended on one would end on it again
+    at once, and so on until the sync's exit."""
+    entries = state.get("groups", {})
+    if _claimed(entries) or any(isinstance(e, dict) and e.get("kind") == "sync" and e.get("status") in ACTIVE
+                                for e in entries.values()):
+        return [], set()
+    returned = {issues for issues, _ in _returns(root)}
+    return ([row for row in tasks.remaining if row.number is not None and _asks(row)]
+            if state.get("conducted") is True else [],
+            {n for g in groups(tasks) if _own_issues(g) in returned for n in _own_issues(g)})
+
+
+def _answered_now(root, directory, state, tasks, listed, rows, body_source):
+    """The issues of `rows` the owner has settled since the last wake, which freed every one it found settled. A row's
+    text is read again only once the list says its issue changed."""
+    rows = [row for row in rows if row.number in listed]
+    bodies = _bodies(replace(tasks, remaining=rows, in_progress=[]), directory, body_source, listed.updated)
+    return set(_settled(root, state, tasks, bodies, listed))
+
+
+def watch(root, run, tasks_path, open_source=None, today=None, body_source=None):
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
-    an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last
-    wake and past what runs; on a row a lift moved from Paused or Tracking to Remaining; while a pair is free, on a
-    row an open issue held at an earlier step that nothing holds now, read from `open_source` once a step; on the
+    an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
+    and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
+    step, on a row whose last open issue closed and on what the owner answered or approved since the last wake; on the
     stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
@@ -3404,17 +3486,23 @@ def watch(root, run, tasks_path, open_source=None, today=None):
                 return "ready: " + " ".join(f"#{n}" for n in lifted)
             parked |= _parked(tasks)
             # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
-            rows = _on_issues(tasks_path) if open_source is not None and _number(pairs) and pairs > running else []
-            try:
-                held, free = _freed(rows, open_source, today or date.today()) if rows else (None, None)
-            except Refusal:
-                # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
-                held, free = None, None
-            if held is not None:
-                ready = sorted(free & waiting) if waiting is not None else []
-                if ready:
-                    return "ready: " + " ".join(f"#{n}" for n in ready)
-                waiting = held if waiting is None else waiting | held
+            free_pair = open_source is not None and _number(pairs) and pairs > running
+            rows, ready = _on_issues(tasks_path) if free_pair else [], set()
+            # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
+            with contextlib.suppress(Refusal, OSError):
+                asking, sent = _awaited(root, state, tasks) if free_pair else ([], set())
+                listed = OpenIssues.of(open_source()) if rows or asking or sent else None
+                if rows:
+                    held, free = _freed(rows, listed, today or date.today())
+                    ready |= free & (waiting or set())
+                    waiting = held if waiting is None else waiting | held
+                if sent:
+                    # A wake records each approval it read, so one it holds ends no second watch.
+                    ready |= set(_labelled(sent, listed)) - set(state.get("woke_approved") or [])
+                if asking and body_source is not None:
+                    ready |= _answered_now(root, directory, state, tasks, listed, asking, body_source)
+            if ready:
+                return "ready: " + " ".join(f"#{n}" for n in sorted(ready))
             if waited >= WATCH_LIMIT:
                 return f"watched {waited:.0f} s: nothing new to place"
             SLEEP(WATCH_STEP)
@@ -3475,12 +3563,14 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # The list first: its `updatedAt` says which bodies were edited since the run read them.
     open_set = OpenIssues.of(open_source())
     out += _unplaced_line(tasks, open_set)
+    with state_lock(directory):
+        # What this wake judges, so a watch ends on a later approval and never again on one held here.
+        save_state(directory, {**load_state(directory), "woke_approved": list(_labelled(open_set, open_set))})
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
-        # than at the repository's next night, which the conductor cannot plan while this one runs.
-        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set,
-                                      {f"#{n}" for n in state.get("placed") or [] if _number(n)})
+        # than at the repository's next night, which cannot start while this one runs.
+        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set, state)
         out += freed
     candidates = groups(tasks)
     flag, kept = berserk(state)
@@ -3539,11 +3629,11 @@ def _note_held_back(directory, held):
         save_state(directory, {**load_state(directory), "held_back": held})
 
 
-def _lift_answered(root, tasks_path, tasks, bodies, listed, placed):
+def _lift_answered(root, tasks_path, tasks, bodies, listed, state):
     """(the list, a `freed` line per row) after `tasks lift`'s release of each Remaining row the issue's answers settle,
     written to `tasks_path` read again at the write, so another write since this wake read it is kept. A row the night
-    placed stays held, as under --berserk: lifted, an issue filed mid-night would launch unread."""
-    freed = [n for n in answered(root, tasks, bodies, listed)[0] if f"#{n}" not in placed]
+    placed stays held until `_unread` lets it go."""
+    freed = _settled(root, state, tasks, bodies, listed)
     if not freed:
         return tasks, []
     text = _read(tasks_path)
@@ -4154,7 +4244,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wait":
         print(wait(root, args.run, args.group))
     elif args.command == "watch":
-        print(watch(root, args.run, args.tasks, open_from, today))
+        print(watch(root, args.run, args.tasks, open_from, today, bodies_from))
     elif args.command == "wake":
         print("\n".join(wake(root, args.run, args.tasks, today, bodies_from, open_from, branch_from, weekly_from,
                               owned_from, red_from)))

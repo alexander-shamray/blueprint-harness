@@ -54,7 +54,15 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
         self.assertLess(at, self.text.index("bash .claude/scripts/git-rebase-onto-main.sh <branch> start"))
 
     def test_the_conflict_stop_is_left_only_for_the_update_having_answered(self):
-        self.assertIn("| CONFLICTING again on a head rebased onto the current origin/main |", self.text)
+        self.assertIn("| CONFLICTING, or the guard's 5, again on a head rebased onto the current origin/main |",
+                      self.text)
+
+    def test_the_guards_stale_merge_takes_the_rebase_and_its_red_stops(self):
+        guard = self.text[self.text.index("**The guard runs last, on a reviewed head**"):]
+        self.assertIn("3 is the CI-not-green stop", guard)
+        self.assertIn("5, a merge of an older main, takes the rebase below", guard)
+        self.assertLess(guard.index("takes the rebase below"), guard.index("git-rebase-onto-main.sh <branch> start"))
+        self.assertIn("main-red-guard.sh's 4 and 5,", self.text)
 
     def test_a_session_launched_in_its_worktree_is_told_what_is_left(self):
         for words in ("**Launched inside the worktree**, line 2 answers that no session is active",
@@ -223,19 +231,17 @@ class ARefusedMergeIsAStop(unittest.TestCase):
 
 
 class TheCiWaitIsCheap(unittest.TestCase):
-    """Off a terminal `--watch` reprints the table every ten seconds by default, all of it read at the wake."""
+    """Off a terminal `gh pr checks --watch` reprints the table on every read, all of it read at the wake."""
 
-    def test_every_spelling_of_the_wait_names_the_interval(self):
-        text = SHIP.read_text(encoding="utf-8")
-        waits = re.findall(r"^\s*gh pr checks .*$", text, re.M)
-        self.assertTrue(waits, "the runbook's wait went away")
-        for wait in waits:
-            with self.subTest(wait=wait):
-                self.assertIn("--watch --fail-fast --interval 60", wait)
+    def test_the_runbooks_one_wait_is_the_helper_that_prints_its_list_once(self):
+        waits = re.findall(r"^\s*\S.*pr[- ]checks.*--watch.*$", SHIP.read_text(encoding="utf-8").split("```bash", 1)[1],
+                           re.M)
+        spelled = [wait.strip() for wait in waits if wait.strip().startswith(("bash ", "gh "))]
+        self.assertEqual(["bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict"], spelled)
 
     def test_the_argument_says_why(self):
         argument = (ROOT / "docs" / "commands" / "ship.md").read_text(encoding="utf-8")
-        self.assertIn("**`--interval 60`", argument)
+        self.assertIn("prints the\nlist once, at its end", argument)
 
 
 class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):

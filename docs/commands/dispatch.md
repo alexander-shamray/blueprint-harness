@@ -512,7 +512,10 @@ outage*). A plain night's hand-back reads `OWNER` alone, which
 is the row the flag is for. `tasks place` writes `OWNER` as the cautious value:
 lifted, whatever opened during the night, or a follow-up an executor filed,
 would launch unread and could feed itself, so a row in `state.json`'s `placed`
-stays held and is reported as it is on any night.
+stays held and is reported as it is on any night. One the night launched and
+gave back stays held by the flag too, whose lift asks for no answer; on a
+conducted night an answer takes `OWNER` off it, flag or no flag (*The conducted
+token*).
 
 `wake` records what it released, with the reason, from the read that launched
 it, so the report need not re-derive a row that has left the list. **Decided
@@ -552,11 +555,29 @@ line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that holds the row by itself.
 Every `wake` of a conducted night runs the same release over the list before
-it chooses, and prints `freed #<n>` for each row it frees, but for a row in
-`state.json`'s `placed`, which stays held as under `--berserk`: the conductor
+it chooses, and prints `freed #<n>` for each row it frees: the conductor
 records an answer whenever the owner gives one, and an answer recorded once
 step 0.5 had run would otherwise wait for the repository's next night, which
-the conductor cannot plan while this one runs (blueprint-harness#1076).
+cannot start while this one runs (blueprint-harness#1076).
+
+A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
+group of this run launched an executor on its issue, the last group to hold it
+went back or left it open by its merge, and a decision was recorded since. Until
+then nobody has read an issue the night itself filed, so a row that never
+launched stays held whatever its text says, a launch refused and a `run` that
+started nothing included. Without the condition every placed row was held: one
+issue was filed, placed, launched and handed back by the same night, answered
+two minutes later, and stood on `OWNER` through every later wake
+(blueprint-harness#1214).
+
+**An answer or an approval ends the watch.** While a pair is free, the night's
+`watch` exits on `ready: #<n> …` for a row the next `wake` would free by an
+answer and, on any night, for an issue given `agent-merge-ok` since the last
+`wake` whose row a run once gave back (*An approved pull request*); either
+otherwise waited for an executor's exit, hours away, beside a free pair. `wake`
+records the approvals it read as `woke_approved`, so one it holds, as over red
+checks, ends no second watch. Beside a sync or a claimed merge neither ends
+it, since a `wake` there reads no answer and the watch would end again at once.
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
@@ -632,7 +653,7 @@ holds:
 | `merged` | Each group GitHub showed merged, a sync's with no issues |
 | `handbacks` | Each group that ended unmerged and waits on a human, and each sync an issue holds, whose `why` opens with what it waits for. `script` and `sha256` are the script `tasks back` recorded in `handbacks.json`, by absolute path and digest, and `null` where it recorded none |
 | `filed` | The report's *Filed overnight* |
-| `hangs` | Each command `run` ended as hung, by group, with how long it stood and what followed (*A hung command*) |
+| `hangs` | Each command `run` ended as hung, or as a wait that outlived its runs, by group, with how long it stood and what followed (*A hung command*) |
 | `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
@@ -779,7 +800,8 @@ can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
-ready by an issue's close while a pair is free, the stop file, no executor
+ready by an issue's close, an answer or an approval while a pair is free, the
+stop file, no executor
 left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
 the maximum. It reads nothing into the session until then, so it costs no
@@ -792,9 +814,11 @@ the merge it builds on.
 A close changes nothing the task list says, so a row whose one dependency
 closed would otherwise wait for the next exit beside a free pair
 (blueprint-harness#1099). While a pair is free and a *Remaining* row names an
-issue of this repository in *Depends on*, each step reads the issue list
-once, and nothing else from GitHub: another repository's issue is left to
-the wake, and a failed read is a step unread. The watch exits on
+issue of this repository in *Depends on*, or may be freed by an answer or an
+approval (*The conducted token*), each step reads the issue list once. Nothing
+else is read from GitHub but the text of a row that waits on an answer, and
+that only once the list says its issue changed: another repository's issue is
+left to the wake, and a failed read is a step unread. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
 that started it held that row for a reason of its own. A lift exits it too,
@@ -1020,26 +1044,56 @@ a minute, and the shard runner runs eight workers.
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
 watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
 quarter, so Claude Code's own limit always ends it first. A background command
-is never judged: its session is free.
+is never judged so: its session is free.
+
+**A background wait on checks is ended once it outlives its runs.** A session
+whose turn ended on one waits for its exit alone, and one stood half an hour
+past the last run of its pull request (blueprint-harness#1210). `pr-checks.sh`
+settles or names the stuck check that held it (docs/commands/ship.md, *Step 6:
+the wait*), and this is for every other cause. At the same minute's read `run`
+ends the command when it is a `gh pr checks <n>` or a `pr-checks.sh <n>` with
+nothing beside it but steps that show its answer, such as `echo` or `tail`, it
+is the session's only open command, it has stood 15 minutes with nothing
+written in the session for as long, and every workflow run on the pull
+request's head completed 15 minutes ago or more. That last is asked of GitHub
+only once the rest holds, in two reads of 20 seconds at most; no run, a run
+still going or a read that fails leaves the wait alone.
+
+A background call's result comes as its shell starts, so openness is read from
+elsewhere: the call is over once the transcript holds its notification, or no
+shell of it stands. Its shells are the ones Claude Code started between the call
+and that result. On Windows the script such a shell runs is an orphan, left by
+an msys `exec`, and ending the shells alone was measured to wake the session and
+leave the script polling; so a shell the executor's job holds, whose parent is
+gone and which started just after the call's own, is ended with them.
+
+The end is the wake: the session goes on and, finding no list, reads the checks
+once, as `/ship` says. No notice is written, since the hook that hands one over
+sees foreground commands only, so the end is told in the night's `hangs`, whose
+`followed` says what it was. It counts among the executor's three hangs, so a
+session that only starts the same wait again does not go round for good.
 
 **Only the command's process tree is ended.** Its processes are the shells
 Claude Code started within seconds of the call, under Claude Code itself or
 the one process a Windows `claude.cmd` shim started, and everything under
 them; a child counts only if it started after its parent, since a parent's pid
 may have been handed out again. A shell nearer another command call's start, a
-parallel or a background one, is that call's. The executor, its MCP servers,
-what they start and every earlier command are left alone, and so is an orphan
-the idle sign counted, since only its parent's pid, now gone, ties it to the
-command. Each process is known by its pid and its start time, and ended only
-while both still match: on Windows the handle that terminates it is the one
-whose start time was read, and on Linux and macOS the start time is read again
-just before the tree is stopped. A child one of them started meanwhile is
-ended too: on Windows by its parent's pid once the parents are ended, and on
-Linux and macOS, where a killed parent's children go to init, by stopping
-the whole tree, each child a stopped process started included, before any of
-it is killed. The act is the script's, so no session issues a
-`taskkill` the auto-mode classifier would have to judge. Where nothing could
-be ended, nothing is recorded and the call is judged again a minute later.
+parallel or a background one, is that call's, unless that call is over: the
+shells of one message's calls all start once it has streamed, so the last call
+is the nearest to each, and one answered holds none, unless its answer says it
+was moved to the background, where it stands until its notification. The
+executor, its MCP servers, what they start and every earlier command are left
+alone, and so is an orphan the idle sign counted, since only its parent's pid,
+now gone, ties it to the command. Each process is known by its pid and its
+start time, and ended only while both still match: on Windows the handle that
+terminates it is the one whose start time was read, and on Linux and macOS the
+start time is read again just before the tree is stopped. A child one of them
+started meanwhile is ended too: on Windows by its parent's pid once the parents
+are ended, and on Linux and macOS, where a killed parent's children go to init,
+by stopping the whole tree, each child a stopped process started included,
+before any of it is killed. The act is the script's, so no session issues a
+`taskkill` the auto-mode classifier would have to judge. Where nothing could be
+ended, nothing is recorded and the call is judged again a minute later.
 
 **The executor is told it was ended as hung.** Before ending the tree `run`
 writes `<group>.hang-notice` in the run directory, named to the executor in

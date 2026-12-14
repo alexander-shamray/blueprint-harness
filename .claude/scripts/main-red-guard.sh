@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts the target's merge-time `main-red-guard` workflow on a pull request's reviewed head and waits for its verdict
 # (docs/commands/ship.md, *Step 6: the guard*). Usage: main-red-guard.sh <pr-number> <head-oid> [<guarded-oid>], the
-# last the head the guard last passed on. Exits 0 on a green run, or where the default branch holds no active such
-# workflow; 3 on a red run, naming it; 4 where the head is not <oid>; 2 when it cannot say, a usage error included.
+# last the head the guard last passed on. Exits 0 on green or with no active such workflow on the default branch; 3 on
+# red, naming the run; 4 where the head is not <oid>; 5 where it asks for a rebase; 2 when it cannot say, or on usage.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
@@ -20,6 +20,9 @@ WORKFLOW=main-red-guard.yml
 INTERVAL=${MAIN_RED_GUARD_INTERVAL:-30}
 FIND=${MAIN_RED_GUARD_FIND:-10}
 LIMIT=${MAIN_RED_GUARD_LIMIT:-5400}
+# How many failed reads in a row end either loop below with 2. One does not: the guard runs once per head, and the run
+# goes on without the connection that dropped.
+MISSES=5
 
 # `workflow_dispatch` starts only a workflow the default branch holds, so a target without one has no guard yet.
 # A list as long as its limit may be cut, and a cut one would read as no guard, so it is refused.
@@ -53,26 +56,59 @@ args=(workflow run "$WORKFLOW" --ref "$ref" -f pr="$pr" -f head="$oid" -f nonce=
 [ -z "$since" ] || args+=(-f since="$since")
 gh_read "${args[@]}" > /dev/null || { echo "could not start $WORKFLOW on $ref" >&2; exit 2; }
 
-id="" pass=0
+# `asks_rebase <run>`: prints the error by which a red run's `decide` job refused a merge GitHub built on an older
+# `main`, and fails for any other red. Every job that tests the change needs `decide`, so nothing but it and the
+# `verdict` over it may have failed. The log, since a fine-grained token reads no annotation in a private repository;
+# and an error line alone, since a step's own text is printed into the log too.
+asks_rebase() {
+  local job log
+  job=$(gh_read run view "$1" --json jobs --jq '
+          [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "verdict")]
+          | if length == 1 and .[0].name == "decide" and .[0].conclusion == "failure" then .[0].databaseId
+            else empty end' | tr -d '\r') ||
+    { echo "cannot read the jobs of run $1, so it stays red" >&2; return 1; }
+  [ -n "$job" ] || return 1
+  log=$(gh_read api "repos/{owner}/{repo}/actions/jobs/$job/logs" | tr -d '\r') ||
+    { echo "cannot read the log of job $job, so it stays red" >&2; return 1; }
+  printf '%s\n' "$log" | sed -nE 's/^[0-9TZ:.-]+ ##\[error\](.*rebase the branch onto main.*)$/\1/p' | grep .
+}
+
+# `missed <what>`: counts a loop's failed read, and answers 2 at the MISSES-th in a row.
+missed() {
+  misses=$((misses + 1))
+  [ "$misses" -lt "$MISSES" ] || { echo "$1, $MISSES reads in a row" >&2; exit 2; }
+}
+
+id="" pass=0 misses=0
 while [ -z "$id" ]; do
   [ "$pass" -lt "$FIND" ] || { echo "no run of $WORKFLOW named for $nonce after $FIND reads" >&2; exit 2; }
   pass=$((pass + 1))
   sleep "$INTERVAL"
   runs=$(gh_read run list --workflow "$WORKFLOW" --event workflow_dispatch --limit 50 --json databaseId,displayTitle) ||
-    { echo "cannot list the runs of $WORKFLOW" >&2; exit 2; }
+    { missed "cannot list the runs of $WORKFLOW"; continue; }
+  misses=0
   id=$(printf '%s\n' "$runs" |
          jq -r --arg tail "($nonce)" 'map(select(.displayTitle | endswith($tail))) | .[0].databaseId // empty' |
          tr -d '\r') || { echo "cannot read the runs of $WORKFLOW" >&2; exit 2; }
 done
 
-start=$SECONDS
+start=$SECONDS status=unread url="run $id"
 while :; do
-  line=$(gh_read run view "$id" --json status,conclusion,url --jq '.status + "|" + .conclusion + "|" + .url' |
-           tr -d '\r') || { echo "cannot read run $id of $WORKFLOW" >&2; exit 2; }
-  status=${line%%|*} rest=${line#*|}
-  conclusion=${rest%%|*} url=${rest#*|}
+  if line=$(gh_read run view "$id" --json status,conclusion,url --jq '.status + "|" + .conclusion + "|" + .url' |
+              tr -d '\r'); then
+    misses=0
+    status=${line%%|*} rest=${line#*|}
+    conclusion=${rest%%|*} url=${rest#*|}
+  else
+    missed "cannot read run $id of $WORKFLOW"
+  fi
   if [ "$status" = completed ]; then
     [ "$conclusion" != success ] || { echo "main-red-guard passed on $oid: $url"; exit 0; }
+    if [ "$conclusion" = failure ] && asked=$(asks_rebase "$id"); then
+      echo "main-red-guard asks for $oid to be rebased onto $ref: $url"
+      printf '%s\n' "$asked"
+      exit 5
+    fi
     echo "main-red-guard is ${conclusion:-unknown} on $oid: $url"
     exit 3
   fi
