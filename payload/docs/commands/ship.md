@@ -1417,8 +1417,9 @@ wait did.
 A Dependabot night's three reads settle such a job the same way, through the
 same `gh-checks-actions.sh`: the listing, `main`'s checks and the merge. Read
 as pending there, it held a green bump for a night that never saw it settle. A
-rollup says nothing of a job's run, so each reads the head's jobs once a check
-run in it holds a conclusion and is not completed, and only then.
+rollup says nothing of a job's run, so each reads the head's jobs where a check
+run in it holds a conclusion and is not completed, as well as on the refusal
+below, and in no other case.
 
 **Where that does not help, the wait ends with the job's name.** Once every
 check still pending is a stuck one that nothing settles, ten reads in a row,
@@ -1455,7 +1456,7 @@ merge.
 **A Dependabot night's three reads take the same route on the same
 refusal.** `pr-dependabot-list.sh`, `pr-main-checks.sh` and
 `gh-pr-merge-dependabot.sh` ask for the rollup or the check runs first, and
-only when the answer is that refusal read the jobs through
+when the answer is that refusal take every check from the jobs through
 `gh-checks-actions.sh`, the read `pr-checks.sh` makes. The merge judges the
 jobs with the program that judges a rollup, so green is the same verdict
 over what Actions and the statuses report; a check another app posts is left
