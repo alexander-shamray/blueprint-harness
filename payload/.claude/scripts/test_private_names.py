@@ -164,6 +164,12 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
             with self.subTest(root=root.name):
                 self.assertEqual((self.above / private_names.LIST).resolve(), private_names.listed(root).resolve())
 
+    def test_a_checkout_that_is_not_there_is_unreadable_and_not_empty(self):
+        # With MSYS_NO_PATHCONV set, Git Bash hands Python a root Windows does not have.
+        for args in (["repos"], ["check", PRIVATE_REPO]):
+            with self.subTest(args=args):
+                self.assertEqual(3, private_names.main([args[0], str(self.above / "absent"), *args[1:]]))
+
     def test_a_word_the_private_config_lists_as_its_own_is_refused(self):
         self.config(PRIVATE_REPO, words=("Bluefin",))
         self.refused(self.run_helper("gh-issue-harness.sh", "bug", "low", "harness",
