@@ -253,6 +253,23 @@ class OverviewTests(Case):
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
 
+    def test_a_failed_night_is_superseded_by_a_later_launched_one_done_in_its_repository(self):
+        base = self.root / "artifacts" / "conduct" / RUN
+        # The plan lists a later night before an earlier one, so its order says nothing of which came after.
+        plan = [("done-later", "shop", "run", "done", "2026-01-03T00:00:00+02:00"),
+                ("passed", "shop", "run", "failed", "2026-01-02T00:00:00+02:00"),
+                ("last", "shop", "run", "failed", "2026-01-04T00:00:00+02:00"),
+                ("elsewhere", "other", "run", "failed", "2026-01-02T00:00:00+02:00"),
+                ("never", "shop", "run", "failed", None),
+                ("wait", "shop", "wait", "failed", "2026-01-01T00:00:00+02:00"),
+                ("running", "other", "run", "running", "2026-01-03T00:00:00+02:00"),
+                ("done-earlier", "shop", "run", "done", "2026-01-01T00:00:00+02:00")]
+        self.put(base / "plan.json", [{"id": sid, "repo": repo, "kind": kind, "status": status}
+                                      for sid, repo, kind, status, _ in plan])
+        self.put(base / "children.json", {sid: {"launched": at} for sid, *_, at in plan if at})
+        steps = self.runs.overview(5)["conducts"][0]["steps"]
+        self.assertEqual(["passed"], [s["id"] for s in steps if s["superseded"]])
+
     def test_an_open_conductor_run_says_when_its_session_last_wrote(self):
         base = self.root / "artifacts" / "conduct"
         self.put(base / "open", RUN)
@@ -813,6 +830,16 @@ class LayoutTests(ScriptCase):
         self.assertEqual([False, True, False], shown["open"])
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
+
+    def test_a_superseded_failed_step_is_folded_under_its_own_mark(self):
+        steps = [{"id": "T1", "kind": "run", "status": "failed", "superseded": True},
+                 {"id": "T2", "kind": "run", "status": "failed", "superseded": False},
+                 {"id": "T3", "kind": "run", "status": "done"}]
+        run = {**self.conduct("x", True), "steps": steps}
+        shown = self.drive(FOLD_DRIVER, {"conducts": [run], "nights": []})
+        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        self.assertIn("✗ T1", shown["folded"])
+        self.assertIn("✗ T2", shown["order"])
 
     def test_a_replaced_sync_is_folded_with_the_finished(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
