@@ -121,13 +121,14 @@ settles_more() {
     | any(.[]; . != null and (passing | not)) or (length > 0 and all(.[]; . != null))' | tr -d '\r')" = true ]
 }
 
-# `settled_reading <repo> <oid>`: `actions_reading` with each stuck job it can settle settled.
+# `settled_reading <repo> <oid>`: `actions_reading` with each stuck job it can settle settled, read once alone past
+# `SETTLE_UNTIL`, the script's own second at which a caller that reads many heads settles no more of them.
 settled_reading() {
   local checks last="{}"
   while :; do
     checks=$(actions_reading "$1" "$2") || return "$?"
     checks=$(counted "$checks" "$last")
-    settles_more "$checks" || break
+    [ "$SECONDS" -lt "${SETTLE_UNTIL:-$((SECONDS + 1))}" ] && settles_more "$checks" || break
     last=$(stuck_reads_of "$checks")
     sleep "$STUCK_REREAD"
   done

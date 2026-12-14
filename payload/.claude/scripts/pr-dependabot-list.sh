@@ -27,6 +27,9 @@ FIELDS="$FIELDS,mergeStateStatus"
 listing() {
   gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" --json "$1"
 }
+# Settling a stuck job takes some two minutes a head, so past this second the rest wait for a later listing: half of
+# what deps_run.py gives this one.
+SETTLE_UNTIL="${PR_DEPENDABOT_SETTLE_SECONDS:-450}"
 refusal=$(mktemp)
 by_head=$(mktemp)
 trap 'rm -f "$refusal" "$by_head"' EXIT
@@ -74,6 +77,7 @@ ended=$(printf '%s\n' "$rows" | jq -r "$ROLLUP_ENDED"'
 jobs="{}"
 while IFS= read -r head; do
   [ -n "$head" ] || continue
+  [ "$SECONDS" -lt "$SETTLE_UNTIL" ] || break
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
     { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
   found=$(settled_jobs "$repo" "$head") ||
