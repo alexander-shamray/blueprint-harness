@@ -188,9 +188,10 @@ class TheWorkflows(unittest.TestCase):
                     self.assertIn(caller.get(scope), (level, "write"))
 
     def test_no_job_of_the_guard_or_of_ci_can_save_a_cache(self) -> None:
-        # A job's own `cache-mode` overrides the workflow's, so none may name one.
+        # A job's own `cache-mode` overrides the workflow's, and `ci.yml` is to name none at any level.
         self.assertRegex(GUARD.read_text(encoding="utf-8"), r"(?m)^cache-mode: read$")
-        for name, job in [*self.guard.items(), *self.ci.items()]:
+        self.assertNotRegex(CI.read_text(encoding="utf-8"), r"(?m)^ *cache-mode:")
+        for name, job in self.guard.items():
             with self.subTest(job=name):
                 self.assertNotRegex(job, r"(?m)^ +cache-mode:")
 
