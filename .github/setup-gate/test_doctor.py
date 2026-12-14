@@ -72,14 +72,14 @@ class DoctorTree(Tree):
 class SelectionTests(DoctorTree):
     def test_all_is_every_repository_in_the_index_s_order_each_beside_this_one(self) -> None:
         repos = doctor.selected(self.root, None, True)
-        self.assertEqual([repo.name for repo in repos], ["blueprint-harness", "blueprint-backend", "darkstore-backend"])
+        self.assertEqual([repo.name for repo in repos], ["blueprint-harness", "blueprint-backend", "example-backend"])
         self.assertEqual(repos[0].path, self.root)
-        self.assertEqual(repos[2].path, self.above / "darkstore-backend")
+        self.assertEqual(repos[2].path, self.above / "example-backend")
 
     def test_a_repository_is_named_short_or_whole_and_an_unknown_one_is_refused(self) -> None:
-        for name in ("darkstore-backend", "owner/darkstore-backend"):
+        for name in ("example-backend", "owner/example-backend"):
             self.assertEqual([repo.slug for repo in doctor.selected(self.root, name, False)],
-                             ["owner/darkstore-backend"])
+                             ["owner/example-backend"])
         with self.assertRaisesRegex(setup_docs.SetupError, "no repository 'nothing'"):
             doctor.selected(self.root, "nothing", False)
 
@@ -137,11 +137,11 @@ class CheckTests(DoctorTree):
     def test_the_fix_for_another_repository_s_secret_names_that_repository(self) -> None:
         body = manifest()
         body["roles"]["developer"]["secrets"][0].update(env="GH_TOKEN", store=doctor.USER_ENVIRONMENT)
-        self.sibling("darkstore-backend", body)
+        self.sibling("example-backend", body)
         self.write_manifest(body)
-        one = doctor.selected(self.root, "darkstore-backend", False)
-        self.assertEqual(self.check(one)["repos"]["darkstore-backend"]["roles"]["developer"]["items"][-1]["fix"],
-                         "bash doctor.sh secrets --role developer --repo darkstore-backend")
+        one = doctor.selected(self.root, "example-backend", False)
+        self.assertEqual(self.check(one)["repos"]["example-backend"]["roles"]["developer"]["items"][-1]["fix"],
+                         "bash doctor.sh secrets --role developer --repo example-backend")
         own = self.check([*self.own(), *one])["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1]
         self.assertEqual(own["fix"], "bash doctor.sh secrets --role developer")
 
@@ -158,8 +158,8 @@ class CheckTests(DoctorTree):
         self.assertFalse(report["ok"])
         self.assertTrue(report["repos"]["blueprint-backend"]["ok"])
         self.assertEqual([item["status"] for item in report["repos"]["blueprint-backend"]["items"]], ["ok", "none yet"])
-        self.assertEqual(report["repos"]["darkstore-backend"]["items"][0]["fix"],
-                         "bash doctor.sh clone --repo darkstore-backend")
+        self.assertEqual(report["repos"]["example-backend"]["items"][0]["fix"],
+                         "bash doctor.sh clone --repo example-backend")
 
     def test_json_is_the_whole_output_and_the_exit_code_its_verdict(self) -> None:
         for git, code in ((FOUND["git"], 0), (None, 1)):
@@ -190,7 +190,8 @@ class SecretStatusTests(unittest.TestCase):
                                        (listed, (0, "TOKEN_OLD\t2026-01-01\n"), "missing"),
                                        (listed, (1, "HTTP 403"), "unknown"), ({}, (0, ""), "by hand")):
             with self.subTest(secret=secret, answer=answer):
-                self.assertEqual(doctor.secret_status(secret, lambda argv, answer=answer: answer, {}), status)
+                item = doctor.Listed("TOKEN", "A token.", "Ask for one.", **secret)
+                self.assertEqual(doctor.presence(item, lambda argv, answer=answer: answer, {}), status)
 
 
 class InstallTests(DoctorTree):
@@ -335,7 +336,7 @@ class StepTests(DoctorTree):
     def test_smoke_of_all_fails_on_one_not_cloned_and_passes_one_with_no_manifest_yet(self) -> None:
         self.sibling("blueprint-backend", None)
         self.assertEqual(doctor.smoke(doctor.selected(self.root, None, True), None, "linux", self.step), 1)
-        self.sibling("darkstore-backend", manifest())
+        self.sibling("example-backend", manifest())
         self.assertEqual(doctor.smoke(doctor.selected(self.root, None, True), None, "linux", self.step), 0)
 
     def clone(self, code: int = 0, repos=None, run=None) -> tuple[int, list[list[str]]]:
@@ -357,10 +358,10 @@ class StepTests(DoctorTree):
         code, started = self.clone()
         self.assertEqual(code, 0)
         self.assertEqual(started, [["gh", "repo", "clone", f"owner/{name}", str(self.above / name)]
-                                   for name in ("blueprint-backend", "darkstore-backend")])
+                                   for name in ("blueprint-backend", "example-backend")])
         self.assertEqual([(script, cwd.name) for script, cwd, _, _ in self.ran],
                          [("restore", "blueprint-backend"), ("seed", "blueprint-backend"),
-                          ("restore", "darkstore-backend"), ("seed", "darkstore-backend")])
+                          ("restore", "example-backend"), ("seed", "example-backend")])
         # A second run clones nothing and runs the steps again, which a clone cut short is owed.
         self.ran.clear()
         self.assertEqual(self.clone(), (0, []))
@@ -373,7 +374,7 @@ class StepTests(DoctorTree):
     def test_a_repository_that_cannot_be_cloned_is_named_and_the_rest_go_on(self) -> None:
         code, started = self.clone(code=1)
         self.assertEqual((code, len(started)), (1, 2))
-        self.assertIn("not finished: blueprint-backend, darkstore-backend", self.out.getvalue())
+        self.assertIn("not finished: blueprint-backend, example-backend", self.out.getvalue())
 
 
 class ShellTests(unittest.TestCase):
@@ -455,8 +456,8 @@ class SecretsTests(DoctorTree):
         self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(change))
         ran, kept, environ = [], [], {}
 
-        def keep(secret, value, system, environ):
-            kept.append((secret["name"], value))
+        def keep(item, value, system, environ):
+            kept.append((item.name, value))
             environ["GH_TOKEN"] = value
             return ""
 
@@ -469,6 +470,10 @@ class SecretsTests(DoctorTree):
         self.assertEqual(self.secrets(change, "s3cret"), (0, [], [("GH_TOKEN", "s3cret")]))
         self.assertIn("Create it at https://example.com/new", self.out.getvalue())
         self.assertNotIn("s3cret", self.out.getvalue())
+
+    def test_a_key_of_a_newer_manifest_is_passed_over(self) -> None:
+        self.assertEqual(self.secrets({"env": "GH_TOKEN", "expires": "yearly"}), (1, [], []))
+        self.assertIn("GH_TOKEN (blueprint-harness developer): missing", self.out.getvalue())
 
     def test_an_empty_answer_keeps_nothing_and_the_secret_is_named_as_missing(self) -> None:
         self.assertEqual(self.secrets({"env": "GH_TOKEN", "store": doctor.USER_ENVIRONMENT}), (1, [], []))
@@ -499,6 +504,10 @@ class SecretsTests(DoctorTree):
 
 
 class KeepTests(unittest.TestCase):
+    @staticmethod
+    def listed(**fields) -> doctor.Listed:
+        return doctor.Listed("TOKEN", "A token.", "Ask for one.", **fields)
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -525,16 +534,16 @@ class KeepTests(unittest.TestCase):
         environ = {}
         with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}), \
                 mock.patch.object(Path, "home", lambda: self.home):
-            reason = doctor.keep({"store": doctor.USER_ENVIRONMENT, "env": "TOKEN"}, "s3cret", "linux", environ)
+            reason = doctor.keep(self.listed(store=doctor.USER_ENVIRONMENT, env="TOKEN"), "s3cret", "linux", environ)
         self.assertEqual((reason, environ), ("set TOKEN where /usr/bin/fish reads it", {}))
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_a_program_is_handed_the_value_on_its_input_and_a_failure_hides_it(self) -> None:
         store = [sys.executable, "-P", "-c", "import sys; sys.exit(0 if sys.stdin.read() == 's3cret' else 1)"]
-        self.assertEqual(doctor.keep({"store": store}, "s3cret", "linux", {}), "")
+        self.assertEqual(doctor.keep(self.listed(store=store), "s3cret", "linux", {}), "")
         echo = [sys.executable, "-P", "-c", "import sys; sys.exit('refused ' + sys.stdin.read())"]
-        self.assertEqual(doctor.keep({"store": echo}, "s3cret", "linux", {}), "refused ***")
-        self.assertEqual(doctor.keep({"store": ["no-such-program"]}, "s3cret", "linux", {}),
+        self.assertEqual(doctor.keep(self.listed(store=echo), "s3cret", "linux", {}), "refused ***")
+        self.assertEqual(doctor.keep(self.listed(store=["no-such-program"]), "s3cret", "linux", {}),
                          "no-such-program is not installed")
 
 
