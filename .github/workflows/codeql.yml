@@ -38,12 +38,13 @@ jobs:
       matrix:
         include:
           # By default the Actions analysis reads the root's `.github/workflows/` and any `action.yml`, and no workflow
-          # under `payload/`. `paths` replaces that default, so it names the root's workflows again.
+          # under `payload/`. `paths` replaces that default, so it names the root's workflows again. Each entry is a
+          # pattern: a plain directory becomes the only place walked, and an `action.yml` outside it is never met.
           - language: actions
             config: |
               paths:
-                - .github/workflows
-                - payload/.github/workflows
+                - .github/workflows/**
+                - payload/.github/workflows/**
                 - '**/action.yml'
                 - '**/action.yaml'
             files: '.github/workflows/*.yml payload/.github/workflows/*.yml :(glob)**/action.yml :(glob)**/action.yaml'
