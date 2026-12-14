@@ -261,8 +261,9 @@ class Runs:
     @staticmethod
     def _working(directory, gid, entry):
         """Whether the group's executor is alive. A relaunch keeps the status its last session ended with, and that
-        session's id, until it ends itself, so the status alone does not say."""
-        if entry.get("status") not in ACTIVE:
+        session's id, until it ends itself, so the status alone does not say; nor does a live pid beside a session
+        record, which is another program's, since the executor had exited when `run` wrote that record."""
+        if entry.get("status") not in ACTIVE or (directory / f"{gid}.session.json").exists():
             return False
         try:
             return alive(int(read_text(directory / f"{gid}.pid")))

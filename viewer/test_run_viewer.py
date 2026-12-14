@@ -107,6 +107,12 @@ class OverviewTests(Case):
             self.assertEqual((OTHER, "", True, "alive"),
                              (got["session"], got["agent"], got["reset"], got["entries"][0]["text"]))
 
+    def test_a_group_whose_ended_executors_pid_another_program_holds_is_not_running(self):
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.put(self.night / "A1.session.json", {"started": "then"})
+        self.state(status="window")
+        self.assertEqual(("window", False), tuple(self.group()[k] for k in ("status", "alive")))
+
     def test_a_closed_group_shows_how_it_ended(self):
         for status, closed_from, shown in (("returned", "handed-back", "handed-back"),
                                            ("closed", "crash-hand-back", "crash-hand-back"),
