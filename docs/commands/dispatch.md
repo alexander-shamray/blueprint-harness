@@ -177,10 +177,10 @@ executor's tag holds numbers and no labels. An ordinary group is not marked
 and hands back whole: its issues share files or one argument, so half of it
 is seldom a change worth landing, and its worktree is what a resume needs.
 
-What the rule does not cover is a stop. A red check or a refused push ends
-the batch as it ends any group, finished issues included, and a batch claims
-every file its rows name, so fewer groups are free beside it. Both grow with
-its size, which is why it has a ceiling.
+What the rule does not cover is a stop. A red check `/ship` step 6 does not
+repair, or a refused push, ends the batch as it ends any group, finished
+issues included, and a batch claims every file its rows name, so fewer groups
+are free beside it. Both grow with its size, which is why it has a ceiling.
 
 ## The low findings batch
 
@@ -978,6 +978,16 @@ its hold, and a `week` group refused on its hold prints `week`, or
 same directory, so a directory refusing every write
 still holds the slot; what this separates is a marker that only another
 process holds.
+
+**A recorded executor is alive only while it has left no session record.** The
+system hands an ended process's pid out again, so a live pid may be another
+program's: one night's `sync-drop` kept a closed sync's worktree for an
+unrelated `tail` that had its executor's number. `run` writes
+`<group>.session.json` once its executor has exited, and a launch removes it
+before it writes the next pid, so a record beside a pid file says that
+executor is over, whoever holds the number now. The `exit` in `state.json`
+says less: it is the last session read, and stays through a live relaunch. An
+executor whose `run` was killed leaves no record, and its pid alone is asked.
 
 ## A hung command
 
