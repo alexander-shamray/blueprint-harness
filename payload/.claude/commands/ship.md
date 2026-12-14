@@ -761,8 +761,8 @@ target*)
      the guard*)
    - A rebase landing refused by GitHub after `MERGEABLE`, where the helper
      exits non-zero: report it and try no other method. One with no exit code is
-     the refused-merge stop. What resolves GitHub's, and a `CONFLICTING` read
-     at any point, is a rebase:
+     the refused-merge stop. What resolves GitHub's, and a
+     `CONFLICTING` read at any point, is a rebase:
 
    ```bash
    bash .claude/scripts/git-rebase-onto-main.sh <branch> start
