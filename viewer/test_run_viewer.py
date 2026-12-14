@@ -844,6 +844,7 @@ class LayoutTests(ScriptCase):
         shown = self.drive(FOLD_DRIVER, {"conducts": [run], "nights": []})
         self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertIn("✗ T1", shown["folded"])
+        self.assertTrue(shown["folded"].startswith("Готово: 1 · не вышло: 1"), shown["folded"])
         self.assertIn("✗ T2", shown["order"])
 
     def test_a_replaced_sync_is_folded_with_the_finished(self):

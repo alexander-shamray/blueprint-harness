@@ -145,7 +145,10 @@ function groupTask(n, g) {
 // What is finished, under one line with its number. The list is drawn again and again, so what was opened is kept by key.
 function folded(key, rows) {
   if (!rows.length) return [];
-  const fold = el("details"), head = el("summary", "dim", `Готово: ${rows.length}`);
+  // A failed step folded here is not one of the done, so it is counted apart.
+  const failed = rows.filter(r => r.className === "bad").length;
+  const fold = el("details");
+  const head = el("summary", "dim", `Готово: ${rows.length - failed}${failed ? ` · не вышло: ${failed}` : ""}`);
   head.dataset.key = key; fold.open = unfolded.has(key);
   fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
   fold.append(head, ...rows);
