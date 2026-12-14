@@ -1077,11 +1077,10 @@ session that only starts the same wait again does not go round for good.
 Claude Code started within seconds of the call, under Claude Code itself or
 the one process a Windows `claude.cmd` shim started, and everything under
 them; a child counts only if it started after its parent, since a parent's pid
-may have been handed out again. A shell nearer another command call's start, a
-parallel or a background one, is that call's, unless that call is over: the
-shells of one message's calls all start once it has streamed, so the last call
-is the nearest to each, and one answered holds none, unless its answer says it
-was moved to the background, where it stands until its notification. The
+may have been handed out again. A shell nearer the start of another message's
+call, or of a background one, is that call's, unless that call is over: one
+answered holds none, unless its answer says it was moved to the background,
+where it stands until its notification. The
 executor, its MCP servers, what they start and every earlier command are left
 alone, and so is an orphan the idle sign counted, since only its parent's pid,
 now gone, ties it to the command. Each process is known by its pid and its
@@ -1095,12 +1094,25 @@ before any of it is killed. The act is the script's, so no session issues a
 `taskkill` the auto-mode classifier would have to judge. Where nothing could be
 ended, nothing is recorded and the call is judged again a minute later.
 
+**The foreground commands of one message are judged and ended together.**
+Their shells all start once the message has streamed, so the last call is the
+nearest to each and nothing says which shell is which call's. While each shell
+was the nearest call's, two commands of one message that both hung were ended
+as the last one, and the other read as failed, with no notice. So the shells
+are read as one tree against the longest limit among the commands it holds, a
+named wait's beside another command included. Claude Code starts a message's
+commands in order, and one it does not run beside another waits for the one
+before it, so the commands ended are those among the first standing calls, as
+many as there are shells, a background call's counted with them; one not
+started yet gets no notice. Commands ended together count once toward the
+executor's three hangs.
+
 **The executor is told it was ended as hung.** Before ending the tree `run`
-writes `<group>.hang-notice` in the run directory, named to the executor in
-`HARNESS_HANG_NOTICE`; the `PostToolUseFailure` hook
-`.claude/hooks/hang-notice.sh` adds it to the ended call's result, matched
-by its `tool_use_id`, and moves the file to `.told`, which is how `run`
-knows the executor heard it. `/ship` says what follows: such a run proves
+writes `<group>.hang-notice.<tool_use_id>` in the run directory for each command
+it ends, `HARNESS_HANG_NOTICE` giving the executor the name up to the id; the
+`PostToolUseFailure` hook `.claude/hooks/hang-notice.sh` adds it to the ended
+call's result, matched by that id, and moves the file to `.told`, which is how
+`run` knows the executor heard it. `/ship` says what follows: such a run proves
 nothing, so it is not counted as a result, the cause is looked for, and a
 defect is fixed or filed. The first hang of #954 was counted as one more
 expected failure, and found only because the owner asked.

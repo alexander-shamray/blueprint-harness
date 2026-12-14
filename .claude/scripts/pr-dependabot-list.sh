@@ -27,6 +27,9 @@ FIELDS="$FIELDS,mergeStateStatus"
 listing() {
   gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" --json "$1"
 }
+# Settling a stuck job takes some two minutes a head, so past this second the rest wait for a later listing: half of
+# what deps_run.py gives this one.
+SETTLE_UNTIL="${PR_DEPENDABOT_SETTLE_SECONDS:-450}"
 refusal=$(mktemp)
 by_head=$(mktemp)
 trap 'rm -f "$refusal" "$by_head"' EXIT
@@ -65,11 +68,29 @@ count=$(printf '%s\n' "$rows" | jq 'if type == "array" then length else error("s
 [ "$count" -lt "$LIMIT" ] ||
   { echo "the listing of open pull requests holds $LIMIT rows, so it may be cut" >&2; exit 4; }
 
+# A finished job GitHub leaves unfinished is settled from its head's jobs, as pr-checks.sh settles it, or a green bump
+# would wait for a night that never sees it settle; a head with none costs no read.
+ended=$(printf '%s\n' "$rows" | jq -r "$ROLLUP_ENDED"'
+  .[] | select(type == "object" and any((.statusCheckRollup // [])[]?; ended_job != null)) | .headRefOid' \
+  2> /dev/null | tr -d '\r') ||
+  { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
+jobs="{}"
+while IFS= read -r head; do
+  [ -n "$head" ] || continue
+  [ "$SECONDS" -lt "$SETTLE_UNTIL" ] || break
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
+    { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
+  found=$(settled_jobs "$repo" "$head") ||
+    { echo "cannot read the checks of $head" >&2; exit 3; }
+  jobs=$(printf '%s\n%s\n' "$jobs" "$found" | jq -sc add)
+done < <(printf '%s\n' "$ended")
+
 # A check run is pending until it is completed with a conclusion, and a state outside the vocabulary fails the read:
 # a caller sorts by these words, and a check it cannot place must not read as one that passed. A fork's row is kept
 # and flagged, by the head repository as well as GitHub's own flag, so the caller can report it and touch nothing.
 # Each row is `{number, title, headRefName, headRefOid, isCrossRepository, mergeable, mergeStateStatus, checks}`.
-printf '%s\n' "$rows" | jq --arg repo "$repo" --arg author "$AUTHOR" "$ROLLUP_NEWEST"'
+printf '%s\n' "$rows" |
+  jq --arg repo "$repo" --arg author "$AUTHOR" --argjson jobs "$jobs" "$ROLLUP_NEWEST$ROLLUP_ENDED"'
   def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
                 or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale"
                 or . == "error" or . == "pending" then . else error("state") end;
@@ -85,6 +106,6 @@ printf '%s\n' "$rows" | jq --arg repo "$repo" --arg author "$AUTHOR" "$ROLLUP_NE
     | { number, title, headRefName, headRefOid,
         isCrossRepository: (.isCrossRepository != false or (.headRepository.nameWithOwner // "") != $repo),
         mergeable, mergeStateStatus,
-        checks: [ (.statusCheckRollup // [] | if type == "array" then newest else . end)[]
+        checks: [ (.statusCheckRollup // [] | if type == "array" then map(settle($jobs)) | newest else . end)[]
                   | {name: (.name // .context), state: state} ] } ]' 2> /dev/null ||
   { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }

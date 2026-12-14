@@ -804,9 +804,8 @@ interpreter.** It is how a dispatched executor learns that `run` ended its
 command as hung rather than that the command failed
 (`docs/commands/dispatch.md`, *A hung command*). Every session but an
 executor leaves on its first test, since only `run` sets
-`HARNESS_HANG_NOTICE`; an executor's call leaves on its second unless a
-notice is waiting, and that notice reaches only the result whose
-`tool_use_id` it names. It exits 0 on every path, and never refuses or
+`HARNESS_HANG_NOTICE`; an executor's call leaves unless a notice named by its
+own `tool_use_id` is waiting. It exits 0 on every path, and never refuses or
 changes a call: it adds `additionalContext` to a result already failed.
 
 **`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It
@@ -3774,7 +3773,10 @@ resolved and folded for case: `guard-edit-target.py` an editing tool's, and
 redirection's or a writing verb's, a parent `rm -r` names included. A
 checkout under the executor's own temp root that the session does not stand
 in or below is exempt, as it is from the denies: a clone the executor made
-there holds no dispatcher's state, and it has to be removable (#1184). The
+there holds no dispatcher's state, and it has to be removable (#1184). So is a
+clone below the linked worktree the session stands in, as under its ignored
+`artifacts/`: no dispatcher runs from there, and one that cannot be removed is
+left for teardown. The
 executor's result goes under its own worktree's `artifacts/dispatch/`, which
 a `.git` file marks, and stays writable. The granted `tasks` prefixes reach
 `--run`, whose `--root` could name the main checkout, so `dispatch_board.py`
