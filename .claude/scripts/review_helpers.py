@@ -137,6 +137,23 @@ def temp_root(case):
     return Path(holder.name).as_posix()
 
 
+ISSUE_HELPERS = ("gh-issue-harness.sh", "gh-issue-create.sh", "gh-issue-batch.sh", "gh-issue-hand.sh",
+                 "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh", "private-names.sh", "private_names.py")
+
+
+def issue_helpers(case):
+    """The issue helpers copied into a scratch checkout's `.claude/scripts`, whose path this returns.
+
+    `private_names.py` reads the checkout it sits in and the owner's list beside that, so a helper run from this
+    checkout would pass or fail by the machine. The checkout has a directory of its own, which holds no list.
+    """
+    scripts = Path(temp_root(case)) / "checkout" / ".claude" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ISSUE_HELPERS:
+        shutil.copy2(SCRIPTS / name, scripts / name)
+    return scripts
+
+
 # Each module's fixture repositories, built once and copied per test: on Windows a `git init`, `add` and `commit`
 # cost about 210 ms where copying their result costs 19. Cleared by a module cleanup, which the shard runner runs
 # between two classes, so a template never outlives the class that last read it there.
