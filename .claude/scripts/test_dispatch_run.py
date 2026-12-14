@@ -1007,6 +1007,56 @@ class LaunchTests(InRoot):
         result.write_text("{}", encoding="utf-8")
         self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
 
+    def test_the_watch_asks_whether_a_pull_requests_runs_are_over(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        given = {}
+
+        class Asked(dr.hang_watch.Watch):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                given["over"] = self.over
+
+        with mock.patch.object(dr.hang_watch, "Watch", Asked):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        with mock.patch.object(dr, "_runs_over", lambda root, pr, by: (pr, by)):
+            self.assertEqual((12, 5.0), given["over"](12, 5.0))
+
+    def test_a_pull_requests_runs_are_over_only_once_each_completed_in_time(self):
+        oid = "c" * 40
+        # blueprint-backend's run 49251992665 as GitHub answered it on 2026-12-14, its last write after a rerun.
+        done = {"id": 49251992665, "status": "completed", "conclusion": "success", "updated_at": "2026-12-14T10:04:19Z"}
+        at = datetime(2026, 12, 14, 10, 4, 19, tzinfo=timezone.utc).timestamp()
+
+        def over(runs, by=at, total=None, head=oid, code=0):
+            asked = []
+
+            def child(argv, cwd, timeout):
+                asked.append((argv[1:], cwd))
+                if argv[1] == "pr":
+                    return code, f"{head}\n".encode(), b""
+                page = runs if isinstance(runs, str) else json.dumps(
+                    {"total_count": len(runs) if total is None else total, "workflow_runs": runs})
+                return code, page.encode(), b""
+
+            with mock.patch.object(dr, "path_which", lambda name: name), mock.patch.object(dr, "run_bounded", child):
+                return dr._runs_over("root", 2771, by), asked
+
+        answer, asked = over([done, done])
+        self.assertTrue(answer)
+        self.assertEqual(["pr", "view", "2771"], asked[0][0][:3])
+        self.assertIn(f"head_sha={oid}", asked[1][0][1])
+        self.assertEqual({"root"}, {cwd for _, cwd in asked})
+        for name, given in {"one goes on": dict(runs=[done, {**done, "status": "in_progress"}]),
+                            "one completed later": dict(runs=[done], by=at - 1), "none": dict(runs=[]),
+                            "a page is missing": dict(runs=[done], total=2), "no commit": dict(runs=[done], head="x"),
+                            "the read failed": dict(runs=[done], code=1), "no JSON": dict(runs="<html>"),
+                            "another shape": dict(runs="[]"), "no time": dict(runs=[{"status": "completed"}])}.items():
+            with self.subTest(name):
+                self.assertFalse(over(**given)[0])
+        slow = mock.Mock(side_effect=dr.subprocess.TimeoutExpired("gh", 20))
+        with mock.patch.object(dr, "path_which", lambda name: name), mock.patch.object(dr, "run_bounded", slow):
+            self.assertFalse(dr._runs_over("root", 2771, at))
+
     def test_a_session_nothing_hung_in_carries_no_hang_keys(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         session = run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
@@ -2573,6 +2623,48 @@ class WakeTests(InRoot):
         lines = wake()
         self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_a_placed_row_is_freed_once_its_launched_group_gave_it_back_and_an_answer_followed(self):
+        # An issue one night filed, placed, launched and handed back stood on OWNER after its answer.
+        first, second = "- 2026-11-01: Q: Which side? A: The left one", "- 2026-11-01: Q: And now? A: As it stands"
+        back = {"status": "returned", "closed_from": "handed-back", "reason": "which side?", "issues": [1711],
+                "keys": ["#1711"], "decided": {"1711": [first]}}
+        left = {**back, "status": "done", "closed_from": "verified", "reason": None,
+                "decisions": ["#1711 left open: which side?"]}
+        refused = {**back, "closed_from": None, "launched": None, "issues": None}
+        unstarted = {**back, "closed_from": dr.PRE_LAUNCH}
+        sent = {"worktree": ".claude/worktrees/a1", "branch": "fix/a1", "issues": [1711]}
+        both = f"{first}\n{second}"
+        for name, entry, answers, freed in (
+                ("given back and answered", back, both, True),
+                ("a merge left it open, and answered", left, both, True),
+                ("given back and not answered", back, first, False),
+                ("given back with no reason, and not answered", {**back, "reason": None}, first, False),
+                ("given back with no record of its decisions", {**back, "decided": {}}, both, False),
+                ("never launched", None, both, False),
+                ("its launch refused", refused, both, False),
+                ("its executor never started", unstarted, both, False),
+                ("a relaunch that never started after a session that ran", {**unstarted, "absorbed": "t"}, both, True),
+                ("launched, and refused when launched again", {**refused, "sent_back": sent}, both, True)):
+            for berserk in (False, True):
+                with self.subTest(name, berserk=berserk):
+                    if state_dir().is_dir():
+                        shutil.rmtree(state_dir())
+                    dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True,
+                                                "berserk": berserk, "placed": [1711], "groups": {}})
+                    if entry is not None:
+                        record(RUN, "A1", **entry)
+                    with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+                        handle.write(tasks_of(line(depends=f"OWNER, {db.SENT_BACK}" if berserk else "OWNER",
+                                                   labels="code", task="Do `x/y.cs`", number=1711, gid="A1")))
+                    body = f"Title\nBody\n\n## Owner decisions\n\n{answers}\n"
+                    lines = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                    body_source={1711: body}.get,
+                                    open_source=lambda: db.OpenIssues({1711}, labels={1711: {"bug"}}),
+                                    branch_source=NO_BRANCH).splitlines()
+                    self.assertEqual(["freed #1711: depends on none"] if freed else [],
+                                     [text for text in lines if text.startswith("freed ")])
+                    self.assertEqual("launch: A1" if freed else "end: drained", lines[-1])
+
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
         self.wake()
@@ -3296,7 +3388,7 @@ class WatchTests(InRoot):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks_of(*rows))
 
-    def watch(self, during=lambda step: None, listed=None):
+    def watch(self, during=lambda step: None, listed=None, **sources):
         def sleep(seconds):
             self.slept.append(seconds)
             during(len(self.slept))
@@ -3304,7 +3396,7 @@ class WatchTests(InRoot):
         def no_read():
             raise AssertionError("a watch with no row an issue holds, or no pair free, reads no issue list")
         with mock.patch.object(dr, "SLEEP", sleep):
-            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=listed or no_read).strip()
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=listed or no_read, **sources).strip()
 
     def closing(self, at):
         """An issue list whose one dependency is open until the watch's `at`th sleep, and the count of its reads."""
@@ -3349,6 +3441,109 @@ class WatchTests(InRoot):
         self.list(line(number=1701, gid="A5", depends="after #1440"))
         with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
             self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch())
+
+    ANSWER = "- 2026-11-01: Q: Which side? A: The left one"
+
+    def conduct(self, **fields):
+        """The fixture's run as a conductor's, whose group S8 gave its row back before any answer."""
+        record(RUN, "S8", status="returned", closed_from="handed-back", reason="which side?", decided={"1708": []})
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "conducted": True, **fields})
+        self.list(line(depends="OWNER", number=1708, gid="S8"))
+
+    def answering(self, at, labels=()):
+        """`watch` over a list and a text of S8's issue that show its answer, and `labels`, from the `at`th sleep."""
+        self.reads, self.texts = [], []
+
+        def listed():
+            self.reads.append(len(self.slept))
+            told = len(self.slept) >= at
+            return db.OpenIssues({1708}, known={1708}, labels={1708: {"bug", *(labels if told else ())}},
+                                 updated={1708: "t2" if told else "t1"})
+
+        def body(number):
+            self.texts.append(number)
+            return "Title" + (f"\n\n## Owner decisions\n\n{self.ANSWER}\n" if len(self.slept) >= at else "")
+        with mock.patch.object(dr, "WATCH_LIMIT", 4 * dr.WATCH_STEP):
+            return self.watch(listed=listed, body_source=body)
+
+    NOTHING = f"watched {4 * dr.WATCH_STEP:.0f} s: nothing new to place"
+
+    def test_an_answer_ends_it_while_a_pair_is_free(self):
+        # The row waited for another executor's exit, hours away, with a pair free beside it.
+        self.conduct()
+        self.assertEqual("ready: #1708", self.answering(2))
+        self.assertEqual([0, 1, 2], self.reads, "one read of the list a step")
+        self.assertEqual([1708, 1708], self.texts, "a text is read again only once its issue changed")
+
+    def test_an_answer_given_between_the_wake_and_its_start_is_news(self):
+        self.conduct()
+        self.assertEqual("ready: #1708", self.answering(0))
+
+    def test_an_answer_to_a_row_the_night_placed_ends_it_only_once_the_night_launched_it(self):
+        self.conduct(placed=[1708])
+        self.assertEqual("ready: #1708", self.answering(1))
+        self.slept.clear()
+        state = dr.load_state(state_dir())
+        del state["groups"]["S8"]
+        dr.save_state(state_dir(), state)
+        self.assertEqual(self.NOTHING, self.answering(1))
+
+    def test_no_answer_ends_it_where_the_wake_would_free_nothing(self):
+        # Ended on, each would start a wake that frees nothing and a watch that ends at once, all night long.
+        def beside(status):
+            record(RUN, "S7", kind="sync", keys=[], rows=[], issues=[], status=status)
+        for name, change in (("a plain night", lambda: self.conduct(conducted=False)),
+                             ("beside a sync", lambda: (self.conduct(pairs=3), beside("running"))),
+                             ("beside a claimed merge", lambda: (self.conduct(), beside("merged-claimed"))),
+                             ("no pair free", lambda: self.conduct(pairs=1))):
+            with self.subTest(name):
+                self.slept.clear()
+                change()
+                self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK} if "plain" not in name else ()))
+                # A plain night reads the list for an approval of what it gave back, and no text.
+                self.assertEqual(([0, 1, 2, 3, 4] if "plain" in name else [], []), (self.reads, self.texts))
+                state = dr.load_state(state_dir())
+                state["groups"].pop("S7", None)
+                dr.save_state(state_dir(), state)
+
+    def test_a_question_still_on_the_issue_is_no_answer(self):
+        self.conduct()
+        self.assertEqual(self.NOTHING, self.answering(1, {"question"}))
+
+    def test_an_approval_ends_it_once_on_any_night(self):
+        for conducted in (True, False):
+            with self.subTest(conducted=conducted):
+                self.slept.clear()
+                self.conduct(conducted=conducted, woke_approved=[])
+                with mock.patch.object(self, "ANSWER", ""):
+                    self.assertEqual("ready: #1708", self.answering(2, {dr.MERGE_OK}))
+                    # The wake it starts reads the label, and one it cannot act on ends no second watch.
+                    with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+                        run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                body_source=lambda n: "Title", branch_source=NO_BRANCH,
+                                open_source=lambda: db.OpenIssues({1708}, labels={1708: {dr.MERGE_OK}}))
+                    self.assertEqual([1708], dr.load_state(state_dir())["woke_approved"])
+                    self.slept.clear()
+                    self.assertEqual(self.NOTHING, self.answering(0, {dr.MERGE_OK}))
+
+    def test_an_approval_of_a_row_no_run_gave_back_is_not_read(self):
+        self.list(line(depends="OWNER", number=1708, gid="S8"))
+        self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK}))
+        self.assertEqual([], self.reads)
+
+    def test_a_text_that_cannot_be_read_is_a_step_unread(self):
+        self.conduct()
+        self.list(line(depends="OWNER", number=1708, gid="S8"), line(number=1701, gid="A5", depends="after #1440"))
+        listed, _ = self.closing(2)
+
+        def refuse(number):
+            raise db.Refusal("gh-issue-text.sh exited 1")
+        def both(labels=()):
+            return lambda: db.OpenIssues({*listed(), 1708}, known={1440, 1701, 1708}, labels={1708: set(labels)})
+        self.assertEqual("ready: #1701", self.watch(listed=both(), body_source=refuse))
+        # What the list alone says is news all the same.
+        self.assertEqual("ready: #1708", self.watch(listed=both({dr.MERGE_OK}), body_source=refuse).replace(
+            "#1701 ", ""))
 
     def test_a_row_the_helper_files_while_it_waits_ends_it_with_the_number(self):
         def filed(step):

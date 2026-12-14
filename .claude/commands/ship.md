@@ -36,12 +36,12 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4, `held`'s 1 and 2, `pr-checks.sh`'s 5, `gh-issue-batch.sh`'s 4 and any of its `tick`, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
 | CI is not green at step 6 | A merge onto a red `main` is not a judgement call; step 6 repairs the two gates that judge this PR's own text |
-| `CONFLICTING` again on a head rebased onto the current `origin/main` | No branch update is left to try |
+| `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **A refused push stops the chain before any PR exists**: it has no exit
   code, only the harness's "has been denied" text; `/pr` reports it. (why:
@@ -679,8 +679,7 @@ target*)
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
-   gh pr checks <n> --watch --fail-fast --interval 60
-   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is a conflict
+   bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
    git log <headRefOid>..HEAD      # empty: nothing extra here
@@ -693,14 +692,15 @@ target*)
    git fetch origin <branch>
    ```
 
-   - **Wait in the background, here.** Run the `gh pr checks` line with
-     `run_in_background` and `timeout` 7200000, started once more if that
-     limit stops it, and read nothing until it exits, the one wake;
-     no agent holds it, since a subagent's Bash is cut at 180 s.
-     The wait passes only when the list names every required check
-     `docs/harness-local.md` *Ship checks* names and `mergeable` reads
-     `MERGEABLE`; a list missing one fails it, whatever the exit, and so
-     does a *Ship checks* naming none.
+   - **Wait in the background, here.** Run the `pr-checks.sh` line with
+     `run_in_background` and `timeout` 7200000, once more if that limit or its
+     own (8) stops it, and read nothing until it exits; no agent waits: its Bash
+     is cut at 180 s. The wait passes only when the list names every required
+     check `docs/harness-local.md` *Ship checks* names and `mergeable` reads
+     `MERGEABLE`; a list missing one fails it, whatever the exit, as does a
+     *Ship checks* naming none. Its exit 7, a stuck check, is the CI-not-green
+     stop, its line the `reason`. One with no list or reason was ended from
+     outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
@@ -728,8 +728,9 @@ target*)
      `git diff <reviewed head> HEAD` is empty, record `HEAD` as reviewed and
      run no round. Then return to the **top of this step**. A new description
      keeps the head, whose old red stands until the edit's own run reports, so
-     that wait drops `--fail-fast`, and a red whose link is the old run's is
-     waited for again. The same gate red in a run newer than the repair stops.
+     that wait starts a minute later, and a red whose `gh pr
+     checks <n>` link is the old run's is waited for again. The same gate red in
+     a run newer than the repair stops.
      (why: docs/commands/ship.md, *Step 6: the gates*)
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3
@@ -753,12 +754,13 @@ target*)
    - **The guard runs last, on a reviewed head**, once per head:
      `main-red-guard.sh` in the background, `timeout` 7200000. 0 passes; 3
      is the CI-not-green stop, 2 stops too; 4 returns to the **top of this
-     step**. A later head passes the last guarded one. (why:
-     docs/commands/ship.md, *Step 6: the guard*)
+     step**; 5, a merge of an older `main`, takes the rebase below. A later
+     head passes the last guarded one. (why: docs/commands/ship.md, *Step 6:
+     the guard*)
    - A rebase landing refused after `MERGEABLE` read yes, GitHub's refusal,
      where the helper exits non-zero: report the refusal rather than reaching
      for another method. A refusal with no exit code is the refused-merge stop
-     instead, and no branch update answers it. What resolves GitHub's, and a
+     instead. What resolves GitHub's, and a
      `CONFLICTING` read at any point, is a rebase:
 
    ```bash
@@ -789,11 +791,10 @@ target*)
    ```
 
    The helper spells `gh pr merge --rebase --match-head-commit <oid>`
-   itself; never add a raw `gh pr merge` grant beside it, and put the
-   invocation in the report verbatim. `<oid>` is the `headRefOid` from the
-   `pr-state.sh` read that returned a *known* mergeability; never refresh it
-   after the checks wait. Never land by a push to `main`. (why:
-   docs/commands/ship.md, *Step 6: the landing*)
+   itself; never add a raw `gh pr merge` grant beside it. `<oid>` is the
+   `headRefOid` from the `pr-state.sh` read that returned a *known*
+   mergeability; never refresh it after the checks wait. Never land by a push
+   to `main`. (why: docs/commands/ship.md, *Step 6: the landing*)
 
    Now put the workspace back the way step 0 wants to find it. **The order is
    the instruction**, and four of the nine lines depend on which outcome
