@@ -33,6 +33,10 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
   by tests
   ([`test_command_runbooks.py`](../payload/.claude/scripts/test_command_runbooks.py),
   [`test_command_grants.py`](../payload/.claude/scripts/test_command_grants.py)).
+- **YAML and JSON as data**: workflows, issue forms, rulesets, manifests and
+  configs, and a settings base that names Claude Code's published JSON schema
+  ([`finding.yml`](../payload/.github/ISSUE_TEMPLATE/finding.yml),
+  [`settings.base.json`](../payload/.harness/settings.base.json)).
 
 ## Frameworks, libraries and tools
 
@@ -74,10 +78,11 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
 - **Claude Code's transcripts**, JSON Lines, read to count stops, replay
   commands through a guard, notice a hang and feed the run viewer
   ([`transcript-shapes.md`](../measure/transcript-shapes.md)).
-- **GitHub's REST and GraphQL APIs**: pull requests, checks, rulesets, runners
-  and variables over REST, a pull request's closing references over GraphQL
+- **GitHub's REST and GraphQL APIs**: rulesets, runners, variables and Actions
+  caches over REST, a pull request's closing references over GraphQL
   ([`ruleset.py`](../harness_sync/ruleset.py),
   [`ci-runner.py`](../tools/ci-runner/ci-runner.py),
+  [`cache-cleanup.yml`](../payload/.github/workflows/cache-cleanup.yml),
   [`gates.yml`](../payload/.github/workflows/gates.yml)).
 - **Model Context Protocol**: a target may serve the code index to its sessions
   as an MCP server, and a hook refuses a call from another checkout than the

@@ -261,9 +261,10 @@ steer its verdict by accident; the workflow's header states what that leaves.
 - A self-hosted runner with an on/off switch serves the private targets
   ([`tools/ci-runner/README.md`](../tools/ci-runner/README.md)).
 - First-time setup documents and their site are generated from
-  `setup/manifest.json` ([`setup/`](setup/)), their external links are checked
-  weekly, and a doctor checks a machine's tools, installs what is missing and
-  clones the repositories
+  `setup/manifest.json` ([`setup/`](setup/)), a scan fails on a program the
+  scripts start and the manifest does not name, the documents' external links
+  are checked weekly, and a doctor checks a machine's tools, installs what is
+  missing and clones the repositories
   ([`setup-gate/README.md`](../payload/.github/setup-gate/README.md)).
 
 ## Built, not exercised yet
