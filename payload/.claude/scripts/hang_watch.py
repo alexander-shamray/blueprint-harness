@@ -33,7 +33,7 @@ HANG_AFTER = 30 * 60
 QUIET = 15 * 60
 IDLE_SPAN = 10 * 60
 IDLE_SHARE = 0.10
-# Above a polling loop, whose every pass starts processes, and below a suite of short ones, which keeps a core busy.
+# Measured: above a loop that polls once a second, each pass starting processes, and below a working suite's least.
 TOTAL_SHARE = 0.20
 # A wait a runbook names stands past COMMAND_MAX_MS before it is judged, so Claude Code's own limit always ends it
 # first: a silent wait on CI is never ended here.
