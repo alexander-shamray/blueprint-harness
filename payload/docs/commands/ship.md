@@ -1439,7 +1439,7 @@ executor silent for over forty minutes of its hour before the owner asked
 and `CONFLICTING` or `DIRTY`, each a known result, ends the watch at once
 with exit 5, a conflict the rebase answers as it does a `CONFLICTING`
 read. A mergeable head whose list stays empty for a few passes is one whose
-workflows never started, and the rest of the hour adds nothing to it: its
+workflows never started, and the rest of the limit adds nothing to it: its
 exit 6 names the checkout's workflows on `pull_request`, and since a
 required check absent fails the wait, it is the CI-not-green stop. A pass
 whose `mergeable` reads `UNKNOWN` and whose state is not `DIRTY` counts
