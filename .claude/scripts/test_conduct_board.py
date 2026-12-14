@@ -369,8 +369,17 @@ class TheSurvey(Workspace):
 
     def test_the_shipped_list_opens_with_the_public_four(self):
         shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
-        self.assertEqual(["repos"], list(shipped))
-        self.assertEqual(REPOS[:4], shipped["repos"][:4])
+        self.assertEqual({"private": True, "repos": REPOS[:4]}, shipped)
+
+    def test_the_private_targets_come_from_the_owners_list_beside_the_checkouts(self):
+        self.put(self.root / ".harness" / "conduct.json", json.dumps({"private": True, "repos": REPOS}))
+        with self.assertRaisesRegex(cb.Refusal, "cannot read the private targets"):
+            cb.repositories()
+        self.conducted("secret-shop")
+        self.put(self.parent / ".private" / "harness-targets.json", json.dumps(
+            [{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}]))
+        self.assertEqual([*REPOS, "secret-shop"], [repo.name for repo in cb.repositories()])
+        self.assertEqual(["secret-shop"], [repo.name for repo in cb.repositories(["secret-shop"])])
 
 
 class ThePlan(Workspace):

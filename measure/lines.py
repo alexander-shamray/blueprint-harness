@@ -12,6 +12,8 @@ import re
 import subprocess
 import sys
 
+from harness_sync import private
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KINDS = ("code", "tests", "comments", "docs", "config")
 # The shared harness each target holds a rendered copy of: the files its manifest names, counted apart, every kind
@@ -211,6 +213,10 @@ def targets(root):
     """Each target's name and where its checkout is: beside this repository's main checkout, also from a worktree."""
     common = pathlib.Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
     names = [entry["repo"].split("/", 1)[1] for entry in json.loads((root / "targets.json").read_text("utf-8"))]
+    try:
+        names += [target.name for target in private.read(common.parent.parent / private.FILE)]
+    except private.PrivateError as error:
+        print(f"the private targets are left out: {error}", file=sys.stderr)
     return [(name, common.parent.parent / name) for name in names]
 
 
@@ -292,7 +298,7 @@ def main(argv=None):
     parser.add_argument("--from-head", action="store_true",
                         help="count back from each ref's newest commit, not from now: for a checkout fetched long ago")
     parser.add_argument("repos", nargs="*", type=pathlib.Path,
-                        help="checkouts to count in place of the targets targets.json lists")
+                        help="checkouts to count in place of every target")
     args = parser.parse_args(argv)
     repos = [(path.resolve().name, path) for path in args.repos] or targets(ROOT)
     result = survey(repos, args.ref, args.days, from_head=args.from_head)

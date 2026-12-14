@@ -200,9 +200,16 @@ class SurveyTest(unittest.TestCase):
         (main / "targets.json").write_text('[{"repo": "o/blueprint-harness"}, {"repo": "o/other"}]')
         commit(main, {}, NOW)
         git(main, "worktree", "add", "-q", str(main / "wt"), "-b", "wt")
-        found = lines.targets(main / "wt")
-        self.assertEqual([(n, p.resolve()) for n, p in found],
-                         [("blueprint-harness", main.resolve()), ("other", (self.folder / "other").resolve())])
+        here = [("blueprint-harness", main.resolve()), ("other", (self.folder / "other").resolve())]
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            found = lines.targets(main / "wt")
+        self.assertEqual([(n, p.resolve()) for n, p in found], here)
+        self.assertIn("the private targets are left out", said.getvalue())
+        (self.folder / ".private").mkdir()
+        (self.folder / ".private" / "harness-targets.json").write_text(
+            '[{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}]')
+        self.assertEqual([(n, p.resolve()) for n, p in lines.targets(main / "wt")],
+                         [*here, ("secret-shop", (self.folder / "secret-shop").resolve())])
 
 
 if __name__ == "__main__":
