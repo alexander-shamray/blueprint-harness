@@ -338,6 +338,15 @@ class AJobGitHubLeftUnfinished(APrivateRepository):
                 self.assertIn("is not settled", self.merge(**route).stderr)
                 self.assertFalse(self.log.exists())
 
+    def test_one_that_failed_is_failed_though_its_run_goes_on(self):
+        # Nothing a run answers makes a failed job a pass, and the night acts on a failure whatever else is pending.
+        for route in self.ROUTES:
+            with self.subTest(route=route):
+                self.answered(job("build"), left(conclusion="failure"), status="in_progress", conclusion=None)
+                for helper in self.READS:
+                    self.assertEqual("failure", self.states(helper, **route)["e2e"], helper)
+                self.assertFalse(self.log.exists())
+
     def test_it_is_found_so_by_three_reads_in_a_row(self):
         self.answered(left())
         for helper in self.READS:
