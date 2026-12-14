@@ -415,10 +415,13 @@ class TheWatchWaitsForAVerdict(StubbedChecks):
         self.assertEqual("1", (self.bin / "passes").read_text(encoding="utf-8").strip())
 
     def test_a_watch_stops_at_its_limit_and_says_so(self):
-        r = self.checks("--watch", jobs={1: [job(status="queued", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="0")
+        # The run still goes on: a job queued in a completed one is stuck, and a fast host ends the watch on it first.
+        r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
+                        jobs={1: [job(status="queued", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="0",
+                        PR_CHECKS_HELD_READS="1")
         self.assertEqual(8, r.returncode, r.stderr)
         self.assertIn("still pending after 0 s", r.stderr)
-        self.assertEqual([("harness-drift", "pending")], self.rows(r))
+        self.assertEqual([("Gates", "pending"), ("harness-drift", "pending")], self.rows(r))
 
     def test_a_watch_stops_at_the_first_failure(self):
         r = self.checks("--watch", jobs={1: [job("build", conclusion="failure"),
