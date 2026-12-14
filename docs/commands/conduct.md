@@ -708,9 +708,10 @@ nobody is asked, while a hook's `ask` goes to the permission prompt, by Claude
 Code's documentation, read on 2026-12-08. The channel relays that prompt to the
 owner's phone. The hook holds from the command's call until the session ends. It
 is the helper's own `prompt`, so where the hook cannot start, the approval
-cannot either. No run has shown it yet: the first approval, and the first of a
-script of the conductor's own, is where the owner sees the prompt arrive and a
-no run nothing, and one that runs without it is a defect.
+cannot either. Runs have shown the prompt arrive: in `20261208-202554` it asked
+for each `approve-merge` from 2026-12-09 and each `apply` from 2026-12-12 the
+session ran, and each went on after the owner's Allow. No Deny has been
+recorded yet, and an approval that runs without the prompt is a defect.
 
 **The hook asks about what a command runs, not about a word in it.** It matched
 the helper's name followed anywhere by an approval's, so in the run
