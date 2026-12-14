@@ -1170,20 +1170,40 @@ something the merge can refuse.
 
 `mergeable` must be `MERGEABLE` and every check must pass. **A merge onto a
 red `main` is not a recommended option**, so a failed check stops here and is
-reported as what it is, once a sync behind `main` has taken its one rebase (*A
-sync pull request is reviewed once, for this target*).
+reported as what it is, unless it is a gate this run repairs, below, and once a
+sync behind `main` has taken its one rebase (*A sync pull request is reviewed
+once, for this target*).
 
 **A red `commit-gate` or `closure-gate` judges text, and the text is this run's
-to change.** Every other red check is about the tree, the base or `main`, and
-stops, a sync's one rebase aside. These two read the commit messages and the
-description, which no build or review depends on, and a run that could change
-neither handed a finished pull request to the owner over two lines (#949, from
-a private target, whose remaining issues then waited on it). `/commit`,
+to change.** These two read the commit messages and the description, which no
+build or review depends on, and a run that could change neither handed a
+finished pull request to the owner over two lines (#949, from a private
+target, whose remaining issues then waited on it). `/commit`,
 `/pr` and `gh-pr-create.sh` now ask both gates before anything is published, so
 this is the route for a text that slipped past them: a branch pushed by another
 route, an issue a commit closes and the description omits, which no check reads
 before the pull request is open, or a disagreement only GitHub's own parse
 shows.
+
+**A gate that refuses the lines this pull request adds is fixed in place too.**
+`comment-gate` is the common one, and `duplication-gate` is another where the
+rise it names is the branch's. What such a gate names is in the diff this run
+wrote, so the fix is the run's, in its own commit, as
+`docs/harness/working-rules.md`, *CI*, has it: a gate's refusal of its own
+commits, body or added lines is its own to fix. This file once said both that a
+red check is fixed here and that every red check but the two above stops, and a
+red `comment-gate` met both readings (blueprint-admin#1211). The fix won over
+the stop because handing back a finished pull request over a comment's width is
+the cost #949 removed for a commit's subject. Unlike a reword, the fix moves the
+tree, so the new head is one no round reviewed and takes that recheck, and the
+checks run again on it. The same gate red on that head stops, so the repair
+ends. A sync's branch takes no commit, so there the red is the stop.
+
+**Every other red check stops**, a sync's one rebase aside. A build, a test or a
+drift gate is red over the tree, the base or `main`, and which of them it is has
+to be found before anything is changed. The stop ends this run and not the rule
+that a red check is fixed at once (`docs/harness/working-rules.md`, *CI*): the
+session that takes the branch up again makes that fix.
 
 **One commit at a time, and the form is asked again after each.** A reword
 rewrites every commit above the one it names, so a second SHA from the first
@@ -1489,9 +1509,9 @@ on every pull request there (#51). A *Ship checks* naming no required check
 fails the wait rather than passing it, because an empty list is exactly the
 `CONFLICTING` case above: nothing to look for reads as nothing failing.
 
-**The task only waits.** It decides nothing: a red check is fixed here, in
-its own commit, as the gate above already says, and a verdict it cannot
-reach — no exit in the task's result — is the gate not having run, which
+**The task only waits.** It decides nothing: a red check is this session's to
+answer, repaired or the stop as *Step 6: the gates* says, and a verdict it
+cannot reach — no exit in the task's result — is the gate not having run, which
 stops the chain like any helper that did not.
 
 ## Step 6: the guard

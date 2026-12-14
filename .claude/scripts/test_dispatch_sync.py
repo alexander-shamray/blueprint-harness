@@ -254,6 +254,14 @@ class SyncLaunch(Bound):
         pid.write_text(f"{finished_pid()}\n", encoding="utf-8")
         self.assertEqual("", self.sync_launch())
 
+    def test_an_earlier_executor_that_left_its_session_record_holds_no_sync(self):
+        # The system hands an ended executor's pid out again, and this process stands for the program that got it.
+        earlier = state_dir("20261031-220000")
+        earlier.mkdir(parents=True)
+        (earlier / f"{GID}.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        (earlier / f"{GID}.session.json").write_text('{"exit": 0}\n', encoding="utf-8")
+        self.assertEqual("", self.sync_launch())
+
     def test_an_earlier_runs_pid_file_that_holds_no_pid_is_named_where_it_is(self):
         # Read as no executor it would launch beside one; refused, the owner is told which file to read or clear.
         earlier = state_dir("20261031-220000")
@@ -517,6 +525,21 @@ class SyncDrop(Bound):
     def test_a_worktree_an_executor_works_in_stays(self):
         self.ended()
         record_sync()
+        (state_dir() / f"{GID}.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        self.assertIn(f"kept {BRANCH}: {GID}'s executor from run {RUN} is still running", run_cli(["sync-drop"]))
+        self.assertTrue(self.tree.is_dir())
+
+    def test_a_worktree_goes_though_another_program_holds_its_ended_executors_pid(self):
+        self.ended()
+        record_sync(status="closed", exit=0)
+        (state_dir() / f"{GID}.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        (state_dir() / f"{GID}.session.json").write_text('{"exit": 0}\n', encoding="utf-8")
+        self.assertIn(f"removed {WORKTREE}; dropped {BRANCH}", run_cli(["sync-drop"]).splitlines())
+
+    def test_a_relaunched_executors_worktree_stays_whatever_the_session_before_it_exited_with(self):
+        # `exit` in state.json is the last session read, and a relaunch removes that session's record before it starts.
+        self.ended()
+        record_sync(status="window", exit=0)
         (state_dir() / f"{GID}.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
         self.assertIn(f"kept {BRANCH}: {GID}'s executor from run {RUN} is still running", run_cli(["sync-drop"]))
         self.assertTrue(self.tree.is_dir())
