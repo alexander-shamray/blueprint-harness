@@ -2623,6 +2623,47 @@ class WakeTests(InRoot):
         lines = wake()
         self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_a_placed_row_is_freed_once_its_launched_group_gave_it_back_and_an_answer_followed(self):
+        # An issue one night filed, placed, launched and handed back stood on OWNER after its answer.
+        first, second = "- 2026-11-01: Q: Which side? A: The left one", "- 2026-11-01: Q: And now? A: As it stands"
+        back = {"status": "returned", "closed_from": "handed-back", "reason": "which side?", "issues": [1711],
+                "keys": ["#1711"], "decided": {"1711": [first]}}
+        left = {**back, "status": "done", "closed_from": "verified", "reason": None,
+                "decisions": ["#1711 left open: which side?"]}
+        refused = {**back, "closed_from": None, "launched": None, "issues": None}
+        unstarted = {**back, "closed_from": dr.PRE_LAUNCH}
+        sent = {"worktree": ".claude/worktrees/a1", "branch": "fix/a1", "issues": [1711]}
+        both = f"{first}\n{second}"
+        for name, entry, answers, freed in (
+                ("given back and answered", back, both, True),
+                ("a merge left it open, and answered", left, both, True),
+                ("given back and not answered", back, first, False),
+                ("given back with no reason, and not answered", {**back, "reason": None}, first, False),
+                ("given back with no record of its decisions", {**back, "decided": {}}, both, False),
+                ("never launched", None, both, False),
+                ("its launch refused", refused, both, False),
+                ("its executor never started", unstarted, both, False),
+                ("a relaunch that never started after a session that ran", {**unstarted, "absorbed": "t"}, both, True),
+                ("launched, and refused when launched again", {**refused, "sent_back": sent}, both, True)):
+            for berserk in (False, True):
+                with self.subTest(name, berserk=berserk):
+                    shutil.rmtree(state_dir(), ignore_errors=True)
+                    dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True,
+                                                "berserk": berserk, "placed": [1711], "groups": {}})
+                    if entry is not None:
+                        record(RUN, "A1", **entry)
+                    with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+                        handle.write(tasks_of(line(depends=f"OWNER, {db.SENT_BACK}" if berserk else "OWNER",
+                                                   labels="code", task="Do `x/y.cs`", number=1711, gid="A1")))
+                    body = f"Title\nBody\n\n## Owner decisions\n\n{answers}\n"
+                    lines = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                    body_source={1711: body}.get,
+                                    open_source=lambda: db.OpenIssues({1711}, labels={1711: {"bug"}}),
+                                    branch_source=NO_BRANCH).splitlines()
+                    self.assertEqual(["freed #1711: depends on none"] if freed else [],
+                                     [text for text in lines if text.startswith("freed ")])
+                    self.assertEqual("launch: A1" if freed else "end: drained", lines[-1])
+
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
         self.wake()
