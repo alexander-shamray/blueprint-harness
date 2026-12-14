@@ -21,6 +21,8 @@ repository, for the role you hold in it.
    `docs/setup/devops.md`.
 5. `blueprint-frontend`: developer `docs/setup/developer.md`, devops
    `docs/setup/devops.md`.
+6. `guidance-assistant`: developer `docs/setup/developer.md`, devops
+   `docs/setup/devops.md`.
 
 ## All of them at once
 

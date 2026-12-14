@@ -1,0 +1,12 @@
+{
+  "repo": "alexander-shamray/guidance-assistant",
+  "task_list": ".todo/guidance-assistant.md",
+  "settings": {
+    "env": {},
+    "allow": [],
+    "deny": [],
+    "hooks": {}
+  },
+  "local": [],
+  "exclude": []
+}
