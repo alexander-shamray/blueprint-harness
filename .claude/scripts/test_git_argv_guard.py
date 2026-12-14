@@ -4092,6 +4092,29 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             with self.subTest(command=command, cwd=cwd, temp=env["TEMP"]):
                 self.assertIn("dispatcher's own state", self.assertRefused(command, cwd=cwd, env=env))
 
+    def test_a_dispatched_session_removes_a_clone_it_made_below_its_own_worktree(self):
+        # No dispatcher runs from a clone there; refused, it stayed behind for teardown.
+        worktree = os.path.join(self.root, ".claude", "worktrees", "executor")
+        clone = os.path.join(worktree, "artifacts", "clone")
+        os.makedirs(os.path.join(clone, ".git"))
+        os.makedirs(os.path.join(clone, "artifacts", "dispatch"))
+        with open(os.path.join(worktree, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: " + os.path.join(self.root, ".git", "worktrees", "executor") + "\n")
+        # The temp root is elsewhere, so nothing here is a scratch checkout.
+        dispatched = {"HARNESS_DISPATCHED": "1", **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp_root(self))}
+        for cwd in (worktree, os.path.join(worktree, "artifacts")):
+            self.admitted(f"rm -rf {Path(clone).as_posix()}", f"rm -r {Path(clone).as_posix()}/artifacts",
+                          f"ls > {Path(clone).as_posix()}/artifacts/dispatch/state.json", cwd=cwd, env=dispatched)
+        self.admitted("rm -rf artifacts/clone", cwd=worktree, env=dispatched)
+        # A clone in another worktree, the main checkout, and a session standing outside any worktree are as before.
+        other = os.path.join(self.root, ".claude", "worktrees", "other", "artifacts", "clone")
+        os.makedirs(os.path.join(other, ".git"))
+        for command, cwd in ((f"rm -rf {Path(other).as_posix()}", worktree),
+                             (f"rm -rf {self.spelled('artifacts')}", worktree),
+                             (f"rm -rf {Path(clone).as_posix()}", self.root)):
+            with self.subTest(command=command, cwd=cwd):
+                self.assertIn("dispatcher's own state", self.assertRefused(command, cwd=cwd, env=dispatched))
+
     def test_a_dependency_manifest_is_an_ordinary_file_to_a_shell_write(self):
         # The manifest rule went with the denies it narrowed, so a config still naming one decides nothing.
         hook = self.hook_denying()

@@ -40,19 +40,28 @@ fi
 status=$(gh_read api "repos/$repo/commits/$sha/status?per_page=100" --paginate) ||
   { echo "cannot read the statuses on main" >&2; exit 3; }
 
+# A finished job GitHub leaves unfinished is settled from the commit's jobs, as pr-dependabot-list.sh settles one: the
+# id of an Actions check run is its job's.
+jobs="{}"
+if [ "$(printf '%s\n' "$runs" | jq -s 'any(.[].check_runs[]?; .app.slug == "github-actions" and .status != "completed"
+          and (.conclusion // "") != "")' 2> /dev/null | tr -d '\r')" = true ]; then
+  jobs=$(settled_jobs "$repo" "$sha") || exit "$?"
+fi
+
 # Each read is slurped, a page an object. A check run is pending until it is completed with a conclusion, and a
 # state outside the vocabulary fails the read, as in pr-dependabot-list.sh.
 KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
   or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale" or . == "error"
   or . == "pending" then . else error("state") end;'
-from_runs=$(printf '%s\n' "$runs" | jq -s "$KNOWN"'
+from_runs=$(printf '%s\n' "$runs" | jq -s --argjson jobs "$jobs" "$KNOWN"'
   if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number" or (.check_runs | type) != "array")
   then error("shape") else . end
   | { total: .[0].total_count,
       checks: [ .[].check_runs[]
                 | { name,
-                    state: (if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end
-                            | known) } ] }' 2> /dev/null) ||
+                    state: ($jobs["\(.id)"]
+                            // (if .status != "completed" or (.conclusion // "") == "" then "pending"
+                                else .conclusion end) | known) } ] }' 2> /dev/null) ||
   { echo "the check runs on main did not arrive as the JSON expected" >&2; exit 3; }
 from_status=$(printf '%s\n' "$status" | jq -s "$KNOWN"'
   if length == 0 or any(.[]; type != "object" or (.statuses | type) != "array") then error("shape") else . end

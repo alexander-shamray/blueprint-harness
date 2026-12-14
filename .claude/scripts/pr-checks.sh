@@ -24,13 +24,10 @@ if [ "$#" -eq 2 ]; then [ "$2" = "--watch" ] || usage; watch=1; fi
 interval="${PR_CHECKS_INTERVAL_SECONDS:-60}"
 limit="${PR_CHECKS_WATCH_SECONDS:-6900}"
 quiet_passes="${PR_CHECKS_QUIET_PASSES:-5}"
-# A stuck check is counted by its conclusion once this many reads in a row found it so, since a job just finishing
-# shows the same for a moment; and the watch gives up once only stuck checks nothing settles are left for the second
-# number, longer since a run starts its next jobs late at times. A single read makes the few itself, so it answers as
+# The watch gives up once only stuck checks nothing settles are left for this many reads in a row, more than count one,
+# since a run starts its next jobs late at times. A single read makes the few that count one itself, so it answers as
 # the watch did.
-stuck_reads="${PR_CHECKS_STUCK_READS:-3}"
 held_reads="${PR_CHECKS_HELD_READS:-10}"
-reread="${PR_CHECKS_REREAD_SECONDS:-20}"
 
 repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner) ||
   { echo "cannot resolve this checkout's repository" >&2; exit 2; }
@@ -53,21 +50,6 @@ verdict() {
   printf '%s\n' "$1" | jq -r '
     if any(.[]; .state != "success" and .state != "skipped" and .state != "neutral" and .state != "pending") then 1
     elif length == 0 or any(.[]; .state == "pending") then 8 else 0 end' | tr -d '\r'
-}
-
-# `counted <checks>`: the checks with each stuck one's reads in a row, `reads`, carried from the reading before, and
-# one read often enough settled as the conclusion it may be counted as, marked `counted`.
-last="{}"
-counted() {
-  printf '%s\n' "$1" | jq --argjson last "$last" --argjson reads "$stuck_reads" '
-    map(if .stuck == null then . else .reads = ($last[.key] // 0) + 1
-        | if .stuck.as != null and .reads >= $reads then .state = .stuck.as | .counted = true else . end end)'
-}
-
-# `only_stuck <checks> <test>`: whether something is pending and each such check passes the jq test.
-only_stuck() {
-  printf '%s\n' "$1" | jq --argjson held "$held_reads" '
-    [.[] | select(.state == "pending")] | length > 0 and all(.[]; '"$2"')' | tr -d '\r'
 }
 
 # `merge_state`: the pull request's `mergeable` and `mergeStateStatus`, space-separated, read again on every pass
@@ -96,6 +78,7 @@ pr_workflows() {
 }
 
 started=$SECONDS
+last="{}"
 quiet=0
 blocked=0
 while :; do
@@ -116,12 +99,12 @@ while :; do
     others=$(app_checks "$repo" "$oid") || exit "$?"
     checks=$(printf '%s\n%s\n' "$checks" "$others" | jq -s 'add | sort_by(.name)')
   fi
-  checks=$(counted "$checks")
-  last=$(printf '%s\n' "$checks" | jq -c '[.[] | select(.reads) | {key, value: .reads}] | from_entries')
+  checks=$(counted "$checks" "$last")
+  last=$(stuck_reads_of "$checks")
   code=$(verdict "$checks")
   [[ "$code" =~ ^[018]$ ]] || { echo "the checks of $oid did not reduce to a verdict" >&2; exit 3; }
   if [ "$watch" -eq 0 ]; then
-    if [ "$code" -eq 8 ] && [ "$(only_stuck "$checks" '.stuck.as != null')" = true ]; then sleep "$reread"; continue; fi
+    if [ "$code" -eq 8 ] && settles_more "$checks"; then sleep "$STUCK_REREAD"; continue; fi
     break
   fi
   # GitHub may hold the merge on a check this reading counted. A merge state read before the checks settled can be
@@ -132,7 +115,8 @@ while :; do
     if [ "$blocked" -lt "$held_reads" ]; then sleep "$interval"; continue; fi
     code=7
   fi
-  if [ "$code" -eq 8 ] && [ "$(only_stuck "$checks" '.stuck != null and .stuck.as == null and .reads >= $held')" = true ]
+  if [ "$code" -eq 8 ] &&
+     [ "$(only_stuck "$checks" ".stuck != null and .stuck.as == null and .reads >= $held_reads")" = true ]
   then code=7; fi
   [ "$code" -eq 8 ] || break
   if [ "${checks//$'\r'/}" = "[]" ] && [ "${state%% *}" = MERGEABLE ]; then quiet=$((quiet + 1)); else quiet=0; fi

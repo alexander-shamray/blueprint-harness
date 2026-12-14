@@ -1348,6 +1348,13 @@ class ADispatchedSessionLeavesTheDispatchersState(GuardCase):
         self.assertIn("dispatcher's own state",
                       self.assertRefused(place, cwd=os.path.join(temp, "clone"), project=self.worktree, env=own))
 
+    def test_a_clone_below_the_executors_own_worktree_holds_no_dispatcher_state(self):
+        clone = os.path.join(self.worktree, "artifacts", "clone")
+        os.makedirs(os.path.join(clone, ".git"))
+        place = os.path.join(clone, "artifacts", "dispatch", "x.json")
+        self.assertNotIn("dispatcher's own state",
+                         self.judge(place, **self.from_worktree(env=self.DISPATCHED)) or "")
+
     def test_the_executors_own_result_and_the_rest_of_main_are_admitted(self):
         for path in (os.path.join(self.worktree, "artifacts", "dispatch", "20261117-152904", "G1.json"),
                      os.path.join("artifacts", "dispatch", "20261117-152904", "G1.json"),
