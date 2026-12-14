@@ -93,9 +93,9 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
 
 ## Data and messaging
 
-- **State is files, each written through one helper.** The task list, a night's
-  run, a conductor's and a `/team` board are Markdown and JSON, so a stopped
-  session resumes from them and a person can read them
+- **State is files, written by helpers and not by hand.** The task list, a
+  night's run, a conductor's and a `/team` board are Markdown and JSON, so a
+  stopped session resumes from them and a person can read them
   ([`dispatch.md`](../payload/docs/commands/dispatch.md), *One writer of the
   task list*; [`team.md`](../payload/docs/commands/team.md), *Shared state is
   files*).
