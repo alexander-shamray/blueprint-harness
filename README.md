@@ -1,10 +1,10 @@
 # blueprint-harness
 
 The shared Claude Code harness for the three Blueprint repositories
-(`blueprint-backend`, `blueprint-frontend`, `blueprint-admin`) and those built
-on them: the hooks, scripts, commands and workflows they have in common live
-here once, and a sync tool renders them into each target through an ordinary
-pull request.
+(`blueprint-backend`, `blueprint-frontend`, `blueprint-admin`), those built on
+them and `guidance-assistant`, which uses their packages: the hooks, scripts,
+commands and workflows they have in common live here once, and a sync tool
+renders them into each target through an ordinary pull request.
 
 [`docs/FEATURES.md`](docs/FEATURES.md) lists what the harness gives a
 repository, and [`docs/TECH-STACK.md`](docs/TECH-STACK.md) what it is built

@@ -381,9 +381,9 @@ class TheSurvey(Workspace):
                          self.main("survey", "--dry-run"))
         self.assertEqual(before, sorted(self.parent.rglob("*")))
 
-    def test_the_shipped_list_opens_with_the_public_four(self):
+    def test_the_shipped_list_is_the_public_targets(self):
         shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
-        self.assertEqual({"private": True, "repos": REPOS[:4]}, shipped)
+        self.assertEqual({"private": True, "repos": [*REPOS[:4], "guidance-assistant"]}, shipped)
 
     def test_the_private_targets_come_from_the_owners_list_beside_the_checkouts(self):
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"private": True, "repos": REPOS}))
