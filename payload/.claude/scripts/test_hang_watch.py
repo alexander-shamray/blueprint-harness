@@ -535,6 +535,17 @@ class OutlivedWaitTests(WatchCase):
         self.write(call("toolu_fg", "cat session.jsonl", NOW - 1), quoting, wrote=NOW)
         self.assertEqual([], hw.standing_calls(self.transcript))
 
+    def test_a_subagents_moved_command_is_known_by_its_text(self):
+        # A subagent's record holds no field of its own for the move.
+        for text in ("Command was moved to the background (ID: bgrrgnrog).", "some output\nCommand did not complete "
+                     "within its 180s timeout and was moved to the background (ID: b1)."):
+            for content in (text, [{"type": "text", "text": text}]):
+                with self.subTest(content=content):
+                    moved = answer("toolu_fg", NOW)
+                    moved["message"]["content"][0]["content"] = content
+                    self.write(call("toolu_fg", "dotnet test", NOW - 1), moved, wrote=NOW)
+                    self.assertEqual(["toolu_fg"], [pending.id for pending in hw.standing_calls(self.transcript)])
+
     def test_a_notification_only_quoted_ends_nothing(self):
         # A command's output may hold one, as a read of a transcript does.
         quoted = "<task-notification><tool-use-id>toolu_ci</tool-use-id></task-notification>"
