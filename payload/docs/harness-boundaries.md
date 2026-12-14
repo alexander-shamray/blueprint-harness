@@ -2392,15 +2392,18 @@ through `gh-issue-harness.sh` or `gh-issue-hand.sh`, whose checks and
 trailer then hold. Otherwise it reads the batch's body, refuses with exit 5
 an item naming a private target where the batch's repository is not
 private, as `gh-issue-harness.sh` does, and with exit 4
-an item whose file and line the body already holds, ticked or not, and
+an item whose file and line the body already holds, ticked or not and
+written by hand or not, and
 writes the body back with the item, the day it was added at its end, before
 the trailer and the area's labels added, by `gh issue edit` under a timeout;
 its own `gh` calls are bounded,
 and those of the helpers it calls are as bounded as those helpers make them.
-Its other form, `tick <batch> [<issue>]` with one `file:line` a line on stdin,
-edits only the owner's open issue under that title in the checkout's
-repository, refuses an item the body does not hold before it ticks any, and
-closes the issue when, read again after the edit, it holds no open item.
+Its other form, `tick <batch> [<issue>]` with one `file:line`, or one whole
+item line, a line on stdin, edits only the owner's open issue under that title
+in the checkout's repository, refuses an item neither the body nor a comment of
+the owner's holds before it ticks any, and closes the issue when, read again
+after the edit, it holds no open item. An item held by a comment alone is
+written into the body ticked. No comment is edited, and nobody else's is read.
 `/ship`'s frontmatter names it, the settings do not allow it, and both
 sweeps deny it, as they deny `gh-issue-harness.sh`. Residual: the
 read and the write are two calls, so two sessions adding to one batch at once
