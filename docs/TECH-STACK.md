@@ -207,9 +207,12 @@ What each gate claims is [`FEATURES.md`](FEATURES.md)'s, *Gates*.
   [`guard.py`](../harness_sync/guard.py)).
 - **Static analysis by CodeQL**, over the payload as well as this repository
   ([`codeql.yml`](../.github/workflows/codeql.yml)).
-- **Supply chain**: actions pinned by commit SHA, packages and images by hash or
-  digest, and jobs that hold only the permissions they name
-  ([`harness-local.md`](harness-local.md), *Residuals*).
+- **Supply chain**: actions pinned by commit SHA, the npm and Python packages
+  the gates install locked by hash, the runner's base images by digest, and the
+  gates' jobs holding only the permissions they name
+  ([`harness-local.md`](harness-local.md), *Residuals*;
+  [`tools/ci-runner/`](../tools/ci-runner/README.md);
+  [`gates.yml`](../payload/.github/workflows/gates.yml)).
 
 ## Architecture and practices
 
