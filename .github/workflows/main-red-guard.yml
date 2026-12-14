@@ -101,6 +101,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.decide.outputs.ref }}
+    secrets:
+      PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
 
   cause:
     needs: decide

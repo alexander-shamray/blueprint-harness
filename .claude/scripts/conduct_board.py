@@ -18,6 +18,8 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
+sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
+
 import conduct_watch
 import deps_run
 import dispatch_board
@@ -31,6 +33,7 @@ from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LA
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
                           save_state, state_lock)
+from harness_sync import private
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -186,18 +189,25 @@ def repository(name):
 
 
 def repositories(names=None):
-    """The repositories .harness/conduct.json lists, or the `names` among them, in its order."""
+    """The repositories .harness/conduct.json lists, or the `names` among them, in its order. The file is public, so its
+    `private` says only that the private targets in the owner's list, beside the checkouts, come after them."""
     path = ROOT / ".harness" / "conduct.json"
     try:
-        listed = json.loads(_read(path))["repos"]
+        conduct = json.loads(_read(path))
+        listed = conduct["repos"]
     except (OSError, ValueError, LookupError, TypeError) as error:
         raise Refusal(f"could not read the repositories from {path}: {error}") from None
     if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and REPO_NAME.fullmatch(n)
                                                              for n in listed):
         raise Refusal(f"{path}: repos is not a list of directory names")
+    if conduct.get("private"):
+        try:
+            listed = listed + [target.name for target in private.read(ROOT.parent / private.FILE)]
+        except private.PrivateError as error:
+            raise Refusal(str(error)) from None
     unknown = [name for name in names or () if name not in listed]
     if unknown:
-        raise Refusal(f"{', '.join(unknown)} is not in {path.name}")
+        raise Refusal(f"{', '.join(unknown)} is not in {path.name} or the private targets' list")
     return [repository(name) for name in listed if names is None or name in names]
 
 

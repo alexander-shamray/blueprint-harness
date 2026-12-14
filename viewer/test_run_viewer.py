@@ -353,6 +353,16 @@ class CountTests(ListCase):
             self.assertEqual(0, self.runs.overview(5)["nights"][0]["counts"]["done"])
 
 
+class PrivateTargetTests(ListCase):
+    def test_the_private_targets_come_from_the_owners_list_beside_the_checkouts(self):
+        self.put(self.root / ".harness" / "conduct.json", {"private": True, "repos": ["shop"]})
+        (self.root.parent / "secret-shop").mkdir()
+        self.assertEqual(["shop"], list(self.runs.repos()))
+        self.put(self.root.parent / ".private" / "harness-targets.json",
+                 [{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}])
+        self.assertEqual(["shop", "secret-shop"], list(self.runs.repos()))
+
+
 class TotalTests(ListCase):
     """A conductor run over two repositories, `shop` and `shed`, each with a task list of its own."""
 

@@ -53,8 +53,8 @@ class TheJobHearsARedScheduledRun(unittest.TestCase):
 
 class TheReadBackCarriesTheReadToken(unittest.TestCase):
     def test_the_check_step_reads_with_the_secret_and_falls_back_to_the_workflow_token(self) -> None:
-        # A private target's rules are read by the secret alone, and a run with none (Dependabot's) must still read the
-        # public ones, so the fallback is half of the line.
+        # A private target's rules are read by the secret alone, and where the owner has yet to store it the public
+        # ones are still read, so the fallback is half of the line.
         job = _jobs(RULESETS)["rulesets"]
         self.assertEqual(
             ["          GH_TOKEN: ${{ secrets.RULESETS_READ_TOKEN || github.token }}"],
