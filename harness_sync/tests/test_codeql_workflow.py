@@ -17,8 +17,8 @@ CODEQL = ROOT / ".github" / "workflows" / "codeql.yml"
 WORKSPACE = "/home/runner/work/h/h"
 
 
-def _tracked(*patterns: str) -> list[str]:
-    done = subprocess.run(["git", "ls-files", "--", *patterns], cwd=ROOT, capture_output=True, text=True, check=True)
+def _tracked(*patterns: str, root: Path = ROOT) -> list[str]:
+    done = subprocess.run(["git", "ls-files", "--", *patterns], cwd=root, capture_output=True, text=True, check=True)
     return done.stdout.splitlines()
 
 
@@ -44,11 +44,22 @@ class WhatItReads(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertTrue([path for path in _tracked(*patterns) if path.startswith("payload/")])
 
-    def test_every_workflow_and_python_file_is_held(self) -> None:
+    def test_every_workflow_action_and_python_file_is_held(self) -> None:
         held = {path for patterns in _files().values() for path in _tracked(*patterns)}
         wanted = {path for path in _tracked() if path.endswith((".py", ".pyi", ".pyw"))
-                  or re.search(r"(^|/)\.github/workflows/[^/]+\.ya?ml$", path)}
+                  or re.search(r"(^|/)(\.github/workflows/[^/]+|action)\.ya?ml$", path)}
         self.assertEqual(set(), wanted - held)
+
+    def test_an_action_added_anywhere_is_held(self) -> None:
+        # None is tracked today, so the case above holds nothing of one.
+        with tempfile.TemporaryDirectory() as temp:
+            subprocess.run(["git", "init", "-q"], cwd=temp, check=True)
+            added = ["action.yml", "payload/.github/actions/x/action.yaml", "payload/reaction.yml"]
+            for path in added:
+                Path(temp, path).parent.mkdir(parents=True, exist_ok=True)
+                Path(temp, path).write_text("name: x\n", encoding="utf-8", newline="\n")
+            subprocess.run(["git", "add", "."], cwd=temp, check=True)
+            self.assertEqual(added[:2], _tracked(*_files()["actions"], root=Path(temp)))
 
     def test_a_pull_request_touching_a_held_file_starts_it(self) -> None:
         # `fnmatch` lets one star cross a `/` as a filter's double star does, so each pattern must spell the double.
