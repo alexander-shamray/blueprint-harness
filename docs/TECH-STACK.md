@@ -5,8 +5,8 @@ with the file that shows it. Versions stay with the files that pin them. What
 the harness does for a repository is [`FEATURES.md`](FEATURES.md);
 [`README.md`](../README.md) owns the layout, the tests and the sync workflow.
 
-There is no server, no database and no message broker: the product is a set of
-scripts, hooks, prompts and workflows that other repositories run.
+There is no deployed service, database server or message broker: the product is
+a set of scripts, hooks, prompts and workflows that other repositories run.
 
 ## Languages
 
