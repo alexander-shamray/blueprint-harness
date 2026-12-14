@@ -2268,8 +2268,9 @@ runs a suite, as the paragraph on `unittest discover` below says, and
 `gh` calls are `pr list` with a fixed field set, `gh api` reads of the harness
 repository's `git/trees` and `compare` and of this repository's rules for
 `main`, and `pr-checks.sh` on the pull request's head, which reads its Actions
-jobs and commit statuses; it spells each itself, so no caller chooses a field,
-a repository or a method. A pull request's body is text anyone
+jobs, commit statuses and other apps' check runs; it spells each itself, so no
+caller chooses a field, a repository or a method. A pull request's body is
+text anyone
 can post, so `list` reads only whether its last line is the sync footer and
 never passes the body on. `verify` is what a branch name is not: it fetches the
 listed head and fails closed on anything it could not read, a truncated tree, a

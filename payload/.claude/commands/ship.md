@@ -679,8 +679,7 @@ target*)
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
-   gh pr checks <n> --watch --fail-fast --interval 60
-   bash .claude/scripts/pr-checks.sh <n> --watch   # if that read is refused; exit 5 is a conflict
+   bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
    git log <headRefOid>..HEAD      # empty: nothing extra here
@@ -693,14 +692,16 @@ target*)
    git fetch origin <branch>
    ```
 
-   - **Wait in the background, here.** Run the `gh pr checks` line with
+   - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, started once more if that
-     limit stops it, and read nothing until it exits, the one wake;
-     no agent holds it, since a subagent's Bash is cut at 180 s.
+     limit or its own (8) stops it, and read nothing until it exits;
+     no agent holds it: its Bash is cut at 180 s.
      The wait passes only when the list names every required check
      `docs/harness-local.md` *Ship checks* names and `mergeable` reads
-     `MERGEABLE`; a list missing one fails it, whatever the exit, and so
-     does a *Ship checks* naming none.
+     `MERGEABLE`; a list missing one fails it, whatever the exit, as
+     does a *Ship checks* naming none. Its exit 7, a stuck check, is the
+     CI-not-green stop, its line the `reason`. One with no list or reason
+     was ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
@@ -728,8 +729,9 @@ target*)
      `git diff <reviewed head> HEAD` is empty, record `HEAD` as reviewed and
      run no round. Then return to the **top of this step**. A new description
      keeps the head, whose old red stands until the edit's own run reports, so
-     that wait drops `--fail-fast`, and a red whose link is the old run's is
-     waited for again. The same gate red in a run newer than the repair stops.
+     that wait starts a minute later, and a red whose `gh pr
+     checks <n>` link is the old run's is waited for again. The same gate red in
+     a run newer than the repair stops.
      (why: docs/commands/ship.md, *Step 6: the gates*)
    - **An open `main is red` issue is a red check**, read after the checks
      wait: a pull request's checks never rerun when `main` turns red. Exit 3

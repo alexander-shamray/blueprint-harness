@@ -67,7 +67,7 @@ TASK_GRANTS = tuple(f"Bash(py -3.12 .claude/scripts/dispatch_board.py tasks {act
 HANDOFF_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*)",)
 # The other: under the token, step 5.2's widening of an open pull request's Touch set first asks what the night holds.
 HELD_GRANTS = ("Bash(py -3.12 .claude/scripts/dispatch_board.py held:*)",)
-# Step 6's wait where `gh pr checks` is refused, a private target's.
+# Step 6's wait on the checks.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
 # Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
 REPAIR_GRANTS = tuple(f"Bash(bash .claude/scripts/{name}.sh:*)"
@@ -305,7 +305,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
                 self.assertIn(f"bash .claude/scripts/{helper}", rule)
         self.assertIn("where git diff <reviewed head> HEAD is empty, record HEAD as reviewed and run no round", rule)
         self.assertIn("is run again after each reword, which moves every later SHA", rule)
-        self.assertIn("a red whose link is the old run's is waited for again", rule)
+        self.assertIn("a red whose gh pr checks <n> link is the old run's is waited for again", rule)
         self.assertIn("The same gate red in a run newer than the repair stops", rule)
         # A refused text is the one helper exit another text answers, so the row that stops on the rest names each.
         row = flat(between(ship(), "| A helper or a guarded git command exits non-zero", "\n"))

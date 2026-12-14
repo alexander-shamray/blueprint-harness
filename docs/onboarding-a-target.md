@@ -231,10 +231,10 @@ repository and gains the new one by the owner's hand.
   ones. The three-host `harness` job is where that shows, so which hosts a
   private target runs is settled in step 7, Linux alone being the cheapest.
   Each job is billed too, so the three gates above can share one.
-- **`/ship` waits on the checks through `pr-checks.sh`.** A fine-grained
-  token cannot read check runs in a private repository, so `gh pr checks` is
-  refused there and step 6 of `/ship` reads the Actions jobs instead (#899).
-  The first sync delivers the script.
+- **`/ship` waits on the checks through `pr-checks.sh`, as everywhere.** A
+  fine-grained token cannot read check runs in a private repository, so the
+  Actions jobs and the commit statuses answer alone there (#899), and a check
+  another app posts is not seen. The first sync delivers the script.
 - **The token.** `HARNESS_SYNC_TOKEN` is fine-grained, so it reaches a new
   repository only once the owner adds it (step 2). Nothing else about the
   sync differs: the target's checkout and every fetch and push to it already
