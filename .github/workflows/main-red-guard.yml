@@ -31,6 +31,10 @@ run-name: main-red-guard for pull request ${{ inputs.pr }} at ${{ inputs.head }}
 
 permissions: {}
 
+# Dispatched on `main`, this run could save a cache in `main`'s scope, and it runs a pull request's code. So its jobs,
+# `ci.yml`'s called ones included, hold a token that restores a cache and saves none.
+cache-mode: read
+
 jobs:
   decide:
     runs-on: ubuntu-latest
