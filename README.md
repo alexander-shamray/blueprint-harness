@@ -6,7 +6,7 @@ on them: the hooks, scripts, commands and workflows they have in common live
 here once, and a sync tool renders them into each target through an ordinary
 pull request.
 
-[`docs/features.md`](docs/features.md) lists what the harness gives a
+[`docs/FEATURES.md`](docs/FEATURES.md) lists what the harness gives a
 repository, each line with its owner.
 
 ## Layout so far
