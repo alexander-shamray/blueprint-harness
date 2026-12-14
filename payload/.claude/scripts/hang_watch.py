@@ -496,9 +496,9 @@ def limit_for(command):
 def notice_text(pending, stood):
     return (f"dispatch_run ended this {pending.tool} command as hung after {round(stood / 60)} min: it had stood "
             f"past its limit, nothing in the session moved for {QUIET // 60} min and over {IDLE_SPAN // 60} min its "
-            f"processes used under {IDLE_SHARE:.0%} of one core, and under {TOTAL_SHARE:.0%} with those that exited. "
-            "It did not fail: it proves nothing, so do not count it as a result. Find why it hung, then fix the defect "
-            "or file it, as /ship says of a command ended as hung.")
+            f"processes used under {IDLE_SHARE:.0%} of one core, and under {TOTAL_SHARE:.0%} with those that exited "
+            "where the system counts them. It did not fail: it proves nothing, so do not count it as a result. Find why "
+            "it hung, then fix the defect or file it, as /ship says of a command ended as hung.")
 
 
 def write_notice(path, pending, stood):
