@@ -254,11 +254,13 @@ def command_tree(procs, executor, group, calls=()):
     return tree
 
 
-def running(group, tree):
-    """The calls of `group` whose shells `tree` holds: the first of them, as many as it has shells. The shells of one
-    message all start once it has streamed, so nothing ties one to its call; but Claude Code starts them in order, and
-    a command it does not run beside another waits for the one before it."""
-    return group[:sum(proc.ppid not in tree for proc in tree.values())]
+def running(group, message, tree):
+    """The calls of `group` whose shells stand: of `message`, every standing call of the group's message, the first as
+    many as `tree`, theirs together, has shells. The shells of one message all start once it has streamed, so nothing
+    ties one to its call; but Claude Code starts them in order, and a command it does not run beside another waits for
+    the one before it. A background call without a shell is over, so a shell left is a foreground call's."""
+    started = {call.id for call in message[:sum(proc.ppid not in tree for proc in tree.values())]}
+    return [call for call in group if call.id in started] or group[:1]
 
 
 def background_tree(procs, executor, pending, answered, job):
@@ -719,7 +721,8 @@ class Watch:
                 seen.update(tree)
                 idle = self._idle(message, current, procs,
                                   {**tree, **orphans(procs, group[0], seen, self.lineage)})
-                hung = running(group, tree)
+                standing = [call for call in calls if call.message == message and call.id not in recorded]
+                hung = running(group, standing, command_tree(procs, self.executor, standing, calls))
                 limit = max(limit_for(call.command) for call in hung)
                 if current - hung[-1].started < limit or not quiet or not idle:
                     continue
