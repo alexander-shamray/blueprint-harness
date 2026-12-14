@@ -103,9 +103,10 @@ All of it is the target's own: no sync writes or deletes any of these.
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may
   name, each made by `py -3.12 .claude/scripts/private_names.py hash
-  <word>`; whoever guesses a word confirms it by hashing the guess, so the
-  copy under `targets/` leaves `own_words` out and a `Sync` leg holds it to
-  the rest.
+  <word>`; whoever guesses a word confirms it by hashing the guess, so no
+  tracked file here holds the list. The target's copy is the `config` of its
+  entry in the owner's list, which may keep it, and a `Sync` leg compares the
+  rest.
   `task_list` is
   `.todo/<name>.md`. `local` names every file the target keeps for itself
   inside a managed directory, and `exclude` a managed path it does not take,
@@ -214,9 +215,10 @@ repository and gains the new one by the owner's hand.
   own token reaches no other private repository, so `rulesets.yml`'s read
   carries `RULESETS_READ_TOKEN` (`README.md`, *Changes*). Before step 4 the
   owner adds the new repository to that token's repositories, as step 2 does
-  for the sync token. A run with no secret, a Dependabot pull request's among
-  them, still reads with the workflow's token and is red on a private
-  repository's entry.
+  for the sync token. A run with no `PRIVATE_TARGETS`, a Dependabot pull
+  request's among them, is red before it reads anything; one that lacks
+  `RULESETS_READ_TOKEN` alone reads with the workflow's token and is red on a
+  private repository's entry.
 - **Rulesets may not be offered at all.** GitHub offers rulesets on a
   private repository of a personal account only on a paid plan, which this
   account had when the first two were applied. Without one
