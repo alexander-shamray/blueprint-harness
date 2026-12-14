@@ -1,6 +1,7 @@
 # Sourced by the helpers that read a commit's checks, never run: the read through the Actions jobs and the commit
-# statuses, for a repository whose check runs a fine-grained token cannot read. It sources gh-read-bound.sh, so each
-# read is bounded. Why the jobs stand in for check runs is docs/commands/ship.md's (*Step 6: the wait*).
+# statuses, which a fine-grained token may make in a private repository too, and that of other apps' check runs, which
+# it may not. It sources gh-read-bound.sh, so each read is bounded. Why the jobs stand in for check runs is
+# docs/commands/ship.md's (*Step 6: the wait*).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 # What GitHub answers a fine-grained token that asks for check runs, over REST and over GraphQL alike.
