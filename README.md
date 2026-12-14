@@ -688,14 +688,14 @@ over its slices by `payload-windows`, and `commit-gate`,
 `comment-gate` and `duplication-gate` run on every pull request too and are
 not among them; backend does not require `comment-gate` either.
 
-`codeql.yml` is not among them either: a pull request touching no Python and
-no workflow does not start it, and a required check that never reports holds a
-pull request forever. `/ship` step 6 waits for every check a pull request has,
-so an alert a payload change adds is seen before it merges, not on the sync of
-a target that scans (#1200). The `CodeQL` check beside its two `Analyze` jobs
-is the one that turns red on a new alert, at GitHub's default threshold. The
-weekly run and the push to `main` keep the baseline a pull request is compared
-with; a red one of those files no issue.
+`codeql.yml` is not among them either: a pull request touching no Python,
+workflow or action file does not start it, and a required check that never
+reports holds a pull request forever. `/ship` step 6 waits for every check a
+pull request has, so an alert a payload change adds is seen before it merges,
+not on the sync of a target that scans (#1200). The `CodeQL` check beside its
+two `Analyze` jobs is the one that turns red on a new alert, at GitHub's
+default threshold. The weekly run and the push to `main` keep the baseline a
+pull request is compared with; a red one of those files no issue.
 
 An alert is fixed in the pull request that raised it
 (`docs/harness/working-rules.md`, *Review*). One accepted by design is
