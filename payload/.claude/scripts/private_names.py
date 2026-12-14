@@ -70,6 +70,9 @@ def main(argv: list[str]) -> int:
         print("usage: private_names.py repos <root> | check <root> <repo>... < text | hash <word>", file=sys.stderr)
         return 2
     root, loaded = Path(argv[1]), []
+    if not root.is_dir():  # a path Git Bash did not convert finds no config, which would read as no private target
+        print(f"cannot read {root}: no such directory", file=sys.stderr)
+        return 3
     private_list = listed(root)
     for path in [*configs(root), *([private_list] if private_list else [])]:
         try:
