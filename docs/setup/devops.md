@@ -160,9 +160,10 @@ session or echoed.
 
 | Name | What it is | Where and how |
 |---|---|---|
-| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write on every repository `targets.json` lists; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment. Create it at <https://github.com/settings/personal-access-tokens/new> |
-| RULESETS_READ_TOKEN | A fine-grained token with Metadata read-only on the private repositories `rulesets/main.json` names; the rulesets check reads them with it. | README.md, *Changes*: an Actions secret of this repository. Create it at <https://github.com/settings/personal-access-tokens/new> |
-| CI_RUNNER_TOKEN | Optional. A fine-grained token on the two private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container. | tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| HARNESS_SYNC_TOKEN | A fine-grained token with Contents, Pull requests and Workflows read and write on every target; the sync workflow opens each target's pull request with it. | README.md, *The sync workflow*: an Actions secret of the `harness-sync` environment. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| RULESETS_READ_TOKEN | A fine-grained token with Metadata read-only on the private targets; the rulesets check reads them with it. | README.md, *Changes*: an Actions secret of this repository. Create it at <https://github.com/settings/personal-access-tokens/new> |
+| PRIVATE_TARGETS | The private targets as one line of JSON, which the sync, the rulesets check and the suites read; a run without it is red. | README.md, *The private targets*: an Actions secret of this repository, the same list as the file beside the main checkout |
+| CI_RUNNER_TOKEN | Optional. A fine-grained token on the private targets alone, with Administration and Variables read and write and Actions read; the runner switch reads it and never hands it to a container. | tools/ci-runner/README.md, *The token*: an environment variable of the shell that runs the switch, read with a masked prompt. Create it at <https://github.com/settings/personal-access-tokens/new> |
 
 ## First build
 
@@ -180,7 +181,7 @@ root.
 
 ```powershell
 $env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
-py -3.12 tools/ci-runner/ci-runner.py status darkstore-backend darkstore-frontend
+py -3.12 tools/ci-runner/ci-runner.py status
 ```
 
 ## First test
@@ -197,7 +198,7 @@ py -3.12 -m harness_sync check --target .
 | Symptom | Fix |
 |---|---|
 | `docker` answers `Cannot connect to the Docker daemon`. | Start Docker Desktop, or on Linux `sudo systemctl start docker`, and wait until `docker info` answers. |
-| `on` exits 1 because a runner is not online within five minutes. | Read the log of the Compose service it names: `docker compose -f tools/ci-runner/compose.yml logs <service>`. |
+| `on` exits 1 because a runner is not online within five minutes. | Read the log of the Compose service it names: `docker compose -p ci-runner logs <service>`. |
 | `off` is turned down with nothing changed. | The token lacks Actions read; tools/ci-runner/README.md, *The token*, lists the three permissions it needs. |
 | On Windows, `bash --version` names a Linux build rather than `msys`. | WSL's `bash.exe` comes first on PATH: put `C:\Program Files\Git\bin` before `C:\Windows\System32`, or run the command from Git Bash. |
 | On Windows, Docker Desktop will not start and names WSL. | Run `wsl --install --no-distribution` in an elevated terminal, restart, and start Docker Desktop again. |

@@ -102,7 +102,10 @@ and Linux, and `doctor.ps1`, on Windows, start it, and install Python 3.12
 first, once agreed to, where there is none. Run from a clone's root, it reads
 that clone's manifest, for every role or the one `--role` names; from the
 harness's clone, `--repo <name>` reads another repository's and `--all` every
-one's, each in its clone beside this one, in the index's order.
+one's, each in its clone beside this one, in the index's order. The private
+targets come after them, read from `.private/harness-targets.json` beside the
+clones where the machine has it, since the harness is public and no document
+of its names one.
 
 - **`check`** changes nothing. It prints one table, the item, what was
   found and wanted, its status and the line that fixes it, for the clone,

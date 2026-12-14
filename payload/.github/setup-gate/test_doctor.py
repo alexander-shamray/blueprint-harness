@@ -83,6 +83,18 @@ class SelectionTests(DoctorTree):
         with self.assertRaisesRegex(setup_docs.SetupError, "no repository 'nothing'"):
             doctor.selected(self.root, "nothing", False)
 
+    def test_the_private_targets_of_the_owners_list_come_last(self) -> None:
+        path = self.above / doctor.PRIVATE
+        path.parent.mkdir()
+        path.write_text(json.dumps([{"repo": "owner/secret-shop"}]), encoding="utf-8")
+        self.assertEqual([repo.name for repo in doctor.selected(self.root, None, True)],
+                         ["blueprint-harness", "blueprint-backend", "example-backend", "secret-shop"])
+        self.assertEqual([repo.path for repo in doctor.selected(self.root, "secret-shop", False)],
+                         [self.above / "secret-shop"])
+        path.write_text("[1]", encoding="utf-8")
+        with self.assertRaisesRegex(setup_docs.SetupError, "not the list of private targets"):
+            doctor.selected(self.root, None, True)
+
     def test_a_clone_with_no_targets_list_reads_itself_alone(self) -> None:
         (self.root / setup_docs.TARGETS).unlink()
         self.assertEqual([repo.name for repo in doctor.selected(self.root, "blueprint-harness", False)],

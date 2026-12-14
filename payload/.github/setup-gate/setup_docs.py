@@ -276,8 +276,8 @@ def index_document(root: Path, manifest: dict) -> str:
             *(f"powershell -ExecutionPolicy Bypass -File {beside(manifest, 'doctor.ps1')} {verb}"
               for verb in ("clone", "check --all", "smoke --all")), "```"]
     out += ["", *wrap("A repository other than this one is named with the path its documents take there, not "
-                      "linked: some are private, and each one's manifest and documents land under an issue "
-                      "of its own.")]
+                      "linked: each one's manifest and documents land under an issue of its own. A private "
+                      "target is not listed here: this repository is public.")]
     return "\n".join(out) + "\n"
 
 
