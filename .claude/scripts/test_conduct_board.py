@@ -2695,12 +2695,124 @@ hooks:
                          f"{script} \\\n  {name} Q1", f"{script}\t{name} Q1", f's={script[9:]}; py -3.12 "$s" {name} Q1'):
                 with self.subTest(line=line):
                     self.assertEqual("ask", decided(line))
-        for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status"):
+        for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status",
+                     f"{script} status --run r | grep -vE 'x|automerge changed|y'"):
             with self.subTest(line=line):
                 self.assertIsNone(decided(line))
         for event in ("{", "[]", '{"tool_input": {}}'):
             with self.subTest(event=event):
                 self.assertEqual("ask", decided("", event))
+
+    def asks(self, line, tool="Bash"):
+        said = cb.prompt(json.dumps({"tool_name": tool, "tool_input": {"command": line}}))
+        return bool(said) and json.loads(said)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+    def test_the_hook_asks_where_a_command_runs_an_approval(self):
+        path = ".claude/scripts/conduct_board.py"
+        script = f"py -3.12 {path}"
+        for name in cb.APPROVALS:
+            half = len(name) // 2
+            for line in (
+                    f"{script} {name} Q1 --run r",
+                    f"{script} status --run r && {script} {name} Q1 --run r",
+                    f"{script} status --run r; {script} {name} Q1 --run r | tail -1",
+                    f"{script} status --run r | grep automerge\n{script} {name} Q1",
+                    f"cd /c/dev/x && {script} {name} Q1",
+                    f"PYTHONUTF8=1 {script} {name} Q1",
+                    f"R=r; {script} {name} Q1 --run $R",
+                    f"bash -c '{script} {name} Q1'",
+                    f'bash -lc "{script} {name} Q1"',
+                    f"bash <<'E'\n{script} {name} Q1\nE",
+                    f"bash <<< '{script} {name} Q1'",
+                    f"py -3.12 -X utf8 -I {path} {name} Q1",
+                    f"{script} --run=r {name} Q1",
+                    f'py -3.12 "{path}" {name} Q1',
+                    f"py -3.12 C:/dev/x/{path} {name} Q1",
+                    f'py -3.12 "C:\\dev\\x\\conduct_board.py" {name} Q1',
+                    f'py -3.12 "$CLAUDE_PROJECT_DIR/{path}" {name} Q1',
+                    f"{path} {name} Q1",
+                    f"cd .claude/scripts && py -3.12 -m conduct_board {name} Q1",
+                    f'{script} "{name}" Q1',
+                    f"{script} '{name}' Q1",
+                    f'{script} {name[:half]}""{name[half:]} Q1',
+                    f"{script} '{name[:half]}'{name[half:]} Q1",
+                    f"{script} \\{name} Q1",
+                    f"if true; then {script} {name} Q1; fi",
+                    f"for q in Q1 Q2; do {script} {name} $q; done",
+                    f"({script} {name} Q1)",
+                    f'echo "$({script} {name} Q1)"',
+                    f"echo `{script} {name} Q1`",
+                    f"cat <<E\n$({script} {name} Q1)\nE",
+                    f"cat <({script} {name} Q1)",
+                    f"f() {{ {script} {name} Q1; }}; f"):
+                with self.subTest(line=line):
+                    self.assertTrue(self.asks(line))
+
+    def test_the_hook_asks_where_it_cannot_tell_what_runs(self):
+        path = ".claude/scripts/conduct_board.py"
+        script = f"py -3.12 {path}"
+        for line in (
+                # What bash reads otherwise than this reader, or not at all.
+                f"{script} status 'unclosed", f'{script} status "$(', f"cat <<E\n{script} status", f"{script} status )",
+                f"case x in x) {script} status;; esac",
+                # The subcommand, the script or the whole command in an expansion.
+                f"c=apply; {script} $c Q1", f'{script} "$1" Q1', f"{script} $(cat c.txt) Q1", f"{script} `cat c.txt`",
+                f"{script} ${{c:-status}}", f"{script} $'apply' Q1", f"{script} {{apply,Q1}}", f"{script} appl?",
+                f's={path}; py -3.12 "$s" apply Q1', f'c="{script} apply"; $c Q1',
+                f'f() {{ {script} "$@"; }}; f apply Q1', f"set -- {script} apply Q1; \"$@\"",
+                # A command built for another reader.
+                f"eval '{script} apply Q1'", f'x="{script} apply"; eval "$x"', f'bash -c "$x"; {script} status',
+                f"echo '{script} apply Q1' | bash", f"echo '{script} apply Q1' | ssh host",
+                f"printf %s '{script} apply' | sh -s",
+                f"bash -c '{script} $0' apply", f"alias a='{script}'; a apply Q1",
+                f"cat > x.sh <<'E'\n{script} apply Q1\nE\nbash x.sh", f"echo '{script} apply' > x.sh; . ./x.sh",
+                f"echo '{script} apply' | tee x.sh; chmod +x x.sh; ./x.sh",
+                f"echo '{script} apply' > x.sh; timeout 60 bash x.sh",
+                f"echo '{script} apply' > x.sh; cp x.sh y.sh; bash y.sh",
+                f"PAGER='{script} apply Q1' git log", f"export PAGER='{script} apply Q1'; git log",
+                # The script run through another program.
+                f"timeout 60 {script} apply Q1", f"env A=1 {script} automerge on", f"nohup {script} approve-merge Q1 &",
+                f"echo apply Q1 | xargs {script}", f"find . -maxdepth 0 -exec {script} apply Q1 \\;",
+                f"pwsh -c '{script} apply Q1'", f"pwsh -c '{script} $c Q1'", f"cmd /c {script} apply Q1",
+                f"trap '{script} apply Q1' EXIT", f"py -3.12 -m pdb {path} apply Q1",
+                "py -3.12 -c 'import conduct_board; conduct_board.approve_merge(d, q)'",
+                "py -3.12 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
+                f"cat x.py | py -3.12 -; {script} status",
+                # A subcommand the helper does not have, so one this reader does not know.
+                f"{script} Apply Q1", script):
+            with self.subTest(line=line):
+                self.assertTrue(self.asks(line))
+
+    def test_the_hook_is_silent_where_the_word_is_another_commands(self):
+        path = ".claude/scripts/conduct_board.py"
+        script = f"py -3.12 {path}"
+        for line in (
+                f"{script} status --run 20261208-202554 | grep -vE '^listening|automerge changed|^repo'",
+                f"{script} question add --run r --from artifacts/conduct/r/ask.txt --kind merge --issue b#7 --pr 5; "
+                f"sed -n '/def .*automerge/,/^def /p' {path}",
+                f"grep -n automerge {path}", f"git grep -n 'apply' -- {path}", f"cat {path} | grep -c apply",
+                f"{script} status --run r # then apply Q1", f"{script} status --run r && echo 'apply Q1 next'",
+                f"{script} status --run r 2>&1 | tee artifacts/apply.txt", f"{script} wake --run \"$R\" > out.txt",
+                f"{script} question answer Q1 --run r --from artifacts/apply/answer.txt",
+                f"cat > ask.txt <<'E'\nOn yes, conduct_board.py apply Q1 runs it; it's public.\nE\n"
+                f"{script} question add --run r --from ask.txt --kind script",
+                f"printf '%s' 'conduct_board.py apply' > ask.txt && {script} question add --from ask.txt --run r",
+                f"for r in a b; do {script} survey --repos $r --run r; done", f"bash -c '{script} status --run r'",
+                f'n=$(({script.count("p")} + 1)); {script} status --run r', f"{script} --help",
+                f"py -3.12 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
+                f"{script} status --run r | awk '{{print $1}}' | sort -u",
+                "py -3.12 -m unittest test_conduct_board.TheAutomerge"):
+            with self.subTest(line=line):
+                self.assertFalse(self.asks(line))
+
+    def test_the_hook_reads_powershell_by_its_words_alone(self):
+        script = "py -3.12 .claude/scripts/conduct_board.py"
+        self.assertFalse(self.asks(f"{script} status --run r", "PowerShell"))
+        self.assertFalse(self.asks("Get-ChildItem", "PowerShell"))
+        for line in (f"{script} apply Q1", f"$c = 'apply'; {script} $c", f'{script} "approve-merge" Q1',
+                     f"{script} status; {script} $c Q1", f"{script} status | Select-String automerge"):
+            with self.subTest(line=line):
+                self.assertTrue(self.asks(line, "PowerShell"))
 
     def test_the_denies_refuse_a_session_an_agent_profile_and_an_issue_filed_by_hand(self):
         denied = self.frontmatter("disallowed-tools")
