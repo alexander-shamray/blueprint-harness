@@ -15,11 +15,15 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+
+from harness_sync import private  # noqa: E402
+
 COMPOSE = HERE / "compose.yml"
 PROJECT = "ci-runner"
 OWNER = "alexander-shamray"
-# The repositories compose.yml runs a runner for; each one's service and volume take its name.
-REPOSITORIES = ("darkstore-backend", "darkstore-frontend")
+# What compose.yml writes for a repository, whose name its service, volume and work directory take.
+STAND_IN = "private-target"
 TOKEN_ENV = "CI_RUNNER_TOKEN"
 VARIABLE = "CI_RUNS_ON"
 LABEL = "ci-runner"
@@ -107,9 +111,26 @@ class GitHub:
         self._expect("DELETE", f"/repos/{repo}/actions/variables/{VARIABLE}", (204, 404))
 
 
+def repositories() -> tuple[str, ...]:
+    """The private targets whose entry in the owner's list asks for a runner (README.md, *The private targets*)."""
+    try:
+        return tuple(target.name for target in private.targets() if target.runner)
+    except private.PrivateError as error:
+        raise Refused(str(error)) from None
+
+
+def composed(names: tuple[str, ...]) -> str:
+    """compose.yml with its one service and one volume written out for each name."""
+    head, body = COMPOSE.read_text(encoding="utf-8").split("\nservices:\n", 1)
+    service, volume = body.split("\n\nvolumes:\n", 1)
+    parts = [[part.rstrip("\n").replace(STAND_IN, name) for name in names] for part in (service, volume)]
+    return f"{head}\nservices:\n{chr(10).join(parts[0])}\n\nvolumes:\n{chr(10).join(parts[1])}\n"
+
+
 def docker(args: list[str], env: dict[str, str] | None = None) -> str:
     """Run a docker command; `env` is added to this process's environment for it alone, never to its arguments."""
-    result = subprocess.run(["docker", *args], capture_output=True, text=True,
+    result = subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8",
+                            input=composed(repositories()) if args[0] == "compose" else None,
                             env=None if env is None else {**os.environ, **env})
     if result.returncode != 0:
         raise Failed(f"docker {' '.join(args)}: exit {result.returncode}: {result.stderr.strip()[-500:]}")
@@ -117,14 +138,16 @@ def docker(args: list[str], env: dict[str, str] | None = None) -> str:
 
 
 def compose(*args: str) -> list[str]:
-    return ["compose", "--project-name", PROJECT, "--file", str(COMPOSE), *args]
+    """Compose reads the written-out file on stdin, where `docker` puts it, and `build: .` from this directory."""
+    return ["compose", "--project-name", PROJECT, "--project-directory", str(HERE), "--file", "-", *args]
 
 
 def resolve(repo: str) -> tuple[str, str]:
-    """`owner/name` or `name` to the full name and the service, refusing a repository compose.yml has no runner for."""
+    """`owner/name` or `name` to the full name and the service, refusing a repository the owner's list gives no runner."""
     name = repo.removeprefix(f"{OWNER}/")
-    if name not in REPOSITORIES:
-        raise Refused(f"{repo}: compose.yml runs no runner for it; it runs one for {', '.join(REPOSITORIES)}")
+    names = repositories()
+    if name not in names:
+        raise Refused(f"{repo}: the private list gives it no runner; it gives one to {', '.join(names) or 'none'}")
     return f"{OWNER}/{name}", name
 
 
@@ -156,7 +179,7 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
             why = (f"its container is {state}" if state != "running"
                    else f"GitHub did not list it online within {ONLINE_WAIT} s")
             raise Failed(f"{repo}: the runner was started but {why}; {VARIABLE} is unset. "
-                         f"`docker compose logs {name}` in {HERE} says why")
+                         f"`docker compose -p {PROJECT} logs {name}` says why")
         sleep(POLL)
     github.set_variable(repo)
     print(f"{repo}: on, {VARIABLE}={VALUE}")
@@ -198,10 +221,12 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
          clock=time.monotonic) -> int:
     parser = argparse.ArgumentParser(prog="ci-runner.py", description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("on", "off", "status"))
-    parser.add_argument("repos", nargs="+", metavar="repo")
+    parser.add_argument("repos", nargs="*", metavar="repo", help="`status` reads every runner where none is named")
     args = parser.parse_args(argv)
+    if not args.repos and args.command != "status":
+        parser.error(f"{args.command} needs the repository to turn")
     try:
-        targets = [resolve(repo) for repo in args.repos]
+        targets = [resolve(repo) for repo in args.repos or repositories()]
         token = environ.get(TOKEN_ENV, "").strip()
         if not token:
             raise Refused(f"{TOKEN_ENV} is not set: the switch reads its token from there alone")
