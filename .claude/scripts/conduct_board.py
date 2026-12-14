@@ -14,7 +14,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -76,7 +76,6 @@ APPROVALS = (*ANSWERED, "automerge")
 # loads; CI and its gates; and a guard or a ruleset by name.
 GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
                      r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
-APPROVAL_CALL = re.compile(rf"conduct_board.*\b(?:{'|'.join(APPROVALS)})\b", re.IGNORECASE | re.DOTALL)
 # The denies no session can lift, which Claude Code holds a session's commands to and not what a script runs.
 MANAGED = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ClaudeCode" / "managed-settings.json"
 DENIED_COMMAND = re.compile(r"(?:Bash|PowerShell)\((.*?)(?::\*)?\)")
@@ -2207,15 +2206,418 @@ def _untaken_why(repo, run, number, unblock):
     return None
 
 
+# What a command runs
+
+MENTION = re.compile(r"(?<!\w)conduct_board(?!\w)", re.IGNORECASE)
+APPROVAL = re.compile(rf"\b(?:{'|'.join(name.replace('-', '[-_]') for name in APPROVALS)})\b", re.IGNORECASE)
+QUOTING = re.compile(r"\\\r?\n|[\\'\"`]")
+OPERATOR = re.compile(r"\|\||&&|;;&?|;&|\|&|[;|&]")
+REDIRECT = re.compile(r"<<<|<<-?|<>|<&|<|&>>?|>>|>&|>\||>")
+FUNCTION = re.compile(r"\([ \t]*\)")
+PLAIN = re.compile(r"[^\s;|&()<>\\'\"$`]+")
+BRACKETS = frozenset({"{", "}", "{}", "[", "]", "[[", "]]"})
+ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
+ARITHMETIC = re.compile(r"\$\(\([^()`'\"\\]*\)\)")
+DOLLAR_QUOTED = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.DOTALL)
+BACKTICKED = re.compile(r"`((?:[^`\\]|\\.)*)`", re.DOTALL)
+PARAMETER = re.compile(r"\$(?:\w+|[@*#?$!-])")
+# What another shell or a `-c` text may still expand where bash handed it on as written.
+EXPANDS = re.compile(r"[$`]|%\w+%")
+RESERVED = frozenset({"!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "time",
+                      "coproc"})
+SHELLS = frozenset({"bash", "sh", "dash", "zsh", "ksh"})
+PYTHON = re.compile(r"py(?:thon)?w?[\d.]*")
+# The commands whose words are data. One missing here costs the owner a prompt, so none that can run its words is in.
+QUIET = frozenset("""
+    : [ [[ break cd continue declare exit export false for getopts hash jobs kill let local mapfile popd printf pushd
+    pwd read readarray readonly return select set shift shopt test true type typeset ulimit umask unset wait
+    basename cat chmod cksum cmp column comm cp cut date df diff dirname du echo egrep expr fgrep file fold gh grep
+    head join jq less ln ls md5sum mkdir mktemp more mv nl od paste ps readlink realpath rev rg rm rmdir sed seq
+    sha1sum sha256sum sleep sort stat strings tac tail taskkill tasklist tee touch tr tree uniq wc which xxd""".split())
+GIT_READS = frozenset("""add blame branch cat-file commit diff fetch grep log ls-files ls-tree merge-base rev-list
+    rev-parse show status worktree""".split())
+# Those that run what they read on stdin, or a command they put together themselves.
+UNREADABLE = frozenset({"alias", "eval", "parallel", "xargs"})
+# Those that write a file one of their words names.
+WRITERS = frozenset({"cp", "install", "ln", "mv", "sed", "tee"})
+
+
+class Unread(ValueError):
+    """A command line this reader does not follow, so whether it runs an approval is not known."""
+
+
+@dataclass
+class Word:
+    """A word with its quotes gone. `open` where bash expands some of it, so `text` is not what the program gets."""
+    text: str
+    open: bool = False
+
+
+@dataclass
+class Run:
+    """One simple command: its words, what it is fed on stdin, and the files its redirections write."""
+    words: list = field(default_factory=list)
+    fed: list = field(default_factory=list)
+    wrote: list = field(default_factory=list)
+
+
+class Shell:
+    """The simple commands a bash line runs, in `runs`, those in its substitutions among them. It raises Unread where
+    it loses the line rather than read on."""
+
+    def __init__(self, text):
+        self.text, self.at, self.runs = text, 0, []
+
+    def commands(self, nested=False):
+        """Read to the end, or past the `)` that closes a `nested` list."""
+        run, bodies = Run(), []
+        while self.at < len(self.text):
+            char = self.text[self.at]
+            redirect, operator = REDIRECT.match(self.text, self.at), OPERATOR.match(self.text, self.at)
+            if char in " \t\r":
+                self.at += 1
+            elif self.text.startswith("\\\n", self.at):
+                self.at += 2
+            elif char == "#":
+                end = self.text.find("\n", self.at)
+                self.at = len(self.text) if end < 0 else end
+            elif char == "\n":
+                self.at += 1
+                run = self._end(run)
+                for body in bodies:
+                    self._body(*body)
+                bodies = []
+            elif redirect and not self.text.startswith(("<(", ">("), self.at):
+                self._redirect(run, bodies, redirect)
+            elif operator:
+                self.at = operator.end()
+                run = self._end(run)
+                if operator[0] in ("|", "|&"):
+                    run.fed.append(Word("", True))
+            elif char == ")":
+                if not nested or bodies:
+                    raise Unread("a ) that closes nothing")
+                self.at += 1
+                self._end(run)
+                return
+            elif char == "(" and run.words and self.text[self.at - 1] != "=":
+                name = FUNCTION.match(self.text, self.at)
+                if not name or len(run.words) > 2:
+                    raise Unread("a ( inside a command")
+                self.at, run = name.end(), Run()
+            elif char == "(":
+                # A subshell, or an array's values, read as a command though they run nothing.
+                self.at += 1
+                self.commands(nested=True)
+            else:
+                start = self.at
+                word = self._word()
+                descriptor = self.text[start:self.at].isdigit() and self.text.startswith(("<", ">"), self.at)
+                if not descriptor:
+                    run.words.append(word)
+        if nested or bodies:
+            raise Unread("a substitution, a subshell or a heredoc with no end")
+        self._end(run)
+
+    def _end(self, run):
+        self.runs.append(run)
+        return Run()
+
+    def _redirect(self, run, bodies, match):
+        self.at = match.end()
+        while self.text.startswith((" ", "\t", "\\\n"), self.at):
+            self.at += 2 if self.text[self.at] == "\\" else 1
+        start = self.at
+        word = self._word()
+        if self.at == start:
+            raise Unread("a redirection to nothing")
+        if match[0] in ("<<", "<<-"):
+            if word.open:
+                raise Unread("a heredoc whose end is not plain")
+            bodies.append((run, match[0] == "<<-", word.text, self.text[start:self.at] != word.text))
+        elif match[0] == "<<<":
+            run.fed.append(word)
+        elif ">" in match[0]:
+            run.wrote.append(word)
+        else:
+            run.fed.append(Word("", True))
+
+    def _body(self, run, tabs, tag, quoted):
+        lines = []
+        while self.at < len(self.text):
+            end = self.text.find("\n", self.at)
+            end = len(self.text) if end < 0 else end
+            line = self.text[self.at:end].rstrip("\r")
+            self.at = end + 1
+            if (line.lstrip("\t") if tabs else line) == tag:
+                break
+            lines.append(line)
+        else:
+            raise Unread("a heredoc with no end")
+        body = Word("\n".join(lines))
+        if not quoted:
+            inner = Shell(body.text)
+            body = inner._expanded("")
+            self.runs += inner.runs
+        run.fed.append(body)
+
+    def _word(self):
+        parts, opened = [], False
+        while self.at < len(self.text):
+            char = self.text[self.at]
+            if self.text.startswith(("<(", ">("), self.at):
+                self.at += 2
+                self.commands(nested=True)
+                word = Word("$_", True)
+            elif char in " \t\r\n;|&()<>":
+                break
+            elif char == "\\":
+                word = Word(self.text[self.at + 1:self.at + 2].replace("\n", ""))
+                self.at += 2
+            elif char == "'":
+                end = self.text.find("'", self.at + 1)
+                if end < 0:
+                    raise Unread("a quote with no end")
+                word = Word(self.text[self.at + 1:end])
+                self.at = end + 1
+            elif char == '"':
+                self.at += 1
+                word = self._expanded('"')
+            elif char in "$`":
+                word = self._expansion(quoted=False)
+            else:
+                plain = PLAIN.match(self.text, self.at)
+                if not plain:
+                    raise Unread("a character no word holds")
+                self.at = plain.end()
+                word = Word(plain[0], plain[0] not in BRACKETS and any(each in plain[0] for each in "*?[{"))
+            parts.append(word.text)
+            opened |= word.open
+        return Word("".join(parts), opened)
+
+    def _expanded(self, close):
+        """What stands to the quote `close`, or to the end where there is none, as bash reads a double-quoted text."""
+        parts, opened = [], False
+        while self.at < len(self.text):
+            char = self.text[self.at]
+            if char == close:
+                self.at += 1
+                return Word("".join(parts), opened)
+            if char == "\\":
+                pair = self.text[self.at:self.at + 2]
+                self.at += 2
+                kept = pair[1:] if pair[1:] in ("$", "`", "\\", close) else pair
+                parts.append("" if pair == "\\\n" else kept)
+            elif char in "$`":
+                word = self._expansion(quoted=True)
+                parts.append(word.text)
+                opened |= word.open
+            else:
+                plain = re.compile(r'[^\\$`"]+' if close else r"[^\\$`]+").match(self.text, self.at)
+                parts.append(plain[0])
+                self.at = plain.end()
+        if close:
+            raise Unread("a quote with no end")
+        return Word("".join(parts), opened)
+
+    def _expansion(self, quoted):
+        """The word the `$` or the backtick here leaves, what it runs read into `runs`."""
+        if self.text[self.at] == "`":
+            ticked = BACKTICKED.match(self.text, self.at)
+            if not ticked:
+                raise Unread("a backtick with no end")
+            self.at = ticked.end()
+            inner = Shell(re.sub(r'\\([`$\\"])' if quoted else r"\\([`$\\])", r"\1", ticked[1]))
+            inner.commands()
+            self.runs += inner.runs
+        elif sums := ARITHMETIC.match(self.text, self.at):
+            self.at = sums.end()
+        elif self.text.startswith("$(", self.at):
+            self.at += 2
+            self.commands(nested=True)
+        elif self.text.startswith("${", self.at):
+            self.at += 2
+            self._parameter(quoted)
+        elif not quoted and self.text.startswith("$'", self.at):
+            escaped = DOLLAR_QUOTED.match(self.text, self.at)
+            if not escaped:
+                raise Unread("a quote with no end")
+            self.at = escaped.end()
+        elif name := PARAMETER.match(self.text, self.at):
+            self.at = name.end()
+            return Word(name[0], True)
+        else:
+            self.at += 1
+            locale = not quoted and self.text.startswith('"', self.at)
+            return Word("" if locale else "$", self.text.startswith("[", self.at))
+        return Word("$_", True)
+
+    def _parameter(self, quoted):
+        if self.text.startswith((" ", "\t", "\n", "|"), self.at):
+            raise Unread("a ${ that runs a command")
+        while self.at < len(self.text):
+            char = self.text[self.at]
+            if char in "$`":
+                self._expansion(quoted)
+                continue
+            self.at += 2 if char == "\\" else 1
+            if char == "}":
+                return
+            if char == '"':
+                self._expanded('"')
+            elif char == "'":
+                end = self.text.find("'", self.at)
+                if quoted or end < 0:
+                    raise Unread("a quote inside ${")
+                self.at = end + 1
+        raise Unread("a ${ with no end")
+
+
+def _says(pattern, text):
+    return bool(pattern.search(text) or pattern.search(QUOTING.sub("", text)))
+
+
+def _named(word):
+    """The program or file a word names, without its directory; "" where an expansion may change it."""
+    name = re.split(r"[\\/]", word.text)[-1].casefold().removesuffix(".exe")
+    return name if not word.open or re.fullmatch(r"[\w.-]+", name) else ""
+
+
+def _subcommand_approves(words):
+    """Whether the helper, run with `words`, may be an approval: any but a subcommand of its own, spelled out, that is
+    none of APPROVALS."""
+    known = {*_parser()._subparsers._group_actions[0].choices, "-h", "--help"} - {*APPROVALS}
+    return not words or words[0].open or words[0].text not in known
+
+
+def _words_approve(words, alone=True):
+    """Whether a program this reader does not know may run an approval from `words`: they name the helper and an
+    approval, or an expansion may hold what they do not name. Not `alone`, an expansion needs one of the two named."""
+    script, approval = (any(_says(pattern, word.text) for word in words) for pattern in (MENTION, APPROVAL))
+    opened = any(word.open or alone and EXPANDS.search(word.text) for word in words)
+    return (script or opened) and (approval or opened) and (script or approval or alone)
+
+
+def _file_approves(path, words, written):
+    name = _named(path)
+    if name == "conduct_board.py":
+        return _subcommand_approves(words)
+    # A file the command writes itself holds what the command says.
+    return not name or name in written or _words_approve(words, alone=False)
+
+
+def _python_approves(words, fed, written):
+    at = 0
+    while at < len(words):
+        word = words[at]
+        at += 1
+        if word.text == "-":
+            break
+        if not word.text.startswith("-"):
+            return _file_approves(word, words[at:], written)
+        if word.open:
+            return True
+        if word.text in ("-h", "--help", "-V", "--version", "-0", "-0p", "--list"):
+            return False
+        option = re.match(r"-[A-Za-z]*?([cmWX])(.*)", word.text, re.DOTALL)
+        if word.text.startswith(("--", "-V:")) or not option:
+            at += word.text == "--check-hash-based-pycs"
+            continue
+        value = Word(option[2]) if option[2] else words[at] if at < len(words) else Word("", True)
+        at += not option[2]
+        if option[1] == "m" and not value.open and value.text.split(".")[-1].casefold() == "conduct_board":
+            return _subcommand_approves(words[at:])
+        if option[1] in "cm":
+            return value.open or _words_approve([value, *words[at:]], alone=False)
+    return not fed or any(each.open for each in fed) or _words_approve([*fed, *words[at:]], alone=False)
+
+
+def _shell_approves(words, fed, written):
+    at, script, reads = 0, False, False
+    while at < len(words) and words[at].text.startswith(("-", "+")):
+        word = words[at]
+        at += 1
+        if word.open or word.text in ("--rcfile", "--init-file"):
+            return True
+        if word.text in ("-", "--"):
+            break
+        if not word.text.startswith("--"):
+            script, reads = script or "c" in word.text, reads or "s" in word.text
+            at += sum(letter in "oO" for letter in word.text)
+    if script:
+        return at >= len(words) or words[at].open or _approves(words[at].text, written)
+    if at < len(words) and not reads:
+        return _file_approves(words[at], words[at + 1:], written)
+    return not fed or any(each.open or _approves(each.text, written) for each in fed)
+
+
+def _run_approves(words, fed, written):
+    words = list(words)
+    # A variable that holds a whole approval is there to be run, by a name this reader need not know.
+    if any(ASSIGNMENT.match(word.text) and _says(MENTION, word.text) and _says(APPROVAL, word.text) for word in words):
+        return True
+    while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and words[0].text in RESERVED):
+        words.pop(0)
+    if words and words[0].text == "function":
+        return _run_approves(words[2:], fed, written)
+    if not words:
+        return False
+    first, rest = words[0], words[1:]
+    name = _named(first)
+    if name in UNREADABLE:
+        return True
+    if name in SHELLS:
+        return _shell_approves(rest, fed, written)
+    if PYTHON.fullmatch(name):
+        return _python_approves(rest, fed, written)
+    if name in QUIET or name == "git" and rest and rest[0].text in GIT_READS:
+        return False
+    if name == "find" and not any(word.open or word.text.startswith(("-exec", "-ok")) for word in rest):
+        return False
+    if name == "awk" and not any(re.search(r"system|\|", word.text) for word in rest):
+        return False
+    if name in ("source", "."):
+        return bool(rest) and _file_approves(rest[0], rest[1:], written)
+    if name == "conduct_board.py" or "/" in first.text:
+        return _file_approves(first, rest, written)
+    return any(_named(word) in written for word in rest) or _words_approve([*words, *fed])
+
+
+def _approves(command, written=frozenset()):
+    """Whether the bash line `command` may run an approval. `written` are the files a command around it wrote, where
+    that command names one."""
+    shell = Shell(command)
+    shell.commands()
+    if _says(APPROVAL, command):
+        wrote = [word for run in shell.runs for word in run.wrote]
+        wrote += [word for run in shell.runs for word in run.words if _named(run.words[0]) in WRITERS]
+        written = (written | {_named(word) for word in wrote}) - {""}
+    return any(_run_approves(run.words, run.fed, written) for run in shell.runs)
+
+
+def approves(command, tool):
+    """Whether a command of the session's may run an approval. Only bash's is read. In another shell's none is when no
+    approval is named anywhere and each mention of the helper has a subcommand after it."""
+    if not _says(MENTION, command):
+        return False
+    if tool == "Bash":
+        return _approves(command)
+    flat = QUOTING.sub("", command)
+    return _says(APPROVAL, command) or any(
+        _subcommand_approves([Word(word) for word in re.split(r"\s+", flat[name.end():].removeprefix(".py"))[1:2]])
+        for name in MENTION.finditer(flat))
+
+
 # Approvals
 
 def prompt(event):
-    """What /conduct's PreToolUse hook answers: `ask` for a command that names the helper and then an approval, however
-    far apart, and for an event that does not read; nothing for any other."""
+    """What /conduct's PreToolUse hook answers: `ask` for a command that runs an approval or may, and for one or an
+    event that does not read; nothing for any other."""
     try:
-        command = json.loads(event)["tool_input"]["command"]
-        asks = APPROVAL_CALL.search(command)
-    except (ValueError, LookupError, TypeError, RecursionError):
+        call = json.loads(event)
+        asks = approves(call["tool_input"]["command"], call.get("tool_name"))
+    except Exception:  # noqa: BLE001
+        # A hook that fails lets the command run unasked.
         asks = True
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "ask",

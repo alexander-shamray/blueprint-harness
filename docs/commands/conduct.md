@@ -701,16 +701,46 @@ Both are answered yes or no.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
 so it lets nothing through. The frontmatter grants neither `apply` nor
-`approve-merge`, and a hook in it answers `ask` for both. The missing grant
-alone would not do: in auto mode, the owner's default, the classifier decides
-an ungranted command and nobody is asked, while a hook's `ask` goes to the
-permission prompt, by Claude Code's documentation, read on 2026-12-08. The
-channel relays that prompt to the owner's phone. The hook holds from the
-command's call until the session ends. It is the helper's own `prompt`, so
-where the hook cannot start, the approval cannot either. No run has shown it
-yet: the first approval, and the first of a script of the conductor's own, is
-where the owner sees the prompt arrive and a no run nothing, and one that runs
-without it is a defect.
+`approve-merge`, and a hook in it answers `ask` where a command runs either, or
+the `automerge` setting below. The missing grant alone would not do: in auto
+mode, the owner's default, the classifier decides an ungranted command and
+nobody is asked, while a hook's `ask` goes to the permission prompt, by Claude
+Code's documentation, read on 2026-12-08. The channel relays that prompt to the
+owner's phone. The hook holds from the command's call until the session ends. It
+is the helper's own `prompt`, so where the hook cannot start, the approval
+cannot either. No run has shown it yet: the first approval, and the first of a
+script of the conductor's own, is where the owner sees the prompt arrive and a
+no run nothing, and one that runs without it is a defect.
+
+**The hook asks about what a command runs, not about a word in it.** It matched
+the helper's name followed anywhere by an approval's, so in the run
+`20261208-202554` it prompted for a `status` piped into a `grep` for
+`automerge changed`, and for a `question add` with a `sed` over the helper's
+source behind it (#1221). A prompt for nothing teaches the owner to press Allow
+unread, which is what the hook is there to prevent. Now `prompt` reads the line
+as bash does, each command of it with those in its substitutions, its `bash -c`
+text and the heredoc a shell is fed, and is silent where the helper is followed
+by a subcommand of its own that is no approval, spelled out, and where the word
+stands in a comment or in the words of a program that only reads them, such as
+`grep`, `sed`, `echo` or `cat`.
+
+The doubt goes to the owner. It asks for a line it does not follow, a `case`
+among them; a subcommand, or a whole command, in a variable, a substitution or
+a glob; an `eval`, an `alias` or `xargs`; a variable set to a whole approval;
+text piped into a shell or Python; a file the line writes and then runs, where
+the line names an approval; and any
+other program handed the helper and an approval, or an expansion that may hold
+them, so `timeout 60 … status --run "$R"` is asked about and the same `status`
+without `timeout` is not. A PowerShell line is not read: it is silent only where
+no approval is named in it and each mention of the helper has a subcommand after
+it. A line that never names `conduct_board` is not looked at.
+
+What it does not catch is a command that runs an approval and does not show it:
+a script written by an earlier command, or the helper's name put together from
+parts. So too a program it takes to only read, made to run something, such as
+`sed`'s `e` or `rg --pre`. Those are spellings built to hide
+(`docs/harness-boundaries.md`, *The guards' threat model*), and for them, as for
+every approval, the missing grant is what is left.
 
 **`apply`** runs a hand-back script in its worktree. The digest has to be the
 one the question carries, so a script edited after the owner was asked is
