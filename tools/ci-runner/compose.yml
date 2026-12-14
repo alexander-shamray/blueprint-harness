@@ -1,7 +1,8 @@
-# One runner per private target, started and stopped by `ci-runner.py`, never
-# by hand: the switch sets the target's `CI_RUNS_ON` only once its runner is
-# online, and deletes it before the runner stops. README.md says why the
-# Docker socket confines it to private repositories.
+# The runner of a private target, started and stopped by `ci-runner.py` alone:
+# README.md says why, and why the Docker socket confines it to private ones.
+# This file is public and names none of them, so `private-target` stands for
+# each: the switch hands Compose this file with the service and the volume
+# written out once per runner, under the repository's own name.
 name: ci-runner
 
 # The registration lives in the service's volume, so a runner registers once.
@@ -40,34 +41,19 @@ x-runner: &runner
 # The tool cache the setup-* actions fill and the Android SDK sit under it on
 # the host, so a recreated runner keeps what it downloaded.
 services:
-  darkstore-backend:
+  private-target:
     <<: *runner
     environment:
       <<: *environment
-      REPO_URL: https://github.com/alexander-shamray/darkstore-backend
-      RUNNER_NAME: ci-runner-darkstore-backend
-      RUNNER_WORKDIR: /var/lib/ci-runner/darkstore-backend
+      REPO_URL: https://github.com/alexander-shamray/private-target
+      RUNNER_NAME: ci-runner-private-target
+      RUNNER_WORKDIR: /var/lib/ci-runner/private-target
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - darkstore-backend:/runner/data
-      - /var/lib/ci-runner/darkstore-backend:/var/lib/ci-runner/darkstore-backend
-      - /var/lib/ci-runner/darkstore-backend/_hostedtoolcache:/opt/hostedtoolcache
-      - /var/lib/ci-runner/darkstore-backend/_android-sdk:/opt/android-sdk
-
-  darkstore-frontend:
-    <<: *runner
-    environment:
-      <<: *environment
-      REPO_URL: https://github.com/alexander-shamray/darkstore-frontend
-      RUNNER_NAME: ci-runner-darkstore-frontend
-      RUNNER_WORKDIR: /var/lib/ci-runner/darkstore-frontend
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - darkstore-frontend:/runner/data
-      - /var/lib/ci-runner/darkstore-frontend:/var/lib/ci-runner/darkstore-frontend
-      - /var/lib/ci-runner/darkstore-frontend/_hostedtoolcache:/opt/hostedtoolcache
-      - /var/lib/ci-runner/darkstore-frontend/_android-sdk:/opt/android-sdk
+      - private-target:/runner/data
+      - /var/lib/ci-runner/private-target:/var/lib/ci-runner/private-target
+      - /var/lib/ci-runner/private-target/_hostedtoolcache:/opt/hostedtoolcache
+      - /var/lib/ci-runner/private-target/_android-sdk:/opt/android-sdk
 
 volumes:
-  darkstore-backend:
-  darkstore-frontend:
+  private-target:
