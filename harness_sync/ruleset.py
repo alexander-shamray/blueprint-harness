@@ -15,9 +15,11 @@ from harness_sync import private
 
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
 
-# Every required check is bound to GitHub Actions, as the live rulesets are, so
-# a status of that name from another source does not satisfy it.
+# Every required check is bound to the GitHub App that posts it, so a status of
+# that name from another source does not satisfy it. These are the sources the
+# data may name, by the app's slug; a check that names none is an Actions one.
 ACTIONS_INTEGRATION_ID = 15368
+SOURCES = {"github-actions": ACTIONS_INTEGRATION_ID, "github-advanced-security": 57789}
 
 # The pull_request fields the floor names; the API's others are not compared.
 _PR_KEYS = ("required_approving_review_count", "allowed_merge_methods")
@@ -45,7 +47,8 @@ class Rulesets:
     name: str
     names: tuple[str, ...]
     floor: dict
-    checks: dict[str, list[str]]
+    # Each repository's required checks, by name, with the id of the app each is bound to.
+    checks: dict[str, dict[str, int]]
     # What a public run prints in place of a private target's repository.
     labels: dict[str, str] = field(default_factory=dict)
 
@@ -58,12 +61,31 @@ class Rulesets:
         return re.sub(pattern, lambda found: names[found[0].lower()], text, flags=re.IGNORECASE | re.ASCII)
 
 
+def _bound(entry: object) -> dict[str, int]:
+    """One repository's checks by name: a string is an Actions check, `{"context", "source"}` one of another source."""
+    if not isinstance(entry, list):
+        raise ValueError("must be a list")
+    found: dict[str, int] = {}
+    for check in entry:
+        if isinstance(check, str):
+            check = {"context": check, "source": "github-actions"}
+        if not isinstance(check, dict) or set(check) != {"context", "source"} or not isinstance(check["context"], str):
+            raise ValueError("must hold strings and objects of 'context' and 'source'")
+        context, source = check["context"], check["source"]
+        if not isinstance(source, str) or source not in SOURCES:
+            raise ValueError(f"name the source {source!r} for {context!r}, want one of {sorted(SOURCES)}")
+        if context in found:
+            raise ValueError(f"name {context!r} twice")
+        found[context] = SOURCES[source]
+    return found
+
+
 def load(path: Path) -> Rulesets:
     """Read `rulesets/main.json`, the public targets' data; raise RulesetError naming what is wrong."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         name, names, floor = raw["name"], raw["names"], raw["floor"]
-        checks = dict(raw["checks"])
+        entries = dict(raw["checks"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise RulesetError(f"{path}: {exc!r}") from exc
     if not isinstance(name, str):
@@ -77,15 +99,19 @@ def load(path: Path) -> Rulesets:
             raise RulesetError(f"{path}: floor has no {key!r}")
     if not isinstance(floor["rules"], list):
         raise RulesetError(f"{path}: floor 'rules' must be a list")
-    for repo, entry in checks.items():
-        if not isinstance(entry, list) or not all(isinstance(c, str) for c in entry):
-            raise RulesetError(f"{path}: checks for {repo} must be a list of strings")
+    checks = {}
+    for repo, entry in entries.items():
+        try:
+            checks[repo] = _bound(entry)
+        except ValueError as exc:
+            raise RulesetError(f"{path}: checks for {repo} {exc}") from exc
     return Rulesets(name, tuple(names), floor, checks)
 
 
 def with_private(data: Rulesets, found: list[private.Target], public: bool) -> Rulesets:
-    """The data with each private target's checks added; where the output is `public`, no repository is named in it."""
-    checks = {**data.checks, **{target.repo: list(target.checks) for target in found}}
+    """The data with each private target's checks added, each an Actions one; where the output is `public`, no
+    repository is named in it."""
+    checks = {**data.checks, **{target.repo: dict.fromkeys(target.checks, ACTIONS_INTEGRATION_ID) for target in found}}
     if len(checks) != len(data.checks) + len(found):
         raise RulesetError("a private target is listed in rulesets/main.json too")
     labels = {target.repo: private.label(number) for number, target in enumerate(found, start=1)} if public else {}
@@ -116,7 +142,7 @@ def desired(data: Rulesets, repo: str) -> dict:
             "parameters": {
                 "strict_required_status_checks_policy": False,
                 "required_status_checks": [
-                    {"context": c, "integration_id": ACTIONS_INTEGRATION_ID} for c in data.checks[repo]
+                    {"context": context, "integration_id": source} for context, source in data.checks[repo].items()
                 ],
             },
         }
@@ -215,8 +241,8 @@ def floor_breaches(body: dict) -> list[str]:
         lines.append(f"target is {have['target']!r}, want 'branch'")
     checks = have["rules"].get("required_status_checks", {}).get("contexts", [])
     for context, source in checks:
-        if source != ACTIONS_INTEGRATION_ID:
-            lines.append(f"required check {context} has integration {source!r}, want {ACTIONS_INTEGRATION_ID}")
+        if source not in SOURCES.values():
+            lines.append(f"required check {context} has integration {source!r}, want one of {sorted(SOURCES.values())}")
     if have["bypass_actors"]:
         lines.append(f"bypass actors present: {len(have['bypass_actors'])}")
     if have["enforcement"] != "active":
