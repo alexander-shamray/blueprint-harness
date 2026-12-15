@@ -89,7 +89,18 @@
       "harness-drift"
     ],
     "alexander-shamray/guidance-assistant": [
-      "harness-drift"
+      "build",
+      "closure-gate",
+      "comment-gate",
+      "commit-gate",
+      "duplication-gate",
+      "harness (macos-latest)",
+      "harness (ubuntu-latest)",
+      "harness (windows-latest)",
+      "harness-drift",
+      "image",
+      "secrets",
+      "workflow-lint"
     ]
   }
 }
