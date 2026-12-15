@@ -34,6 +34,7 @@ BACKEND = "alexander-shamray/blueprint-backend"
 HARNESS = "alexander-shamray/blueprint-harness"
 FRONTEND = "alexander-shamray/blueprint-frontend"
 ADMIN = "alexander-shamray/blueprint-admin"
+GUIDANCE = "alexander-shamray/guidance-assistant"
 
 
 def rule(body: dict, kind: str) -> dict:
@@ -135,7 +136,8 @@ class RulesetTests(unittest.TestCase):
             )
             checks = rule(body, "required_status_checks")["parameters"]["required_status_checks"]
             self.assertEqual([c["context"] for c in checks], list(self.data.checks[repo]))
-            self.assertEqual({c["integration_id"] for c in checks}, {15368})
+            self.assertEqual({(repo, c["context"], c["integration_id"]) for c in checks if c["integration_id"] != 15368},
+                             {(GUIDANCE, "CodeQL", 57789)} if repo == GUIDANCE else set())
             self.assertEqual((body["name"], body["target"]), ("main", "branch"))
 
     def test_every_repository_has_a_checks_entry(self) -> None:
@@ -247,6 +249,18 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(len(compare(self.want(), normal_form(body))), 1)
         self.assertEqual(len(floor_breaches(body)), 1)
         self.assertIn("target", floor_breaches(body)[0])
+
+    def test_compare_reports_a_code_scanning_check_bound_to_actions(self) -> None:
+        """Code scanning posts its verdict itself: bound to Actions it never
+        arrives, and every pull request waits for it."""
+        want = normal_form(desired(self.data, GUIDANCE))
+        have = copy.deepcopy(want)
+        contexts = have["rules"]["required_status_checks"]["contexts"]
+        contexts[contexts.index(("CodeQL", 57789))] = ("CodeQL", 15368)
+        self.assertEqual(compare(want, have), [
+            "required check missing: CodeQL (integration 57789)",
+            "required check not in the data: CodeQL (integration 15368)",
+        ])
 
     def test_floor_breaches_flags_a_check_without_a_known_source(self) -> None:
         """A check bound to a source the code does not list, or to none, is

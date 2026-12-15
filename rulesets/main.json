@@ -91,6 +91,13 @@
     "alexander-shamray/guidance-assistant": [
       "build",
       "closure-gate",
+      {
+        "context": "CodeQL",
+        "source": "github-advanced-security"
+      },
+      "codeql (actions)",
+      "codeql (csharp)",
+      "codeql (upload)",
       "comment-gate",
       "commit-gate",
       "duplication-gate",
