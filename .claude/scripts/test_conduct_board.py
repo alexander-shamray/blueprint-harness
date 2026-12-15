@@ -3005,7 +3005,10 @@ hooks:
                 f"for c in $(cat c.txt); do export c; pwsh -c '& $env:c'; done; {status}",
                 f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1", f"cmd /c '%c%'; c=$(cat c.txt); {status}",
                 # It runs a file the line wrote.
-                f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'"):
+                f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'",
+                f"echo 'py -3.12 {path} apply Q1' > x.ps1; F=./x.ps1 pwsh -c '& $env:F'",
+                f"export F=x.ps1; echo 'py -3.12 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
+                f"echo 'py -3.12 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""):
             with self.subTest(line=line):
                 self.assertTrue(self.asks(line))
 
