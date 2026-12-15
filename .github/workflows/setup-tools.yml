@@ -3,8 +3,8 @@ name: Setup tools
 # The doctor's check, as a new machine starts it, on a clean hosted runner of
 # each system: .github/setup-gate/README.md, *The doctor on each system*. Its
 # verdict is printed, not judged; the job is red when the check cannot run.
-# No pull request or schedule starts a job here, since a schedule's event
-# names no repository to read as private, and a private one runs none.
+# No pull request or schedule starts a job here, only a push to `main` that
+# changes what the doctor reads and a run by hand; a private one runs none.
 on:
   push:
     branches: [main]

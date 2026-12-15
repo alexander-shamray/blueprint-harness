@@ -545,7 +545,7 @@ class GateTests(unittest.TestCase):
 
     def test_the_doctor_checks_each_system_and_is_red_only_when_it_cannot_run(self) -> None:
         text = self.workflow("setup-tools.yml")
-        # A schedule's event carries no repository, so the privacy test below would pass a private one.
+        # Only a change to what the doctor reads, or a person, spends three hosted runners.
         for trigger in ("pull_request", "schedule"):
             self.assertNotIn(trigger, text)
         self.assertIn("if: ${{ !github.event.repository.private }}", text)
