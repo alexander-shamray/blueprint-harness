@@ -254,6 +254,10 @@ steer its verdict by accident; the workflow's header states what that leaves.
   calls too, keeps each red's first failure and files a test that keeps
   recurring as a bug ([`README.md`](../README.md), *Layout so far*;
   [`record.sh`](../payload/.github/main-red/record.sh)).
+- A red `main` an outside outage caused is tried again without a person: a
+  managed workflow reruns the failed jobs three times at growing waits, writes
+  each try on the issue and closes it on a green one
+  ([`retry.sh`](../payload/.github/main-red/retry.sh)).
 - Actions are pinned by commit SHA ([`harness-local.md`](harness-local.md),
   *Residuals*), and the caches nothing will restore again are deleted, but for
   those the workflow's header leaves to eviction

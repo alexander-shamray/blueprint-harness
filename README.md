@@ -80,7 +80,12 @@ with and why, each line with its owner.
   cannot rerun itself while its own jobs run, so that is a workflow of its own.
   Only a later attempt that is red too has the `main-red` job file
   `main is red: ci`, the issue `/ship` step 6 stops on, and a rerun that
-  does not start files it from the rerun workflow instead. Each filing, and
+  does not start files it from the rerun workflow instead. While that issue is
+  open the managed `.github/workflows/main-red-retry.yml` runs
+  `.github/main-red/retry.sh`, which reruns the failed jobs again on a bounded
+  back-off and closes the issue on a green try
+  (`docs/harness/working-rules.md`, *CI*; its cases are in
+  `harness_sync/tests/test_main_red_retry.py`). Each filing, and
   not a comment on one already open, is then a comment on the open
   *Red main tracker*, labelled `tracking`, which the payload's recorder
   `payload/.github/main-red/record.sh` files when none is open (both
@@ -136,7 +141,8 @@ its sessions run under the harness it develops.
   `docs/harness/**`, `docs/harness-boundaries.md`, the managed files under
   `.github/` (the gate directories but `output-gate`, a .NET gate
   `.harness/config.json` excludes here, `ISSUE_TEMPLATE/`, `main-red/`,
-  the recorder a target's `main is red` filing runs, `gates.yml`,
+  the recorder a target's `main is red` filing runs and the script
+  `main-red-retry.yml` starts, that workflow, `gates.yml`,
   the one workflow running the closure, comment, commit and drift gates, and
   the locality gate of a target whose base carries
   `.github/locality-gate/locality_gate.py`, and, in a job of its own, the
