@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -42,6 +43,7 @@ GIT_TIMEOUT = 120
 LIST_LIMIT = "200"
 RULES_LIMIT = 100
 CHECKS_TIMEOUT = 600
+RETRY_WAITS = (2, 8)  # seconds before the second and the third try of a network read
 CHECKS_OF = re.compile(r"the checks of ([0-9a-f]{40})")
 GIT_BASH = "git-bash"  # an argv's first word `run` resolves to Git's bash, never the first bash on PATH
 CITATIONS = 50
@@ -93,10 +95,19 @@ def _name(path):
 
 
 def read(argv, timeout=GH_TIMEOUT):
-    code, out, err = run(argv, timeout=timeout)
-    if code:
-        raise Refusal(f"{argv[0]} {' '.join(argv[1:3])} failed: {_line(err or out)}")
-    return out
+    """The stdout of a command that exited 0. A `gh` call and a `git fetch` cross the network, so each is tried once
+    more after each of `RETRY_WAITS`: one dropped connection is not a failed proof."""
+    waits = RETRY_WAITS if argv[0] == "gh" or argv[:2] == ["git", "fetch"] else ()
+    for wait in (*waits, None):
+        try:
+            code, out, err = run(argv, timeout=timeout)
+            if code:
+                raise Refusal(f"{argv[0]} {' '.join(argv[1:3])} failed: {_line(err or out)}")
+            return out
+        except Refusal:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def read_json(argv):
