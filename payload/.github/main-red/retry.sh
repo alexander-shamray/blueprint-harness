@@ -75,8 +75,9 @@ look() {
   success)
     # Green by a push or a person's rerun is not a try: a push can skip the job that was red, or be the fix.
     [ "$tries" -gt 0 ] || { echo "#$issue: run $run is green by no try, so its cause is a person's to state"; return 0; }
-    read -r try_conclusion try_attempt try_sha try_url < <(gh api "repos/$GH_REPO/actions/runs/$last_run" \
-      --jq '"\(.conclusion // "none") \(.run_attempt) \(.head_sha) \(.html_url)"') || return 1
+    read -r status try_conclusion try_attempt try_sha try_url < <(gh api "repos/$GH_REPO/actions/runs/$last_run" \
+      --jq '"\(.status) \(.conclusion // "none") \(.run_attempt) \(.head_sha) \(.html_url)"') || return 1
+    [ "$status" = completed ] || { echo "#$issue: the run tried, $last_run, is $status"; waiting=1; return 0; }
     [ "$try_conclusion" = success ] && [ "$try_attempt" = "$last_attempt" ] ||
       { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
     # The failed job and step are what the workflow knows of the outage; the log's line is on the red main tracker, as
