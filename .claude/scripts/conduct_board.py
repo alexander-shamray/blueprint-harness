@@ -2500,10 +2500,10 @@ def _subcommand_approves(words):
     return not words or words[0].open or words[0].text not in known
 
 
-def _hidden(run):
-    """The variables `run` sets to a value that names the helper or an approval, or that this reader does not see."""
+def _hidden(run, every):
+    """The variables `run` sets: `every` one, or those whose value names the helper or an approval, or is not seen."""
     texts = [word.text for word in run.words]
-    dark = [word.open or _says(MENTION, word.text) or _says(APPROVAL, word.text) for word in run.words]
+    dark = [every or word.open or _says(MENTION, word.text) or _says(APPROVAL, word.text) for word in run.words]
     names = {re.match(r"\w+", text)[0] for text, each in zip(texts, dark) if each and ASSIGNMENT.match(text)}
     if "read" in texts:
         names |= {"REPLY", *texts[texts.index("read") + 1:]}
@@ -2623,7 +2623,9 @@ def _approves(command, written=frozenset(), hidden=frozenset()):
         wrote = [word for run in shell.runs for word in run.wrote]
         wrote += [word for run in shell.runs for word in run.words if _named(run.words[0]) in WRITERS]
         written = (written | {_named(word) for word in wrote}) - {""}
-    hidden = hidden.union(*map(_hidden, shell.runs))
+    # Where an approval is named, a variable may hold the file it was written to.
+    every = bool(written) or _says(APPROVAL, command)
+    hidden = hidden.union(*(_hidden(run, every) for run in shell.runs))
     return any(_run_approves(run.words, run.fed, written, hidden) for run in shell.runs)
 
 
