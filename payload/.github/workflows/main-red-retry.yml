@@ -21,10 +21,11 @@ permissions: {}
 jobs:
   retry:
     # A skipped watcher filed nothing. A private target pays for hosted minutes, so it retries only on a runner of its
-    # own, where `CI_RUNS_ON` names one.
+    # own, where `CI_RUNS_ON` names one. An event that does not say whether the repository is private reads as private,
+    # which `!private` would read as public.
     if: >-
       (github.event_name == 'schedule' || github.event.workflow_run.conclusion != 'skipped') &&
-      (!github.event.repository.private || vars.CI_RUNS_ON)
+      (toJSON(github.event.repository.private) == 'false' || vars.CI_RUNS_ON)
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     # Above the script's own deadline.
     timeout-minutes: 320
