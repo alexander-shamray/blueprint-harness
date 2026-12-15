@@ -153,10 +153,10 @@ generator's, each optional; `clone.steps` and a secret's `create` and
 Windows and macOS runner, started by the script a new machine starts it by,
 on each push to `main` that changes the manifest or this directory,
 so the check is proved on each system a tool names rather than only
-written. It runs on no schedule: a scheduled run's event names no
-repository, so the job could not tell a private one. A clean runner may
-lack a tool, so exit 1 is printed and not judged; the job is red only when
-the check exits 2 or prints no JSON.
+written. It runs on no schedule, since the verdict moves with those paths
+and each run takes three hosted runners. A clean runner may lack a tool, so
+exit 1 is printed and not judged; the job is red only when the check exits 2
+or prints no JSON.
 
 ## What it does not claim
 

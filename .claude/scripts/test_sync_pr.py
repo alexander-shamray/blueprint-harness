@@ -159,7 +159,8 @@ class SyncCase(unittest.TestCase):
         }
         self.deleted = ["docs/c.md"]
         self.gh = FakeGh(self.root)
-        for patch in (mock.patch.object(sync_pr, "run", self.gh), mock.patch.object(sync_pr, "ROOT", self.root)):
+        for patch in (mock.patch.object(sync_pr, "run", self.gh), mock.patch.object(sync_pr, "ROOT", self.root),
+                      mock.patch.object(sync_pr, "RETRY_WAITS", (0, 0))):  # a refused read waits for nothing here
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -413,6 +414,38 @@ class VerifyTests(SyncCase):
 
         with mock.patch.object(sync_pr, "run", slow):
             self.refused("took over")
+
+    def dropping(self, times):
+        """`run` whose every distinct network read fails its first `times` tries, and the tries counted by argv."""
+        tries = {}
+
+        def run(argv, cwd=None, timeout=60):
+            if argv[0] == "gh" or argv[:2] == ["git", "fetch"]:
+                # A head fetch names a ref of this process, so the argv is the same at every try of one read.
+                key = " ".join(argv)
+                tries[key] = tries.get(key, 0) + 1
+                if tries[key] <= times:
+                    return 1, "", "dial tcp: connection reset by peer"
+            return self.gh(argv, cwd, timeout)
+
+        return run, tries
+
+    def test_a_dropped_connection_is_not_a_failed_proof(self):
+        self.start()
+        run, tries = self.dropping(2)
+        with mock.patch.object(sync_pr, "run", run):
+            self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), self.cli("verify", "7"))
+        for read in ("gh pr list", "git fetch", "/git/trees/", "/compare/main...", f"/compare/{OLD_H}..."):
+            self.assertTrue([key for key in tries if read in key], read)
+
+    def test_a_read_that_keeps_failing_is_tried_three_times_and_refused(self):
+        self.start()
+        run, tries = self.dropping(99)
+        with mock.patch.object(sync_pr, "run", run):
+            code, out, err = self.cli("verify", "7")
+        self.assertEqual(1, code, out + err)
+        self.assertIn("connection reset by peer", out)
+        self.assertEqual([3], list(tries.values()))
 
     def test_a_head_that_moved_since_the_listing_is_refused(self):
         self.start(row={"headRefOid": "b" * 40})

@@ -1,0 +1,56 @@
+name: Main red retry
+
+# A red `main` an outside outage caused is tried again without a person, a bounded number of times and only while its
+# `main is red` issue is open: `.github/main-red/retry.sh` holds the waits, the bound and the close, and this only
+# starts it (docs/harness/working-rules.md, *CI*).
+on:
+  # The run that files the issue, by the names the targets give it: its own job in CI, or a watcher of CI. A name no
+  # workflow carries matches nothing. A rerun the job token started raises this event too, read off two targets' run
+  # histories on 2026-12-15.
+  workflow_run:
+    workflows: [CI, ci, Main red, main red, Main red rerun, main-red-rerun]
+    types: [completed]
+    branches: [main]
+  # For an event that never came and a wait that was cut. GitHub starts a schedule late or not at all, two runs a day
+  # of a four-hourly one here, so the back-off never rests on it.
+  schedule:
+    - cron: '11,41 * * * *'
+
+permissions: {}
+
+jobs:
+  retry:
+    # A skipped watcher filed nothing. A private target pays for hosted minutes, so it retries only on a runner of its
+    # own, where `CI_RUNS_ON` names one. A schedule's event names the repository and says whether it is private, as
+    # other repositories' scheduled runs showed on 2026-12-15, so a public target's schedule starts this job. An event
+    # that does not say reads as private, which `!private` would read as public.
+    if: >-
+      (github.event_name == 'schedule' || github.event.workflow_run.conclusion != 'skipped') &&
+      (toJSON(github.event.repository.private) == 'false' || vars.CI_RUNS_ON)
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    # Above the script's own deadline.
+    timeout-minutes: 320
+    # One at a time, or two would each start the try the other is writing. A pending one a newer displaces loses
+    # nothing, since every start reads the state off the issues.
+    concurrency:
+      group: main-red-retry
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      - name: Try each red main again, within its bound
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # A runner of the target's own is the only one its rerun has, so there the script takes one look, and the
+          # schedule brings the next.
+          WAIT: ${{ !vars.CI_RUNS_ON && '--wait' || '' }}
+        run: |
+          set -euo pipefail
+          # `main`'s own copy, whatever run this event heard, and the one file read, so no action is pinned here for a
+          # target to keep out of its Dependabot's reach.
+          gh api "repos/$GH_REPO/contents/.github/main-red/retry.sh?ref=main" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/main-red-retry.sh"
+          bash "$RUNNER_TEMP/main-red-retry.sh" ${WAIT:+"$WAIT"}
