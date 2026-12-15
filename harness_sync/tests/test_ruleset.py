@@ -171,7 +171,7 @@ class RulesetTests(unittest.TestCase):
         a gate check the payload stops reporting fails that sync's own
         pull request, which takes no commit to mend it. Read it here first."""
         payload = reported_checks(ROOT / "payload" / ".github" / "workflows")
-        gates = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
+        gates = {"closure-gate", "comment-gate", "commit-gate", "duplication-gate", "harness-drift", "locality-gate"}
         self.assertLessEqual(gates, payload)
         required = {check for checks in self.data.checks.values() for check in checks} & gates
         self.assertTrue(required, "no ruleset requires a gate check")
