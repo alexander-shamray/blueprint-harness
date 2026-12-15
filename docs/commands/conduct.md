@@ -748,8 +748,9 @@ expansion where its words name the helper or an approval; where one of them is
 a program that hands its words to a shell, such as `bash` behind `timeout`,
 `trap`, `ssh` or `git`; where the text names a file the line writes, the line
 naming an approval; and where it names a variable the line sets to the helper,
-to an approval or to what the hook does not see. What an unknown program is fed
-on stdin is no argument, and a `$` there still asks.
+to an approval or to what the hook does not see, or to anything where the line
+names an approval, since it may be the file that holds it. What an unknown
+program is fed on stdin is no argument, and a `$` there still asks.
 
 What it does not catch is a command that runs an approval and does not show it:
 a script written by an earlier command, the helper's name put together from
