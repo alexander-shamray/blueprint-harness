@@ -134,7 +134,7 @@ class RulesetTests(unittest.TestCase):
                 {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
             )
             checks = rule(body, "required_status_checks")["parameters"]["required_status_checks"]
-            self.assertEqual([c["context"] for c in checks], self.data.checks[repo])
+            self.assertEqual([c["context"] for c in checks], list(self.data.checks[repo]))
             self.assertEqual({c["integration_id"] for c in checks}, {15368})
             self.assertEqual((body["name"], body["target"]), ("main", "branch"))
 
@@ -248,9 +248,9 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(len(floor_breaches(body)), 1)
         self.assertIn("target", floor_breaches(body)[0])
 
-    def test_floor_breaches_flags_a_check_without_the_actions_source(self) -> None:
-        """A check bound to another source, or to none, is satisfied by a
-        status of that name from anywhere."""
+    def test_floor_breaches_flags_a_check_without_a_known_source(self) -> None:
+        """A check bound to a source the code does not list, or to none, is
+        satisfied by a status of that name from there, or from anywhere."""
         for source in (1, None):
             body = desired(self.data, BACKEND)
             check = rule(body, "required_status_checks")["parameters"]["required_status_checks"][0]
@@ -277,6 +277,15 @@ class RulesetTests(unittest.TestCase):
             "string names": {"names": "main"},
             "non-iterable names": {"names": 5},
             "string checks entry": {"checks": {BACKEND: "build"}},
+            "number among the checks": {"checks": {BACKEND: [1]}},
+            "check without a source": {"checks": {BACKEND: [{"context": "build"}]}},
+            "check with an extra key": {
+                "checks": {BACKEND: [{"context": "build", "source": "github-actions", "id": 1}]}},
+            "context not a string": {"checks": {BACKEND: [{"context": 1, "source": "github-actions"}]}},
+            "unknown source": {"checks": {BACKEND: [{"context": "build", "source": "acme"}]}},
+            "source not a string": {"checks": {BACKEND: [{"context": "build", "source": ["github-actions"]}]}},
+            "check named twice": {
+                "checks": {BACKEND: ["build", {"context": "build", "source": "github-advanced-security"}]}},
         }
         for key in ("rules", "target", "conditions", "bypass_actors"):
             bad[f"floor without {key}"] = {"floor": {k: v for k, v in good["floor"].items() if k != key}}
@@ -286,6 +295,19 @@ class RulesetTests(unittest.TestCase):
                 path.write_text(json.dumps({**good, **change}), encoding="utf-8")
                 with self.assertRaises(RulesetError, msg=label):
                     load(path)
+
+    def test_load_binds_a_check_to_the_source_it_names(self) -> None:
+        good = json.loads(DATA.read_text(encoding="utf-8"))
+        entry = ["build", {"context": "CodeQL", "source": "github-advanced-security"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "main.json"
+            path.write_text(json.dumps({**good, "checks": {BACKEND: entry}}), encoding="utf-8")
+            body = desired(load(path), BACKEND)
+        self.assertEqual(
+            rule(body, "required_status_checks")["parameters"]["required_status_checks"],
+            [{"context": "build", "integration_id": 15368}, {"context": "CodeQL", "integration_id": 57789}],
+        )
+        self.assertEqual(floor_breaches(body), [])
 
     def test_floor_breaches_names_each_breach(self) -> None:
         """Every desired body is clean, so the data cannot weaken the floor;

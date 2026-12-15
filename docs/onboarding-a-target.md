@@ -56,7 +56,9 @@ moment the owner stores it (*What a private target changes*).
 
   At step 8 the ruleset exists, and an import would add a second `main`,
   which `ruleset-apply` refuses: the owner adds the checks to the one there,
-  each with GitHub Actions as its source. Either way `ruleset-check
+  each with the source its `integration_id` names in that body, GitHub Actions
+  but for one another app posts, such as `CodeQL` (`README.md`, *Changes*); or
+  imports the body and deletes the old ruleset. Either way `ruleset-check
   --effective <repo>` from the branch says whether the rules and checks in
   force match. It does not read the bypass list, which stays empty.
 - **`harness-drift` alone, at first.** The floor refuses a ruleset that
