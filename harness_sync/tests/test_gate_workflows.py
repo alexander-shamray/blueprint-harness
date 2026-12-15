@@ -317,7 +317,7 @@ class TheGrants(unittest.TestCase):
         # The setup site's deploy job publishes to Pages from `main`: it checks nothing out and runs only the Pages
         # action, on the artifact its build job made from what was merged. The link check files a dead link, on a
         # schedule from `main` alone, which no pull request starts (test_setup_docs.py, payload side). The red main's
-        # retry runs `main`'s own script whatever run it heard, and reads nothing of the event (test_main_red_retry.py).
+        # retry runs `main`'s own script whatever run it heard, and hands it nothing of the event (test_main_red_retry.py).
         self.assertEqual(["cache-cleanup.yml:closed-pull-request:actions", "cache-cleanup.yml:superseded:actions",
                           "gates.yml:gates:statuses", "main-red-retry.yml:retry:actions",
                           "main-red-retry.yml:retry:issues", "setup-links.yml:links:issues",

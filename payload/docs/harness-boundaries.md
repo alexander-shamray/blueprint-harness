@@ -3720,10 +3720,11 @@ the last two only where its target's CI runs some jobs on a schedule or by hand,
 whose red runs it reruns too; neither can come from a fork, and a `pull_request`
 run stays out. That condition is what the red-main admission rests on, and a
 filer that hears any other event reopens the reading. `main-red-retry.yml`
-hears the same event and files nothing: it runs `main`'s own script, reads
-nothing of the run it heard, and writes on the open issue only the job and step
-names of the default branch's workflow, a commit, a run link and fixed text,
-never a line of a log, which can hold outside text. Admitted on 2026-12-01
+hears the same event and files nothing: it runs `main`'s own script, reads of
+the run it heard only its conclusion, in the job's condition, and writes on the
+open issue only the job and step names of the default branch's workflow, a
+commit, a run link, an attempt's number and conclusion and fixed text, never a
+line of a log, which can hold outside text. Admitted on 2026-12-01
 (#741), and read again for the two added events on 2026-12-11 (#1151): the
 red-main titles by `main-red-open.sh`'s own rule, whose suffix is a workflow
 name in the repository's file and whose body holds a commit, a run link, the
