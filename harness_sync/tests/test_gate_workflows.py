@@ -22,8 +22,8 @@ def workflow_files(directory: Path = WORKFLOWS) -> list[Path]:
     """Every workflow GitHub runs from a directory: it reads `.yaml` as it reads `.yml`."""
     return sorted(p for p in directory.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml"))
 GATES_YML = WORKFLOWS / "gates.yml"
-# The check name each gate posts, its directory under .github/; rulesets/main.json requires all but comment-gate,
-# and locality-gate only of the targets with a change contract, whose own the gate directory is.
+# The check name each gate posts, its directory under .github/; each target's checks in rulesets/main.json say which
+# it requires, locality-gate only where there is a change contract, whose own the gate directory is.
 CHECKS = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
 # Each check's key among the verdicts step's outputs, and the variable holding its line where the verdicts are fixed
 # and where they are posted.
