@@ -235,6 +235,12 @@ class AGreenTryCloses(Simulated):
         pushed = [run(50, "success", 1, "def456", tried["now"] + 5 * MINUTE), *tried["runs"]]
         self.assert_nothing_done(self.start("--wait", state=tried, now=tried["now"] + 30 * MINUTE, runs=pushed))
 
+    def test_a_try_still_running_beside_a_newer_green_push_is_waited_for(self) -> None:
+        tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
+        pushed = [run(50, "success", 1, "def456", tried["now"]), *tried["runs"]]
+        self.assert_nothing_done(self.start(state=tried, runs=pushed))
+        self.assertIn("until attempt 3 passed", self.start("--wait", state=tried, runs=pushed)["closed"])
+
     def test_a_persons_green_rerun_after_a_try_closes_nothing(self) -> None:
         spent = self.spent()
         self.assert_nothing_done(self.start(state=spent, runs=[run(conclusion="success", attempt=6, ends=spent["now"])]))
