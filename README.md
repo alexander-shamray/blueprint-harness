@@ -643,10 +643,10 @@ They are one JSON list, kept by the owner in two places and read by
   "runner": true}]
 ```
 
-`checks` is the repository's required checks, as `rulesets/main.json` holds a
-public one's; `config` is the whole of its `.harness/config.json`, as `targets/`
-holds a public one's; and `runner` says whether `tools/ci-runner/` runs one for
-it.
+`checks` is the repository's required checks, each by its name alone and bound
+to GitHub Actions (*Changes*); `config` is the whole of its
+`.harness/config.json`, as `targets/` holds a public one's; and `runner` says
+whether `tools/ci-runner/` runs one for it.
 
 - **`.private/harness-targets.json` beside the main checkout**, outside every
   repository, is what the tools on the owner's machine read: `/conduct`, where
@@ -721,11 +721,14 @@ bypass and no approval required. `py -3.12 -m harness_sync ruleset-check
 [--effective] [<repo>...]` reads each live ruleset and exits 1 with a line per
 difference, and `ruleset-apply <repo>` applies the data to one repository and
 then runs the check; a private target's checks come from the owner's list (*The
-private targets*). `--effective` reads the rules in force on `main`, which any
-token can read of a public repository, and compares rules and checks only;
-without it the ruleset is read whole, bypass actors included, which needs
-admin. Both exit 2 when they refuse: a repository outside the data, data below
-the floor, or two rulesets with a name in the data.
+private targets*). A check in the data is its name, bound to GitHub Actions, or
+`{"context": "<name>", "source": "<app>"}` where another app posts it, as code
+scanning's `github-advanced-security` does `CodeQL`; `SOURCES` in
+`harness_sync/ruleset.py` lists the apps. `--effective` reads the rules in force
+on `main`, which any token can read of a public repository, and compares rules
+and checks only; without it the ruleset is read whole, bypass actors included,
+which needs admin. Both exit 2 when they refuse: a repository outside the data,
+data below the floor, or two rulesets with a name in the data.
 
 `rulesets.yml` runs `ruleset-check --effective` on every pull request, on
 pushes to `main` and daily. Its read carries `RULESETS_READ_TOKEN` where the
