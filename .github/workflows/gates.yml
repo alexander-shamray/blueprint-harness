@@ -690,7 +690,7 @@ jobs:
           python -m mkdocs build --strict
 
   # The duplication gate: .github/duplication-gate/README.md. The job's name is
-  # its check, which no ruleset requires. A job of its own, holding no write
+  # its check, which a ruleset may require. A job of its own, holding no write
   # grant: jscpd is an npm package, and any step of a job can read that job's
   # token out of the runner, whatever its env.
 

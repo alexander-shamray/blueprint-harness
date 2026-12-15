@@ -2665,6 +2665,43 @@ class WakeTests(InRoot):
                                      [text for text in lines if text.startswith("freed ")])
                     self.assertEqual("launch: A1" if freed else "end: drained", lines[-1])
 
+    def test_a_rest_placed_for_the_owner_waits_for_a_decision_its_merge_did_not_have(self):
+        # A part landed, its rest was placed with OWNER, and the same night's wake freed it on an older answer.
+        first, second = "- 2026-11-01: Q: Which side? A: The left one", "- 2026-11-01: Q: And the rest? A: Do it"
+        later = "20261102-220000"
+
+        def cli(*argv, answers):
+            body = f"Title\nBody\n\n## Owner decisions\n\n{answers}\n"
+            return run_cli([*argv, "--tasks", "todo.md"], body_source={1711: body}.get,
+                           open_source=lambda: db.OpenIssues({1711}, labels={1711: {"bug"}}),
+                           branch_source=NO_BRANCH).splitlines()
+        for depends, answers, freed, ending in (
+                ("OWNER", first, [], "end: drained"),
+                (None, first, [], "end: drained"),
+                ("OWNER", f"{first}\n{second}", ["freed #1711: depends on none"], "launch: D1"),
+                ("none", first, [], "launch: D1")):
+            with self.subTest(depends=depends, answers=answers):
+                for run in (RUN, later):
+                    if state_dir(run).is_dir():
+                        shutil.rmtree(state_dir(run))
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+                record(RUN, "A4", status="done", closed_from="verified", issues=[1711], keys=["#1711"],
+                       decided={"1711": [first]}, decisions=["#1711 part landed: the hook; left: the other repository"])
+                Path("todo.md").write_text(tasks_of(), encoding="utf-8", newline="")
+                cells = {"task": "Do `x/y.cs`", "labels": "bug", "model": "Opus", "conflicts": "none"}
+                (state_dir() / "place-1711.json").write_text(
+                    json.dumps(cells if depends is None else {**cells, "depends": depends}), encoding="utf-8")
+                self.assertEqual([], cli("tasks", "place", "--run", RUN, "1", "D1", "1711", answers=answers))
+                placed = Path("todo.md").read_text(encoding="utf-8")
+                lines = cli("wake", RUN, "--today", "2026-11-01", answers=answers)
+                self.assertEqual((freed, ending), ([text for text in lines if text.startswith("freed ")], lines[-1]))
+                # A later night's step 0.5 reads the same row, and says why it is held without calling it unanswered.
+                Path("todo.md").write_text(placed, encoding="utf-8", newline="")
+                dr.save_state(state_dir(later), {"run": later, "conducted": True, "groups": {}})
+                held = [f"held #1711: a merge of run {RUN} left it open, and no owner's decision is recorded since"]
+                self.assertEqual(freed or (held if depends != "none" else []),
+                                 cli("tasks", "lift", "--run", later, answers=answers))
+
     def test_a_body_edited_during_the_night_reaches_the_next_wake(self):
         # The run's copy of a body is kept only while the list's `updatedAt` stands still.
         self.wake()
@@ -2722,7 +2759,8 @@ class WakeTests(InRoot):
             encoding="utf-8").split())
         loop = runbook[runbook.index("2. **The night loop.**"):runbook.index("**Launch a group**")]
         self.assertIn("`main is red: #<n> <url>`", loop)
-        self.assertIn("no rerun, no close and no revert from this session: each is the owner's", loop)
+        self.assertIn("no rerun, no close and no revert from this session: each is `main-red-retry.yml`'s or the "
+                      "owner's", loop)
         self.assertIn("each `main is red` line a `wake` held on, under *Needs a human*", runbook)
 
     def test_a_stop_file_ends_the_night_on_the_next_wake(self):
