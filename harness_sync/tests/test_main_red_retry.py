@@ -243,7 +243,8 @@ class AGreenTryCloses(Simulated):
 
     def test_a_persons_green_rerun_after_a_try_closes_nothing(self) -> None:
         spent = self.spent()
-        self.assert_nothing_done(self.start(state=spent, runs=[run(conclusion="success", attempt=6, ends=spent["now"])]))
+        rerun = [run(conclusion="success", attempt=6, ends=spent["now"])]
+        self.assert_nothing_done(self.start(state=spent, runs=rerun))
         # A refused try started no attempt, so the next one, which it would have been, is a person's.
         refused = self.start(now=RED_AT + 15 * MINUTE, fail=["run rerun"])
         rerun = [run(conclusion="success", attempt=3, ends=refused["now"])]

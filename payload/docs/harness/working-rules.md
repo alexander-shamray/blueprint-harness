@@ -214,9 +214,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   night, since a second caller would spend the same tries faster and a grant
   to rerun is one to hide a red with. The issue is answered meanwhile as
   above, its fix launched without waiting for a try. A green try is recorded
-  on the issue it closes, not on the flaky tests tracker. A private target has the
-  tries only where `CI_RUNS_ON` names a runner of its own, and there only when
-  GitHub starts the workflow, so they can come hours late.
+  on the issue it closes, not on the flaky tests tracker. A private target has
+  the tries only where `CI_RUNS_ON` names a runner of its own, and there only
+  when GitHub starts the workflow, so they can come hours late.
 - **A red `main` closes on its cause, and a cause that recurs is removed.**
   Each `main is red` filing is a record on the open `Red main tracker`
   issue, where the target's main-red job keeps one. Whoever closes it states
