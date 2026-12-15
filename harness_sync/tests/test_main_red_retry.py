@@ -364,7 +364,7 @@ class TheWorkflow(unittest.TestCase):
         self.assertGreater(bound * MINUTE, deadline + 10 * MINUTE)
 
     def test_a_private_target_retries_only_on_its_own_runner_and_never_holds_it(self) -> None:
-        self.assertIn("(!github.event.repository.private || vars.CI_RUNS_ON)", self.JOB)
+        self.assertIn("(toJSON(github.event.repository.private) == 'false' || vars.CI_RUNS_ON)", self.JOB)
         self.assertIn("WAIT: ${{ !vars.CI_RUNS_ON && '--wait' || '' }}", self.JOB)
 
 
