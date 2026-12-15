@@ -1247,7 +1247,8 @@ checks pass whenever it does not recur, so a night can land a revert of a pull
 request that did not turn `main` red. The issue opens only once the workflow's
 own rerun was red too, or could not run, which most flakes do not reach, and
 the revert is itself undone with `git-revert-pr.sh`; telling a flake from a
-breakage needs the rerun the dispatcher holds no grant for. The merge bar is
+breakage needs a later rerun, which `main-red-retry.yml` makes beside the fix
+and the dispatcher holds no grant for. The merge bar is
 the pull request's required checks, since none can show a green `main` behind
 it, and `verify` reads the merge from
 GitHub as it does for every group. Its pull request closes the issue on merge,
@@ -1265,16 +1266,30 @@ goes over the other, which step 6 refuses. Rejected: fixing forward first, which
 the issue's text and `docs/harness/working-rules.md`, *CI*, put second; and a
 second attempt, whose executor would meet the same red with the same tree.
 
-**The rest of the answers are the owner's.** `docs/harness/working-rules.md`,
-*CI*, says a rerun comes first and an issue closes on its green run. The
-dispatcher does none of it: it holds no grant for `gh run rerun` or for raw `gh
-issue close`, and nothing the night does widens a grant (*Grants*), while a
-revert is a landing only the fix's executor makes. So the owner reruns the
-failed jobs with `gh run rerun <run id> --failed`, comments on the flaky tests
-tracker and closes the issue on a green run, or reverts, and the next `wake`
-launches. Giving the dispatcher the rerun was the other answer, and it would
-save a night a flake holds; it is rejected because it needs a new write grant on
-a session nobody is watching.
+**The rest of the answers are the workflow's, then the owner's.**
+`docs/harness/working-rules.md`, *CI*, says a rerun comes first and an issue
+closes on its green run. The dispatcher does none of it: it holds no grant for
+`gh run rerun` or for raw `gh issue close`, and nothing the night does widens a
+grant (*Grants*), while a revert is a landing only the fix's executor makes.
+`main-red-retry.yml` makes the rerun instead, within the bound that document
+gives, and closes the issue on a green try, and the next `wake` launches what
+was held. It does not wake a night: one that ended first leaves the held groups
+to the next.
+
+It was written for blueprint-backend#2810: on 2026-12-15 Maven Central did not
+answer, the one rerun came minutes later inside the same outage, and `main`
+stayed red for about three and a half hours, with two finished pull requests
+handed back, until the owner woke and reran one job. A fixed-argument helper for
+the dispatcher was the other answer, and is rejected: the workflow runs whether
+or not a night is open, the bound is counted on the issue by one writer, where a
+second would spend the same tries faster, and the grant would be a write on a
+session nobody is watching, one that could hide a red.
+
+What is left is the owner's: a red that outlasts the tries, a run no push
+started, and a green no try made, since a later push can skip the job that was
+red. The owner reruns the failed jobs with `gh run rerun <run id> --failed`,
+comments on the flaky tests tracker and closes the issue on a green run, or
+reverts, and the next `wake` launches.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is

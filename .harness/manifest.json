@@ -1,5 +1,5 @@
 {
-  "harness_commit": "e6a75921894dd1df19403aeb3988968b5ca53462",
+  "harness_commit": "dc85902acc15ff4cbe3eba924061a06e544b82ab",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -10,7 +10,7 @@
     ".claude/commands/bug-sweep.md": "307a9c348cae2dd882b4444dca42ef4fb4722df4964ffa452ae1f272f26af0b4",
     ".claude/commands/commit.md": "814b1897b69efa3ce031771a05e2f8d7f689d168214632b486dbb0d6c2df1eed",
     ".claude/commands/deps.md": "6200d07109cb91180fe73fc89db646f4c5ad14c29939491590d74d0f8458f21a",
-    ".claude/commands/dispatch.md": "67daefe328078bb137474eb2e27699ddb110e5732b62a82bdf9c40a7ba423862",
+    ".claude/commands/dispatch.md": "4b19b27a363d0ad63689002302e7e599662e3bca44623e3bb5e001a0ba14c7dd",
     ".claude/commands/pr.md": "065ef979456ec9725c966706e9add1cd5a939a0aa99c1e6f7fa4d4c4a7d94a44",
     ".claude/commands/security-sweep.md": "56eb65780043d925c1329ae418c80d3c418c0a2d2e85e0c5636496eb76766c48",
     ".claude/commands/ship.md": "5697f7053ffd1850cf8a7329f4c9c51a64ffb2525bf1a88aa1beebed47318b1d",
@@ -116,7 +116,7 @@
     ".claude/scripts/test_destructive_classes.py": "3e76751b119534fcb63fb832bca83abf48d5a70396181f9b54543270912afa09",
     ".claude/scripts/test_dispatch_board.py": "535c313c619237d1dc58683dfea13fcdd052e1d69c7903d3e2910272058287d4",
     ".claude/scripts/test_dispatch_board_paths.py": "5d82eac8d1f2fdd979318571dc02c201d1cee20c1adede9b5e01277342fd721c",
-    ".claude/scripts/test_dispatch_run.py": "bfe8cc864f3f53be9057811d4e5a809925f6a34d7c2913349abfa232d3bd5470",
+    ".claude/scripts/test_dispatch_run.py": "616063073a7d25cf6da716ad3253219cf45337bb136bbff96c04e1f3bbc37054",
     ".claude/scripts/test_dispatch_sync.py": "d87e9cd1ffa817e1a9048d74f02031d5b6c4cb90effd7064a0d0a5fd41d2df4e",
     ".claude/scripts/test_edit_target_guard.py": "cabbe4494dd0bb573b2277187eff67b91700e95041cc26f8f2a8bf30dbaf4549",
     ".claude/scripts/test_gh_issue_batch.py": "9395e7059ef3f71591435f3ee3bc9c55e55090ca20174acdb6e4d3c7876139d3",
@@ -223,6 +223,7 @@
     ".github/issue-form-gate/issue_form_gate.py": "444cb0561bd4b8f7dafd67f9b9282ed8b82add75b9327eaba42674451074045f",
     ".github/issue-form-gate/test_issue_form_gate.py": "6a3c594ce7f8a3ab88e13f7ce46af91f991c8060150570f93a99106d5d2da7c6",
     ".github/main-red/record.sh": "67fb367b45532c83163f646daa78271c88d1991c7b9ac5363fbb8616c736f423",
+    ".github/main-red/retry.sh": "be1241d086381180f8a2cb88ca678ed6040253979207ffe24ed05e1baf4e8960",
     ".github/plan-size-gate/README.md": "14f87fb7cfbcd137b78dd7b45510c830b4f3f4355076ff9fc409b3c9ac75861b",
     ".github/plan-size-gate/plan_size_gate.py": "9b2e95a67fea2f350db393dc8b7ba650b87e775b563f37953ea1b5db19f3822e",
     ".github/plan-size-gate/test_plan_size_gate.py": "2a07c830e605ff7222ec2f03cb0cd0f2df0803e3895254dba7b08b5af59a3a8d",
@@ -240,6 +241,7 @@
     ".github/workflow-lint/broken-reference.yml": "1c277e1b5b960ed6d05707695759ae3ab658b667a587a06194d29ac6601217d2",
     ".github/workflows/cache-cleanup.yml": "f05fe93f805e139f946e14341ea55431c5bfae546157e7a6bf9b179d16757b4b",
     ".github/workflows/gates.yml": "af377d79a3558d960e63bcbc3423327504c80bb07f840879c3eb385128b98262",
+    ".github/workflows/main-red-retry.yml": "c0f854da0b84f7ca66f87f0be78e10a0e54525ae60e33b63f1ba274f73d0880f",
     ".github/workflows/setup-links.yml": "e2262d82f390e0958e7aa76bdefd4db4b89a738884a3581a5bb6769861c9a187",
     ".github/workflows/setup-site.yml": "ae0d15a896e27432f409a38a37ecb8512302520e1c37d1c1307277c669d7a8cb",
     ".github/workflows/setup-tools.yml": "4c2ff9783e1603e699ea86690b98d5fdceee53ec9d983b8437a56eecc01212dc",
@@ -249,14 +251,14 @@
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
     "docs/commands/bug-sweep.md": "c7a06d3b555ad4d3900255728d00a6281c33897c4db5eb612fa59dde7e8cdb5b",
     "docs/commands/deps.md": "0abe05266eeddd7518c766fa21f3c36b576f84d94b4bac6294d5e60e5d3694e5",
-    "docs/commands/dispatch.md": "44c68ab86710862207107500d7d9bcbda536f0d86319b582941f7d0905ca64f9",
+    "docs/commands/dispatch.md": "50cac3cef2c25f07307e45209338c0ea86af5ffe73ffe2d062c64abd342b385d",
     "docs/commands/security-sweep.md": "031b992dac979cb4a0fcd7d03ceb7bbb6e36d0402b93264f9b796688e68f1e3c",
     "docs/commands/ship.md": "bfcfaa8e16930db23055acbd489d9f8859987751ae15c5ffc780a9ebacbaa29e",
     "docs/commands/team.md": "e310c5d54660856957995bf36e5600647680c1311df2fc6b70838278a6aed03f",
-    "docs/harness-boundaries.md": "da4a65d1061e448756fd9f8c05b1f35760193d25fef02c0fbdc3c195ba76e4a3",
+    "docs/harness-boundaries.md": "06f32aa868a4b9d4998c322a4b7193329ba167a5929a2396a2a26436f55e0a89",
     "docs/harness/pitfalls.md": "d949deafe4c25c8c5aeb66819dee35243fd8e0c280341bcaa1f9646f9cbdef97",
     "docs/harness/task-list.md": "8d4664c18503b3ed64b34fa291d75a661d31b373bfede703c63a05f2db1acf6a",
     "docs/harness/token-rules.md": "dd8552c0b6e61cb245f01f2f107c876f0bed8ccbb9248ed6bb7d35b5ea1efa57",
-    "docs/harness/working-rules.md": "2cee1028adb64713985744834a4bc945c6f02d658101c6d720b231a072dd37ce"
+    "docs/harness/working-rules.md": "5d3667f750fae0b8a60e9d5f27ff4d900ef90ef62208a2693b6138380c5d448b"
   }
 }
