@@ -148,6 +148,15 @@ class Simulated(unittest.TestCase):
             left = json.loads((home / "state.json").read_text(encoding="utf-8"))
         return {**left, "exit": done.returncode, "out": done.stdout + done.stderr}
 
+    def spent(self) -> dict:
+        """The state three red tries leave, by one look when each is due and one after the last ended."""
+        state = {"now": RED_AT}
+        for minutes in (15, 30, 60, 0):
+            ended = state["runs"][0]["ends"] if "runs" in state else RED_AT
+            state = self.start(state=state, now=ended + minutes * MINUTE)
+        self.assertIn("No try left:", self.written(state)[-1])
+        return state
+
     def written(self, state: dict) -> list[str]:
         return [comment["body"] for comment in state["comments"]]
 
@@ -191,7 +200,7 @@ class TheBackOffAndTheBound(Simulated):
                 ended = state["runs"][0]["ends"]
 
     def test_the_bound_is_the_issues_so_a_newer_red_push_gets_no_tries_of_its_own(self) -> None:
-        spent = self.start("--wait")
+        spent = self.spent()
         left = self.start(state=spent, now=spent["now"] + 600 * MINUTE,
                           runs=[run(50, sha="def456", ends=spent["now"]), run()])
         self.assert_nothing_done(left)
@@ -225,6 +234,14 @@ class AGreenTryCloses(Simulated):
         tried = self.start(now=RED_AT + 15 * MINUTE)
         pushed = [run(50, "success", 1, "def456", tried["now"] + 5 * MINUTE), *tried["runs"]]
         self.assert_nothing_done(self.start("--wait", state=tried, now=tried["now"] + 30 * MINUTE, runs=pushed))
+
+    def test_a_persons_green_rerun_after_a_try_closes_nothing(self) -> None:
+        spent = self.spent()
+        self.assert_nothing_done(self.start(state=spent, runs=[run(conclusion="success", attempt=6, ends=spent["now"])]))
+        # A refused try started no attempt, so the next one, which it would have been, is a person's.
+        refused = self.start(now=RED_AT + 15 * MINUTE, fail=["run rerun"])
+        rerun = [run(conclusion="success", attempt=3, ends=refused["now"])]
+        self.assert_nothing_done(self.start(state=refused, fail=[], runs=rerun))
 
     def test_a_green_try_closes_beside_a_newer_green_push(self) -> None:
         tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
