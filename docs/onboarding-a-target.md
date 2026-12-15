@@ -217,7 +217,7 @@ repository and gains the new one by the owner's hand.
 - **No tracked file here names it, and the owner's list does.** This
   repository is public. `README.md`, *The private targets*, owns the list, its
   two places and how the owner stores it; a target's entry holds its `repo`,
-  the `checks` `rulesets/main.json` would, the `config` `targets/` would, and
+  its `checks`, each by its name alone, the `config` `targets/` would, and
   `runner`. So steps 4 and 8 are the owner's edits of
   `.private/harness-targets.json`, in this order: the file, `ruleset-apply
   <repo>`, which reads it, and then the secret, since the `rulesets` check of
