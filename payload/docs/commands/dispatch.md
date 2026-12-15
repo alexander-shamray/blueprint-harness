@@ -582,10 +582,10 @@ it, since a `wake` there reads no answer and the watch would end again at once.
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
-no entry's question, so on a row no run gave back any entry frees it, unless a
-run's `state.json` cannot be read, below: a conductor that leaves a row waiting
-on a further question keeps `question` on its issue. A row a run gave back
-waits on that hand-back, so a
+no entry's question, so on a row no run gave back and no merge left open any
+entry frees it, unless a run's `state.json` cannot be read, below: a conductor
+that leaves a row waiting on a further question keeps `question` on its issue. A
+row a run gave back waits on that hand-back, so a
 decision the executor already had frees nothing, or the night would relaunch it
 into the same obstacle. Neither the row nor an entry's date can show which came
 first, so `tasks back` and `done` record the decisions each issue held, and a
