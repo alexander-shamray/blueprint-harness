@@ -2465,7 +2465,9 @@ class Shell:
     def _parameter(self, quoted):
         if self.text.startswith((" ", "\t", "\n", "|"), self.at):
             raise Unread("a ${ that runs a command")
-        if default := re.compile(r"(\w+):?=").match(self.text, self.at):
+        if default := re.compile(r"(!?\w+):?=").match(self.text, self.at):
+            if default[1].startswith("!"):
+                raise Unread("a ${ that sets a variable it does not name")
             self.runs.append(Run([Word(f"{default[1]}=", True)]))
         while self.at < len(self.text):
             char = self.text[self.at]
