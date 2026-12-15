@@ -364,8 +364,36 @@ class TheWorkflow(unittest.TestCase):
         bound = int(re.search(r"(?m)^    timeout-minutes: (\d+)$", self.JOB).group(1))
         self.assertGreater(bound * MINUTE, deadline + 10 * MINUTE)
 
-    def test_a_private_target_retries_only_on_its_own_runner_and_never_holds_it(self) -> None:
-        self.assertIn("(toJSON(github.event.repository.private) == 'false' || vars.CI_RUNS_ON)", self.JOB)
+    def starts(self, event: str, private: bool | None, runner: str = "", heard: str | None = None) -> bool:
+        """Whether the job's own condition starts it; `private` is None where the event does not say."""
+        condition = " ".join(re.search(r"(?m)^    if: >-\n((?:      .+\n)+)", self.JOB).group(1).split())
+        for term, value in {"toJSON(github.event.repository.private)": json.dumps(private),
+                            "github.event.workflow_run.conclusion": heard, "github.event_name": event,
+                            "vars.CI_RUNS_ON": runner}.items():
+            condition = condition.replace(term, repr(value))
+        # A term not named above is left as it was written, which no name here answers.
+        return bool(eval(condition.replace("&&", "and").replace("||", "or"), {"__builtins__": {}}))
+
+    def test_a_schedule_starts_the_job_on_a_public_target_with_no_runner_of_its_own(self) -> None:
+        # GitHub's schedule event says whether the repository is private, though its documentation does not: in run
+        # 49371746716 of pablobernabeu/mixedcheck a job with this comparison ran and one asking for `null` was skipped.
+        self.assertTrue(self.starts("schedule", private=False))
+
+    def test_the_condition_starts_the_job_where_the_run_is_free_or_the_targets_own(self) -> None:
+        runner = '["self-hosted","ci-runner"]'
+        for name, starts, case in (
+            ("a schedule in a private target", False, ("schedule", True)),
+            ("a schedule in a private target with a runner", True, ("schedule", True, runner)),
+            ("a schedule that does not say", False, ("schedule", None)),
+            ("a red run in a public target", True, ("workflow_run", False, "", "failure")),
+            ("a red run in a private target", False, ("workflow_run", True, "", "failure")),
+            ("a red run in a private target with a runner", True, ("workflow_run", True, runner, "failure")),
+            ("a skipped watcher", False, ("workflow_run", False, runner, "skipped")),
+        ):
+            with self.subTest(name):
+                self.assertEqual(starts, self.starts(*case))
+
+    def test_a_target_with_its_own_runner_never_holds_it(self) -> None:
         self.assertIn("WAIT: ${{ !vars.CI_RUNS_ON && '--wait' || '' }}", self.JOB)
 
 
