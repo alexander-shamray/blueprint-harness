@@ -332,7 +332,7 @@ def _asks(row):
 def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
     and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
-    `paused` on GitHub, and holds a decision its last hand-back did not: a row `unanswered` names stays held."""
+    `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did not."""
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
@@ -371,9 +371,9 @@ def _settled(root, state, tasks, bodies, listed):
 def _given_back(root, waiting, bodies, strict=False):
     """`unanswered`'s line for each issue of `waiting` whose last hand-back no decision has reached since.
 
-    `strict`, as `tasks lift` reads it, also holds an issue a run from before `decided` gave back, unless a decision is
-    dated after that run's day, and, from a run whose state.json cannot be read, every issue no newer run accounts for.
-    """
+    `strict`, as `tasks lift` reads it, also holds an issue a merge left open, whatever held its rest; one a run from
+    before `decided` gave back, unless a decision is dated after that run's day; and, from a run whose state.json cannot
+    be read, every issue no newer run accounts for."""
     waiting = set(waiting)
     base, out = Path(root) / "artifacts" / "dispatch", {}
     for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True):
@@ -397,11 +397,17 @@ def _given_back(root, waiting, bodies, strict=False):
                         out[number] = (f"held #{number}: given back by run {path.name}, which kept no record of its "
                                        f"decisions, and no decision is dated after it")
                     continue
+                if collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
+                    continue
                 why = _held_why(groups, entry, number)
-                # With nothing on record holding it, its OWNER is a placement's, which no give-back of this run says.
-                if why and not collections.Counter(_decisions(bodies[number])) - collections.Counter(known):
+                if why:
                     out[number] = (f"unanswered #{number}: given back by run {path.name}, with no owner's decision "
                                    f"since: {why}")
+                # With nothing on record holding it, its OWNER is a placement's, made after the merge deleted its row,
+                # so no decision that merge had answers it; and no give-back says why, so it is not `unanswered`.
+                elif strict and entry.get("status") == "done":
+                    out[number] = (f"held #{number}: a merge of run {path.name} left it open, and no owner's decision "
+                                   "is recorded since")
     return out
 
 

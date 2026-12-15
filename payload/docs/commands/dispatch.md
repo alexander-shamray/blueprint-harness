@@ -260,7 +260,8 @@ each:
   or names it as left open too;
 - the result was lost, or kept no such line, and the merge read from GitHub
   (*Waking*), so nothing says what landed;
-- the cell the dispatcher gave is missing or holds `OWNER`;
+- the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
+  merged group did not have is recorded (*The conducted token*);
 - a part left no less to do than the part before it, counted in the words of
   each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
   open.
@@ -594,11 +595,16 @@ that left it or the hold on that rest, which the merge's own reason, none or
 `merged with no review round`, does not say, and a row
 nothing the run recorded held gets no line, its `OWNER` being its placement's:
 `no reason recorded` read as an owner wait where it was a night's part limit
-(blueprint-harness#1128). `tasks lift` leaves that row held, and with it one
-a run gave back before it kept that record, unless a decision is dated after
-the run's day. A run whose `state.json` it cannot read could have given back any
-row, so from there it holds every answered row no newer run accounts for, one
-no run ever gave back included. Nor does an entry
+(blueprint-harness#1128). `tasks lift` leaves a row so listed held, and with it
+one a run gave back before it kept that record, unless a decision is dated after
+the run's day. A rest whose `OWNER` is its placement's it holds too, as a
+conducted `wake` does, until a decision the merged group did not have, and says
+`held #<n>`: the merge deleted the issue's row, so the mark is newer than every
+decision that group had. One of those once freed such a row, and `wake` named
+for launch what its dispatcher had just placed for a human
+(blueprint-harness#1250). A run whose `state.json` it cannot read could have
+given back any row, so from there it holds every answered row no newer run
+accounts for, one no run ever gave back included. Nor does an entry
 free a row beside a `question` or `paused` label still on the issue: the helper
 cannot read which part an answer settles, so the conductor lifts the label only
 where its answer settles the whole wait. Such a row keeps its `OWNER`, and
