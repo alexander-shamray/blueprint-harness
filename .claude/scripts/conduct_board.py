@@ -2245,6 +2245,9 @@ GIT_READS = frozenset("""add blame branch cat-file commit diff fetch grep log ls
     rev-parse show status worktree""".split())
 # Those that run what they read on stdin, or a command they put together themselves.
 UNREADABLE = frozenset({"alias", "eval", "parallel", "xargs"})
+# Those that hand a word to a shell, which expands what bash left in it. One missing here has that word read as data.
+HAND_ON = SHELLS | UNREADABLE | frozenset("""
+    ash awk csh fish flock git make mksh npm npx script ssh su sudo tcsh tmux trap watch wsl""".split())
 # Those that write a file one of their words names.
 WRITERS = frozenset({"cp", "install", "ln", "mv", "sed", "tee"})
 
@@ -2497,11 +2500,31 @@ def _subcommand_approves(words):
     return not words or words[0].open or words[0].text not in known
 
 
-def _words_approve(words, alone=True):
-    """Whether a program this reader does not know may run an approval from `words`: they name the helper and an
-    approval, or an expansion may hold what they do not name. Not `alone`, an expansion needs one of the two named."""
-    script, approval = (any(_says(pattern, word.text) for word in words) for pattern in (MENTION, APPROVAL))
-    opened = any(word.open or alone and EXPANDS.search(word.text) for word in words)
+def _hidden(run):
+    """The variables `run` sets to a value that names the helper or an approval, or that this reader does not see."""
+    texts = [word.text for word in run.words]
+    dark = [word.open or _says(MENTION, word.text) or _says(APPROVAL, word.text) for word in run.words]
+    names = {re.match(r"\w+", text)[0] for text, each in zip(texts, dark) if each and ASSIGNMENT.match(text)}
+    if "read" in texts:
+        names |= {"REPLY", *texts[texts.index("read") + 1:]}
+    for setter, at in (("for", 1), ("select", 1), ("printf", 2)):
+        if setter in texts and any(dark):
+            names |= {*texts[texts.index(setter) + at:][:1]}
+    return {name.casefold() for name in names if re.fullmatch(r"\w+", name)}
+
+
+def _words_approve(words, fed=(), alone=True, carriers=frozenset()):
+    """Whether a program this reader does not know may run an approval from `words` and what it is `fed`: they name the
+    helper and an approval, or an expansion may hold what they do not name. Not `alone`, an expansion needs one of the
+    two named. A `$` bash leaves in a word is data, unless the words name one of the two or a program that hands them
+    to a shell, or that word one of `carriers`, the files and variables of the line that may hold a call."""
+    script, approval = (any(_says(pattern, word.text) for word in (*words, *fed)) for pattern in (MENTION, APPROVAL))
+    opened = any(word.open for word in (*words, *fed))
+    if alone and not opened:
+        live = script or approval or any(_named(word) in HAND_ON for word in words)
+        carried = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, carriers)) or '(?!)'})(?!\w)", re.IGNORECASE)
+        opened = any(EXPANDS.search(word.text) for word in fed) or any(
+            EXPANDS.search(word.text) and (live or carried.search(word.text)) for word in words)
     return (script or opened) and (approval or opened) and (script or approval or alone)
 
 
@@ -2537,10 +2560,10 @@ def _python_approves(words, fed, written):
             return _subcommand_approves(words[at:])
         if option[1] in "cm":
             return value.open or _words_approve([value, *words[at:]], alone=False)
-    return not fed or any(each.open for each in fed) or _words_approve([*fed, *words[at:]], alone=False)
+    return not fed or any(each.open for each in fed) or _words_approve(words[at:], fed, alone=False)
 
 
-def _shell_approves(words, fed, written):
+def _shell_approves(words, fed, written, hidden):
     at, script, reads = 0, False, False
     while at < len(words) and words[at].text.startswith(("-", "+")):
         word = words[at]
@@ -2553,13 +2576,13 @@ def _shell_approves(words, fed, written):
             script, reads = script or "c" in word.text, reads or "s" in word.text
             at += sum(letter in "oO" for letter in word.text)
     if script:
-        return at >= len(words) or words[at].open or _approves(words[at].text, written)
+        return at >= len(words) or words[at].open or _approves(words[at].text, written, hidden)
     if at < len(words) and not reads:
         return _file_approves(words[at], words[at + 1:], written)
-    return not fed or any(each.open or _approves(each.text, written) for each in fed)
+    return not fed or any(each.open or _approves(each.text, written, hidden) for each in fed)
 
 
-def _run_approves(words, fed, written):
+def _run_approves(words, fed, written, hidden):
     words = list(words)
     # A variable that holds a whole approval is there to be run, by a name this reader need not know.
     if any(ASSIGNMENT.match(word.text) and _says(MENTION, word.text) and _says(APPROVAL, word.text) for word in words):
@@ -2567,7 +2590,7 @@ def _run_approves(words, fed, written):
     while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and words[0].text in RESERVED):
         words.pop(0)
     if words and words[0].text == "function":
-        return _run_approves(words[2:], fed, written)
+        return _run_approves(words[2:], fed, written, hidden)
     if not words:
         return False
     first, rest = words[0], words[1:]
@@ -2575,7 +2598,7 @@ def _run_approves(words, fed, written):
     if name in UNREADABLE:
         return True
     if name in SHELLS:
-        return _shell_approves(rest, fed, written)
+        return _shell_approves(rest, fed, written, hidden)
     if PYTHON.fullmatch(name):
         return _python_approves(rest, fed, written)
     if name in QUIET or name == "git" and rest and rest[0].text in GIT_READS:
@@ -2588,19 +2611,20 @@ def _run_approves(words, fed, written):
         return bool(rest) and _file_approves(rest[0], rest[1:], written)
     if name == "conduct_board.py":
         return _subcommand_approves(rest)
-    return any(_named(word) in written for word in words) or _words_approve([*words, *fed])
+    return any(_named(word) in written for word in words) or _words_approve(words, fed, carriers=written | hidden)
 
 
-def _approves(command, written=frozenset()):
+def _approves(command, written=frozenset(), hidden=frozenset()):
     """Whether the bash line `command` may run an approval. `written` are the files a command around it wrote, where
-    that command names one."""
+    that command names one, and `hidden` the variables it set that may hold one."""
     shell = Shell(command)
     shell.commands()
     if _says(APPROVAL, command):
         wrote = [word for run in shell.runs for word in run.wrote]
         wrote += [word for run in shell.runs for word in run.words if _named(run.words[0]) in WRITERS]
         written = (written | {_named(word) for word in wrote}) - {""}
-    return any(_run_approves(run.words, run.fed, written) for run in shell.runs)
+    hidden = hidden.union(*map(_hidden, shell.runs))
+    return any(_run_approves(run.words, run.fed, written, hidden) for run in shell.runs)
 
 
 def approves(command, tool):

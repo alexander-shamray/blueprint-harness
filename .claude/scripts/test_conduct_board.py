@@ -2960,6 +2960,55 @@ hooks:
             with self.subTest(line=line):
                 self.assertFalse(self.asks(line))
 
+    def test_the_hook_reads_a_single_quoted_argument_as_data(self):
+        path = ".claude/scripts/conduct_board.py"
+        status = f"py -3.12 {path} status --run r"
+        for line in (
+                # The row of #1238.
+                f"pwsh -Command '$e=$null; \"errors: $($e.Count)\"'; {status}",
+                f"pwsh -NoProfile -Command 'Get-Date `\n $(Get-Date)'; {status}", f"{status}; pwsh -c '$(Get-Date)'",
+                f"n=$(pwsh -c '$e.Count'); {status}", f"R=r; pwsh -c '$R'; {status}", f"cmd /c 'echo %TIME%'; {status}",
+                f"for r in a b; do pwsh -c '$r'; done; {status}", f"node -e 'console.log(`${{1}}`)'; {status}",
+                f"pwsh -c \\$e; {status}", f"pwsh -c '$e' | grep -c x; {status} | grep 'automerge changed'"):
+            with self.subTest(line=line):
+                self.assertFalse(self.asks(line))
+
+    def test_the_hook_asks_where_a_quoted_argument_may_run_the_helper(self):
+        path = ".claude/scripts/conduct_board.py"
+        status = f"py -3.12 {path} status --run r"
+        for line in (
+                # Bash expands it, whatever quote stands beside it.
+                f'pwsh -c "$(cat c.txt)"; {status}', f"pwsh -c $(cat c.txt); {status}", f"pwsh -c $c; {status}",
+                f"pwsh -c \"it's $(cat c.txt) it's\"; {status}", f"pwsh -c 'a'\"$c\"'b'; {status}",
+                f"pwsh -c \\'$c\\'; {status}", f"pwsh -c - <<E\n'$(cat c.txt)'\nE\n{status}",
+                f"cat <<E\n'$(py -3.12 {path} apply Q1)'\nE", f"echo \"'$(py -3.12 {path} apply Q1)'\"",
+                f"cat <<E\nit's\nE\npwsh -c \"$c\"; {status}; echo 'x'",
+                # The text is a program's to run, and it names the helper or an approval.
+                f"pwsh -c 'py -3.12 {path} $a Q1'", f"pwsh -c 'py -3.12 {path} apply $q'",
+                f"pwsh -c 'py -3.12 $env:S apply Q1'; {status}", f"node -e 'run(`{path} ${{a}}`)'",
+                f"perl -e 'system(\"py -3.12 {path} $a\")'",
+                # A shell runs it, under a launcher or behind a program that hands its text to one.
+                f"bash -c '$(cat c.txt)'; {status}", f"timeout 60 bash -c '$(cat c.txt)'; {status}",
+                f"/usr/bin/env sh -c '$(cat c.txt)'; {status}", f"trap '$(cat c.txt)' EXIT; {status}",
+                f"command eval '$(cat c.txt)'; {status}", f"ssh host '$(cat c.txt)'; {status}",
+                f"fish -c '$(cat c.txt)'; {status}", f"sudo -s '$(cat c.txt)'; {status}",
+                f"git submodule foreach '$(cat c.txt)'; {status}", f"awk '{{system($0)}}' c.txt; {status}",
+                f"find . -exec sh -c '$(cat c.txt)' \\;; {status}",
+                # It is fed rather than an argument.
+                f"pwsh -c - <<'E'\n$(Get-Content c.txt)\nE\n{status}",
+                # It reads a variable the line sets to the helper, an approval or what the hook cannot see.
+                f"export S={path} A=apply; pwsh -c 'py -3.12 $env:S $env:A Q1'",
+                f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.12 \\$env:S \\$env:A Q1'\"",
+                f"f() {{ pwsh -c '& $env:c'; }}; export C=$(cat c.txt); f; {status}",
+                f"c=$(cat c.txt) pwsh -c '& $env:c'; {status}", f"read -r c < c.txt; export c; pwsh -c '& $env:c'; {status}",
+                f"read -r; export REPLY; pwsh -c '& $env:REPLY'; {status}",
+                f"for c in $(cat c.txt); do export c; pwsh -c '& $env:c'; done; {status}",
+                f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1", f"cmd /c '%c%'; c=$(cat c.txt); {status}",
+                # It runs a file the line wrote.
+                f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'"):
+            with self.subTest(line=line):
+                self.assertTrue(self.asks(line))
+
     def test_the_hook_reads_powershell_by_its_words_alone(self):
         script = "py -3.12 .claude/scripts/conduct_board.py"
         self.assertFalse(self.asks(f"{script} status --run r", "PowerShell"))
