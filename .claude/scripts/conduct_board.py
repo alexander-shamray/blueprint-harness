@@ -2465,6 +2465,8 @@ class Shell:
     def _parameter(self, quoted):
         if self.text.startswith((" ", "\t", "\n", "|"), self.at):
             raise Unread("a ${ that runs a command")
+        if default := re.compile(r"(\w+):?=").match(self.text, self.at):
+            self.runs.append(Run([Word(f"{default[1]}=", True)]))
         while self.at < len(self.text):
             char = self.text[self.at]
             if char in "$`":

@@ -3001,6 +3001,8 @@ hooks:
                 f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.12 \\$env:S \\$env:A Q1'\"",
                 f"f() {{ pwsh -c '& $env:c'; }}; export C=$(cat c.txt); f; {status}",
                 f"c=$(cat c.txt) pwsh -c '& $env:c'; {status}", f"read -r c < c.txt; export c; pwsh -c '& $env:c'; {status}",
+                f": \"${{S:={path}}}\" ${{A=apply}}; export S A; pwsh -c 'py $env:S $env:A Q1'",
+                f": ${{C:=$(cat c.txt)}}; export C; pwsh -c '& $env:C'; {status}",
                 f"read -r; export REPLY; pwsh -c '& $env:REPLY'; {status}",
                 f"for c in $(cat c.txt); do export c; pwsh -c '& $env:c'; done; {status}",
                 f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1", f"cmd /c '%c%'; c=$(cat c.txt); {status}",
