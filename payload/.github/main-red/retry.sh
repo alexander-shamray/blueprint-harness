@@ -31,7 +31,8 @@ issues() {
 # Sets `waiting` where a later look may still try or close.
 look() {
   local issue=$1 body first workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
-  local jobs_tried due failed try_conclusion try_attempt try_sha try_url kind at tried jobs spent='' total=${#WAITS[@]}
+  local jobs_tried due failed try_conclusion try_attempt try_sha try_url kind at tried number jobs last_attempt
+  local spent='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
     { echo "#$issue: closed since it was listed, or it names no run"; return 0; }
@@ -53,16 +54,20 @@ look() {
     | select(.user.login == "github-actions[bot]" and .user.type == "Bot")
     | select(.body | test("\nCommented by \\.github/main-red/retry\\.sh\\.\\s*$"))
     | (.created_at | fromdateiso8601) as $at
-    | if (.body | startswith("No try left: ")) then ["spent", $at, 0, "-"]
+    | if (.body | startswith("No try left: ")) then ["spent", $at, 0, 0, "-"]
+      elif (.body | startswith("GitHub refused that rerun")) then ["refused", $at, 0, 0, "-"]
       elif (.body | test("^Try [0-9]+ of [0-9]+: ")) then
         ["try", $at, (.body | capture("/actions/runs/(?<id>[0-9]+)").id),
+         (.body | capture("after attempt (?<n>[0-9]+) ended").n | tonumber + 1),
          ([.body | split("\n")[] | select(startswith("- ")) | ltrimstr("- ")] | join("; "))]
       else empty end | @tsv') || return 1
-  tries=0 last_run='' last_at=0 jobs_tried=''
-  while IFS=$'\t' read -r kind at tried jobs; do
+  # `last_attempt` is the attempt the last try started, and 0 where GitHub refused it.
+  tries=0 last_run='' last_attempt=0 last_at=0 jobs_tried=''
+  while IFS=$'\t' read -r kind at tried number jobs; do
     case $kind in
       spent) spent=1 ;;
-      try) tries=$((tries + 1)) last_run=$tried last_at=$at jobs_tried=$jobs ;;
+      refused) last_attempt=0 ;;
+      try) tries=$((tries + 1)) last_run=$tried last_attempt=$number last_at=$at jobs_tried=$jobs ;;
     esac
   done <<<"$comments"
 
@@ -72,8 +77,8 @@ look() {
     [ "$tries" -gt 0 ] || { echo "#$issue: run $run is green by no try, so its cause is a person's to state"; return 0; }
     read -r try_conclusion try_attempt try_sha try_url < <(gh api "repos/$GH_REPO/actions/runs/$last_run" \
       --jq '"\(.conclusion // "none") \(.run_attempt) \(.head_sha) \(.html_url)"') || return 1
-    [ "$try_conclusion" = success ] ||
-      { echo "#$issue: run $run is green and the one tried, $last_run, is not, so its cause is a person's"; return 0; }
+    [ "$try_conclusion" = success ] && [ "$try_attempt" = "$last_attempt" ] ||
+      { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
     # The failed job and step are what the workflow knows of the outage; the log's line is on the red main tracker, as
     # a log can hold outside text and a night's executor reads this issue.
     gh issue close "$issue" --comment "The failed jobs passed on the same commit after $tries of $total tries: $try_url
