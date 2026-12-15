@@ -189,8 +189,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   failure only when the gate is what is wrong, and say which direction was
   taken. A red found while waiting on something else is found early, not
   at the merge. `/ship` step 6, which merges, fixes only a gate that judges
-  the pull request's own text or added lines, and stops on any other red for
-  a session to fix (`docs/commands/ship.md`, *Step 6: the gates*).
+  the pull request's own text or added lines, and stops on any other red, a
+  sync's one rebase aside, for a session to fix (`docs/commands/ship.md`,
+  *Step 6: the gates*).
   A check the pull request touched none of is `main`'s, below.
 - **A red `main` is reverted first and fixed forward second.** The next
   pull request to land reverts the one that turned `main` red, by
