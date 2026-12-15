@@ -2964,7 +2964,7 @@ hooks:
         path = ".claude/scripts/conduct_board.py"
         status = f"py -3.12 {path} status --run r"
         for line in (
-                # The row of #1238.
+                # The program is no shell, and nothing on the line gives the text a call to run.
                 f"pwsh -Command '$e=$null; \"errors: $($e.Count)\"'; {status}",
                 f"pwsh -NoProfile -Command 'Get-Date `\n $(Get-Date)'; {status}", f"{status}; pwsh -c '$(Get-Date)'",
                 f"n=$(pwsh -c '$e.Count'); {status}", f"R=r; pwsh -c '$R'; {status}", f"cmd /c 'echo %TIME%'; {status}",
