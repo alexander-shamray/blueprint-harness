@@ -738,9 +738,23 @@ read: it is silent only where no approval is named in it and each mention of
 the helper has a subcommand after it. A line that never names `conduct_board`
 is not looked at.
 
+**A `$` bash leaves in an argument is data.** Bash expands nothing between
+single quotes, so `pwsh -Command '…$($e.Count)…'` beside a plain `status` hides
+no call to the helper, and the hook, which took that `$` for an expansion of
+its own, prompted for nothing (#1238). A substitution bash does run, bare or in
+double quotes or a heredoc, is read as before, whatever single quote stands
+beside it there. The program may still run the text, so the `$` counts as an
+expansion where its words name the helper or an approval; where one of them is
+a program that hands its words to a shell, such as `bash` behind `timeout`,
+`trap`, `ssh` or `git`; where the text names a file the line writes, the line
+naming an approval; and where it names a variable the line sets to the helper,
+to an approval or to what the hook does not see. What an unknown program is fed
+on stdin is no argument, and a `$` there still asks.
+
 What it does not catch is a command that runs an approval and does not show it:
-a script written by an earlier command, or the helper's name put together from
-parts. So too a program it takes to only read, made to run something, such as
+a script written by an earlier command, the helper's name put together from
+parts, or a quoted text in which another program reads the call from a file. So
+too a program it takes to only read, made to run something, such as
 `sed`'s `e` or `rg --pre`. Those are spellings built to hide
 (`docs/harness-boundaries.md`, *The guards' threat model*), and for them, as for
 every approval, the missing grant is what is left.
