@@ -117,6 +117,8 @@ class WorkingRulesTests(unittest.TestCase):
         argument = (PAYLOAD / "docs" / "commands" / "ship.md").read_text(encoding="utf-8").replace("\r\n", "\n")
         body = argument.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn("**A sync whose checks failed before `main` moved takes the same one rebase.**", body)
+        fix = _bullet(self.rules, "A red check is fixed at once")
+        self.assertIn("stops on any other red, a sync's one rebase aside", fix)
 
     def test_the_gates_that_rule_names_have_no_run_on_main_to_go_red(self):
         rule = _bullet(self.rules, "A check red on a pull request that touched none of it")
