@@ -67,9 +67,9 @@ else:
         sys.exit(1)
     comment = args[args.index("--body") + 1] if "--body" in args else None
     if args[:2] == ["issue", "list"]:
-        answer([] if state["closed"] else state["issues"])
+        answer([] if state["closed"] and not state["stale"] else state["issues"])
     elif args[:2] == ["issue", "view"]:
-        answer({"body": state["body"], "state": "CLOSED" if state["closed"] else "OPEN"})
+        answer({"body": state["body"], "state": "CLOSED" if state["closed"] or state["stale"] else "OPEN"})
     elif args[:2] == ["issue", "comment"]:
         state["comments"].append({"user": state["bot"], "created_at": stamp(now), "body": comment})
         save()
@@ -123,7 +123,7 @@ class Simulated(unittest.TestCase):
         bash = find_bash()
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
-                 "runs": [run()], "closed": "", "fail": [], "bot": BOT,
+                 "runs": [run()], "closed": "", "stale": False, "fail": [], "bot": BOT,
                  "jobs": [{"name": "build", "conclusion": "success", "steps": []},
                           {"name": "smoke (published images)", "conclusion": "failure", "steps": [
                               {"name": "Checkout", "conclusion": "success"},
@@ -281,7 +281,7 @@ class WhatItTries(Simulated):
             "no run named": {"body": "main is red"},
             "another repository's run": {"body": "https://github.com/o/other/actions/runs/41"},
             "a scheduled run": {"runs": [run(event="schedule")]},
-            "closed since the listing": {"issues": [issue()], "body": ""},
+            "closed since the listing": {"stale": True},
         }.items():
             with self.subTest(name):
                 self.assert_nothing_done(self.start(now=self.LATE, **changes))
