@@ -27,7 +27,8 @@ with and why, each line with its owner.
 - `viewer/` — the local page that follows runs by their logs, and its tests
   (*The run viewer*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
-  private targets, its switch and its tests; its `README.md` owns them.
+  private targets, its switch, the watch that reports it offline and their
+  tests; its `README.md` owns them.
 - `setup/` — `manifest.json`, the tools each role here needs, with the file
   that sets a version where one does, and the suite that holds this
   repository's first-time setup documents and the cross-repository index under
@@ -131,6 +132,9 @@ with and why, each line with its owner.
   repository's Python and workflows, the payload's included (*Changes*).
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
   in each target, every four hours or on dispatch (*The sync workflow*).
+- `.github/workflows/runner-watch.yml` — the hourly look for a private
+  target's runner that takes no job (`tools/ci-runner/README.md`, *When it
+  goes offline*).
 
 ## The rendered root
 
@@ -162,6 +166,7 @@ its sessions run under the harness it develops.
   `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
   `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`,
   `.github/workflows/main-red-rerun.yml`, `.github/workflows/rulesets.yml`,
+  `.github/workflows/runner-watch.yml`,
   `.github/workflows/sync.yml`, `.github/workflows/main-red-guard.yml` with
   `.github/main-red-guard/causes.json`, `setup/`, `tools/`, `rulesets/`,
   `targets.json`, `.github/duplication-gate/baseline.json`, `.gitattributes`
@@ -562,9 +567,10 @@ repository gets the repository's secrets and runs that branch's workflow
 files. So a branch that edits `ci.yml` or `sync.yml` could use a repository
 secret, or print it. An environment secret reaches only a job that names the
 environment. `harness-sync` deploys from `main` alone, so only workflow code
-already on `main` gets the token, and only the `sync` job names it.
+already on `main` gets the token. Two jobs name it: `sync`, and the `watch` job
+of `runner-watch.yml`, which only reads each private target's jobs with it.
 
-Inside that job the token is not kept after the checkout that uses it.
+Inside the `sync` job the token is not kept after the checkout that uses it.
 Both checkouts set `persist-credentials: false`, so `target/.git/config` holds
 no credential while `setup-python` and later steps run. The step that runs
 open-pr hands git the authorisation header through `GIT_CONFIG_*` variables in

@@ -1,0 +1,50 @@
+name: Runner watch
+
+# Says that a private target's self-hosted runner is offline while it is: a job queued for it is given to nobody, and
+# GitHub cancels it only after 24 hours (`tools/ci-runner/README.md`, *When it goes offline*). It runs here, on GitHub's
+# runner, because in the target it would queue for the runner it watches or spend the minutes the runner saves.
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    # The environment below deploys from `main` alone, so a dispatch from another branch could only fail.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The sync's token, the one that reads each target's Actions; this job reads with it and writes nothing there.
+    environment: harness-sync
+    # One at a time, so two runs never both see no open issue.
+    concurrency:
+      group: runner-watch
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Mask the private targets' names
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: python -m harness_sync private-mask
+
+      - name: File each runner that takes no job, and close the issue of one that does
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+          TARGETS_TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python tools/ci-runner/runner_watch.py

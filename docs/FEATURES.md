@@ -262,7 +262,8 @@ steer its verdict by accident; the workflow's header states what that leaves.
   *Residuals*), and the caches nothing will restore again are deleted, but for
   those the workflow's header leaves to eviction
   ([`cache-cleanup.yml`](../payload/.github/workflows/cache-cleanup.yml)).
-- A self-hosted runner with an on/off switch serves the private targets
+- A self-hosted runner with an on/off switch serves the private targets, and an
+  hourly watch on GitHub's own runner files an issue when it takes no job
   ([`tools/ci-runner/README.md`](../tools/ci-runner/README.md)).
 - First-time setup documents and their site are generated from
   `setup/manifest.json` ([`setup/`](setup/)), a scan fails on a program the

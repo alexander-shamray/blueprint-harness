@@ -124,6 +124,37 @@ the Compose service whose log says why.
 
 Turn it off on 2027-01-01, once GitHub's own runners are paid for again.
 
+## When it goes offline
+
+A job queued while the runner's machine is off is given to nobody, and GitHub
+cancels it after 24 hours with no step run. Nothing on the runner can say so,
+since a job that would report it queues there too. So this repository's
+`.github/workflows/runner-watch.yml` runs `runner_watch.py` hourly on GitHub's
+own runner, where a public repository's minutes are free, over each private
+target the owner's list gives a runner.
+
+- **What it takes for offline**: a job on the runner's label queued for an
+  hour while none on it runs, seen twice a minute apart. It reads jobs and not
+  the runner's own state, which takes the Administration permission the
+  sync's token does not have, so an outage with nothing queued is not
+  reported.
+- **What it does**: it files `No runner is taking the jobs of private target
+  <n>` in this repository, once per outage, `<n>` being the target's place in
+  the owner's list, and closes the issue once the runner has begun a job since.
+  The queue emptying does not close it, since GitHub cancelling the jobs
+  empties it too. After an `off`, close it by hand: while it is open the next
+  outage files nothing.
+- **What it reads with**: `HARNESS_SYNC_TOKEN`, whose Actions read-only
+  permission covers it (`README.md`, *The sync workflow*). The issue is written
+  with the workflow's own token.
+- **What it misses**: GitHub starts a schedule late or drops it, so a report
+  can come hours into an outage. A target that cannot be read turns the run
+  red and files nothing.
+
+A run of `main` cancelled so is still filed as a red `main` where the target
+files one, and the shared recorder then writes at the top of that issue that
+no runner took the jobs (`docs/harness/working-rules.md`, *CI*).
+
 ## What it moves
 
 Only a job whose `runs-on` reads `CI_RUNS_ON`. The gates read it once the sync
@@ -136,12 +167,13 @@ as its `ci.yml`, move only once their `runs-on` reads it the same way.
 py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 ```
 
-The suite holds the switch's refusals, its order on and off, that it prints no
-token, and that what it hands Compose runs a runner for each repository it
-serves, under the label it sets, with its work directory off `/tmp` and
-Testcontainers pointed at `host.docker.internal` and its tool cache and Android
-SDK kept on the host, and that the image carries the `shellcheck` a target's
-`workflow-lint` job needs (#1051). `harness_sync/tests/test_gate_workflows.py`
-holds that each `gates.yml` job runs on `ubuntu-latest` with the variable
-unset. The two base images in `Dockerfile` are pinned by digest and moved by
-hand.
+The suites hold when the watch files, stays silent and closes, and that it
+names no target; and the switch's refusals, its order on and off, that it
+prints no token, and that what it hands Compose runs a runner for each
+repository it serves, under the label it sets, with its work directory off
+`/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache
+and Android SDK kept on the host, and that the image carries the `shellcheck` a
+target's `workflow-lint` job needs (#1051).
+`harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
+runs on `ubuntu-latest` with the variable unset. The two base images in
+`Dockerfile` are pinned by digest and moved by hand.
