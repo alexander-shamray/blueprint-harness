@@ -327,7 +327,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `task`, `labels`, `depends`, `model` and `conflicts` cells as JSON to
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red: <cause>` issue is
-   a `/deps` night's for this run, `depends` `none`. One that needs a human,
+   a `/deps` night's for this run, `depends` `none`. One whose body says
+   `Depends on <owner>/<repo>#<n>` takes that, not `OWNER`. One that needs a human,
    or that a low batch left open, keeps `depends` at `OWNER`; it, a `heavy:`
    one, to split, and `waits on the owner` from `place` go in the report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's

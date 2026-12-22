@@ -2522,7 +2522,7 @@ class TheGitArgvGuard(unittest.TestCase):
         # `Write`, so the file route cannot be taken there: this guard refused
         # 134 of admin's commands for a body's backtick, 42 of them in sweeps.
         for helper in ("gh-issue-batch", "gh-issue-create", "gh-issue-hand", "gh-issue-harness",
-                       "gh-issue-mutation", "gh-issue-sweep"):
+                       "gh-issue-mutation", "gh-issue-sibling", "gh-issue-sweep"):
             for body in ("the parent's tree", "The `foo` call.", "$(git status)",
                          "then git push origin +HEAD:main ran"):
                 with self.subTest(helper=helper, body=body):
