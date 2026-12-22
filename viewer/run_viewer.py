@@ -100,17 +100,18 @@ def last_write(transcript):
 # A conductor's steps
 
 def superseded_steps(steps, children):
-    """The ids of the failed nights whose repository has since had a night done, launched after them. The plan is not
-    in launch order, so only the times say which came after; a step never launched has none, and stays, as does one a
-    pending step is still after."""
+    """The ids of the failed nights and waits whose repository has since had a night done, launched after the failed
+    night was launched or the failed wait ended. The plan is not in launch order, so only the times say which came
+    after; a step with no such time stays, as does one a pending step is still after."""
     awaited_still = {str(a) for s in steps if s.get("status") == "pending" and isinstance(s.get("after"), list)
                      for a in s["after"]}
-    nights = [(s, child.get("launched")) for s in steps
-              if s.get("kind") == "run" and isinstance(child := children.get(str(s.get("id"))), dict)]
-    failed = [(s, at) for s, at in nights if s.get("status") == "failed" and str(s.get("id")) not in awaited_still]
-    return {str(s.get("id")) for s, at in failed
-            if any(other.get("status") == "done" and other.get("repo") == s.get("repo") and launched_after(begun, at)
-                   for other, begun in nights)}
+    timed = [(s, child) for s in steps if isinstance(child := children.get(str(s.get("id"))), dict)]
+    done = [(s.get("repo"), child.get("launched")) for s, child in timed
+            if s.get("kind") == "run" and s.get("status") == "done"]
+    since = {"run": "launched", "wait": "ended"}
+    return {str(s.get("id")) for s, child in timed
+            if s.get("status") == "failed" and s.get("kind") in since and str(s.get("id")) not in awaited_still
+            and any(repo == s.get("repo") and launched_after(at, child.get(since[s["kind"]])) for repo, at in done)}
 
 
 # Transcripts
