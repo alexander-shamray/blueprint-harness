@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Reruns the failed jobs of a red `main` while its `main is red` issue is open: the newest push run's, on its own commit,
-# 15, 30 and 60 minutes after the attempt before ended. Each try is written on the issue first, so its comments are the
-# count. A green try closes it, unless a run no push started is red; that close, and a red past the last try, are the
-# owner's (docs/harness/working-rules.md, *CI*).
+# Reruns the failed jobs of the newest push run while its `main is red` issue is open, 15, 30 and 60 minutes after the
+# attempt before ended, each try written on the issue first and so counted. A green try closes it unless a run no push
+# started is red; that close, and a red past the last try, are the owner's (docs/harness/working-rules.md, *CI*).
 # Usage: retry.sh [--wait], with GH_REPO set. `--wait` stays until no issue has a try left; without it, one look.
 set -euo pipefail
 
