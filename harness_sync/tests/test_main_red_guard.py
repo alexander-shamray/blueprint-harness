@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -221,6 +222,21 @@ class TheWorkflows(unittest.TestCase):
 
     def test_the_decision_is_given_the_main_the_run_was_dispatched_on(self) -> None:
         self.assertIn('python -m harness_sync guard --since "$SINCE" --main "$GITHUB_SHA"', self.guard["decide"])
+
+    def test_a_merge_ref_whose_guard_takes_no_main_asks_for_a_rebase(self) -> None:
+        check = re.search(r"^ +grep -q .*\n.*exit 1; }$", self.guard["decide"], re.MULTILINE)
+        bash = shutil.which("bash")
+        self.assertIsNotNone(check)
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = Path(tmp) / "harness_sync" / "__main__.py"
+            cli.parent.mkdir()
+            real = (ROOT / "harness_sync" / "__main__.py").read_text(encoding="utf-8")
+            for text, code, said in ((real, 0, ""), (real.replace("--main", "--gone"), 1, "rebase the branch onto main")):
+                with self.subTest(code=code):
+                    cli.write_text(text, encoding="utf-8")
+                    done = subprocess.run([bash, "-c", check.group(0)], cwd=tmp, capture_output=True, text=True)
+                    self.assertEqual(code, done.returncode, done.stderr)
+                    self.assertIn(said, done.stdout)
 
     def test_ci_is_callable_and_every_checkout_takes_the_ref(self) -> None:
         # A checkout left on the event's ref would test `main`'s own commit under the guard, not the merge ref.
