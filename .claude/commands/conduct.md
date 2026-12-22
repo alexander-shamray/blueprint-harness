@@ -1,7 +1,7 @@
 ---
 description: Order work between the sibling repositories - survey their open issues, plan across them, run each one's /dispatch headless in that order until nothing is left to move, and reach the owner in Telegram
 argument-hint: "[--pairs <1-12>] [--repos <a,b>] [--lang <code>] [--fixed-scope] [--sleep] [--dry-run]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
+allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_board.py file-issue:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 hooks:
   PreToolUse:
@@ -117,7 +117,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    | Line | Do |
    |---|---|
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
-   | `ask <qid>` | Send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json`. A question with `texts` carries its `script` and each of its `texts` in `files`, by absolute path, and names each repository in `public` as public |
+   | `ask <qid>` | An approval, a merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
    | `pool <step> <repo>: <k> to <m>` | Nothing: the helper moved that night's executors within the pool |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
@@ -174,18 +174,27 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`,
      then step 4. A lower one
      stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
-     on|off` and `automerge on|off`.
+     on|off`, `automerge on|off` and `autofile on|off`.
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
      says, or an approval, below.
-   - **An approval** is a question answered `yes` or `no`, and its text says
-     what a yes does:
+   - **An issue to file**, a finding a night left for a sibling or a change the
+     owner asked for: write its title, a blank line and its body, ending in the
+     route's trailer, to a file under `<dir>`, and run `file-issue <repo>
+     --from <file> --kind <kind> --severity <severity> --area <area> --route
+     <hand|request>`, `timeout` 600000. It files only while `status` says
+     `autofile on`, up to 50 a day; where its refusal names `approve-issue`,
+     that, with the same options, files the one at the owner's prompt. Tell
+     Telegram each `filed <repo>#<n> <url>` in one line. (why:
+     docs/commands/conduct.md, *Filing an issue*)
+   - **An approval** is asked once, by the prompt Claude Code puts before its
+     helper, and the prompt says what an Allow does:
 
-     | What waits | The question | On `yes` |
+     | What waits | The question | Its helper |
      |---|---|---|
      | An issue handed back `with a script` | `--kind script --issue <repo>#<n>`: what the script changes, read from the file `<dir>/<step>.result.json` names | `apply Q<k>` |
      | An open, green pull request whose issue lacks `agent-merge-ok` | `--kind merge --issue <repo>#<n> --pr <n>`: which pull request, and what it changes | `approve-merge Q<k>` |
-     | A script of this session's own: an issue or comment its denies keep it from filing, or a step a runbook names a hand-back | `--kind script --script <path> [--texts <a,b>] [--publishes <repo,…>] [--paths <a,b>]`: what the script does | `apply Q<k>` |
+     | A script of this session's own: a comment its denies keep it from posting, or a step a runbook names a hand-back | `--kind script --script <path> [--texts <a,b>] [--publishes <repo,…>] [--paths <a,b>]`: what the script does | `apply Q<k>` |
 
      A script of its own, and each text it publishes, is a file under `<dir>`
      or `artifacts/handoff/`; the script reads its texts from those files and
@@ -199,25 +208,31 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      decision or an owner-only resource first as `--kind answer`.
      (why: docs/commands/conduct.md, *Approvals*)
 
-     Call the helper only once the owner has answered and `question answer` has
-     kept it. Claude Code then asks the owner itself, in the terminal and in
-     Telegram; that prompt is theirs alone. `applied` and `already applied` put
-     a night's hand-back within a night's reach: plan a `run` whose `trigger`
-     names `Q<k>`; for a script of this session's own, read what it did, from
-     its receipt. `approve-merge` plans its own. Tell the owner of a refusal,
-     the helper's or the prompt's, and never route round it. A script the
-     managed deny core would refuse, or `apply` says `needs the terminal`, is
-     not approved here: say "needs the terminal" with the script's line, and
-     once the owner has run it `apply Q<k>` reads its receipt. Never run a
-     script, label or merge by any other way. (why: docs/commands/conduct.md,
-     *Approvals*)
+     Each takes `--prompt <dir>/prompt.txt` too: the question in `--lang`, one
+     line, which the prompt carries. Ask for no `yes` before it: call the
+     helper once `question add` has printed the id, as the turn's last call,
+     after every launch, since the session waits on the prompt. First send a
+     script question's `script` and each of its `texts` through `reply`, in
+     `files`, by absolute path, naming each repository in `public` as public:
+     a notice, not a question. Claude Code asks the owner in the terminal and
+     in Telegram; that prompt is theirs alone. An Allow is kept as the answer
+     `yes`; after a Deny, `question answer Q<k>` with `no`. `applied` and
+     `already applied` put a night's hand-back within a night's reach: plan a
+     `run` whose `trigger` names `Q<k>`; for a script of this session's own,
+     read what it did, from its receipt. `approve-merge` plans its own. Tell
+     the owner of a refusal, the helper's or the prompt's, and never route
+     round it. A script the managed deny core would refuse, or `apply` says
+     `needs the terminal`, is not approved here: say "needs the terminal" with
+     the script's line, and once the owner has run it `apply Q<k>` reads its
+     receipt. Never run a script, label or merge by any other way. (why:
+     docs/commands/conduct.md, *Approvals*)
    - **A Telegram message** is the owner speaking, as in the terminal. One that
      opens with a question's id, or replies to it, is its answer: `question
-     answer` as step 3 says, the meaning kept in English; after a `yes`
-     to an approval, its helper. `status` is answered with that helper's
-     lines, `stop` runs `stop`, `add <repo>` and `drop <repo>` are step 1's
-     `scope`, and `skip <repo>#<n>` leaves the issue unasked and out of every
-     reason for a step. Ask back what is unclear, in one line.
+     answer` as step 3 says, the meaning kept in English. `status` is
+     answered with that helper's lines, `stop` runs `stop`, `add <repo>` and
+     `drop <repo>` are step 1's `scope`, and `skip <repo>#<n>` leaves the issue
+     unasked and out of every reason for a step. Ask back what is unclear, in
+     one line.
    - **One group of a running night stopped**, at the owner's word or because
      its issue was paused: before its executor is ended, `stop-group <repo>
      <g> --reason <why>` marks it in that night's run, so its dispatcher reads
@@ -231,7 +246,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
 
 6. **End.** `report` writes `<dir>/report.md` and prints its path. Send its
    summary to Telegram in `--lang`: merged, handed back, each script and how
-   it was approved, each merge `automerge` answered, left and why, tokens.
+   it was approved, each merge `automerge` answered, each issue filed, left and
+   why, tokens.
    The helper closes the run when nothing runs and no question is open, or
    after a `stop`; with questions open the session stays parked on the channel,
    and their answers go on at step 5. (why: docs/commands/conduct.md, *The end*)

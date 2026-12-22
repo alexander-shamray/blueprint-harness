@@ -20,6 +20,7 @@ import conduct_board as cb
 import conduct_watch
 import dispatch_board as db
 import dispatch_run as dr
+import issue_filing
 from review_helpers import COMMANDS, SCRIPTS
 from test_command_grants import bash_deny_matches, frontmatter_list, profiles
 
@@ -181,8 +182,10 @@ class Workspace(unittest.TestCase):
         self.assertEqual(0, code, said)
         return said.splitlines()
 
-    def ask(self, text="Which one?", *options, kind="answer"):
+    def ask(self, text="Which one?", *options, kind="answer", told="Сделать?"):
         source = self.put(self.run_dir / "ask.txt", text + "\n")
+        if kind != "answer" and told:
+            options = (*options, "--prompt", self.put(self.run_dir / "prompt.txt", told + "\n"))
         return self.main("question", "add", "--run", self.run_name, "--from", source, "--kind", kind, *options)
 
     def answer(self, qid, text="The first.", *options):
@@ -1464,7 +1467,7 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, automerge off, {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, automerge off, autofile off, {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
@@ -1816,11 +1819,16 @@ class TheApprovals(Workspace):
         script.write_text(script.read_text(encoding="utf-8") + "# one more line\n", encoding="utf-8")
         self.refuses_to_apply("is not the script Q1 was asked about")
 
-    def test_apply_refuses_unanswered_or_no(self):
+    def test_apply_refuses_what_the_owner_answered_no(self):
+        self.handed_back(answered="no")
+        self.refuses_to_apply("Q1 was not answered yes")
+
+    def test_the_owners_allow_at_the_prompt_is_the_answer_to_an_open_question(self):
         self.handed_back(answered=None)
-        self.refuses_to_apply("Q1 was not answered yes")
-        self.answer("Q1", "no")
-        self.refuses_to_apply("Q1 was not answered yes")
+        self.assertEqual((0, "applied"), self.apply())
+        asked = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual(("yes", "prompt"), (asked["answer"], asked["by"]))
+        self.assertEqual([], cb._open({"Q1": asked}))
 
     def test_apply_runs_once(self):
         self.handed_back()
@@ -1962,12 +1970,48 @@ class TheApprovals(Workspace):
         self.assertEqual([], self.labelled())
         self.assertEqual(["s1"], list(self.steps()))
 
-    def test_approve_merge_refuses_unanswered_or_no(self):
-        self.merge_asked(answered=None)
-        self.assertIn("Q1 was not answered yes", self.approve()[1])
-        self.answer("Q1", "no")
+    def test_approve_merge_takes_an_open_question_and_refuses_a_no(self):
+        self.merge_asked(answered="no")
         self.assertIn("Q1 was not answered yes", self.approve()[1])
         self.assertEqual([], self.calls)
+        self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+        self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s2 runs it"), self.approve("Q2"))
+        self.assertEqual("prompt", cb.load(self.run_dir, "questions.json")["Q2"]["by"])
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
+        self.assertIn(f"- Q2 on {BACKEND}#7: Merge? Answer: yes, at the prompt", report.splitlines())
+
+    def test_the_prompt_says_the_question_in_the_runs_language(self):
+        self.merge_asked(answered=None)
+        self.ask("Which one?")
+        script = "py -3.12 .claude/scripts/conduct_board.py"
+
+        def reason(line):
+            said = cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {"command": line}}))
+            return json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"]
+        told = f"Q1: Сделать? ({BACKEND}#7, PR #5)"
+        self.assertTrue(reason(f"{script} approve-merge Q1 --run r").endswith(f" | {told}"))
+        # Quoted, it is the same question; beside another, both are said, since the reader cannot tell which runs.
+        self.assertIn(told, reason(f"{script} approve-merge 'Q'1 --run r"))
+        self.assertNotIn("Q2:", reason(f"{script} approve-merge Q1 --run r # Q2"))
+        self.assertTrue(reason(f"{script} autofile on --by terminal --run r").endswith(" | autofile on"))
+        # Where the records give nothing, the owner is told so rather than shown a bare prompt.
+        self.assertNotIn("could not be read", reason(f"{script} approve-merge Q1 --run r"))
+        for line in (f"{script} approve-merge $q", f"{script} approve-merge $q # Q1", f"{script} approve-merge Q9",
+                     f"{script} 'unclosed"):
+            with self.subTest(line=line):
+                self.assertIn("could not be read", reason(line))
+        (self.run_dir / "questions.json").write_text("{", encoding="utf-8")
+        self.assertIn("could not be read", reason(f"{script} approve-merge Q1 --run r"))
+
+    def test_an_approval_with_no_text_for_its_prompt_is_not_asked(self):
+        code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None)
+        self.assertEqual(2, code)
+        self.assertIn("takes --prompt", said)
+        self.assertIn("--prompt goes with", self.ask("Which?", "--prompt", self.run_dir / "ask.txt")[1])
+        state = cb.load(self.run_dir, "state.json")
+        cb.save(self.run_dir, "state.json", {**state, "lang": "en"})
+        self.assertEqual((0, "Q1"), self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None))
+        self.assertEqual("Merge?", cb.load(self.run_dir, "questions.json")["Q1"]["prompt"])
 
     def test_approve_merge_adds_label_and_plans_a_run(self):
         self.merge_asked()
@@ -2315,6 +2359,251 @@ Path(__file__).with_name("own.py.receipt").write_text("%s\\n", encoding="utf-8")
 """
 
 
+TRAILER = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
+
+
+class TheAutofile(Workspace):
+    """The owner's run setting under which the helper files an issue unasked, and the approval that files one without."""
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.created, self.result = [], None
+        for patch in (mock.patch.object(issue_filing, "create", self.create),
+                      mock.patch.object(issue_filing, "helper", self.listed),
+                      mock.patch.object(issue_filing, "owned_issues", self.owners)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def listed(self, root, script):
+        self.assertEqual("gh-issue-list.sh", script)
+        return json.dumps([{"number": n, "title": i.title, "state": "OPEN" if i.open else "CLOSED"}
+                           for n, i in self.issues.get(root.name, {}).items()])
+
+    def create(self, root, slug, text, *labels):
+        self.assertEqual(f"o/{root.name}", slug)
+        if self.result:
+            raise self.result
+        self.created.append((root.name, text, labels))
+        number = 100 + len(self.created)
+        return number, f"https://github.com/{slug}/issues/{number}"
+
+    def autofile(self, switch="on"):
+        self.assertEqual((0, f"autofile {switch}"), self.main("autofile", switch, "--by", "telegram", "--run",
+                                                              self.run_name))
+
+    def file(self, title="A finding", repo=BACKEND, command="file-issue", source=None):
+        source = source or self.put(self.run_dir / "issue.md", f"{title}\n\nWhat was found.\n\n{TRAILER}\n")
+        return self.main(command, repo, "--from", source, "--kind", "bug", "--severity", "medium", "--area", "code",
+                         "--route", "hand", "--run", self.run_name)
+
+    def test_on_an_issue_is_filed_with_its_row_and_shown(self):
+        self.autofile()
+        url = f"https://github.com/o/{BACKEND}/issues/101"
+        self.assertEqual((0, f"filed {BACKEND}#101 {url}"), self.file())
+        (repo, text, labels), = self.created
+        self.assertEqual((BACKEND, ("bug", "medium", "code", "hand")), (repo, labels))
+        self.assertTrue(text.startswith("A finding\n\nWhat was found."))
+        self.assertEqual([(BACKEND, 101)], self.synced)
+        self.assertIn("autofile on (1 of 50 today)", self.main("status", "--run", self.run_name)[1].splitlines()[0])
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
+        self.assertRegex(report, rf"## Issues filed\n\n- {BACKEND}#101 {url}: A finding, by the run's autofile setting, ")
+        self.assertIn("- autofile on at the end", report)
+        self.assertRegex(report, r"- autofile turned on at \S+ by the owner in Telegram")
+
+    def test_off_it_files_nothing_and_the_approval_files(self):
+        code, said = self.file()
+        self.assertEqual(2, code)
+        self.assertIn("the autofile setting is off; `approve-issue`", said)
+        self.assertEqual(0, self.file(command="approve-issue")[0])
+        self.assertEqual("prompt", cb.load(self.run_dir, cb.FILED, list)[0]["by"])
+        self.autofile()
+        self.autofile("off")
+        self.assertIn("setting is off", self.file("Another")[1])
+        self.assertEqual(1, len(self.created))
+
+    def test_a_stopped_run_files_nothing_by_the_setting(self):
+        self.autofile()
+        self.main("stop", "--run", self.run_name)
+        self.assertIn("the run is stopped", self.file()[1])
+        self.assertEqual([], self.created)
+
+    def test_only_a_repository_of_the_runs_scope_is_filed_in(self):
+        self.autofile()
+        state = cb.load(self.run_dir, "state.json")
+        cb.save(self.run_dir, "state.json", {**state, "repos": [BACKEND, "example-frontend"]})
+        for repo, said in ((ADMIN, "is not in this run's scope"), ("elsewhere", "is not in this run's scope"),
+                           ("example-frontend", "nothing is run, asked or recorded")):
+            for command in ("file-issue", "approve-issue"):
+                with self.subTest(repo=repo, command=command):
+                    self.assertIn(said, self.file(repo=repo, command=command)[1])
+        self.assertEqual([], self.created)
+
+    def test_no_sweeps_route_is_claimed(self):
+        for command in ("file-issue", "approve-issue"):
+            for route in ("sweep", "mutation"):
+                with self.subTest(command=command, route=route), contextlib.redirect_stderr(io.StringIO()), \
+                        self.assertRaises(SystemExit):
+                    cb._parser().parse_args([command, BACKEND, "--from", "x", "--kind", "bug", "--severity", "low",
+                                             "--area", "code", "--run", "r", "--route", route])
+
+    def test_a_text_from_outside_the_run_is_never_filed(self):
+        self.autofile()
+        secret = self.put(self.parent / "channels" / ".env", "TOKEN=1\n")
+        self.assertIn("is not under the run's directory", self.file(source=secret)[1])
+        self.assertEqual([], self.created)
+
+    def test_one_text_is_filed_once_whatever_the_repository_the_run_or_the_line_ends(self):
+        self.autofile()
+        self.file()
+        crlf = self.put(self.run_dir / "again.md", f"A finding\r\n\r\nWhat was found.\r\n\r\n{TRAILER}\r\n")
+        for repo, source in ((BACKEND, None), (ADMIN, None), (ADMIN, crlf)):
+            for command in ("file-issue", "approve-issue"):
+                with self.subTest(repo=repo, source=source, command=command):
+                    self.assertIn(f"filed already, as {BACKEND}#101", self.file(repo=repo, source=source,
+                                                                                command=command)[1])
+        # An earlier run's filing counts too.
+        shutil.move(self.run_dir / cb.FILED, self.put(self.root / "artifacts/conduct/20200101-000000/x", "").parent)
+        self.assertIn("filed already", self.file()[1])
+        self.assertEqual(1, len(self.created))
+
+    def test_an_open_issue_of_the_owners_with_the_title_is_not_filed_again(self):
+        self.autofile()
+        self.issue(BACKEND, 7, title="a  Finding")
+        self.assertIn(f"{BACKEND}#7 is open under this title", self.file()[1])
+        self.assertEqual([], self.created)
+        # A closed one is no twin, and a stranger's would let them suppress a finding.
+        self.issue(BACKEND, 7, title="A finding", is_open=False)
+        self.issue(BACKEND, 8, title="A finding", owned=False)
+        self.owned[BACKEND] = {7}
+        self.assertEqual(0, self.file()[0])
+
+    def test_the_setting_files_fifty_a_day_and_the_next_is_the_owners(self):
+        self.autofile()
+        today = cb.now().isoformat()
+        kept = [{"at": today, "by": "autofile", "repo": BACKEND, "sha256": str(n), "number": n, "url": "u", "title": "t"}
+                for n in range(1, cb.FILINGS_A_DAY)]
+        # The owner's own and another day's do not count, and an earlier run's of today does.
+        yesterday = (cb.now() - timedelta(days=1)).isoformat()
+        other = [{**kept[0], "sha256": "x", "by": "prompt"}, {**kept[0], "sha256": "y", "at": yesterday}]
+        earlier = self.root / "artifacts" / "conduct" / "20200101-000000"
+        earlier.mkdir()
+        cb.save(earlier, cb.FILED, [*kept, *other])
+        self.assertEqual(0, self.file("The fiftieth")[0])
+        self.assertIn("filed 50 issues today", self.file("One more")[1])
+        self.assertEqual(1, len(self.created))
+        self.assertEqual(0, self.file("One more", command="approve-issue")[0])
+
+    def test_a_refused_text_is_free_to_be_written_again_and_counts_for_nothing(self):
+        self.autofile()
+        self.result = issue_filing.NotFiled('gh-issue-create.sh exited 5: refused: the text names "acme"')
+        self.assertIn("exited 5", self.file()[1])
+        self.assertEqual(([], 0), (cb.load(self.run_dir, cb.FILED, list), cb.filed_today()))
+        self.result = None
+        self.assertEqual(0, self.file()[0])
+
+    def test_a_filing_with_no_known_end_is_held_counted_and_said(self):
+        self.autofile()
+        self.result = cb.Refusal("gh-issue-create.sh did not end")
+        self.assertIn("did not end", self.file()[1])
+        self.result = None
+        self.assertIn("has no known end", self.file(command="approve-issue")[1])
+        self.assertEqual(1, cb.filed_today())
+        self.assertIn(f"- {BACKEND}, whether it was filed is not known: A finding",
+                      cb.filing_line(cb.load(self.run_dir, cb.FILED, list)[0]))
+        (record,) = cb.load(self.run_dir, cb.FILED, list)
+        late = (cb.now() - timedelta(seconds=cb.FILING_WAIT + 1)).isoformat()
+        cb.save(self.run_dir, cb.FILED, [{**record, "at": late}])
+        self.assertEqual(0, self.file()[0])
+        self.assertEqual([101], [each["number"] for each in cb.load(self.run_dir, cb.FILED, list)])
+
+    def test_a_row_that_was_not_placed_is_said_and_the_filing_stands(self):
+        self.autofile()
+        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("tasks sync 101 exited 2: no such issue")):
+            code, said = self.file()
+        self.assertEqual(0, code)
+        self.assertIn("its row is not placed", said.splitlines()[1])
+        self.assertIn("filed already", self.file()[1])
+
+    def test_the_approvals_prompt_names_the_title(self):
+        source = self.put(self.run_dir / "issue.md", f"A finding\n\nText.\n\n{TRAILER}\n").relative_to(self.root)
+        line = f"py -3.12 .claude/scripts/conduct_board.py approve-issue {BACKEND} --from {source.as_posix()} --run r"
+        said = json.loads(cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {"command": line}})))
+        self.assertTrue(said["hookSpecificOutput"]["permissionDecisionReason"].endswith("issue.md: A finding"))
+        self.assertEqual("", cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {
+            "command": line.replace("approve-issue", "file-issue")}})))
+
+
+class TheFiling(unittest.TestCase):
+    """issue_filing.create over the real gh-issue-create.sh, in a public checkout whose `gh` is a stand-in."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory(prefix="filing-")
+        self.addCleanup(held.cleanup)
+        parent = Path(held.name).resolve()
+        self.root, self.log = parent / "shop", parent / "gh.log"
+        scripts = self.root / ".claude" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("gh-issue-create.sh", "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh",
+                     "private-names.sh", "private_names.py"):
+            shutil.copy(SCRIPTS / name, scripts)
+        (self.root / ".harness").mkdir()
+        (self.root / ".harness" / "config.json").write_text('{"repo": "o/shop"}', encoding="utf-8")
+        (parent / ".private").mkdir()
+        (parent / ".private" / "harness-targets.json").write_text(
+            '[{"repo": "o/vault", "config": {"repo": "o/vault"}}]', encoding="utf-8")
+        binaries = parent / "bin"
+        binaries.mkdir()
+        gh = binaries / "gh"
+        gh.write_text(f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> '{self.log.as_posix()}'
+case "$*" in
+  *"repo view o/vault"*) echo PRIVATE ;;
+  *"--json visibility"*) echo PUBLIC ;;
+  *"repo view"*) echo o/shop ;;
+  *"label list"*) printf '%s\\n' bug medium code ;;
+  *"issue create"*) cat >/dev/null; echo "${{GH_SAYS-https://github.com/o/shop/issues/12}}"; exit "${{GH_EXIT-0}}" ;;
+  *) echo "unexpected: $*" >&2; exit 99 ;;
+esac
+""", encoding="utf-8", newline="\n")
+        gh.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def create(self, body="What was found.", labels=("bug", "medium", "code", "hand")):
+        return issue_filing.create(self.root, "o/shop", f"A finding\n\n{body}\n\n{TRAILER}\n", *labels)
+
+    def filed(self):
+        return "issue create" in (self.log.read_text(encoding="utf-8") if self.log.exists() else "")
+
+    def test_the_repositorys_own_helper_files_it(self):
+        self.assertEqual((12, "https://github.com/o/shop/issues/12"), self.create())
+        self.assertIn("--repo o/shop --title A finding --label bug --label medium --label code",
+                      self.log.read_text(encoding="utf-8"))
+
+    def test_a_private_name_and_a_word_outside_the_closed_sets_file_nothing(self):
+        for said, options in (('exited 5: refused: the text names "vault"', {"body": "Seen in vault."}),
+                              ("exited 2: not a kind", {"labels": ("chore", "medium", "code", "hand")}),
+                              ("exited 2: the body does not end with the trailer",
+                               {"labels": ("bug", "medium", "code", "sweep")})):
+            with self.subTest(said=said), self.assertRaisesRegex(issue_filing.NotFiled, said):
+                self.create(**options)
+        self.assertFalse(self.filed())
+
+    def test_a_helper_that_refuses_no_private_name_is_not_run(self):
+        (self.root / ".claude" / "scripts" / "gh-issue-create.sh").write_text("exit 0\n", encoding="utf-8")
+        with self.assertRaisesRegex(issue_filing.NotFiled, "until a harness sync lands"):
+            self.create()
+
+    def test_an_end_that_names_no_issue_there_is_not_known(self):
+        for env in ({"GH_EXIT": "1"}, {"GH_SAYS": ""}, {"GH_SAYS": "https://github.com/o/else/issues/12"}):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                with self.assertRaisesRegex(cb.Refusal, "whether it was filed is not known") as raised:
+                    self.create()
+                self.assertNotIsInstance(raised.exception, issue_filing.NotFiled)
+
+
 class TheConductorsOwnScripts(Workspace):
     """A script the conductor wrote, put to the owner with what it publishes, and run in the main checkout on a yes."""
 
@@ -2385,10 +2674,8 @@ class TheConductorsOwnScripts(Workspace):
         self.assertRegex(line, rf"^- Q1, the conductor's own artifacts/conduct/{self.run_name}/own.py: answered yes, "
                                r"run by apply \S+; receipt: applied$")
 
-    def test_no_or_no_answer_runs_nothing(self):
-        self.own(self.written(), answered=None)
-        self.refuses_to_apply("Q1 was not answered yes")
-        self.answer("Q1", "no")
+    def test_no_runs_nothing(self):
+        self.own(self.written(), answered="no")
         self.refuses_to_apply("Q1 was not answered yes")
         self.assertEqual(["- Q1, the conductor's own artifacts/conduct/" f"{self.run_name}/own.py: answered no; "
                           "receipt: none"], self.scripts_in_report())
@@ -2932,7 +3219,12 @@ hooks:
                 "py -3.12 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
                 f"cat x.py | py -3.12 -; {script} status",
                 # A subcommand the helper does not have, so one this reader does not know.
-                f"{script} Apply Q1", script):
+                f"{script} Apply Q1", script,
+                # The autofile setting hidden, beside a filing the hook lets pass.
+                f"{script} file-issue b --from x.md --run r; s=autofile; {script} $s on --by terminal --run r",
+                f"{script} file-issue b --from x.md --run r && bash -c '{script} auto\"\"file on --run r'",
+                f"echo '{script} autofile on --by terminal' > x.sh; {script} file-issue b --run r; bash x.sh",
+                f"for c in autofile file-issue; do {script} $c on --run r; done"):
             with self.subTest(line=line):
                 self.assertTrue(self.asks(line))
 
@@ -2943,6 +3235,9 @@ hooks:
                 f"{script} status --run 20261208-202554 | grep -vE '^listening|automerge changed|^repo'",
                 f"{script} question add --run r --from artifacts/conduct/r/ask.txt --kind merge --issue b#7 --pr 5; "
                 f"sed -n '/def .*automerge/,/^def /p' {path}",
+                f"{script} file-issue {BACKEND} --from artifacts/conduct/r/issue.md --kind bug --severity low "
+                "--area code --route hand --run r",
+                f"{script} status --run r | grep autofile",
                 f"grep -n automerge {path}", f"git grep -n 'apply' -- {path}", f"cat {path} | grep -c apply",
                 f"{script} status --run r # then apply Q1", f"{script} status --run r && echo 'apply Q1 next'",
                 f"{script} status --run r 2>&1 | tee artifacts/apply.txt", f"{script} wake --run \"$R\" > out.txt",

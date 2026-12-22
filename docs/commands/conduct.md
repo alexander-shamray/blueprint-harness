@@ -699,19 +699,36 @@ from the night's result, and never from the session; or one of the conductor's
 own read from the file when it is asked.
 Both are answered yes or no.
 
+**The owner is asked once, by the prompt.** An approval cost two answers, a
+`yes` in the chat and then Allow at the prompt for the same thing, and on
+2026-12-22 one of four waited 13 minutes for them (#1263). Now the session
+calls the helper with no `yes` beforehand, and the hook's reason carries what
+the question says: its text in the run's language, which `question add` takes
+as `--prompt` and requires where that is not English, with the issue and the
+pull request, or the script and the public repositories it publishes in. The
+hook names every approval question the line names, since it cannot always tell
+which of them runs, and where the records give none it says that what the line
+approves could not be read; it asks either way. The Allow is kept as the answer
+`yes`, given `at the prompt` in the report, and a `no` on record is refused.
+The files of a script question still go to Telegram first, since a prompt
+carries no file. The session waits on the prompt and starts nothing meanwhile,
+so the runbook makes it a turn's last call, after the launches: the nights
+already running go on.
+
 **The prompt is the enforcement.** The answer on record is the session's word,
-so it lets nothing through. The frontmatter grants neither `apply` nor
-`approve-merge`, and a hook in it answers `ask` where a command runs either, or
-the `automerge` setting below. The missing grant alone would not do: in auto
-mode, the owner's default, the classifier decides an ungranted command and
-nobody is asked, while a hook's `ask` goes to the permission prompt, by Claude
-Code's documentation, read on 2026-12-08. The channel relays that prompt to the
-owner's phone. The hook holds from the command's call until the session ends. It
-is the helper's own `prompt`, so where the hook cannot start, the approval
-cannot either. Runs have shown the prompt arrive: in `20261208-202554` it asked
-for each `approve-merge` from 2026-12-09 and each `apply` from 2026-12-12 the
-session ran, and each went on after the owner's Allow. No Deny has been
-recorded yet, and an approval that runs without the prompt is a defect.
+so it lets nothing through. The frontmatter grants none of `apply`,
+`approve-merge` and `approve-issue`, and a hook in it answers `ask` where a
+command runs one of them, or the `automerge` or `autofile` setting below. The
+missing grant alone would not do: in auto mode, the owner's default, the
+classifier decides an ungranted command and nobody is asked, while a hook's
+`ask` goes to the permission prompt, by Claude Code's documentation, read on
+2026-12-08. The channel relays that prompt to the owner's phone. The hook holds
+from the command's call until the session ends. It is the helper's own
+`prompt`, so where the hook cannot start, the approval cannot either. Runs have
+shown the prompt arrive: in `20261208-202554` it asked for each `approve-merge`
+from 2026-12-09 and each `apply` from 2026-12-12 the session ran, and each went
+on after the owner's Allow. No Deny has been recorded yet, and an approval that
+runs without the prompt is a defect.
 
 **The hook asks about what a command runs, not about a word in it.** It matched
 the helper's name followed anywhere by an approval's, so in the run
@@ -771,33 +788,33 @@ nothing. A later night then resumes the group (`docs/commands/dispatch.md`,
 *Resume*).
 
 **The conductor's own scripts take the same path.** Its frontmatter denies the
-issue helpers, and a runbook names some steps a hand-back, so it writes
-scripts: the run `20261208-202554` wrote ten in a day, issues the owner asked
-for, findings a night could not file in neutral words in a public repository,
-and a comment on an issue. Each went to the terminal as a line, where an owner
-away from it could answer the question and not run what the answer needed
-(#982). Now `question add --kind script --script <path>` asks about one. The
-script and each text it publishes are files under the run's directory or
+issue helpers, which *Filing an issue* now answers for a new issue, and a
+runbook names some steps a hand-back, so it writes scripts: the run
+`20261208-202554` wrote ten in a day, issues the owner asked for, findings a
+night could not file in neutral words in a public repository, and a comment on
+an issue. Each went to the terminal as a line, where an owner away from it
+could answer the question and not run what the answer needed (#982). Now
+`question add --kind script --script <path>` asks about one. The script and
+each text it publishes are files under the run's directory or
 `artifacts/handoff/`, read and digested when it is asked, so the files the
-owner is sent are the ones that run. Only the files the question names are
-held to that; a script that reads from elsewhere is the owner's to see in it.
-The question records the repositories the session declares the script files
-in and which GitHub says are public, one whose visibility does not read
-counted as public, and the Telegram message says so beside the files. The
-script runs with `HARNESS_DISPATCHED` set, as `issue_decisions.py` does, so an
-issue it files is placed by the next night's reconcile, not written into a
-task list a night may hold. A script
-that does not spell out its own receipt's name, one name alone, is refused at
-the question, since `apply` could not tell that it ran, and so is one whose
-receipt already reads `applied`. On yes, `apply` takes it as it takes a
-hand-back: every digest again, the receipt read first, the checks below, and
+owner is sent are the ones that run. Only the files the question names are held
+to that; a script that reads from elsewhere is the owner's to see in it. The
+question records the repositories the session declares the script files in and
+which GitHub says are public, one whose visibility does not read counted as
+public, and the Telegram message says so beside the files. The script runs with
+`HARNESS_DISPATCHED` set, as `issue_decisions.py` does, so an issue it files is
+placed by the next night's reconcile, not written into a task list a night may
+hold. A script that does not spell out its own receipt's name, one name alone,
+is refused at the question, since `apply` could not tell that it ran, and so is
+one whose receipt already reads `applied`. On yes, `apply` takes it as it takes
+a hand-back: every digest again, the receipt read first, the checks below, and
 the script run in the main checkout. It edits no checkout of its own, so its
 receipt is read without a head: the refusal at the question is what keeps an
-old one from answering. `report.md` lists every script question, whose
-script, the answer, whether `apply` ran it or found the owner had in the
-terminal, or that no record says, for a yes that `apply` refused, that failed
-or that was never applied, and for one an older helper kept; and its
-receipt's last line as it reads then.
+old one from answering. `report.md` lists every script question, whose script,
+the answer, whether `apply` ran it or found the owner had in the terminal, or
+that no record says, for a yes that `apply` refused, that failed or that was
+never applied, and for one an older helper kept; and its receipt's last line as
+it reads then.
 
 **What the managed deny core refuses cannot be approved from a chat.** The core
 binds the commands a session issues and not what a script runs, so `apply` would
@@ -904,6 +921,61 @@ the one its worktree was sent back at, and holds any other
 to it before it merges, under its own review and gates. A touch set that widens
 is no question at all: an open pull request widens it for a fix it needs
 (#1010).
+
+## Filing an issue
+
+The conductor files an issue where a night leaves a finding for a sibling
+repository, or the owner asks for a change in the chat. Its denies keep it from
+the issue helpers, so each filing was a script of its own, and so an approval;
+on 2026-12-22 four of them cost the owner four prompts in one session, and they
+asked for the conductor to file by itself (#1263).
+
+**`file-issue` files, and does nothing else.** It takes a repository of the
+run's scope and a text file under the run's directory, and hands the text as
+bytes to that repository's own `gh-issue-create.sh`, which holds the closed
+sets, the trailer and the refusal of a private target's name in a public
+repository. Its route is `hand` or `request` and no sweep's, whose last line
+says a second reading the conductor never had (`docs/harness-boundaries.md`,
+*Grant inventory and push helpers*). Nothing in the text is run or named on a
+command line. A checkout whose copy of that helper refuses no private name yet
+is refused until a sync brings it one. Before it files, it refuses a text that
+any run of this checkout filed already, in whichever repository, and a title an
+open issue there has, read from the whole list. Only an issue the owner or an
+admitted workflow opened counts, since a stranger who guessed a title would
+otherwise suppress a finding. The row is then placed by that repository's
+`tasks sync`; one that did not move is said, and the exit stays 0, since a
+refusal would read as leave to file twice.
+
+**`autofile on|off --by terminal|telegram` is what lets it file unasked.** It
+is kept in `state.json`, shown in `status` and the report, and put to the owner
+by the hook, as `automerge` is (*Approvals*), and `start` takes no flag for it.
+It grants one thing: `file-issue`, up to fifty issues a day, the owner's
+number, so a loop cannot fill a public tracker. It lifts nothing for a script,
+a merge, a label or a comment. The day is the machine's, and every run of this
+checkout counts towards it. The setting and the count are files the
+`Edit(artifacts/conduct/**)` grant reaches, the gap *Approvals* states for
+`automerge`: a session that wrote them would route round the prompt, which the
+rules forbid and no guard prevents.
+
+**Without the setting a filing is an approval, `approve-issue`.** The same
+options file one issue at the owner's prompt, which carries its title: with the
+setting off, on a stopped run, or past the day's fifty. The two are two
+subcommands so that the hook decides by the line alone: it asks about
+`approve-issue` always and `file-issue` never, and the helper refuses the
+second where the setting does not cover it. One subcommand would have the hook
+read the setting before the line runs, and a loop past the limit would file on
+the leave its first pass had.
+
+**A filing is on record before GitHub is asked**, in the run's `filed.json`, so
+filings side by side cannot pass the limit. A refusal before anything reached
+GitHub takes the record away. A filing whose end is not known, a time limit or
+a dropped connection, keeps it, counts towards the day and holds its text back
+for fifteen minutes, by when the list shows the issue if there is one. The
+report names each filing under *Issues filed*.
+
+`issue_filing.py` holds the half with no rule of the run's in it: the title,
+the digest, the read for an open twin and the call. A helper through which an
+executor files in a sibling (#1264) takes it from there.
 
 ## Resume
 
@@ -1030,13 +1102,13 @@ session did. The first real run's figures replace the estimate here.
 
 ## Grants
 
-The frontmatter grants the two helpers but for the two approvals, the
-`automerge` setting and the hook's own `prompt` (*Approvals*), the run's own
-files, the suspend and the channel's two tools. It denies `claude` as a shell
-command, since `conduct_run.py run` is the only launcher, every agent profile,
-since it starts sessions and not agents, and the issue-filing helpers, since an
-issue is filed by the repository's own night, or by a script of the conductor's
-own that the owner approved (*Approvals*).
+The frontmatter grants the two helpers but for the three approvals, the
+`automerge` and `autofile` settings and the hook's own `prompt` (*Approvals*),
+the run's own files, the suspend and the channel's two tools. It denies
+`claude` as a shell command, since `conduct_run.py run` is the only launcher,
+every agent profile, since it starts sessions and not agents, and the
+issue-filing helpers, since an issue is filed by the repository's own night, or
+by `file-issue` and `approve-issue` (*Filing an issue*).
 `bash .claude/scripts/system-sleep.sh` is granted exactly, with no `:*`
 (*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and answer
 files; it also reaches the helpers' JSON, which the session never edits, the
