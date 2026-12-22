@@ -249,7 +249,7 @@ run's own business when one of these ties it to the run:
 |---|---|
 | An issue in the scope waits on it, itself or through another issue | The surveys |
 | A night of the run handed work back, a sync above all, and its reason names the issue | The night's `result.json` |
-| A night of the run filed it | The same, whose `filed` holds bare numbers: one the night's own repository does not hold, and that changed in one place alone since the night began |
+| A night of the run filed it | The same, whose `filed` names a sibling's as `<repo>#<n>`; a bare number is a sibling's where the night's own repository does not hold it and it changed in one place alone since the night began |
 
 A number the night's own repository holds is never taken for another's, and
 one is tied only once every listed repository that is conducted has been read
@@ -975,8 +975,10 @@ for fifteen minutes, by when the list shows the issue if there is one. The
 report names each filing under *Issues filed*.
 
 `issue_filing.py` holds the half with no rule of the run's in it: the title,
-the digest, the read for an open twin and the call. A helper through which an
-executor files in a sibling (#1264) takes it from there.
+the digest, the read for an open twin and the call. It is the payload's, since
+an executor's `gh-issue-sibling.sh` files in a sibling through it too (#1264),
+so what is left for `file-issue` is a change the owner asks for and a finding no
+executor could file.
 
 ## Resume
 
