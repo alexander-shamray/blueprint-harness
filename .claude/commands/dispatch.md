@@ -224,9 +224,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      bullet below says, and wake again; exit 2 is tried once more, and a
      second ends the night with it reported unverified.
    - `main is red: #<n> <url>` lines, then `launch: none` — as `launch: none`,
-     with no rerun, no close and no revert from this session: each is
-     `main-red-retry.yml`'s or the owner's. Then `launch: <g>` in its place
-     is the group that holds the one open issue, the fix: launch it as below.
+     with no rerun, no close and no revert from this session: the rerun is
+     `main-red-retry.yml`'s or the owner's, the revert the fix executor's or
+     the owner's, the close any of the three's. Then `launch: <g>` in its
+     place is the group holding the one open issue, the fix: launch it as
+     below.
      (why: docs/commands/dispatch.md, *A red main*)
    - `launch: none` — wait for the next exit. When no background task of
      this session is left to wake it, the night is over: step 3.
