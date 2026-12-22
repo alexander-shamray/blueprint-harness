@@ -347,7 +347,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   test with a cause of its own keeps its own issue: one that races a
   deadline it sets itself, one that fails well inside the limit, or one
   whose lost time was measured and is its own work. No test is skipped,
-  retried or loosened in what it asserts to answer either.
+  retried or loosened in what it asserts to answer either. An `A red main's
+  cause recurs` issue is filed by test, whatever the limit, and stands
+  (*CI*, above).
 - **An issue, comment or batch item in a public repository names no private
   target**: neither its repository nor a word its `.harness/config.json`
   lists under `own_words`; write `a private target` in its place.
