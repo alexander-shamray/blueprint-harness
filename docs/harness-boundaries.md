@@ -2379,6 +2379,32 @@ so a label the harness lacks fails the create rather than being made. Residual:
 `/ship` can file any text in the harness that names no private target, which is
 its whole use.
 
+**`gh-issue-sibling.sh` files a defect in the sibling whose code it is, and
+only /ship holds it.** `<repository> <security|bug|test-gap|enhancement>
+<critical|high|medium|low> <harness|code|documentation|harness,test|code,test>
+<file> <symbol>`, with the stdin shape and last line of
+`gh-issue-harness.sh`. Here a word does select the repository, so what bounds it
+is a list the caller cannot write: the harness's own of the repositories a
+conductor may work in, read from its main checkout beside this one and never
+from a branch under work. The private targets of the owner's list are added, but
+a repository GitHub does not read as public is refused unless this checkout's
+own reads as private, so no public repository's session files, or prints in its
+results, where a private target's issues are. A text naming a private target is
+refused with exit 5 before anything is searched or published, as
+`private-names.sh` judges from this checkout; the filing itself is
+`issue_filing.py`'s, the module a conductor files through too, which runs the
+sibling checkout's own `gh-issue-create.sh`, and with it the closed sets, the
+labels and the same refusal judged from there. It searches first: the owner's
+open issue there with the same title, or naming both the file and the symbol,
+takes the text as a comment, and not a tracker or a batch, which holds many
+defects by design. An issue anyone else opened takes nothing, as in
+`gh-issue-harness.sh`; a failed search, or a list that may be cut, files
+nothing. The settings do not allow it, and both sweeps deny it, as they deny
+`gh-issue-harness.sh`. Residual: `/ship` can file any text naming no private
+target in any listed repository; the code that files is what the sibling's main
+checkout holds; and two sessions filing one defect at the same moment both find
+no issue, so both file.
+
 **`gh-issue-batch.sh` puts a low finding on the one `Low findings batch`, and
 only /ship holds it.** `<harness|here>
 <harness|harness,test|documentation|code|code,test>`, with one item line on stdin that opens with its `file:line` in backticks and
