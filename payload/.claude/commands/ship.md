@@ -109,7 +109,8 @@ checkout and removes the worktree, however the review ended.
 
   `go on`, exit 0: start it here on a new branch from `origin/main`; those
   paths are its whole claim. Anything else, `yield: <groups>` or an exit 2,
-  ends the session on `#<n> part landed`. (why: docs/commands/dispatch.md, *When a session goes on to another part*)
+  ends the session on `#<n> part landed`. (why: docs/commands/dispatch.md,
+  *When a session goes on to another part*)
 - **A dispatched group merging two PRs** puts a `merged #<n> from <branch>`
   line each in `decisions`, `pr` the last; a new branch's body names each
   issue of the group as `#<n>`. (why:
