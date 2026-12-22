@@ -281,6 +281,26 @@ class OverviewTests(Case):
         steps = self.runs.overview(5)["conducts"][0]["steps"]
         self.assertEqual(["passed"], [s["id"] for s in steps if s["superseded"]])
 
+    def test_a_failed_wait_is_superseded_by_a_night_done_and_launched_after_it_ended(self):
+        base = self.root / "artifacts" / "conduct" / RUN
+        night = lambda sid, repo, at: ({"id": sid, "repo": repo, "kind": "run", "status": "done"}, {"launched": at})
+        wait = lambda sid, repo, at: ({"id": sid, "repo": repo, "kind": "wait", "status": "failed"},
+                                      {"ended": at} if at else {})
+        steps = [night("night", "shop", "2026-01-03T00:00:00+02:00"),
+                 night("early", "other", "2026-01-01T00:00:00+02:00"),
+                 night("untimed", "bare", None),
+                 wait("passed", "shop", "2026-01-02T00:00:00+02:00"),
+                 wait("later-than-the-night", "other", "2026-01-02T00:00:00+02:00"),
+                 wait("awaited", "shop", "2026-01-02T00:00:00+02:00"),
+                 wait("no-end", "shop", None),
+                 wait("night-has-no-time", "bare", "2026-01-02T00:00:00+02:00"),
+                 wait("date", None, "2026-01-02T00:00:00+02:00"),
+                 ({"id": "stuck", "repo": "shop", "kind": "run", "status": "pending", "after": ["awaited"]}, {})]
+        self.put(base / "plan.json", [step for step, _ in steps])
+        self.put(base / "children.json", {step["id"]: child for step, child in steps})
+        shown = self.runs.overview(5)["conducts"][0]["steps"]
+        self.assertEqual(["passed"], [s["id"] for s in shown if s["superseded"]])
+
     def test_an_open_conductor_run_says_when_its_session_last_wrote(self):
         base = self.root / "artifacts" / "conduct"
         self.put(base / "open", RUN)

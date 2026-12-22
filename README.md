@@ -220,10 +220,12 @@ repositories `.harness/conduct.json` lists and of the private targets: each
 task's state, time, tokens and pull request, and the log of the chosen one as
 its session writes it, newest entry first, its subagents' logs included. An
 open run shows its running nights or tasks first and folds its finished ones,
-with them a failed conductor step that was a night, once a night of the same
-repository launched after it is done and no pending step is still after it;
-finished runs are in an archive section, closed until it is opened. An open
-night's heading counts issues: those it finished, those that run, and the
+with them a failed conductor step that was a night or a wait, once a night of
+the same repository is done that was launched after the failed night was, or
+after the failed wait ended, and no pending step is still after it; a step with
+no such time, or a wait with no repository, stays; finished runs are in an
+archive section, closed until it is opened. An open night's heading counts
+issues: those it finished, those that run, and the
 *Remaining* and *Paused* rows of the repository's task list, *Remaining*
 including what waits on another issue or on the owner. A list that cannot be
 read leaves its two numbers out. A finished night says only how many it
