@@ -205,6 +205,10 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   started as `/ship #<n>` to answer it. While it is open `/dispatch`'s `wake`
   names only a group whose one issue it is, the fix a night may launch, and its
   sync launches refuse (`docs/commands/dispatch.md`, *A red main*).
+  An issue that opens by saying no runner took any red job has no commit to
+  revert: the runner is brought back and the failed jobs are rerun. The
+  recorder writes that line, `.github/main-red/record.sh`, where the target's
+  main-red job runs it.
 - **A red `main` is tried again by a workflow, never by a night.** While the
   issue of a red push run is open, `main-red-retry.yml` reruns the failed jobs
   of that workflow's newest push run, on the same commit, 15, 30 and 60
