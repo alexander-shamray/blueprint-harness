@@ -432,7 +432,7 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     paths = (issue_paths(task, body) if dispatched else extract_paths(task) | extract_paths(body)) | set(branch_paths)
     unknown = row.number is not None and row.number not in bodies
     if isinstance(branch_paths, Part):
-        paths, unknown = branch_paths, False
+        paths, unknown = branch_paths, EVERYWHERE in branch_paths
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
     return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths or EVERYWHERE in paths,
