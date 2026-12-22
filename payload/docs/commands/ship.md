@@ -1871,9 +1871,9 @@ adds it. The result's `filed` holds `<repo>#<n>`, so the report and a conductor
 read which repository it is in, where a bare number had to be guessed from what
 changed during the night. An issue here is only for work that is left here, and
 it waits on the sibling's by a reference the board reads
-(`docs/harness/task-list.md`, *Placing a row in Remaining*), so no one has to answer it. The
-helper's refusals stop nothing: the change the run was started for does not
-depend on where a finding beside it is written down.
+(`docs/harness/task-list.md`, *Placing a row in Remaining*), so no one has to
+answer it. The helper's refusals stop nothing: the change the run was started
+for does not depend on where a finding beside it is written down.
 
 ## Dispatched: the one token /dispatch passes
 

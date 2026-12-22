@@ -344,13 +344,13 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   lists under `own_words`; write `a private target` in its place.
   `gh-issue-create.sh`, `gh-issue-harness.sh`, `gh-issue-sibling.sh` and
   `gh-issue-batch.sh` refuse such a text with exit 5 before anything is
-  published, taking the private targets, by each repository's visibility, from this checkout's config and
-  from the owner's list, `.private/harness-targets.json` beside the main
-  checkout. The harness names no private target in its own files, so its
-  checkout publishes nothing where that list is missing; a target's knows
-  itself alone there. So an
-  issue or comment in another repository goes through them, never a raw `gh
-  issue create` or `gh issue comment`.
+  published, taking the private targets, by each repository's visibility,
+  from this checkout's config and from the owner's list,
+  `.private/harness-targets.json` beside the main checkout. The harness names
+  no private target in its own files, so its checkout publishes nothing where
+  that list is missing; a target's knows itself alone there. So an issue or
+  comment in another repository goes through them, never a raw `gh issue
+  create` or `gh issue comment`.
 - **A defect is filed once, in the repository whose code it is.** For a
   sibling's, `gh-issue-sibling.sh <repo> <kind> <severity> <area> <file>
   '<symbol>'` files it there, `<repo>` being one the harness lists as a

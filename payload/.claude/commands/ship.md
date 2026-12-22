@@ -114,9 +114,10 @@ checkout and removes the worktree, however the review ended.
   Nothing is filed here unless work is left here; that issue says
   `Depends on <owner>/<repo>#<n>` and is no question to the owner. A `low` of
   the harness's goes on its batch, `gh-issue-batch.sh harness`; another
-  sibling's is an issue there. No exit of these helpers is a stop: at 5, a private target named in a public
-  repository, or 2, write the text or arguments again; at 1, look there first.
-  A finding left unfiled is reported, in `decisions` under `--dispatched`.
+  sibling's is an issue there. No exit of these helpers is a stop: at 5, a
+  private target named in a public repository, or 2, write the text or
+  arguments again; at 1, look there first. A finding left unfiled is reported,
+  in `decisions` under `--dispatched`.
   (why: docs/commands/ship.md, *A sibling's defect is filed in the sibling*)
 - **Under `--dispatched`, a command ended as hung proves nothing**: `run`
   ended it, and a hook says so beside its result. It is no pass and no
@@ -929,10 +930,11 @@ shown:
 ```
 
 `issues` are the tag's numbers; `filed` is every issue filed or commented
-on, by number, a sibling's as `"<repo>#<n>"`; `rounds` has one entry per round this run ran, `[]` for
-none; `pr` and `merge_oid`, the whole oid, are required on `merged` and
-otherwise `null` until they exist; `title` is the PR's as `/pr` opened it,
-`null` where this session opened none. Each ending sets the rest:
+on, by number, a sibling's as `"<repo>#<n>"`; `rounds` has one entry per round
+this run ran, `[]` for none; `pr` and `merge_oid`, the whole oid, are required
+on `merged` and otherwise `null` until they exist; `title` is the PR's as
+`/pr` opened it, `null` where this session opened none. Each ending sets the
+rest:
 
 | Ending | `outcome` | `review_end` | `reason` |
 |---|---|---|---|
