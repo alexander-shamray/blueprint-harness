@@ -8,7 +8,8 @@
 :root { color-scheme: light dark; --bg: light-dark(#fafafa, #16181c); --card: light-dark(#fff, #1e2127);
   --line: light-dark(#d9dce1, #343941); --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
   --run: light-dark(#1559b7, #7ab4ff); --ok: light-dark(#1b7037, #6fce8b); --bad: light-dark(#b3261e, #ff8f86);
-  --wait: light-dark(#8a5a00, #f0bd5a); --pick: light-dark(#e6effc, #263449); }
+  --wait: light-dark(#8a5a00, #f0bd5a); --pick: light-dark(#e6effc, #263449);
+  --own: light-dark(#7a3fb0, #c79bf2); --new: light-dark(#b0186f, #ff85c8); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
@@ -32,6 +33,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .dim, small { color: var(--dim); font-size: 12px; } .last { display: block; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
+.own { color: var(--own); } .new { color: var(--new); }
 #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); } #search { flex: 1; min-width: 140px; }
 #log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 12px; }
@@ -47,12 +49,24 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .say :is(code, pre) { background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
 .say code { padding: 0 4px; font: 12px ui-monospace, Consolas, monospace; } .say pre { padding: 6px 8px; }
 [hidden] { display: none !important; }
+#graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+#sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); } #sift > span { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+#scene { position: relative; min-width: 0; overflow: hidden; }
+#space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#space:active { cursor: grabbing; } #space:focus-visible { outline-offset: -2px; }
+#tip { position: absolute; pointer-events: none; max-width: 320px; padding: 4px 8px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+#card { width: 340px; overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+#card h2 { font-size: 15px; margin-top: 0; } #card ul { margin: 0; padding-left: 18px; } #card a { color: var(--run); }
+#card li button { padding: 0; border: 0; background: none; color: var(--run); text-align: left; vertical-align: top; cursor: pointer; }
 @media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
-  nav { border-bottom: 1px solid var(--line); } #split { display: none; } }
+  nav { border-bottom: 1px solid var(--line); } #split { display: none; }
+  #graph { grid-template: auto minmax(0, 1fr) 35vh / minmax(0, 1fr); } #card { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
-<header><h1>Ход задач</h1><span id="sum"></span>
+<header><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
   <span id="net" class="bad" role="status"></span></header>
 <nav id="list" aria-label="Запуски и задачи">
   <div id="runs"></div>
@@ -72,6 +86,17 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   </div>
   <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
 </main>
+<section id="graph" aria-label="Граф задач" hidden>
+  <div id="sift">
+    <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
+    <input id="find" list="tasks" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу"><datalist id="tasks"></datalist>
+    <button id="home" type="button">Исходный вид</button><button id="whole" type="button" hidden>Показать все задачи</button>
+    <small id="told" role="status"></small>
+  </div>
+  <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают, плюс и минус приближают, Esc снимает выбор"></canvas>
+    <div id="tip" hidden></div></div>
+  <aside id="card" aria-label="Выбранная задача" aria-live="polite"></aside>
+</section>
 <script nonce="NONCE">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -411,6 +436,279 @@ split.onkeydown = e => {
 };
 // A separator that takes the focus has to say where it stands.
 split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
+
+// The graph of tasks. A mark, a colour and a word for each state: the colour of a new task is its own, so the mark and
+// the word have to say the state alone.
+const TASKS = { work: ["●", "run", "в работе"], error: ["✗", "bad", "ошибка"], ready: ["▸", "ok", "можно брать"],
+  waits: ["…", "wait", "ждёт"], owner: ["?", "own", "ждёт вас"], paused: ["‖", "dim", "на паузе"],
+  tracking: ["◎", "dim", "отслеживается"] };
+const GAP = 34, DROP = 62, DOT = 9, HOME = { yaw: -0.3, pitch: 0.55 };
+const spot = k => [Math.sqrt(k) * GAP * Math.cos(k * 2.39996), Math.sqrt(k) * GAP * Math.sin(k * 2.39996)];
+
+// Where each task stands: its level under what it waits on, and a place on a spiral at that level. A task keeps both
+// while they still hold, so a refresh moves only one that now waits on something no higher than itself.
+function place(at, tasks) {
+  const here = new Set(tasks.map(t => t.id));
+  for (const id of [...at.keys()]) if (!here.has(id)) at.delete(id);
+  const order = [...tasks].sort((a, b) => a.level - b.level || Object.keys(b.behind).length - Object.keys(a.behind).length || (a.id < b.id ? -1 : 1));
+  for (const t of order) {
+    const over = t.waits.filter(id => at.has(id) && !(id in t.behind) && id !== t.id).map(id => at.get(id)), held = at.get(t.id);
+    const level = Math.max(held ? held.level : t.level, ...over.map(o => o.level + 1));
+    if (held?.level === level) continue;
+    const used = new Set([...at.values()].filter(o => o !== held && o.repo === t.repo && o.level === level).map(o => o.slot));
+    const near = over.filter(o => o.repo === t.repo).map(o => spot(o.slot)), free = [];
+    for (let k = 0; free.length < (near.length ? 24 : 1); k++) if (!used.has(k)) free.push(k);
+    const far = k => near.reduce((sum, [x, z]) => sum + Math.hypot(spot(k)[0] - x, spot(k)[1] - z), 0);
+    at.set(t.id, { repo: t.repo, level, slot: free.reduce((best, k) => far(k) < far(best) ? k : best) });
+  }
+  return at;
+}
+
+// A point of the scene as the camera sees it: right and up of the point it turns about, and how far beyond it.
+function facing(cam, [x, y, z]) {
+  [x, y, z] = [x - cam.x, y - cam.y, z - cam.z];
+  const [sa, ca, sb, cb] = [Math.sin(cam.yaw), Math.cos(cam.yaw), Math.sin(cam.pitch), Math.cos(cam.pitch)];
+  const deep = x * sa + z * ca;
+  return [x * ca - z * sa, y * cb + deep * sb, deep * cb - y * sb];
+}
+// The camera's point moved by so much to the right and up of the view.
+function shift(cam, right, up) {
+  const [sa, ca, sb, cb] = [Math.sin(cam.yaw), Math.cos(cam.yaw), Math.sin(cam.pitch), Math.cos(cam.pitch)];
+  cam.x += right * ca + up * sa * sb; cam.y += up * cb; cam.z += up * ca * sb - right * sa;
+}
+
+const space = $("space"), stand = new Map(), off = new Set(["tracking"]), gone = new Set();
+let tasks = new Map(), isles = [], span = 0, cam = null, picked = null, chain = null, only = false, over = null;
+let shown = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0];
+const showing = () => !$("graph").hidden;
+const isle = name => { const i = isles.findIndex(r => r.name === name); return [i % 3 * span, Math.floor(i / 3) * span]; };
+const point = id => { const o = stand.get(id), [x, z] = spot(o.slot), [cx, cz] = isle(o.repo); return [cx + x, -o.level * DROP, cz + z]; };
+const listedNow = t => !off.has(t.state) && !gone.has(t.repo) && (!only || t.new)
+  && (!chain || t.id === chain || chain in t.ahead || chain in t.behind);
+const lens = () => Math.min(...size) * 1.2;
+const flat = p => { const [x, y, z] = facing(cam, p), s = lens() / (z + cam.dist);
+  return z + cam.dist < 30 ? null : { x: size[0] / 2 + x * s, y: size[1] / 2 - y * s, s, far: z + cam.dist }; };
+
+// Drawn when something changed and never on a clock: an open page that nothing happens to does no work.
+function redraw() { if (!wanted && showing()) { wanted = true; requestAnimationFrame(() => { wanted = false; draw(); }); } }
+
+const reach = name => 1.2 * GAP + Math.max(0, ...[...stand.values()].filter(o => o.repo === name).map(o => Math.hypot(...spot(o.slot))));
+function home() {
+  const rows = Math.ceil(isles.length / 3), deepest = Math.max(0, ...[...stand.values()].map(o => o.level));
+  cam = { ...HOME, x: (Math.min(isles.length, 3) - 1) * span / 2, y: -deepest * DROP / 3, z: (rows - 1) * span / 2 };
+  const corners = isles.flatMap(r => { const [x, z] = isle(r.name), w = reach(r.name);
+    return [[x - w, 60, z], [x + w, 60, z], [x, 60, z + w], [x, 0, z - w]]; }).concat([...stand.keys()].map(point));
+  // From afar, each step centres the corners and comes as near as still holds them all.
+  cam.dist = 8 * span;
+  for (let i = 0; i < 30; i++) {
+    const at = corners.map(flat);
+    if (at.includes(null)) { cam.dist *= 1.5; continue; }
+    const [xs, ys] = [at.map(p => p.x), at.map(p => p.y)], [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    shift(cam, (l + r - size[0]) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
+    cam.dist = Math.max(200, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 90), (b - t) / Math.max(100, size[1] - 60)));
+  }
+}
+
+function ink(name) {
+  if (!inks) { inks = {};
+    for (const each of ["bg", "card", "line", "text", "dim", "run", "ok", "bad", "wait", "own", "new"]) {
+      $("tip").style.color = `var(--${each})`; inks[each] = getComputedStyle($("tip")).color; }
+    $("tip").style.color = ""; }
+  return inks[name];
+}
+
+const short = (text, most) => text.length > most ? `${text.slice(0, most - 1)}…` : text;
+// How strong a task or an edge is drawn while one is chosen: the chosen and the next level full, each further paler.
+const FAINT = 0.13, strength = level => level === undefined ? FAINT : Math.max(0.4, 1 - 0.17 * Math.max(0, level - 1));
+
+function draw() {
+  const box = $("scene"), ratio = devicePixelRatio || 1;
+  size = [box.clientWidth, box.clientHeight];
+  if (!size[0] || !size[1] || !isles.length) return;
+  if (space.width !== Math.round(size[0] * ratio) || space.height !== Math.round(size[1] * ratio))
+    [space.width, space.height] = size.map(n => Math.round(n * ratio));
+  if (!cam) home();
+  const g = space.getContext("2d");
+  g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round";
+  const root = picked && tasks.get(picked), depth = id => id === picked ? 0 : root?.behind[id];
+  const taken = [], label = (x, y, rows, alpha, align = "left") => {
+    const wide = Math.max(...rows.map(([font, text]) => { g.font = font; return g.measureText(text).width; }));
+    const left = align === "left" ? x : x - wide / 2, spotted = [left - 2, y - 12, left + wide + 2, y + (rows.length - 1) * 15 + 4];
+    if (taken.some(t => t[0] < spotted[2] && t[2] > spotted[0] && t[1] < spotted[3] && t[3] > spotted[1])) return;
+    taken.push(spotted); g.globalAlpha = alpha;
+    rows.forEach(([font, text, color], i) => { g.font = font; g.textAlign = "left"; g.textBaseline = "alphabetic";
+      g.lineWidth = 3; g.strokeStyle = ink("bg"); g.strokeText(text, left, y + i * 15);
+      g.fillStyle = ink(color); g.fillText(text, left, y + i * 15); });
+    g.globalAlpha = 1;
+  };
+  for (const r of isles.filter(r => !gone.has(r.name))) {
+    const [x, z] = isle(r.name), wide = reach(r.name), ring = [];
+    for (let i = 0; i < 48; i++) ring.push(flat([x + wide * Math.cos(i * Math.PI / 24), 0, z + wide * Math.sin(i * Math.PI / 24)]));
+    if (ring.includes(null)) continue;
+    g.beginPath(); ring.forEach(p => g.lineTo(p.x, p.y)); g.closePath();
+    g.globalAlpha = 0.55; g.fillStyle = ink("card"); g.fill(); g.globalAlpha = 1;
+    g.lineWidth = 1; g.strokeStyle = ink(r.error ? "bad" : "line"); g.stroke();
+    const top = ring.reduce((a, b) => a.y < b.y ? a : b), counts = Object.keys(TASKS).filter(s => r.counts[s]);
+    const told = r.error ? `✗ ${r.error}` : counts.map(s => `${TASKS[s][0]} ${r.counts[s]}`).join("  ") || "открытых задач нет";
+    label(top.x, top.y - 24, [["600 14px system-ui", r.name, "text"],
+      ["12px system-ui", told + (r.new ? `  · новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, "center");
+  }
+  shown = [...tasks.values()].filter(listedNow).map(t => ({ t, ...flat(point(t.id)) })).filter(p => p.s).sort((a, b) => b.far - a.far);
+  const by = new Map(shown.map(p => [p.t.id, p]));
+  for (const p of shown) for (const id of p.t.waits) {
+    const from = by.get(id); if (!from) continue;
+    const lit = depth(id) !== undefined && depth(p.t.id) > 0, ringed = p.t.cycle && id in p.t.behind || id === p.t.id;
+    g.globalAlpha = root ? lit ? strength(depth(p.t.id)) : FAINT : 0.7;
+    g.strokeStyle = ink(ringed ? "bad" : lit ? "run" : "dim"); g.lineWidth = lit ? 2.5 : 1.25;
+    g.setLineDash(tasks.get(id).repo === p.t.repo ? [] : [7, 5]);
+    const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, r = Math.max(4, DOT * p.s) + 2;
+    const [ux, uy] = [(p.x - from.x) / long, (p.y - from.y) / long], [tx, ty] = [p.x - ux * r, p.y - uy * r];
+    g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx - ux * 7 - uy * 3.5, ty - uy * 7 + ux * 3.5); g.lineTo(tx - ux * 7 + uy * 3.5, ty - uy * 7 - ux * 3.5);
+    g.fillStyle = g.strokeStyle; g.fill();
+  }
+  for (const p of shown) {
+    const { t } = p, [mark, color] = TASKS[t.state], level = depth(t.id), r = p.r = Math.min(26, Math.max(level > 0 ? 8 : 4, DOT * p.s));
+    g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.globalAlpha = 1; g.fillStyle = ink("bg"); g.fill();
+    g.globalAlpha = root ? strength(level) : 1; g.fillStyle = ink(level > 0 ? "run" : t.new ? "new" : color); g.fill();
+    if (r >= 6) { g.font = `700 ${Math.round(r * 1.25)}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = ink("bg"); g.fillText(level > 0 ? level : mark, p.x, p.y + 1); }
+    if (t.id === picked || t.cycle || t.id === over) { g.beginPath(); g.arc(p.x, p.y, r + 3, 0, 7); g.lineWidth = 2;
+      g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  // The nearest are named first, so of two names that would overlap it is the farther that is left out.
+  const names = [...shown].reverse().sort((a, b) => (depth(b.t.id) !== undefined) - (depth(a.t.id) !== undefined));
+  for (const p of names) {
+    const { t } = p, lit = !root || depth(t.id) !== undefined;
+    if (lit) label(p.x + p.r + 5, p.y + 4, [["12px system-ui", `${TASKS[t.state][0]} ${t.number ? `#${t.number}` : "без номера"}`
+      + (t.cycle ? " ⟳ цикл" : "") + (p.s > 0.75 || root ? ` ${short(t.title, 30)}` : ""), "text"]], root ? Math.max(0.6, strength(depth(t.id))) : 1);
+  }
+}
+
+const hit = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+  return shown.filter(p => Math.hypot(p.x - x, p.y - y) < Math.max(10, p.r + 3)).at(-1)?.t.id ?? null; };
+
+function pick(id) { picked = id; card(); redraw(); }
+
+// The chosen task beside the scene: what holds it, what it holds, and the way to its issue and its log.
+function card() {
+  const t = tasks.get(picked), box = $("card");
+  if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит. Перетаскивание вращает, "
+    + "колесо приближает, правая кнопка или Shift двигают.")); return; }
+  const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
+  const named = id => { const other = tasks.get(id), li = el("li");
+    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)),
+      el("small", "", ` ${TASKS[other.state][0]} ${TASKS[other.state][2]}`)); return li; };
+  const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
+  const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
+  if (t.new) rows.push(el("p", "new", t.outside ? "Новая: её ещё нет в списке задач" : "Новая: ни одна ночь её ещё не брала"));
+  if (t.why) rows.push(el("p", "", t.why));
+  if (t.reason) rows.push(el("p", "bad", t.reason));
+  if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
+  rows.push(el("p", "dim", [t.severity, t.group && `группа ${t.group}`].filter(Boolean).join(" · ")));
+  const ways = el("p");
+  if (t.url) { const a = el("a", "", "Задача на GitHub"); a.href = t.url; a.target = "_blank"; a.rel = "noreferrer"; ways.append(a, " "); }
+  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group } = t.log; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
+  ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
+  rows.push(ways, ...list("Ждёт", t.waits));
+  const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
+  rows.push(...list("Держит", direct));
+  if (levels.length) rows.push(el("p", "", `Зависят от неё: ${levels.length} — ` + [...new Set(levels)].sort((a, b) => a - b)
+    .map(l => `уровень ${l}: ${levels.filter(x => x === l).length}`).join(", ")));
+  box.replaceChildren(...rows.filter(row => row.textContent));
+}
+
+function sieve() { $("whole").hidden = !chain; redraw(); }
+function boxes() {
+  const box = (checked, act, cls, text) => { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = checked;
+    i.onchange = () => { act(i.checked); redraw(); }; l.append(i, el("span", cls, ` ${text}`)); return l; };
+  const flip = (set, key) => on => { set[on ? "delete" : "add"](key); };
+  $("states").replaceChildren(...Object.entries(TASKS).map(([key, [mark, cls, word]]) => box(!off.has(key), flip(off, key), cls, `${mark} ${word}`)),
+    box(only, on => { only = on; }, "new", "только новые"));
+  $("islands").replaceChildren(...isles.map(r => box(!gone.has(r.name), flip(gone, r.name), "", r.name)));
+}
+
+function take(all) {
+  const names = isles.map(r => r.name).join();
+  isles = all.repos; tasks = new Map(all.nodes.map(t => [t.id, t]));
+  place(stand, all.nodes);
+  // The islands stand with room to grow, and move apart only when one has outgrown it.
+  const need = 2 * Math.max(...isles.map(r => reach(r.name)), 2 * GAP) + GAP;
+  if (need > span) { span = need * 1.1; cam = null; }
+  if (names !== isles.map(r => r.name).join()) { boxes(); cam = null; }
+  if (picked && !tasks.has(picked)) picked = null;
+  if (chain && !tasks.has(chain)) chain = null;
+  $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
+  card(); sieve();
+}
+
+function survey() {
+  const read = isles.filter(r => r.read), blind = isles.filter(r => !r.read && !r.error).map(r => r.name);
+  const oldest = read.map(r => r.read).sort((a, b) => new Date(a) - new Date(b))[0];
+  return !read.length ? "Задачи, которых нет в списках, не показаны: у открытого запуска /conduct нет обзора"
+    : `Задачи вне списков — по обзору, ему ${spent(oldest)}` + (blind.length ? `; без обзора: ${blind.join(", ")}` : "");
+}
+
+async function graph() {
+  clearTimeout(asking);
+  if (!showing()) return;
+  try {
+    const all = await ask("/api/graph"), text = JSON.stringify(all);
+    if (text !== graphed) { graphed = text; take(all); }
+    $("told").textContent = survey();
+  } catch (e) { $("told").textContent = e.told ? e.message : "Сервер не отвечает"; }
+  clearTimeout(asking); asking = setTimeout(graph, 5000);
+}
+
+function turnTo(on) {
+  $("graph").hidden = !on;
+  for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = on;
+  $("view").textContent = on ? "Журналы запусков" : "Граф задач";
+  history.replaceState(null, "", on ? "#graph" : location.pathname);
+  if (on) { card(); redraw(); graph(); }
+}
+$("view").onclick = () => turnTo(!showing());
+$("home").onclick = () => { cam = null; redraw(); };
+$("whole").onclick = () => { chain = null; sieve(); card(); };
+$("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };
+
+const turn3 = (yaw, pitch) => { cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-0.3, cam.pitch + pitch)); };
+// Nearer or farther about a point of the view, which stays where it is.
+function zoom(by, x = size[0] / 2, y = size[1] / 2) {
+  const dist = Math.min(2e4, Math.max(60, cam.dist * by)), moved = (cam.dist - dist) / lens();
+  shift(cam, (x - size[0] / 2) * moved, (size[1] / 2 - y) * moved); cam.dist = dist; redraw();
+}
+let drag = null;
+space.oncontextmenu = e => e.preventDefault();
+space.onpointerdown = e => { if (e.button === 1 || drag) return;
+  drag = { x: e.clientX, y: e.clientY, far: false, move: e.button === 2 || e.shiftKey, button: e.button }; space.setPointerCapture(e.pointerId); };
+space.onpointermove = e => {
+  if (!cam) return;
+  if (!drag) { const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
+    if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? ", новая" : ""}`;
+      $("tip").style.left = `${Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 330))}px`; $("tip").style.top = `${e.clientY - box.top + 14}px`; }
+    $("tip").hidden = !t; if (id !== over) { over = id; redraw(); } return; }
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.far && Math.hypot(dx, dy) < 5) return;
+  drag.far = true; $("tip").hidden = true; [drag.x, drag.y] = [e.clientX, e.clientY];
+  if (drag.move) shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); else turn3(-dx * 0.006, dy * 0.006);
+  redraw();
+};
+space.onpointerup = e => { const was = drag; drag = null; if (was && !was.far && was.button === 0) pick(hit(e)); };
+space.onpointercancel = () => { drag = null; };
+space.onpointerleave = () => { $("tip").hidden = true; if (over) { over = null; redraw(); } };
+space.onwheel = e => { e.preventDefault(); if (!cam) return; const box = space.getBoundingClientRect();
+  zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0015), e.clientX - box.left, e.clientY - box.top); };
+space.onkeydown = e => {
+  const by = { ArrowLeft: [0.1, 0], ArrowRight: [-0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key], near = { "+": 0.85, "=": 0.85, "-": 1.18 }[e.key];
+  if (!cam || !by && !near) return;
+  e.preventDefault(); if (by) { turn3(...by); redraw(); } else zoom(near);
+};
+addEventListener("keydown", e => { if (e.key === "Escape" && showing() && picked) pick(null); });
+addEventListener("resize", redraw);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
+if (location.hash === "#graph") turnTo(true);
 runs();
 </script>
 </body>
