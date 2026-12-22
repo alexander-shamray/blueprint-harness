@@ -2444,8 +2444,8 @@ nothing else.** Its `file-issue` runs this checkout's `gh-issue-create.sh`, so
 the closed sets, the trailer and the refusal of a private name are the ones
 above, under the `hand` or the `request` route alone. The owner turns the
 setting on or off at a prompt. While it is on, the conductor files in the
-repositories of its run, one text once, never under a title an open issue has,
-and at most fifty a day; while it is off, each filing is the owner's to allow at
+repositories of its run, one text once, never under the title of an open issue
+the owner or an admitted workflow opened, and at most fifty a day; while it is off, each filing is the owner's to allow at
 a prompt of its own. It lifts no prompt for a script, a merge, a label or a
 comment, adds no permission to `.claude/settings.json` and touches nothing in
 the managed deny core. Residual: what it files in a day is text the session
