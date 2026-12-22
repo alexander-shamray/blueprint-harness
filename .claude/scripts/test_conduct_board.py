@@ -1580,6 +1580,22 @@ class TheQuestions(Workspace):
             self.assertTrue(cb.issue_decisions.run_directory(self.run_name).is_dir())
         self.assertEqual((None, None), dr.open_run(self.parent / BACKEND, self.parent / ".todo" / f"{BACKEND}.md"))
 
+    def test_an_answer_that_holds_is_recorded_so_and_leaves_no_work_for_a_night(self):
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py",
+                 DECISIONS.replace("sys.argv[1:3]", "sys.argv[1:3] + sys.argv[9:]"))
+        for options, left in ((("--holds",), set()), ((), {f"{BACKEND}#7"})):
+            with self.subTest(options=options):
+                cb.save(self.run_dir, "questions.json", {})
+                self.ask("Rewrite history?", "--issue", f"{BACKEND}#7")
+                for other in (("--unblock", "question"), ("--close",)) if options else ():
+                    self.assertIn("--holds keeps the issue waiting", self.answer("Q1", "Not yet.", *options, *other)[1])
+                self.assertEqual((0, "released none"), self.answer("Q1", "Not yet.", *options))
+                call = json.loads((self.parent / BACKEND / "calls.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+                self.assertEqual(["record", "7", *options], call[0])
+                self.assertEqual(left, cb.unread_answers(self.run_dir, []))
+        self.ask("Which one?")
+        self.assertIn("about no issue", self.answer("Q2", "The first.", "--holds")[1])
+
     def test_an_answer_the_running_night_cannot_take_is_said_with_the_reason(self):
         # An issue was answered and reported as on its way, while its night held the row it had placed.
         self.planned(step("s1"))

@@ -102,10 +102,11 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
       start without the answer.
    2. Write the answer in English, one line, to `<dir>/answer.txt` and run
       `question answer Q<k> --from <dir>/answer.txt`, with `--unblock question`
-      or `--unblock paused` where it lifts that label, or `--close` where it
-      says no work is needed. A `not taken <repo>#<n>: <why>` or `not known …`
-      line after `released` is the night running there: never report the issue
-      as on its way, say why, and plan that repository's next night for it.
+      or `--unblock paused` to lift that label, `--close` if no work is
+      needed, or `--holds` to keep it the owner's. A `not taken
+      <repo>#<n>: <why>` or `not known …` line after `released` is the night
+      running there: never report it as on its way, say why, and plan that
+      repository's next night for it.
       (why: docs/commands/conduct.md, *Questions*)
 
    After *stop*, `question add` each issue still unasked: step 4 sends them to
