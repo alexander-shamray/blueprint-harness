@@ -88,7 +88,12 @@ else:
     elif args[0] == "api" and "/comments" in args[1]:
         answer(state["comments"])
     elif args[0] == "api" and "/workflows/9/runs?branch=main&event=push" in args[1]:
-        answer({"workflow_runs": [api_run(run) for run in state["runs"]]})
+        answer({"workflow_runs": [api_run(run) for run in state["runs"] if run.get("event", "push") == "push"]})
+    elif args[0] == "api" and "/workflows/9/runs?branch=main&event=" in args[1]:
+        event = args[1].split("&event=")[1].split("&")[0]
+        assert "&status=completed&" in args[1], args[1]
+        answer({"workflow_runs": [api_run(run) for run in state["runs"]
+                                  if run.get("event") == event and run["ends"] <= now]})
     elif args[0] == "api":
         answer(next(api_run(run) for run in state["runs"] if args[1].endswith("/runs/%d" % run["id"])))
     else:
@@ -255,6 +260,38 @@ class AGreenTryCloses(Simulated):
         pushed = [run(50, "success", 1, "def456", tried["now"] + 5 * MINUTE), *tried["runs"]]
         left = self.start(state=tried, now=tried["now"] + 30 * MINUTE, runs=pushed)
         self.assertIn("red at abc123 until attempt 3 passed", left["closed"])
+
+
+    def green_try(self, *others: dict, comments: tuple = ()) -> dict:
+        """The state after a look that finds the one try green, beside the runs and comments given."""
+        tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
+        written = [{"user": BOT, "created_at": "2026-12-15T00:00:00Z", "body": body} for body in comments]
+        return self.start(state=tried, now=tried["now"] + 30 * MINUTE, runs=[*tried["runs"], *others],
+                          comments=[*tried["comments"], *written])
+
+    def test_a_red_again_of_a_run_no_push_started_leaves_the_close_to_the_owner(self) -> None:
+        nightly = run(60, attempt=1, event="schedule")
+        green = run(61, "success", 1, event="schedule", ends=RED_AT + MINUTE)
+        again = "Red again at abc123 on attempt 1: https://github.com/o/r/actions/runs/60"
+        left = self.green_try(green, nightly, comments=(again,))
+        self.assertEqual("", left["closed"], left["out"])
+        self.assertTrue(self.written(left)[-1].startswith("Left open: "), left["out"])
+        self.assertIn("run 60, a `schedule` run", self.written(left)[-1])
+        later = self.start(state=left)
+        self.assertEqual(len(left["comments"]), len(later["comments"]), "said once")
+        self.assertEqual("", later["closed"])
+
+    def test_a_red_scheduled_or_dispatched_run_leaves_the_close_to_the_owner(self) -> None:
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                left = self.green_try(run(60, event=event))
+                self.assertEqual("", left["closed"], left["out"])
+                self.assertIn(f"the newest completed `{event}` run", self.written(left)[-1])
+
+    def test_green_other_runs_and_a_push_runs_red_again_still_close(self) -> None:
+        again = "Red again at abc123 on attempt 2: https://github.com/o/r/actions/runs/41"
+        left = self.green_try(run(60, "success", event="schedule"), comments=(again,))
+        self.assertIn("Cause: ", left["closed"], left["out"])
 
 
 class WhatItTries(Simulated):
