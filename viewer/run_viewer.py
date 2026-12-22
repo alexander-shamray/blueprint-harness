@@ -22,8 +22,8 @@ sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 from conduct_board import later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
-from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created,  # noqa: E402
-                          _superseded, alive, project_slug)
+from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
+                          _created, _superseded, alive, project_slug)
 from harness_sync import private  # noqa: E402
 from viewer import task_graph  # noqa: E402
 
@@ -316,7 +316,8 @@ class Runs:
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
-                 "waits": waits, "pr": entry.get("pr") or result.get("pr"), "rounds": count(result.get("rounds")),
+                 "waits": waits, "sync": entry.get("kind") == "sync", "pr": entry.get("pr") or result.get("pr"),
+                 "rounds": count(result.get("rounds")),
                  "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
@@ -354,8 +355,9 @@ class Runs:
 
     def _counts(self, path, nights, is_open):
         """How many issues these nights of one repository finished and, where `is_open`, how many run, remain and are
-        paused. A night is what `_night` gives, the oldest first. A sync has no keys, so it is in no number."""
-        done, running, closing = set(), set(), set()
+        paused. A night is what `_night` gives, the oldest first. A sync has no keys, so it is in none of these: the
+        running ones are counted beside them."""
+        done, running, closing, syncing = set(), set(), set(), 0
         for directory, _, night_open, groups in nights:
             for entry, shown in groups:
                 keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
@@ -364,6 +366,7 @@ class Runs:
                     done |= keys
                 if shown["alive"]:
                     running |= keys
+                    syncing += entry.get("kind") == "sync"
                 # A merged group's rows stay in In progress until the dispatcher closes it. A night can end before that.
                 if entry.get("status") == "verified":
                     closing |= keys
@@ -376,12 +379,13 @@ class Runs:
             return {"done": len(done)}
         tasks = self._tasks(path)
         if tasks is None:
-            return {"done": len(done - running), "running": len(running), "left": None, "paused": None}
+            return {"done": len(done - running), "running": len(running), "syncing": syncing or None, "left": None,
+                    "paused": None}
         # An issue that is listed again was left open by its group's merge.
         again = {row.key for row in (*tasks.remaining, *tasks.tracking, *tasks.paused)}
         again |= {row.key for row in tasks.in_progress} - closing
-        return {"done": len(done - running - again), "running": len(running), "left": len(tasks.remaining),
-                "paused": len(tasks.paused) or None}
+        return {"done": len(done - running - again), "running": len(running), "syncing": syncing or None,
+                "left": len(tasks.remaining), "paused": len(tasks.paused) or None}
 
     def _night(self, path, run):
         """A night's directory, its state, whether it is open, and its groups as (record, what the page is given)."""
@@ -391,17 +395,17 @@ class Runs:
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
         shown = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         # A sync that asks nothing of anyone any more: one stopped by its closed pull request, which the next sync
-        # supersedes, as the report judges it, and, once a later sync of the night has begun, one held for a fix or
-        # stopped on its way to a merge, whose pull request that sync's opening closed as stale. A claimed merge
-        # `verify` could not confirm may have landed, and a hand-back naming no issue is something only a human
-        # settles, a refused session say, which the next sync may meet again.
+        # supersedes, as the report judges it, and, once a later sync of the night has begun, one held for a fix,
+        # refused before its launch or stopped on its way to a merge, whose pull request that sync's opening closed as
+        # stale. A claimed merge `verify` could not confirm may have landed, and a hand-back naming no issue is
+        # something only a human settles, a refused session say, which the next sync may meet again.
         later = False
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
                 continue
             # A stop the dispatcher has not closed yet is judged as one it has.
             if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"}, later)
-                    or later and group["status"] == "unmerged"):
+                    or later and group["status"] in ("unmerged", PRE_LAUNCH)):
                 group["status"] = "superseded"
             later = True
         return directory, state, is_open, shown
@@ -428,7 +432,9 @@ class Runs:
                      and "kind" not in read_json(base / night / "state.json")]
             if name in names or began:
                 counts.append(self._counts(path, [self._night(path, night) for night in began], is_open))
-        total = {key: sum(c.get(key) or 0 for c in counts) for key in ("done", "running", "left", "paused")}
+        total = {key: sum(c.get(key) or 0 for c in counts)
+                 for key in ("done", "running", "syncing", "left", "paused")}
+        total["syncing"] = total["syncing"] or None
         if not is_open:
             return {"done": total["done"]}
         # With one list unread, the sum of the others would pass for the whole.
