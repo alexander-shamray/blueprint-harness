@@ -60,8 +60,8 @@ first_line() {
 }
 failed=''
 names=''
-# GitHub cancels a job no runner took once it has queued long enough, 24 hours on a self-hosted label: no runner, no step
-# and a long wait. One cancelled with its run, or displaced from its group, ends so within moments and is not counted.
+# GitHub cancels a job no self-hosted runner took after 24 hours in the queue. One cancelled with its run, or displaced
+# from its concurrency group, has no runner and no step either, so the wait is what tells them apart.
 untaken=''
 # A failed test's runner verdict, cut to the test's id, is what a recurrence is counted by: an id is the one part of
 # a log line that main's own code alone writes, so it is all the issue a recurrence files may quote. A subtest's
@@ -80,7 +80,7 @@ if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.
   while IFS=$'\t' read -r id name conclusion waited; do
     [ -n "$id" ] || continue
     # It ran nothing, so it has no log, no test to count and no verdict on the pull request's head to compare.
-    if [ "$waited" -ge 10 ]; then
+    if [ "$waited" -ge 1380 ]; then
       line="no runner took it in $((waited / 60)) h $((waited % 60)) min, so no step ran"
       failed+="- \`$name\` ($conclusion): $line"$'\n'
       untaken+="- \`$name\`: $line"$'\n'

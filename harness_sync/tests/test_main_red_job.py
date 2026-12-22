@@ -662,8 +662,10 @@ class TheRecorder(unittest.TestCase):
         self.assertIn("  - `payload-suites (windows-latest)`: success on its head\n", log)
         self.assertNotIn("  - `build`:", log)
 
-    def test_a_job_cancelled_at_once_or_once_begun_is_no_missing_runner(self) -> None:
-        for fields in ({"completed_at": "2026-12-10T00:00:00Z"}, {"runner_id": 7},
+    def test_a_job_cancelled_short_of_the_queues_limit_or_once_begun_is_no_missing_runner(self) -> None:
+        # The second waited behind its concurrency group or a backlog until its run was cancelled.
+        for fields in ({"completed_at": "2026-12-10T00:00:00Z"}, {"completed_at": "2026-12-10T05:00:00Z"},
+                       {"runner_id": 7},
                        {"steps": [{"name": "Test", "conclusion": "cancelled"}]}):
             with self.subTest(fields=fields):
                 code, log, out = self.untaken(self.cancelled(4, "build", 24, **fields))
