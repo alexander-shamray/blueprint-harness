@@ -28,7 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 printf '%s\\n' "$*" >> "$here/log"
 case "$*" in
   "repo view o/"*"--json visibility"*) grep "^$3 " "$here/visibility" | cut -d' ' -f2 | grep . ;;
-  "repo view "*) echo "o/$(basename "$PWD")" ;;
+  "repo view "*) [ -z "${NO_REPO-}" ] || exit 1; echo "o/$(basename "$PWD")" ;;
   "label list"*) printf '%s\\n' security bug test-gap critical high medium low harness code documentation test ;;
   "issue list"*) cat "$here/list" ;;
   "issue comment"*|"issue create"*) cat > "$here/published"; echo "${GH_SAYS-https://github.com/$SAID/issues/12}"
@@ -218,6 +218,10 @@ class TheSibling(unittest.TestCase):
         self.open({}, {})
         with mock.patch.object(issue_sibling, "LIMIT", 2):
             self.refused(3, "2 or more are open")
+
+    def test_a_read_that_fails_in_the_siblings_helper_is_no_refusal_of_the_text(self):
+        with mock.patch.dict(os.environ, {"NO_REPO": "1"}):
+            self.refused(3, "cannot resolve this checkout's repository")
 
     def test_a_text_or_a_word_out_of_shape_is_refused_before_anything_is_asked(self):
         for said, options in (("kind is not one of", {"kind": "chore"}), ("severity is not", {"severity": "nit"}),
