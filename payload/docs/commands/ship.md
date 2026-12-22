@@ -1950,7 +1950,11 @@ request, for the reasons *Draining the low findings batch* gives.
 **An issue too large for one pull request lands in parts**, and the result says
 so, since the dispatcher cannot tell from a merge whether the issue it left open
 met an obstacle or has work left that needs nobody
-(`docs/commands/dispatch.md`, *An issue landed in parts*). The part stands alone
+(`docs/commands/dispatch.md`, *An issue landed in parts*). The session goes on
+to another part only where `dispatch_board.py held --part` says `go on`: with a
+ready group waiting on its files alone it ends instead, and the next `wake`
+orders the rest against that group (`docs/commands/dispatch.md`, *When a session
+goes on to another part*). The part stands alone
 on `main` because nothing promises the next one lands that night.
 
 **`--berserk` lifts the second of those, for one run.** A run the owner started
@@ -2139,7 +2143,8 @@ design's §6.2, and the suite pins the list. Two grants go beyond it: the
 hand-back record's helper, `dispatch_board.py handoff`, since a record
 typed with `Write` named a receipt the dispatcher never found, and
 `dispatch_board.py held`, which step 5.2's widening asks before it adds a
-path another executor of the night may hold.
+path another executor of the night may hold, and, with `--part`, a session
+before it starts another part of its issue.
 
 The same helper is asked before the first edit to a path outside the
 group's claim. Once its executor has a branch, `wake` holds a running group

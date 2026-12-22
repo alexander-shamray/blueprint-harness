@@ -284,6 +284,67 @@ another decision is cut at 200 characters, up to 600 for each. An issue at the
 limit is under *Needs a human* with that reason, which its entry in
 `result.json`'s `questions` opens with.
 
+## When a session goes on to another part
+
+A session that has merged a part may start the next one itself, which saves
+the reading a new session repeats. It then keeps its files, so the ready
+groups behind it wait for every part: on 2026-12-22 one group of a backend
+night held seven that way, its third part still in CI 3 h 43 min after the
+launch, beside an idle pair (blueprint-harness#1269).
+
+**So it asks first**, with the part merged and nothing uncommitted:
+`dispatch_board.py held <group> <path>... --part <run-dir>`, the paths being
+those the next part touches. It is a form of `held` because it asks the same
+question about the same claims, and so needs no grant of its own. It answers:
+
+- `yield: <groups>`, exit 1, where a ready group overlaps those paths and no
+  other claim, a running group's or an *In progress* row's: this session is all
+  that keeps it waiting. The session writes `part landed` and ends.
+- `<group> holds <path>`, exit 1, where another group took a path meanwhile.
+  The session ends the same way, since the claim it gave up is not its to take
+  back.
+- `go on`, exit 0, where neither holds. It also covers a group that waited only
+  for the merged part's files: the narrower claim frees that one by itself.
+- a refusal, exit 2, where the part is not merged, something is uncommitted, or
+  a read failed. The session ends as on a yield, which costs a new session and
+  never two pull requests that collide.
+
+The helper reads the run in the main checkout and writes nothing there, since
+only the dispatcher writes a run.
+
+**The claim narrows as it goes on.** The answer leaves `artifacts/pr/part.json`
+in the executor's worktree: the paths, the merged head and the digest of the
+merged pull request's body. From then on the group claims those paths, what the
+worktree has changed or holds uncommitted since that head, and the Touch set
+once `/pr` writes another body. What its issues' texts, its rows' tasks and the
+merged part named, it holds no more; a group or an issue its conflicts cell
+names is still kept apart. `wake`, `board` and `held` all read the record,
+which finds the group after it leaves the branch its launch recorded. A record
+out of shape narrows nothing. A `watch` beside a free pair ends on
+`narrowed: <group>`, so what the merged part let go launches then and not at
+the next exit.
+
+**The next `wake` orders the rest by the rule it has**, *Ready and free*'s: what
+unblocks the most goes first. On equal weight, the rest and the groups it
+overlaps go by how long each has waited, whatever their waves, from the first
+wake that left it ready and unlaunched (`waiting` in `state.json`). A rest just
+placed has waited least, so it is not first for being half done.
+
+**A rest passed over twice goes next**, before the heaviest, so it is not behind
+for ever either. It is passed over when a wake launches another group while the
+rest was ready and free to launch alone; one a running group holds only waits,
+and is not counted (`passed_over`, by issue). Once it is due, a group that
+overlaps it does not launch round it while a group of the run still holds its
+files. Behind another session's row it reserves nothing, since no wake can say
+when that ends. The two is a choice and not a measurement.
+
+**What a yield costs is a new session.** Over 192 executor sessions of the 40
+latest runs of four repositories, read on 2026-12-23, the median one took 8.3
+minutes and 14 turns to its first edit: 112 thousand tokens of new input, 1.3
+million read from cache and 14 thousand written. That is paid once for each
+yielded part, against the hour or more a part takes with a ready group behind
+it.
+
 ## A group merged in two pull requests
 
 A task cell may ask for a follow-up pull request once the first is green, and
@@ -428,8 +489,9 @@ with five pairs idle (#1137). The narrow claim stays safe because an
 executor asks `dispatch_board.py held` before it edits a path outside it
 (`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*), and
 `held` reads another executor's uncommitted files and Touch set as `wake`
-does. `board --run` checks a group against the same claims `wake` does,
-the running groups' recorded rows and the *In progress* rows; which free
+does. A session on a later part claims less still (*When a session goes on to
+another part*). `board --run` checks a group against the same claims `wake`
+does, the running groups' recorded rows and the *In progress* rows; which free
 group launches first is `wake`'s order, below.
 
 Another session's *In progress* row is left alone and its paths are taken,
@@ -806,7 +868,8 @@ can be hours away. So a wake that leaves a place free, `launch: none` or a
 launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
-ready by an issue's close, an answer or an approval while a pair is free, the
+ready by an issue's close, an answer or an approval while a pair is free, a
+claim narrowed then (*When a session goes on to another part*), the
 stop file, no executor
 left running, or its limit of 110
 minutes, under the two hours a background task gets unless something raises
