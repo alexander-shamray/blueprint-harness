@@ -123,6 +123,15 @@ class Shapes(unittest.TestCase):
             "- 2026-11-01: Q: Lift the pause on 1677? A: Yes, after 1671.",
         )
 
+    def test_only_the_mark_before_the_question_makes_an_entry_one_that_holds(self):
+        day = date(2026, 11, 1)
+        marked = ID.entry(day, "Rewrite history?", "Not at night", holds=True)
+        self.assertEqual("- 2026-11-01 (holds): Q: Rewrite history? A: Not at night", marked)
+        plain = [ID.entry(day, "Rewrite history?", "Yes"), ID.entry(day, "(holds): Q: x", "It (holds)")]
+        body = "\n".join((ID.HEADING, "", marked, *plain, "- 2026-11-01 (held): Q: q A: a"))
+        self.assertEqual([marked, *plain], ID.entries(body))
+        self.assertEqual([True, False, False], [ID.holds(line) for line in ID.entries(body)])
+
     def test_a_multiline_empty_or_heading_part_is_refused(self):
         for question, answer in (
             ("two\nlines", "a"),
@@ -257,6 +266,14 @@ class Cli(StubGh):
             (self.stub / "written.bin").read_bytes().decode("utf-8"),
             "Original.\n\n## Owner decisions\n\n- 2026-11-01: Q: Lift the pause on 1677? A: Yes, after 1671.\n",
         )
+
+    def test_record_marks_an_answer_that_holds(self):
+        (self.stub / "body.txt").write_bytes(b"## Owner decisions\n\n- 2026-10-31: Q: a A: b\n")
+        self.assertEqual((0, ""), self.record("1677", self.write("q.txt", "Rewrite history?"),
+                                              self.write("a.txt", "Not at night"), "--date", "2026-11-01", "--holds"))
+        self.assertEqual("## Owner decisions\n\n- 2026-10-31: Q: a A: b\n"
+                         "- 2026-11-01 (holds): Q: Rewrite history? A: Not at night\n",
+                         (self.stub / "written.bin").read_text(encoding="utf-8"))
 
     def test_a_russian_answer_with_an_em_dash_reaches_the_body_byte_for_byte(self):
         (self.stub / "body.txt").write_bytes("Текст.\n".encode("utf-8"))

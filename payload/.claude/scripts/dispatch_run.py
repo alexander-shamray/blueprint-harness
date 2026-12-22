@@ -35,7 +35,7 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
                             task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
 import hang_watch
-from issue_decisions import entries
+from issue_decisions import entries, holds
 from sync_pr import SYNC_HEAD
 
 try:
@@ -333,14 +333,18 @@ def _asks(row):
 
 def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
-    and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
-    `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did not."""
+    and a line for each answered row its newest decision or a hand-back still holds. A freed issue is open, with neither
+    `question` nor `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did
+    not, the newest not marked as one that holds."""
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
                and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
-    given_back = _given_back(root, answers, bodies, strict=True)
-    return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
+    newest = {n: _decisions(bodies[n])[-1] for n in answers}
+    kept = {n: f"held #{n}: its newest decision, of {line[2:12]}, keeps it the owner's"
+            for n, line in newest.items() if holds(line)}
+    kept.update(_given_back(root, [n for n in answers if n not in kept], bodies, strict=True))
+    return [n for n in answers if n not in kept], [kept[n] for n in answers if n in kept]
 
 
 def gave_back(entries, issue):
