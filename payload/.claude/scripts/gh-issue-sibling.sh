@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# File one defect in the sibling repository whose code it is: closed-set kind,
-# severity and area, the file and the symbol it is in, title and body as bytes on
-# stdin with the route's last line. The owner's open issue there naming both takes
-# the text as a comment. issue_sibling.py decides; docs/harness-boundaries.md,
-# *Grant inventory and push helpers*, argues it.
+# File one defect in the sibling repository whose code it is, or comment on the
+# owner's open issue there for its file and symbol. issue_sibling.py decides;
+# docs/harness-boundaries.md, *Grant inventory and push helpers*, argues it.
 set -euo pipefail
 
 here=$(dirname "${BASH_SOURCE[0]}")
