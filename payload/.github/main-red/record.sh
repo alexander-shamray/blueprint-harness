@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Writes a filed `main is red` issue on the open `Red main tracker`, filed when none is open, and files a recurring test
-# as a `bug`. Usage: record.sh [--beside] <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA, WORKFLOW and EVENT, the red
-# run's event or else `push`, set; a recurring test is `code` where its job's name matches CODE_JOBS or its id's name
-# CODE_TESTS, else `harness`. A failed read is written; a missed tracker, recurrence or edit of the issue is red.
-# `--beside` follows a `Red again` comment on an issue already open: it comments which jobs no runner took, where any,
-# and records nothing, so it needs no WORKFLOW or EVENT; an unread job list or a lost comment is red.
+# Records a filed `main is red` issue on the `Red main tracker` and files a recurring test as a `bug`, `code` where its
+# job matches CODE_JOBS or its id CODE_TESTS. Usage: record.sh [--beside] <issue>, with GH_REPO, RUN_ID, RUN_URL,
+# HEAD_SHA, WORKFLOW and EVENT (else `push`); a missed tracker, recurrence or edit is red. `--beside`, for an issue only
+# commented on, comments which jobs no runner took and records nothing; an unread job list or a lost comment is red.
 set -euo pipefail
 event=${EVENT:-push}
 
