@@ -226,8 +226,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    - `main is red: #<n> <url>` lines, then `launch: none` — as `launch: none`,
      with no rerun, no close and no revert from this session: the rerun is
      `main-red-retry.yml`'s or the owner's, the revert the fix executor's or
-     the owner's, and the close any of the three's. Then `launch: <g>` in its
-     place is the group that holds the one open issue, the fix: launch it as
+     the owner's, the close any of the three's. Then `launch: <g>` in its
+     place is the group holding the one open issue, the fix: launch it as
      below.
      (why: docs/commands/dispatch.md, *A red main*)
    - `launch: none` — wait for the next exit. When no background task of
