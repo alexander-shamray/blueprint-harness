@@ -603,6 +603,206 @@ class LogTests(Case):
             self.runs.log(self.ask)
 
 
+class GraphTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.put(self.root / ".harness" / "conduct.json", {"repos": ["shop", "shed"]})
+        self.put(self.night / "state.json", {"run": RUN, "groups": {}})
+        self.tasks()
+        self.tasks(repo="shed")
+
+    @staticmethod
+    def row(number, depends="none", labels="bug, medium", group="A1", title="T"):
+        return "Remaining", f"| 1 | {group} | {number} | {title} | {labels} | {depends} | Opus | none |"
+
+    def tasks(self, *rows, repo="shop"):
+        """The repository's task list with these (section, line) rows; returns the list's path."""
+        lines = ["# Task list", ""]
+        for name in SECTIONS:
+            held = [line for section, line in rows if section == name]
+            head = [f"| {' | '.join(HEADERS[name])} |", "|" + "---|" * len(HEADERS[name])] if held else ["none"]
+            lines += [f"## {name}", "", *head, *held, ""]
+        path = self.root.parent / f"{repo}.md"
+        self.put(path, "\n".join(lines))
+        self.put(self.root.parent / repo / ".harness" / "config.json", {"repo": f"own/{repo}", "task_list": path.name})
+        return path
+
+    def held(self, *keys, run=RUN, gid="A1", **fields):
+        """A night of `run` that held the issues `keys` in one group."""
+        rows = [self.row(key.strip("#"), labels="bug, high")[1] for key in keys]
+        entry = {**self.entry, "keys": list(keys), "rows": rows, **fields}
+        self.put(self.night.parent / run / "state.json", {"run": run, "groups": {gid: entry}})
+
+    def survey(self, *issues, repo="shop", **fields):
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        found = [{"number": n, "class": kind, "title": f"S{n}", "why": why} for n, kind, why in issues]
+        self.put(base / RUN / "survey.json", {repo: {"read": "2026-01-02T00:00:00+00:00", "updated": {}, "issues": found,
+                                                     **fields}})
+
+    def nodes(self):
+        return {node["id"]: node for node in self.runs.graph()["nodes"]}
+
+    def states(self):
+        return {key: node["state"] for key, node in self.nodes().items()}
+
+    def test_each_state_has_its_source(self):
+        self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, "after #2", group="B2"),
+                   self.row(4, "OWNER", group="B3"), self.row(5, labels="bug, question", group="B4"),
+                   ("Paused", "| 6 | T | bug, low | cold | warm |"), self.row(7, title="main is red: ci", group="B5"),
+                   self.row(8, group="B6"), ("Tracking", self.row(9)[1]), self.row(10, "2099-01-01", group="B7"),
+                   self.row(11, "someday", group="B8"), self.row("owed (not filed)", group="B9"))
+        self.held("#8", status="returned", closed_from="handed-back", reason="Run the script")
+        nodes = self.nodes()
+        owed = next(key for key in nodes if "owed" in key)
+        self.assertEqual({"shop#1": "work", "shop#2": "ready", "shop#3": "waits", "shop#4": "owner", "shop#5": "owner",
+                          "shop#6": "paused", "shop#7": "error", "shop#8": "error", "shop#9": "tracking",
+                          "shop#10": "waits", "shop#11": "waits", owed: "owner"}, {k: n["state"] for k, n in nodes.items()})
+        self.assertEqual(("ждёт #2", "ждёт вас", "cold; вернуть, когда: warm", "Run the script", "ждёт до 2099-01-01"), (
+            nodes["shop#3"]["why"], nodes["shop#4"]["why"], nodes["shop#6"]["why"], nodes["shop#8"]["reason"],
+            nodes["shop#10"]["why"]))
+        self.assertEqual(("low", "medium", "B2", "https://github.com/own/shop/issues/3", None), (
+            nodes["shop#6"]["severity"], nodes["shop#3"]["severity"], nodes["shop#3"]["group"], nodes["shop#3"]["url"],
+            nodes[owed]["url"]))
+        counts = self.runs.graph()["repos"][0]["counts"]
+        self.assertEqual({"work": 1, "ready": 1, "waits": 3, "owner": 3, "paused": 1, "error": 2, "tracking": 1}, counts)
+
+    def test_every_reason_the_rule_gives_is_in_russian(self):
+        self.tasks(self.row(1, "after #1, own/shed#9", group="B1"), self.row(2, "own/far#3", group="B2"),
+                   self.row(3, "someday", group="B3"), self.row(4, "2026-13-45", group="B4"), self.row(5, "#4", group="B5"),
+                   self.row(6, "#77", group="B6"), self.row(7, labels="bug, paused", group="B7"),
+                   ("Remaining", "| 1 | B8 | 8 | T | bug | none | Abacus | none |"), self.row(9, group="B7"),
+                   self.row(10, group="B9"), self.row("owed (not filed)", group="B9"), self.row(80, group="C1"))
+        self.survey((10, "ready", ""), updated={str(n): "" for n in range(1, 60)})
+        for key, node in self.nodes().items():
+            # A paused row that is still under Remaining says all it has to in its state.
+            if node["state"] not in ("ready", "paused"):
+                self.assertRegex(node["why"], "[а-я]", key)
+                self.assertNotRegex(node["why"], "depends|grouped|labelled|model", key)
+
+    def test_a_group_waits_for_its_whole_as_a_night_does(self):
+        self.tasks(self.row(1), self.row(2, "OWNER"))
+        self.assertEqual({"shop#1": "waits", "shop#2": "owner"}, self.states())
+
+    def test_a_live_group_is_in_work_and_leads_to_its_log(self):
+        self.tasks(self.row(7))
+        self.held("#7", status="running", session_id=None)
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.assertIsNone(self.nodes()["shop#7"]["log"])
+        self.working(said("on it"))
+        node = self.nodes()["shop#7"]
+        self.assertEqual(("work", self.ask), (node["state"], node["log"]))
+        self.assertEqual("on it", self.runs.log(node["log"])["entries"][-1]["text"])
+
+    def test_only_the_last_end_makes_an_error(self):
+        later = "20260102-010101"
+        self.tasks(self.row(7))
+        for first, last, state in (("handed-back", "done", "ready"), ("done", "stopped", "error"),
+                                   ("done", "window", "ready"), ("done", "crash-hand-back", "error")):
+            self.held("#7", status="closed", closed_from=first)
+            self.held("#7", run=later, status="returned", closed_from=last)
+            with self.subTest((first, last)):
+                self.assertEqual(state, self.states()["shop#7"])
+
+    def test_a_failed_row_in_progress_is_an_error_until_it_is_begun_again(self):
+        self.tasks(("In progress", "| A1 | 7 | T | b | s |"))
+        for status, state in (("handed-back", "error"), ("returned", "work")):
+            self.held("#7", status=status, closed_from="handed-back" if status == "returned" else None)
+            with self.subTest(status):
+                self.assertEqual((state, "high"), tuple(self.nodes()["shop#7"][k] for k in ("state", "severity")))
+
+    def test_a_task_no_night_has_held_is_new(self):
+        self.tasks(self.row(1, group="B1"), self.row(2, "after #1", group="B2"), self.row(7),
+                   ("In progress", "| — | 3 | T | b | s |"), ("Tracking", self.row(4)[1]))
+        self.held("#7")
+        self.survey((8, "ready", ""), (9, "owner", "labelled question"))
+        nodes = self.nodes()
+        self.assertEqual({"shop#1": True, "shop#2": True, "shop#7": False, "shop#3": False, "shop#4": False,
+                          "shop#8": True, "shop#9": True}, {key: node["new"] for key, node in nodes.items()})
+        self.assertEqual(("ready", True, "S8"), tuple(nodes["shop#8"][k] for k in ("state", "outside", "title")))
+        self.assertEqual(("owner", "метка question"), tuple(nodes["shop#9"][k] for k in ("state", "why")))
+        shop = self.runs.graph()["repos"][0]
+        self.assertEqual((4, "2026-01-02T00:00:00+00:00"), (shop["new"], shop["read"]))
+
+    def test_an_issue_that_ended_after_the_survey_is_not_shown(self):
+        self.held("#8", status="done")
+        # Neither is one read from a row the list has lost since: only a row gives an issue such a class.
+        self.survey((8, "ready", ""), (9, "blocked", "in progress"))
+        for ended, there in (("2026-01-02T01:00:00+00:00", False), ("2026-01-01T01:00:00+00:00", True)):
+            self.put(self.night / "A1.session.json", {"ended": ended})
+            with self.subTest(ended):
+                self.assertEqual(there, "shop#8" in self.nodes())
+                self.assertNotIn("shop#9", self.nodes())
+
+    def test_no_survey_shows_the_lists_alone(self):
+        self.tasks(self.row(1))
+        self.assertEqual([None, None], [repo["read"] for repo in self.runs.graph()["repos"]])
+        self.survey((8, "ready", ""))
+        # A closed run's survey is no survey.
+        self.put(self.root / "artifacts" / "conduct" / "open", "")
+        self.assertEqual(["shop#1"], list(self.nodes()))
+        self.put(self.root / "artifacts" / "conduct" / "open", RUN)
+        self.put(self.root / "artifacts" / "conduct" / RUN / "survey.json", {"shop": {"issues": 5}, "shed": 7})
+        self.assertEqual(["shop#1"], list(self.nodes()))
+
+    def test_a_label_only_the_survey_has_seen_holds_the_row(self):
+        path = self.tasks(self.row(1), self.row(2, group="B1"))
+        for listed, state in ((os.stat(path).st_mtime_ns, "owner"), (1, "ready")):
+            self.survey((1, "owner", "waits on a human"), (2, "owner", rv.task_graph.NOT_OWNERS), listed=listed)
+            with self.subTest(listed):
+                # Who opened an issue does not change with the list.
+                self.assertEqual({"shop#1": state, "shop#2": "owner"}, self.states())
+
+    def test_a_task_with_two_prerequisites_is_one_node_under_both(self):
+        self.tasks(self.row(1), self.row(2, "after #1"), self.row(3, "after #1, after #2"))
+        nodes = self.nodes()
+        self.assertEqual((3, ["shop#1", "shop#2"], [0, 1, 2]),
+                         (len(nodes), nodes["shop#3"]["waits"], [node["level"] for node in nodes.values()]))
+
+    def test_a_dependent_reached_by_two_paths_takes_the_nearer_level(self):
+        self.tasks(self.row(1), self.row(2, "#1"), self.row(3, "#2"), self.row(4, "#3, #1"), self.row(5, "#4"))
+        nodes = self.nodes()
+        self.assertEqual({"shop#2": 1, "shop#4": 1, "shop#3": 2, "shop#5": 2}, nodes["shop#1"]["behind"])
+        self.assertEqual({"shop#4": 1, "shop#1": 2, "shop#3": 2, "shop#2": 3}, nodes["shop#5"]["ahead"])
+
+    def test_a_tie_to_another_repository_joins_the_islands(self):
+        self.tasks(self.row(1, "after own/shed#5"), self.row(2, "own/shed#4", group="B1"), self.row(3, "own/far#5", group="B2"))
+        self.tasks(self.row(5), repo="shed")
+        nodes = self.nodes()
+        self.assertEqual((["shed#5"], "waits", 1), tuple(nodes["shop#1"][k] for k in ("waits", "state", "level")))
+        self.assertEqual({"shop#1": 1}, nodes["shed#5"]["behind"])
+        # Its list is read and does not hold it, so it is closed; of a repository with no list here nothing is known.
+        self.assertEqual(("ready", "waits", "не видно, закрыта ли own/far#5"),
+                         (nodes["shop#2"]["state"], nodes["shop#3"]["state"], nodes["shop#3"]["why"]))
+
+    def test_a_cycle_is_marked_and_ends(self):
+        self.tasks(self.row(1), self.row(2, "#1, #4"), self.row(3, "#2"), self.row(4, "#3"), self.row(5, "#4"), self.row(6, "#6"))
+        nodes = self.nodes()
+        self.assertEqual({2, 3, 4, 6}, {node["number"] for node in nodes.values() if node["cycle"]})
+        self.assertEqual({"shop#3": 1, "shop#4": 2, "shop#5": 3}, nodes["shop#2"]["behind"])
+        self.assertGreater(nodes["shop#5"]["level"], nodes["shop#4"]["level"])
+
+    def test_an_unreadable_list_leaves_the_others(self):
+        self.tasks(self.row(1))
+        for text in ("", "# not a list"):
+            self.put(self.tasks(repo="shed"), text)
+            self.survey((9, "ready", ""), repo="shed")
+            graph = self.runs.graph()
+            with self.subTest(text):
+                self.assertEqual([("shop", None), ("shed", "список задач не читается")],
+                                 [(repo["name"], repo["error"]) for repo in graph["repos"]])
+                self.assertEqual(["shop#1"], [node["id"] for node in graph["nodes"]])
+        self.tasks(repo="shed")
+        self.survey()
+        self.assertEqual((None, {}), tuple(self.runs.graph()["repos"][1][k] for k in ("error", "counts")))
+
+    def test_a_night_that_changes_is_read_again(self):
+        self.tasks(self.row(7))
+        self.assertEqual("ready", self.states()["shop#7"])
+        self.held("#7", status="stopped")
+        self.assertEqual("error", self.states()["shop#7"])
+
+
 class ServerTests(Case):
     def setUp(self):
         super().setUp()
@@ -627,7 +827,7 @@ class ServerTests(Case):
         self.assertEqual("127.0.0.1", self.server.server_address[0])
 
     def test_a_page_served_under_another_name_is_refused(self):
-        for path in ("/", "/api/runs"):
+        for path in ("/", "/api/runs", "/api/graph"):
             self.assertEqual(403, self.get(path, host=f"evil.example:{self.port}")[0].status)
 
     def test_the_page_runs_its_own_script_and_no_other(self):
@@ -642,6 +842,8 @@ class ServerTests(Case):
     def test_the_api_answers_in_json(self):
         answer, text = self.get("/api/runs")
         self.assertEqual((200, "shop"), (answer.status, json.loads(text)["nights"][0]["repo"]))
+        answer, text = self.get("/api/graph")
+        self.assertEqual((200, ["shop"]), (answer.status, [repo["name"] for repo in json.loads(text)["repos"]]))
         answer, text = self.get(f"/api/log?repo=shop&run={RUN}&group=A1")
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
 
