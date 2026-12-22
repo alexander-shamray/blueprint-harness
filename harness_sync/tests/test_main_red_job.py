@@ -340,6 +340,8 @@ class TheRecorder(unittest.TestCase):
                 '  "issue list") case "$*" in *"--label bug"*) [ "${STUB_BUGS:-}" != fail ] || exit 1;'
                 ' printf "%s" "${STUB_BUGS:-$STUB_TRACKER}" ;; *) printf "%s" "$STUB_TRACKER" ;; esac ;;\n'
                 '  "issue comment") cat >> "$STUB_LOG" ;;\n'
+                '  "issue view") printf "%s\\n" "$STUB_BODY" ;;\n'
+                '  "issue edit") cat >> "$STUB_LOG"; [ "${STUB_EDIT:-}" != fail ] ;;\n'
                 '  "issue create") cat >> "$STUB_LOG"; [ "$STUB_CREATE" != fail ] || exit 1;'
                 ' echo https://github.com/o/r/issues/1200 ;;\n'
                 '  "api "*) case "$2" in\n'
@@ -372,7 +374,7 @@ class TheRecorder(unittest.TestCase):
             full = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
                     "STUB_DIR": Path(directory).as_posix(), "STUB_TRACKER": json.dumps(tracker),
                     "STUB_JOBS": self.JOBS, "STUB_PULLS": pulls, "STUB_RUNS": listed, "STUB_COMPARE": compare,
-                    "STUB_RUN": workflow, "STUB_CREATE": "",
+                    "STUB_RUN": workflow, "STUB_CREATE": "", "STUB_BODY": "Revert the pull request first",
                     "STUB_COMMENTS": comments if isinstance(comments, str) else json.dumps(list(comments)),
                     "GH_REPO": "o/r", "RUN_ID": "41",
                     "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "WORKFLOW": "ci", **(env or {})}
@@ -611,6 +613,55 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn(f": {line}", log)
                 self.assertIn("gh issue comment 1150 --body-file -", log)
                 self.assertIn("::error::a recurring cause was neither found open nor filed", out)
+
+    @staticmethod
+    def cancelled(number: int, name: str, hours: int, **fields: object) -> dict:
+        """A job no runner took, cancelled after `hours` in the queue."""
+        return {"id": number, "name": name, "conclusion": "cancelled", "runner_id": None, "steps": [],
+                "created_at": "2026-12-10T00:00:00Z",
+                "completed_at": f"2026-12-{10 + hours // 24}T{hours % 24:02}:00:00Z", **fields}
+
+    def untaken(self, *jobs: dict, **env: str) -> tuple[int, str, str]:
+        return self.record(self.TRACKER, "1104", env={"STUB_JOBS": json.dumps({"jobs": list(jobs)}), **env})
+
+    def test_a_run_no_runner_took_says_so_above_the_filing_and_asks_for_no_revert(self) -> None:
+        code, log, out = self.untaken(self.cancelled(4, "build", 24), self.cancelled(6, "gates", 24))
+        self.assertEqual(0, code, out)
+        self.assertIn("- `build` (cancelled): no runner took it in 24 h 0 min, so no step ran\n", log)
+        self.assertIn("- no runner took any failed job, so there is none to ask about\n", log)
+        self.assertNotIn("/jobs/4/logs", log)
+        edit = log.split("gh issue edit 1104 --body-file -\n", 1)[1]
+        self.assertTrue(edit.startswith("**No runner took any red job of this run**"), edit)
+        self.assertIn("there is no commit to revert", edit)
+        self.assertIn("- `gates`: no runner took it in 24 h 0 min, so no step ran\n", edit)
+        self.assertLess(edit.index("- `gates`"), edit.index("Revert the pull request first"), "the filing's text stays")
+
+    def test_a_job_that_failed_beside_them_still_judges_the_commit(self) -> None:
+        code, log, out = self.untaken(self.cancelled(4, "build", 24),
+                                      {"id": 2, "name": "payload-suites (windows-latest)", "conclusion": "failure"})
+        self.assertEqual(0, code, out)
+        edit = log.split("gh issue edit 1104 --body-file -\n", 1)[1]
+        self.assertIn("**No runner took these red jobs**", edit)
+        self.assertNotIn("no commit to revert", edit)
+        self.assertIn("  - `payload-suites (windows-latest)`: success on its head\n", log)
+        self.assertNotIn("  - `build`:", log)
+
+    def test_a_job_cancelled_at_once_or_once_begun_is_no_missing_runner(self) -> None:
+        for fields in ({"completed_at": "2026-12-10T00:00:00Z"}, {"runner_id": 7},
+                       {"steps": [{"name": "Test", "conclusion": "cancelled"}]}):
+            with self.subTest(fields=fields):
+                code, log, out = self.untaken(self.cancelled(4, "build", 24, **fields))
+                self.assertEqual(0, code, out)
+                self.assertNotIn("issue edit", log)
+                self.assertIn("- `build` (cancelled): its log could not be read\n", log)
+
+    def test_a_filing_that_could_not_be_told_turns_the_job_red_once_recorded(self) -> None:
+        for env in ({"STUB_EDIT": "fail"}, {"STUB_BODY": ""}):
+            with self.subTest(env=env):
+                code, log, out = self.untaken(self.cancelled(4, "build", 24), **env)
+                self.assertEqual(1, code, out)
+                self.assertIn("gh issue comment 1150 --body-file -", log)
+                self.assertIn("::error::#1104 does not say that no runner took its jobs", out)
 
     def test_an_argument_that_is_not_one_issue_number_is_refused_before_gh_runs(self) -> None:
         for args in ((), ("x",), ("1", "2")):

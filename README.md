@@ -96,6 +96,8 @@ with and why, each line with its owner.
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
   failure line of its log, so a cause that recurs can be counted (#1113).
+  Where no runner took a failed job, it writes that at the top of the filed
+  issue as well, so nobody looks for a commit to revert (#1259).
   It also says why that pull request's own checks passed: how each failed
   job ended in its runs on the head it merged at, and how many commits of
   `main` the newest of those runs never saw, which counts a fault two pull
