@@ -3358,6 +3358,12 @@ class WakeTests(InRoot):
         del state["groups"]["R5"]
         dr.save_state(state_dir(), state)
         self.assertEqual("launch: B1 C1", self.wake(moved)[-1])
+        # So it is no reason for a group that only lacks a slot.
+        first = line(number=8, gid="A0", task="Do `z.cs`")
+        at = moved.index(rest)
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 1, "passed_over": {"1": 2}})
+        self.assertEqual("launch: A0", self.wake(moved[:at] + first + "\n" + moved[at:])[-1])
+        self.assertEqual("no slot left", dr.load_state(state_dir())["held_back"]["B1"])
 
     def test_a_stop_file_ends_a_wait_whose_reset_has_already_passed(self):
         record(RUN, "S1", status="window", resets_at=(NOW - timedelta(minutes=5)).isoformat())
