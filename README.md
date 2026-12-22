@@ -225,10 +225,11 @@ once a night of the same repository is done that was launched after the failed
 night was, or after the failed wait ended, and no pending step is still after
 it; a step with no such time, or a wait with no repository, stays; finished
 runs are in an archive section, closed until it is opened. The page's first
-line counts, over the open nights, the executors whose process runs, the
-groups finished, and what waits for the owner. An open night's heading counts
-issues: those it finished, those that run, with the running syncs named beside
-them, since a sync has no issue, and the *Remaining* and *Paused* rows of the
+line counts the executors whose process runs and the groups finished over the
+open nights, and what waits for the owner in them, with the unanswered
+questions of an open conductor run. An open night's heading counts issues:
+those it finished, those that run, with the running syncs named beside them,
+since a sync has no issue, and the *Remaining* and *Paused* rows of the
 repository's task list, *Remaining* including what waits on another issue or
 on the owner. A list that cannot be read leaves its two numbers out. A
 finished night says only how many it finished: the issues of its merged
