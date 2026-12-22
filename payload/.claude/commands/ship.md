@@ -929,7 +929,7 @@ shown:
 ```
 
 `issues` are the tag's numbers; `filed` is every issue filed or commented
-on, by number, a sibling's as the `"<repo>#<n>"` its helper prints; `rounds` has one entry per round this run ran, `[]` for
+on, by number, a sibling's as `"<repo>#<n>"`; `rounds` has one entry per round this run ran, `[]` for
 none; `pr` and `merge_oid`, the whole oid, are required on `merged` and
 otherwise `null` until they exist; `title` is the PR's as `/pr` opened it,
 `null` where this session opened none. Each ending sets the rest:
