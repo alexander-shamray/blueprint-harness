@@ -988,6 +988,11 @@ Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321 }); take(given[1]);
 const [nx, nz] = isle("shed");
 process.stdout.write(JSON.stringify([span > wide, Math.round(cam.x - nx), Math.round(cam.z - nz), cam.yaw, cam.dist]));
 """
+BLINK_DRIVER = r"""
+const seen = [];
+for (const all of given) { take(all); if (!seen.length) picked = chain = "shop#2"; seen.push([picked, chain, stand.get("shop#2") ?? null]); }
+process.stdout.write(JSON.stringify(seen));
+"""
 PLACE_DRIVER = r"""
 const seen = [];
 for (const nodes of given) seen.push(Object.fromEntries([...place(stand, nodes)].map(([id, o]) => [id, [o.level, o.slot]])));
@@ -1236,6 +1241,15 @@ class GraphPageTests(ScriptCase):
     def test_an_island_that_outgrows_its_room_leaves_the_camera_over_the_same_one(self):
         few, many = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (3, 90))
         self.assertEqual([True, 5, 3, 1, 321], self.drive(GROW_DRIVER, [few, many]))
+
+    def test_one_unread_list_loses_neither_the_choice_nor_the_places(self):
+        full = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []})
+        gone, blind = self.graph({"shed#1": []}), self.graph({"shed#1": []})
+        blind["repos"][0]["error"] = "список задач не читается"
+        first, unread, again, closed = self.drive(BLINK_DRIVER, [full, blind, full, gone])
+        self.assertEqual("shop#2", first[0])
+        self.assertEqual([first, first], [unread, again])
+        self.assertEqual([None, None, None], closed)
 
     def test_the_card_names_both_ends_of_a_tie(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": ["shop#2"], "shop#3": [], "shop#4": ["shop#4"]},

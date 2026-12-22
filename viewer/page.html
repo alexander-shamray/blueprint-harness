@@ -447,9 +447,9 @@ const spot = k => [Math.sqrt(k) * GAP * Math.cos(k * 2.39996), Math.sqrt(k) * GA
 
 // Where each task stands: its level under what it waits on, and a place on a spiral at that level. A task keeps both
 // while they still hold, so a refresh moves only one that now waits on something no higher than itself.
-function place(at, tasks) {
+function place(at, tasks, blind = []) {
   const here = new Set(tasks.map(t => t.id));
-  for (const id of [...at.keys()]) if (!here.has(id)) at.delete(id);
+  for (const [id, o] of [...at]) if (!here.has(id) && !blind.includes(o.repo)) at.delete(id);
   const order = [...tasks].sort((a, b) => a.level - b.level || Object.keys(b.behind).length - Object.keys(a.behind).length || (a.id < b.id ? -1 : 1));
   for (const t of order) {
     const over = t.waits.filter(id => at.has(id) && !(id in t.behind) && id !== t.id).map(id => at.get(id)), held = at.get(t.id);
@@ -632,7 +632,8 @@ function boxes() {
 function take(all) {
   const names = isles.map(r => r.name).join();
   isles = all.repos; tasks = new Map(all.nodes.map(t => [t.id, t]));
-  place(stand, all.nodes);
+  // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept.
+  place(stand, all.nodes, isles.filter(r => r.error).map(r => r.name));
   // The islands stand with room to grow, and move apart only when one has outgrown it.
   const need = 2 * Math.max(...isles.map(r => reach(r.name)), 2 * GAP) + GAP;
   if (need > span) {
@@ -642,8 +643,8 @@ function take(all) {
     span = wide;
   }
   if (names !== isles.map(r => r.name).join()) boxes();
-  if (picked && !tasks.has(picked)) picked = null;
-  if (chain && !tasks.has(chain)) chain = null;
+  if (!stand.has(picked)) picked = null;
+  if (!stand.has(chain)) chain = null;
   $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
   card(); sieve();
 }
