@@ -21,16 +21,18 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 from conduct_board import later as launched_after  # noqa: E402
-from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks  # noqa: E402
+from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PROJECTS, RUN_NAME, TOKEN_KEYS, _created,  # noqa: E402
                           _superseded, alive, project_slug)
 from harness_sync import private  # noqa: E402
+from viewer import task_graph  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
 NAMED = re.compile(r"(\b(?:PR|pull request|sync) )?(?:[\w.-]+/)?([\w.-]*#\d+)\b", re.IGNORECASE)
+SLUG = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
 # One answer reads this much of a transcript at most, and the page asks again from where it stopped.
 CHUNK = 4 * 1024 * 1024
 # Characters of one entry the page is given: a test run's output can be megabytes.
@@ -235,6 +237,7 @@ class Progress:
 class Runs:
     def __init__(self, root, projects=PROJECTS):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
+        self.nights = {}
 
     def repos(self):
         conduct = read_json(self.root / ".harness" / "conduct.json")
@@ -270,6 +273,14 @@ class Runs:
         except ValueError:
             return False
 
+    @staticmethod
+    def _ended(entry):
+        """A group's status, or how it ended: closing a group writes over that, and it is what the owner looks for. One
+        closed while it waited for a limit had not ended."""
+        if entry.get("status") in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
+            return entry["closed_from"]
+        return entry.get("status")
+
     def transcript(self, path, directory, gid, entry):
         """The session file of a group's last executor: the one its record names once `result` has read how that
         session ended, and until then the first its worktree got since it started; a later one is another's."""
@@ -294,11 +305,7 @@ class Runs:
         titles = [row[3] for row in cells if len(row) > 3]
         usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else {}
         issues = entry.get("issues") if isinstance(entry.get("issues"), list) else []
-        working, status = self._working(directory, gid, entry), entry.get("status")
-        # Closing a group writes over how it ended, which is what the owner looks for. One closed while it waited for
-        # a limit had not ended.
-        if status in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
-            status = entry["closed_from"]
+        working, status = self._working(directory, gid, entry), self._ended(entry)
         # A sync handed back over an issue waits for its fix, which asks the owner nothing. One that names none may have
         # left a dirty tree or a refused session, and is theirs to look at.
         waits = None
@@ -467,6 +474,62 @@ class Runs:
         conducts = [self.conduct(run, until) for run, until in zip(runs, ["~", *runs])]
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True)}
 
+    def _held(self, path):
+        """{issue key: (night's directory, group, record)} of the newest night that held each issue in a group."""
+        base, held = path / "artifacts" / "dispatch", {}
+        for run in reversed(self._names(base)):
+            path = base / run / "state.json"
+            text = read_text(path)
+            # Hundreds of nights are read at each poll and all but a few have ended, so what one held is kept.
+            if self.nights.get(path, (None,))[0] is not text:
+                groups, found = read_json(path).get("groups"), {}
+                entries = [(g, e) for g, e in groups.items() if isinstance(e, dict)] if isinstance(groups, dict) else []
+                for gid, entry in sorted(entries, key=lambda each: str(each[1].get("launched") or "")):
+                    keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
+                    found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
+                self.nights[path] = text, found
+            held.update(self.nights[path][1])
+        return held
+
+    def _end(self, path, key, directory, gid, entry):
+        alive = self._working(directory, gid, entry)
+        log = alive and self.transcript(path, directory, gid, entry) is not None
+        return task_graph.End(alive, self._ended(entry) in HANDED, entry.get("status") in ("returned", "closed"),
+                              cut(str(entry.get("reason") or "")), task_graph.group_labels(entry, key),
+                              {"repo": path.name, "run": directory.name, "group": gid} if log else None)
+
+    def _survey(self):
+        """{repository: what the open conductor run's last survey holds of it}, empty with no open run or no survey."""
+        base = self.root / "artifacts" / "conduct"
+        run, found = read_text(base / "open").strip(), {}
+        for name, read in (read_json(base / run / "survey.json") if RUN_NAME.fullmatch(run) else {}).items():
+            if isinstance(read, dict) and isinstance(read.get("issues"), list) and isinstance(read.get("updated"), dict):
+                issues = [i for i in read["issues"] if isinstance(i, dict) and type(i.get("number")) is int]
+                found[name] = {**read, "issues": issues}
+        return found
+
+    def graph(self):
+        """Every repository's open tasks, for the page's second view."""
+        survey, repos = self._survey(), []
+        for name, path in self.repos().items():
+            config, read, held = read_json(path / ".harness" / "config.json"), survey.get(name, {}), self._held(path)
+            slug, file = config.get("repo"), path.parent / str(config.get("task_list"))
+            tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
+            # A row's work can land after the survey that still calls its issue open.
+            finished = {number for key, number in said.items() if key in held
+                        and self._ended(held[key][2]) in (*FINISHED, "merged-claimed")
+                        and launched_after(read_json(held[key][0] / f"{held[key][1]}.session.json").get("ended"),
+                                           read.get("read"))}
+            shown = said.keys() | {row.key for row in _rows(tasks)} if tasks else ()
+            try:
+                fresh = os.stat(file).st_mtime_ns == read.get("listed")
+            except OSError:
+                fresh = False
+            repos.append(task_graph.Repo(name, slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None,
+                                         tasks, read, fresh, frozenset(finished),
+                                         {key: self._end(path, key, *held[key]) for key in shown if key in held}))
+        return task_graph.build(repos, date.today())
+
     def _conductor(self, run):
         sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")
         for session in reversed(sessions if isinstance(sessions, list) else []):
@@ -559,6 +622,8 @@ def handler(runs, port):
                                       f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'")
                 if url.path == "/api/runs":
                     return self._json(200, runs.overview(50 if query.get("all") else 5))
+                if url.path == "/api/graph":
+                    return self._json(200, runs.graph())
                 if url.path == "/api/log":
                     return self._json(200, runs.log(query))
                 return self._json(404, {"error": "нет такой страницы"})
