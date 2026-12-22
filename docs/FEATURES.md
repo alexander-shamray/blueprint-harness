@@ -227,7 +227,8 @@ steer its verdict by accident; the workflow's header states what that leaves.
 
 ## Watching and measuring
 
-- A local page follows conductor and dispatch runs by their logs
+- A local page follows conductor and dispatch runs by their logs, and shows
+  every repository's open tasks and what waits on what as a 3D graph
   ([`README.md`](../README.md), *The run viewer*), and `watch_session.py`
   follows one session in a terminal
   ([`watch_session.py`](../payload/.claude/scripts/watch_session.py)).

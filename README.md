@@ -251,17 +251,48 @@ quiet for 15 minutes is marked as one that may hang, as dispatch's hang watch
 counts silence; a CI wait is as silent, and only that watch, which sees the
 commands, judges a hang. The conductor waits on its steps and on the owner in
 silence, so its time is never marked. The list's edge is dragged to set its
-width, which the browser keeps. From the main checkout:
+width, which the browser keeps.
+
+*Граф задач* in the header opens the second view: every open task of the same
+repositories as a 3D graph, one island per repository. A task stands under
+what its *Depends on* cell names, in another repository too, and one that waits
+on itself through others is marked as an error of the list. A drag turns the
+scene, the wheel zooms to the pointer, a drag with the right button or Shift
+moves it, and *Исходный вид* brings the first view back. A click on a task
+lights everything that depends on it, paler and numbered by the steps between
+them, and its card says what it waits on, what it holds, and where its issue
+and, while it runs, its log are. Filters leave states, repositories, new tasks
+or one task's chain; a task keeps its place while it still stands under what it
+waits on. A state is judged from the task list by the rule a night launches by,
+the rest of its group included:
+
+| State | From |
+|---|---|
+| in work | an *In progress* row, or a group a live night runs |
+| error | the newest night that held it ended in a failure or a hand-back, or a red `main` issue; a row begun again since is in work |
+| ready | nothing holds it or its group |
+| waits | an open issue, a date, or anything else *Depends on* or its group holds it by |
+| waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
+| paused, tracked | its section of the list; tracked tasks are hidden until asked for |
+
+A task no night has held in a group has a colour of its own until it is in work;
+a tracked one never has it. An open issue that is in no list comes from the
+survey the open conductor run keeps, whose age the page gives; with no such
+survey the page says that these are not shown. Between two surveys a label
+changed or an issue closed on GitHub is not seen, since the page never asks
+GitHub. A list that cannot be read is said so on its island. From the main
+checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py
 ```
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
-lists and the sessions' transcripts: an answer goes through Telegram or the
-terminal, and so does a stop. A log can hold a secret a command printed, so the
-server listens on this machine alone, refuses a request made under another host
-name, and sends no header that lets another site read it.
+lists, the conductor's survey and the sessions' transcripts: an answer goes
+through Telegram or the terminal, and so does a stop. A log can hold a secret a
+command printed, so the server listens on this machine alone, refuses a request
+made under another host name, and sends no header that lets another site read
+it.
 
 ## Counting lines
 

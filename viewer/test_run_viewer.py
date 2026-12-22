@@ -860,6 +860,14 @@ class PageTests(unittest.TestCase):
         for status in {*ACTIVE, *CLOSED, *HANDED, "verified", "merged-claimed"}:
             self.assertRegex(page, rf'(\b{status}|"{status}"): \[', status)
 
+    def test_every_state_of_a_task_has_a_mark_and_a_word_of_its_own(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
+        found = re.findall(r'(\w+): \["(.)", "\w+", "([^"]+)"\]', table)
+        self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"}, {state for state, _, _ in found})
+        for at in (1, 2):
+            self.assertEqual(len(found), len({each[at] for each in found}))
+
 
 # The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
 DOCUMENT = r"""
@@ -882,7 +890,11 @@ const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) 
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
 const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
-  createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], body: { style } };
+  createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
+  body: { style } };
+const location = { hash: "", pathname: "/" }, history = { replaceState: () => {} }, addEventListener = () => {};
+const matchMedia = () => ({ addEventListener }), clearTimeout = () => {}, requestAnimationFrame = () => {};
+document.getElementById("graph").hidden = true;
 // The list is as wide as it was last set, within the bounds its window gives it.
 Object.defineProperty(document.getElementById("list"), "offsetWidth",
   { get: () => Math.min(Math.max(parseFloat(style["--side"] ?? 560), 240), 680) });
@@ -968,6 +980,39 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
   }
   process.stdout.write(JSON.stringify(seen));
 })();
+"""
+
+PLACE_DRIVER = r"""
+const seen = [];
+for (const nodes of given) seen.push(Object.fromEntries([...place(stand, nodes)].map(([id, o]) => [id, [o.level, o.slot]])));
+process.stdout.write(JSON.stringify(seen));
+"""
+CAMERA_DRIVER = r"""
+take(given); size = [1000, 600]; home();
+const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 0.01, all = [...tasks.keys()].map(id => flat(point(id)));
+const inside = all.every(p => p.x > 0 && p.x < 1000 && p.y > 0 && p.y < 600);
+// What stands on the plane the camera turns about stays under the pointer as the wheel brings it nearer.
+const under = [cam.x, cam.y, cam.z]; shift(cam, 90, 40);
+const before = flat(under); zoom(0.5, before.x, before.y); const zoomed = near(before, flat(under));
+const from = { ...cam }; space.setPointerCapture = () => {}; space.getBoundingClientRect = () => ({ left: 0, top: 0 });
+const act = (dx, more) => { space.onpointerdown({ button: 0, clientX: 0, clientY: 0, pointerId: 1, ...more });
+  space.onpointermove({ clientX: dx, clientY: 0 }); space.onpointerup({ clientX: dx, clientY: 0 }); };
+shown = [{ t: tasks.get("shop#1"), x: 0, y: 0, r: 9 }];
+act(0); const clicked = picked; act(80); const turned = cam.yaw !== from.yaw && cam.x === from.x, still = picked;
+const yaw = cam.yaw; act(80, { shiftKey: true }); const moved = cam.yaw === yaw && cam.x !== from.x;
+const camera = { ...cam }; take(given); const same = JSON.stringify(camera) === JSON.stringify(cam) && picked === still;
+shown = []; act(0);
+process.stdout.write(JSON.stringify({ inside, zoomed, clicked, turned, kept: still, moved, same, cleared: picked }));
+"""
+CARD_DRIVER = r"""
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+take(given); const told = survey(), text = id => { pick(id); return $("card").textContent; };
+const cards = Object.fromEntries([...tasks.keys()].map(id => [id, text(id)]));
+const ids = () => [...tasks.values()].filter(listedNow).map(t => t.id), all = ids();
+off.delete("tracking"); const tracking = ids(); off.add("tracking");
+only = true; const fresh = ids(); only = false; chain = "shop#2"; const chained = ids(); chain = null;
+gone.add("shed"); const shop = ids();
+process.stdout.write(JSON.stringify({ told, cards, all, tracking, fresh, chained, shop }));
 """
 
 
@@ -1149,6 +1194,55 @@ class LayoutTests(ScriptCase):
         first = {"texts": ["a", "b"], "follow": False, "top": 150, "reset": True}
         shown = self.drive(LOG_DRIVER, [first, {"texts": ["c"], "top": 0}])
         self.assertEqual([[["b", "a"], 0], [["c", "b", "a"], 0]], shown)
+
+
+class GraphPageTests(ScriptCase):
+    @staticmethod
+    def graph(waits, **more):
+        """What the server sends for these tasks, {id: what it waits on}, with `more` fields by id."""
+        repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in ("shop", "shed")]
+        with mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
+                {"id": key, "repo": repo.name, "number": int(key.split("#")[1]), "title": f"title {key}", "state": "ready",
+                 "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
+                 "waits": held, **more.get(key, {})} for key, held in waits.items() if key.startswith(repo.name)]):
+            for repo in repos:
+                repo.tasks = rv.task_graph.Tasks()
+            return json.loads(json.dumps(rv.task_graph.build(repos, None)))
+
+    def test_a_task_stays_where_it_stands_while_it_can(self):
+        first = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shop#3": ["shop#2"], "shop#4": []})["nodes"]
+        # One is paused, so its wait is gone from the list; one closed; one is new; and one now waits on a lower task.
+        second = self.graph({"shop#2": [], "shop#3": ["shop#2"], "shop#4": ["shop#3"], "shop#5": []},
+                            **{"shop#2": {"state": "paused"}})["nodes"]
+        before, after, again = self.drive(PLACE_DRIVER, [first, second, second])
+        self.assertEqual([0, 1, 2, 0], [before[f"shop#{n}"][0] for n in (1, 2, 3, 4)])
+        self.assertEqual([before["shop#2"], before["shop#3"], 3], [after["shop#2"], after["shop#3"], after["shop#4"][0]])
+        self.assertEqual(["shop#2", "shop#3", "shop#4", "shop#5"], sorted(after))
+        self.assertEqual(after, again)
+        for places in (before, after):
+            self.assertEqual(len(places), len({tuple(place) for place in places.values()}))
+
+    def test_the_camera_turns_moves_and_zooms_to_the_pointer(self):
+        shown = self.drive(CAMERA_DRIVER, self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}))
+        self.assertEqual({"inside": True, "zoomed": True, "clicked": "shop#1", "turned": True, "kept": "shop#1",
+                          "moved": True, "same": True, "cleared": None}, shown)
+
+    def test_the_card_names_both_ends_of_a_tie(self):
+        graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": ["shop#2"], "shop#3": [], "shop#4": ["shop#4"]},
+                           **{"shop#3": {"state": "tracking"}, "shed#1": {"new": True, "state": "waits", "why": "ждёт own/shop#2"},
+                              "shop#2": {"state": "error", "reason": "CI is red"}})
+        shown = self.drive(CARD_DRIVER, graph)
+        self.assertIn("Задачи, которых нет в списках, не показаны", shown["told"])
+        cards = shown["cards"]
+        self.assertIn("Держитshed#1 title shed#1", cards["shop#2"])
+        self.assertIn("Ждётshop#2 title shop#2", cards["shed#1"])
+        self.assertIn("Новая", cards["shed#1"])
+        self.assertIn("✗ ошибкаCI is red", cards["shop#2"])
+        self.assertIn("Зависят от неё: 2 — уровень 1: 1, уровень 2: 1", cards["shop#1"])
+        self.assertIn("ждёт саму себя", cards["shop#4"])
+        everything = {"shop#1", "shop#2", "shop#4", "shed#1"}
+        self.assertEqual([everything, everything | {"shop#3"}, {"shed#1"}, everything - {"shop#4"}, everything - {"shed#1"}],
+                         [set(shown[k]) for k in ("all", "tracking", "fresh", "chained", "shop")])
 
 
 class MarkdownTests(ScriptCase):
