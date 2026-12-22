@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Writes a `main is red` issue just filed on the open `Red main tracker`, filing it when none is open, and files a test
-# it holds often enough as a `bug`. Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA, WORKFLOW
-# and EVENT, the red run's event or else `push`, set; a recurring test is `code` where its job's name matches CODE_JOBS
-# or its id's dotted name CODE_TESTS, else `harness`. A failed read is written; a missed tracker or recurrence is red.
+# Writes a filed `main is red` issue on the open `Red main tracker`, filed when none is open, and files a recurring test
+# as a `bug`. Usage: record.sh <issue-number>, with GH_REPO, RUN_ID, RUN_URL, HEAD_SHA, WORKFLOW and EVENT, the red
+# run's event or else `push`, set; a recurring test is `code` where its job's name matches CODE_JOBS or its id's name
+# CODE_TESTS, else `harness`. A failed read is written; a missed tracker, recurrence or edit of the issue is red.
 set -euo pipefail
 event=${EVENT:-push}
 
@@ -60,6 +60,9 @@ first_line() {
 }
 failed=''
 names=''
+# GitHub cancels a job no self-hosted runner took after 24 hours in the queue. One cancelled with its run, or displaced
+# from its concurrency group, has no runner and no step either, so the wait is what tells them apart.
+untaken=''
 # A failed test's runner verdict, cut to the test's id, is what a recurrence is counted by: an id is the one part of
 # a log line that main's own code alone writes, so it is all the issue a recurrence files may quote. A subtest's
 # parameters after it are dropped. A .NET runner's line, Microsoft.Testing.Platform's `failed <id> (<time>)` or VSTest's
@@ -71,9 +74,18 @@ keys=''
 own=''
 if jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
     | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
-    | [.id, .name, .conclusion] | @tsv'); then
-  while IFS=$'\t' read -r id name conclusion; do
+    | [.id, .name, .conclusion, (if .conclusion == "cancelled" and .steps == [] and (.runner_id // 0) == 0
+        then ((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) / 60 | floor else 0 end)]
+    | @tsv'); then
+  while IFS=$'\t' read -r id name conclusion waited; do
     [ -n "$id" ] || continue
+    # It ran nothing, so it has no log, no test to count and no verdict on the pull request's head to compare.
+    if [ "$waited" -ge 1380 ]; then
+      line="no runner took it in $((waited / 60)) h $((waited % 60)) min, so no step ran"
+      failed+="- \`$name\` ($conclusion): $line"$'\n'
+      untaken+="- \`$name\`: $line"$'\n'
+      continue
+    fi
     # Each log line opens with its timestamp, which the record does not need.
     if log=$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | sed -E 's/^[0-9]{4}-[0-9T:.-]+Z //'); then
       line=$(first_line "$log")
@@ -162,7 +174,9 @@ own_checks() {
   printf -- '- #%s at %s, whose newest run never saw %s commits of the `main` it landed on: %s\n%s' \
     "$number" "${head:0:7}" "${unseen:-an unread number of}" "$verdict" "$jobs"
 }
-if [ -z "$why" ] && [ -z "$names" ]; then
+if [ -z "$why" ] && [ -z "$names" ] && [ -n "$untaken" ]; then
+  why='- no runner took any failed job, so there is none to ask about'$'\n'
+elif [ -z "$why" ] && [ -z "$names" ]; then
   why='- no failed job to ask about'$'\n'
 elif [ -z "$why" ]; then
   while read -r number head; do
@@ -272,5 +286,38 @@ printf '%s\n' \
   'Commented by .github/main-red/record.sh.' |
   gh issue comment "$tracker" --body-file -
 echo "recorded #$issue on #$tracker"
+
+# The filing was written before the jobs were read and asks for a revert, so what no runner took goes above it.
+# The latest attempt alone was read for them, so a job an earlier attempt ran to a failure is looked for first: that one
+# did judge the commit.
+unsaid=''
+if [ -n "$untaken" ]; then
+  earlier=''
+  if [ -z "$names" ] && ! earlier=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=100" \
+      --paginate --jq '.jobs[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .steps != [])
+        | "- `\(.name)` (\(.conclusion)), attempt \(.run_attempt)"' 2>/dev/null); then
+    earlier='- the earlier attempts could not be read'
+  fi
+  if [ -n "$earlier" ]; then
+    note=$'**No runner took any red job of the latest attempt**, so it says nothing of the commit:\n\n'"$untaken"$'\n'
+    note+=$'Judge the commit by the attempts before it:\n\n'"$earlier"
+  elif [ -z "$names" ]; then
+    note="**No runner took any red job of this run**, so nothing was judged at $HEAD_SHA and there is no commit to"
+    note+=$' revert, whatever the text below asks:\n\n'"$untaken"$'\n'
+    note+='Bring the runner back, then rerun the failed jobs. Look for a commit only if they are red once a runner has'
+    note+=' taken them.'
+  else
+    note=$'**No runner took these red jobs**, so they say nothing of the commit:\n\n'"$untaken"$'\n'
+    note+='Judge the commit by the other failed jobs, less any that is red only because it needs one of these.'
+  fi
+  if body=$(gh issue view "$issue" --json body --jq .body) && [ -n "$body" ] &&
+      printf '%s\n\n%s\n' "$note" "$body" | gh issue edit "$issue" --body-file - >/dev/null; then
+    echo "#$issue says which jobs no runner took"
+  else
+    unsaid=1
+    echo "::error::#$issue does not say that no runner took its jobs"
+  fi
+fi
 [ -z "$unfiled" ] ||
   { echo "::error::a recurring cause was neither found open nor filed: ${unfiled//$'\n'/ }"; exit 1; }
+[ -z "$unsaid" ]
