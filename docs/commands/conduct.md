@@ -611,22 +611,22 @@ label or closes it, and its task-list write refuses. An `--unblock` then runs
 that repository's `tasks sync <n>` as the survey does (*The survey*), so a row
 whose `paused` label was lifted leaves *Paused* with the label, and a running
 night's `watch` exits on it; a sync that fails leaves the question open, to be
-answered again, which records nothing twice. A `--close` runs the same sync,
-which deletes a closed issue's row: the row otherwise stayed until a `tasks
-reconcile` by hand, and the board read it as waiting on a human (#1128). A
-night's rebuild reads the answers of a row in *Remaining* and takes the
-`OWNER` off one they settle (`docs/commands/dispatch.md`, *The conducted
-token*), at its step 0.5 and at
-every `wake` after it, so an answer recorded while that repository's night
-runs frees a row `OWNER` or `question` holds at that night's next wake.
-A row whose `question` label was not lifted stays held, so an answer that
-settles the issue is given with `--unblock question`. An issue answered
-since its repository's last night counts to `wake` as work left rather than as
-waiting, unless the answer was given with `--holds`: that one keeps the issue
-the owner's, so it is recorded with that script's `--holds`, no night frees
-the row by it (blueprint-harness#1273), and it goes with neither `--unblock`
-nor `--close`. A repository whose sync has not brought the flag refuses it,
-and nothing is recorded there.
+answered again, which records nothing twice unless `--holds` changes. A
+`--close` runs the same sync, which deletes a closed issue's row: the row
+otherwise stayed until a `tasks reconcile` by hand, and the board read it as
+waiting on a human (#1128). A night's rebuild reads the answers of a row in
+*Remaining* and takes the `OWNER` off one they settle
+(`docs/commands/dispatch.md`, *The conducted token*), at its step 0.5 and at
+every `wake` after it, so an answer recorded while that repository's night runs
+frees a row `OWNER` or `question` holds at that night's next wake. A row whose
+`question` label was not lifted stays held, so an answer that settles the issue
+is given with `--unblock question`. An issue answered since its repository's
+last night counts to `wake` as work left rather than as waiting, unless the
+answer was given with `--holds`: that one keeps the issue the owner's, so it is
+recorded with that script's `--holds`, no night frees the row by it
+(blueprint-harness#1273), and it goes with neither `--unblock` nor `--close`. A
+repository whose sync has not brought the flag refuses it, and nothing is
+recorded there.
 
 **An answer the running night cannot take is said.** `question answer` prints
 `not taken <repo>#<n>: <step>, run <run>, cannot free it: <why>` after its
