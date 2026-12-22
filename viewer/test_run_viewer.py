@@ -187,6 +187,23 @@ class OverviewTests(Case):
             with self.subTest(list(groups)):
                 self.assertEqual(shown, {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]})
 
+    def test_a_sync_refused_before_its_launch_is_replaced_once_a_later_one_has_begun(self):
+        refused = {"kind": "sync", "status": "closed", "closed_from": "crashed-before-launch",
+                   "reason": "run refused before launch"}
+        unclosed = {"kind": "sync", "status": "crashed-before-launch"}
+        other = {**refused, "kind": None, "status": "returned"}
+        later = {"kind": "sync", "status": "done"}
+        for groups, shown in (
+                ({"sync-1": refused, "sync-2": unclosed, "B1": other, "sync-3": later},
+                 {"sync-1": "superseded", "sync-2": "superseded", "B1": "crashed-before-launch", "sync-3": "done"}),
+                ({"sync-1": later, "sync-2": refused, "B1": later | {"kind": None}},
+                 {"sync-1": "done", "sync-2": "crashed-before-launch", "B1": "done"})):
+            self.put(self.night / "state.json", {"run": RUN, "groups": groups})
+            with self.subTest(list(groups)):
+                got = self.runs.overview(5)["nights"][0]["groups"]
+                self.assertEqual(shown, {g["id"]: g["status"] for g in got})
+                self.assertEqual({gid: gid.startswith("sync") for gid in groups}, {g["id"]: g["sync"] for g in got})
+
     def test_an_executor_that_died_keeps_its_log(self):
         self.put(self.night / "A1.pid", "0")
         self.transcript(said("the launch before"))
@@ -357,6 +374,18 @@ class CountTests(ListCase):
         self.put(self.night / "sync-3.pid", f"{os.getpid()}\n")
         self.assertEqual({"done": 0, "running": 0, "left": 0}, self.counts(**{"sync-2": ("done",), "sync-3": ("running",)}))
 
+    def test_running_syncs_are_counted_beside_the_issues(self):
+        self.tasks(in_progress=[1])
+        issues, sync = {"status": "running", "keys": ["#1"]}, {"status": "running", "kind": "sync", "keys": []}
+        for gid in ("sync-2", "sync-3"):
+            self.put(self.night / f"{gid}.pid", f"{os.getpid()}\n")
+        for groups, running, syncing in (({"sync-2": sync, "sync-3": sync}, 0, 2), ({"A1": issues, "sync-2": sync}, 1, 1),
+                                         ({"A1": issues, "sync-9": sync, "sync-8": sync | {"status": "done"}}, 1, None)):
+            self.put(self.night / "state.json", {"groups": groups})
+            with self.subTest(list(groups)):
+                got = self.runs.overview(5)["nights"][0]["counts"]
+                self.assertEqual((running, syncing), (got["running"], got["syncing"]))
+
     def test_an_issue_listed_again_is_not_done(self):
         for section in ("in_progress", "remaining", "tracking", "paused"):
             self.tasks(**{section: [3]})
@@ -446,6 +475,20 @@ class TotalTests(ListCase):
         # The same number in another repository is another issue.
         self.began("20260101-020202", ("done", 3), repo=self.shed, ended=True)
         self.assertEqual({"done": 3, "running": 1, "left": 3, "paused": 3}, self.total())
+
+    def test_the_total_of_what_runs_is_the_sum_of_the_headings(self):
+        sync = {"status": "running", "kind": "sync"}
+        for repo, groups in ((self.repo, {"A0": {"status": "running", "keys": ["#1", "#2"]}, "sync-1": sync}),
+                             (self.shed, {"sync-2": sync, "sync-3": sync})):
+            night = repo / "artifacts" / "dispatch" / "20260101-020202"
+            self.put(night / "state.json", {"groups": groups})
+            for gid in groups:
+                self.put(night / f"{gid}.pid", f"{os.getpid()}\n")
+        shown = self.runs.overview(5)
+        heads = [n["counts"] for n in shown["nights"] if n["run"] == "20260101-020202"]
+        total = shown["conducts"][0]["counts"]
+        for key, expected in (("running", 2), ("syncing", 3)):
+            self.assertEqual((expected, expected), (total[key], sum(c[key] or 0 for c in heads)), key)
 
     def test_a_repository_with_no_night_yet_has_its_list_counted(self):
         self.tasks("shed", remaining=[8, 9])
@@ -1062,7 +1105,8 @@ class ScriptCase(unittest.TestCase):
         return json.loads(done.stdout)
 
 
-TALLY = r"(?:шаги: |задачи: )?выполнено \d+(?: · (?:в работе|осталось|на паузе) \d+)*"
+TALLY = (r"(?:шаги: |задачи: )?выполнено \d+(?: · (?:(?:в работе|идут ночи|ожидания|вопросы|осталось|на паузе) \d+"
+         r"(?: \+ \d+ синхронизаци[яий])?|в работе: (?:\d+ )?синхронизаци[яий]))*")
 
 
 class LayoutTests(ScriptCase):
@@ -1149,8 +1193,9 @@ class LayoutTests(ScriptCase):
         self.assertIn("ждут вас 1", shown["sum"])
 
     def test_a_heading_says_how_much_is_done_and_left(self):
-        steps = [{"id": f"s{i}", "status": status} for i, status in
-                 enumerate(("done", "done", "running", "pending", "pending", "pending", "failed"))]
+        steps = [{"id": f"s{i}", "status": status, "kind": kind} for i, (status, kind) in enumerate(
+            (("done", "run"), ("done", "wait"), ("running", "run"), ("running", "run"), ("running", "wait"),
+             ("pending", "run"), ("pending", "run"), ("pending", "wait"), ("failed", "run")))]
         runs = [{**self.conduct("x", is_open), "steps": steps, "counts": counts} for is_open, counts in
                 ((True, {"done": 30, "running": 2, "left": 61, "paused": 10}), (False, {"done": 8}))]
         nights = [{**self.night("shop", True), "counts": {"done": 17, "running": 0, "left": 30, "paused": 10}},
@@ -1158,10 +1203,37 @@ class LayoutTests(ScriptCase):
                   {**self.night("shed", False), "counts": {"done": 5}}]
         shown = self.drive(LIST_DRIVER, {"conducts": runs, "nights": nights})
         self.assertEqual(["задачи: выполнено 30 · в работе 2 · осталось 61 · на паузе 10",
-                          "шаги: выполнено 2 · в работе 1 · осталось 3",
+                          "шаги: выполнено 2 · идут ночи 2 · ожидания 1 · осталось 3",
                           "выполнено 17 · в работе 0 · осталось 30 · на паузе 10", "выполнено 4 · в работе 2"],
                          re.findall(TALLY, shown["open"]))
         self.assertEqual(["задачи: выполнено 8", "шаги: выполнено 2", "выполнено 5"], re.findall(TALLY, shown["past"]))
+
+    def test_a_heading_names_the_running_syncs_beside_the_issues(self):
+        given = [({"running": 3, "syncing": 3}, "в работе 3 + 3 синхронизации"),
+                 ({"running": 1, "syncing": 1}, "в работе 1 + 1 синхронизация"),
+                 ({"running": 0, "syncing": 1}, "в работе: синхронизация"),
+                 ({"running": 0, "syncing": 5}, "в работе: 5 синхронизаций"),
+                 ({"running": 0, "syncing": None}, "в работе 0")]
+        nights = [{**self.night(f"r{i}", True), "counts": {"done": 0, **counts}} for i, (counts, _) in enumerate(given)]
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": nights})
+        self.assertEqual([f"выполнено 0 · {words}" for _, words in given], re.findall(TALLY, shown["open"]))
+
+    def test_an_asked_step_is_counted_apart_from_the_nights(self):
+        run = {**self.conduct("x", True), "steps": [{"id": "s1", "status": "running", "kind": "ask"}]}
+        shown = self.drive(LIST_DRIVER, {"conducts": [run], "nights": []})
+        self.assertEqual(["шаги: выполнено 0 · идут ночи 0 · ожидания 0 · вопросы 1 · осталось 0"],
+                         re.findall(TALLY, shown["open"]))
+
+    def test_the_first_line_counts_executors_and_no_refused_sync(self):
+        groups = [{"id": "A1", "title": "A1", "status": "running", "alive": True},
+                  {"id": "sync-1", "title": "S1", "status": "running", "alive": True, "sync": True},
+                  {"id": "A2", "title": "A2", "status": "running", "alive": False},
+                  {"id": "sync-2", "title": "S2", "status": "crashed-before-launch", "sync": True,
+                   "reason": "another commit"},
+                  {"id": "A3", "title": "A3", "status": "crashed-before-launch", "sync": False}]
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [{**self.night("shop", True), "groups": groups}]})
+        self.assertIn("исполнителей 2, готово 0, ждут вас 1", shown["sum"])
+        self.assertIn("another commit", shown["open"])
 
     def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
         ago = lambda minutes: time.time() - minutes * 60
@@ -1177,7 +1249,7 @@ class LayoutTests(ScriptCase):
     def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
         # The page is read from disk at each load, and the server that answers it may be an older one.
         shown = self.drive(LIST_DRIVER, {"conducts": [self.conduct("x", True)], "nights": [self.night("shop", True)]})
-        self.assertEqual(("", ["шаги: выполнено 1 · в работе 0 · осталось 0"]),
+        self.assertEqual(("", ["шаги: выполнено 1 · идут ночи 0 · ожидания 0 · осталось 0"]),
                          (shown["net"], re.findall(TALLY, shown["open"])))
         self.assertIn("shop task", shown["open"])
 

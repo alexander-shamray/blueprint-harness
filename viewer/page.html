@@ -189,16 +189,26 @@ function stepLine(s) {
 }
 
 // A server started before the page was changed sends no counts, and a list it could not read leaves some out.
-const TALLY = { done: "выполнено", running: "в работе", left: "осталось", paused: "на паузе" };
+const TALLY = { done: "выполнено", running: "в работе", nights: "идут ночи", waits: "ожидания", asks: "вопросы",
+  left: "осталось", paused: "на паузе" };
+const SYNCS = { one: "синхронизация", few: "синхронизации", many: "синхронизаций" }, PLURAL = new Intl.PluralRules("ru");
+// A running sync has no issue, so it is named beside the number of issues, and alone where no issue runs.
+const counted = (counts, key, word) => {
+  const n = key === "running" && counts.syncing, syncs = n && SYNCS[PLURAL.select(n)];
+  if (!n) return `${word} ${counts[key]}`;
+  return counts.running ? `${word} ${counts.running} + ${n} ${syncs}` : `${word}: ${n === 1 ? "" : `${n} `}${syncs}`;
+};
 const tally = (counts, unit = "") => el("small", "tally", unit + Object.entries(TALLY)
-  .filter(([key]) => counts[key] != null).map(([key, word]) => `${word} ${counts[key]}`).join(" · "));
+  .filter(([key]) => counts[key] != null).map(([key, word]) => counted(counts, key, word)).join(" · "));
 
 function conductPart(c) {
   const box = document.createDocumentFragment();
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
   const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
+  const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length;
   if (c.counts) h.append(tally(c.counts, "задачи: "));
-  h.append(tally({ done: steps(...FINISHED), ...c.open && { running: steps("running"), left: steps("pending") } }, "шаги: "));
+  h.append(tally({ done: steps(...FINISHED), ...c.open && { nights: running("run"), waits: running("wait"),
+    asks: running("ask") || null, left: steps("pending") } }, "шаги: "));
   box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
@@ -233,8 +243,12 @@ async function runs() {
     const groups = all.nights.filter(n => n.open).flatMap(n => n.groups);
     const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
     const count = (...names) => groups.filter(g => names.includes(g.status)).length;
-    $("sum").textContent = groups.length || waiting ? `Открытые запуски: идут ${count("running")}, готово ` +
-      `${count(...FINISHED)}, ждут вас ${count("handed-back", "returned", "stopped", "crash-hand-back", "crashed-before-launch") + waiting}`
+    // An executor runs while its process does; a sync refused before its launch asks nothing while its night is open.
+    const executors = groups.filter(g => g.status === "running" && g.alive !== false).length;
+    const yours = count("handed-back", "returned", "stopped", "crash-hand-back") + waiting
+      + groups.filter(g => g.status === "crashed-before-launch" && !g.sync).length;
+    $("sum").textContent = groups.length || waiting
+      ? `Открытые запуски: исполнителей ${executors}, готово ${count(...FINISHED)}, ждут вас ${yours}`
       : "Сейчас ничего не идёт";
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
