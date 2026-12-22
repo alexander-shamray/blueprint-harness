@@ -837,13 +837,18 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
         claim, issues = claims.get(group.id, unknown), _own_issues(group)
         by = [oid for other, oid, oissues in held if overlaps(claim, group.id, issues, other, oid, oissues)]
         if by:
-            # Only a group of this run is sure to end: behind another session's row the files would wait all night.
-            if rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and set(by) <= {*running, *chosen}:
+            if _reserves(group, claim, by, {*running, *chosen}, rests):
                 held.append((claim, group.id, issues))
             continue
         chosen.append(group.id)
         held.append((claim, group.id, issues))
     return chosen
+
+
+def _reserves(group, claim, by, ours, rests):
+    """Whether a rest that the groups `by` hold keeps what overlaps it from launching round it: once it is due, and only
+    behind `ours`, this run's groups, since another session's row may hold its files all night."""
+    return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
 
 
 def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None):
@@ -854,16 +859,15 @@ def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None)
             if (g.id in running or g.id in chosen) and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
-    due = [(claims.get(g.id, unknown), g.id, _own_issues(g)) for g in candidates
-           if (rests or {}).get(g.id, 0) >= REST_PASSES and g.id not in running and g.id not in chosen
-           and ready_map.get(g.id, (False, ""))[0]]
+    waiting = [(g, claims.get(g.id, unknown), _own_issues(g)) for g in candidates
+               if g.id not in running and g.id not in chosen and ready_map.get(g.id, (False, ""))[0]]
+    holders = {g.id: [oid for other, oid, oissues in held if overlaps(claim, g.id, issues, other, oid, oissues)]
+               for g, claim, issues in waiting}
+    due = [(claim, g.id, issues) for g, claim, issues in waiting
+           if _reserves(g, claim, holders[g.id], {*running, *chosen}, rests or {})]
     out = {}
-    for group in candidates:
-        if group.id in running or group.id in chosen or not ready_map.get(group.id, (False, ""))[0]:
-            continue
-        claim, issues = claims.get(group.id, unknown), _own_issues(group)
-        by = [oid or "an In progress row" for other, oid, oissues in held
-              if overlaps(claim, group.id, issues, other, oid, oissues)]
+    for group, claim, issues in waiting:
+        by = [oid or "an In progress row" for oid in holders[group.id]]
         after = [oid for other, oid, oissues in due
                  if oid != group.id and overlaps(claim, group.id, issues, other, oid, oissues)]
         out[group.id] = (f"{after[0]} goes next, a rest passed over {REST_PASSES} times" if after and not by
