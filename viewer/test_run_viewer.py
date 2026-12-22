@@ -982,6 +982,12 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 })();
 """
 
+GROW_DRIVER = r"""
+take(given[0]); size = [1000, 600]; home(); const wide = span, [x, z] = isle("shed");
+Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321 }); take(given[1]);
+const [nx, nz] = isle("shed");
+process.stdout.write(JSON.stringify([span > wide, Math.round(cam.x - nx), Math.round(cam.z - nz), cam.yaw, cam.dist]));
+"""
 PLACE_DRIVER = r"""
 const seen = [];
 for (const nodes of given) seen.push(Object.fromEntries([...place(stand, nodes)].map(([id, o]) => [id, [o.level, o.slot]])));
@@ -1226,6 +1232,10 @@ class GraphPageTests(ScriptCase):
         shown = self.drive(CAMERA_DRIVER, self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}))
         self.assertEqual({"inside": True, "zoomed": True, "clicked": "shop#1", "turned": True, "kept": "shop#1",
                           "moved": True, "same": True, "cleared": None}, shown)
+
+    def test_an_island_that_outgrows_its_room_leaves_the_camera_over_the_same_one(self):
+        few, many = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (3, 90))
+        self.assertEqual([True, 5, 3, 1, 321], self.drive(GROW_DRIVER, [few, many]))
 
     def test_the_card_names_both_ends_of_a_tie(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": ["shop#2"], "shop#3": [], "shop#4": ["shop#4"]},

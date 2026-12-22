@@ -635,8 +635,13 @@ function take(all) {
   place(stand, all.nodes);
   // The islands stand with room to grow, and move apart only when one has outgrown it.
   const need = 2 * Math.max(...isles.map(r => reach(r.name)), 2 * GAP) + GAP;
-  if (need > span) { span = need * 1.1; cam = null; }
-  if (names !== isles.map(r => r.name).join()) { boxes(); cam = null; }
+  if (need > span) {
+    const wide = need * 1.1, by = axis => Math.round(cam[axis] / span) * (wide - span);
+    // The camera goes with the island it is over, and keeps its turn and its distance.
+    if (cam) [cam.x, cam.z] = [cam.x + by("x"), cam.z + by("z")];
+    span = wide;
+  }
+  if (names !== isles.map(r => r.name).join()) boxes();
   if (picked && !tasks.has(picked)) picked = null;
   if (chain && !tasks.has(chain)) chain = null;
   $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
