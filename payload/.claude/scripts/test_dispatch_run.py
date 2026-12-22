@@ -2759,8 +2759,9 @@ class WakeTests(InRoot):
             encoding="utf-8").split())
         loop = runbook[runbook.index("2. **The night loop.**"):runbook.index("**Launch a group**")]
         self.assertIn("`main is red: #<n> <url>`", loop)
-        self.assertIn("no rerun, no close and no revert from this session: the rerun and the close are "
-                      "`main-red-retry.yml`'s or the owner's, the revert the fix executor's or the owner's", loop)
+        self.assertIn("no rerun, no close and no revert from this session: the rerun is `main-red-retry.yml`'s "
+                      "or the owner's, the revert the fix executor's or the owner's, and the close any of the three's",
+                      loop)
         self.assertIn("each `main is red` line a `wake` held on, under *Needs a human*", runbook)
 
     def test_a_stop_file_ends_the_night_on_the_next_wake(self):
