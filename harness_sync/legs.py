@@ -14,7 +14,6 @@ REACH = (
     ".claude/scripts/conduct_board.py",
     ".claude/scripts/conduct_run.py",
     ".claude/scripts/conduct_watch.py",
-    ".claude/scripts/issue_filing.py",
     ".claude/scripts/local_commands.py",
     ".claude/scripts/test_conduct_board.py",
     ".claude/scripts/test_conduct_run.py",

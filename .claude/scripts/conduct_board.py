@@ -20,6 +20,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
+# Last, so it answers only for issue_filing.py, the payload's, until a sync renders it beside this file.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "payload" / ".claude" / "scripts"))
 
 import conduct_watch
 import deps_run
