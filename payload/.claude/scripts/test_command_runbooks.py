@@ -223,6 +223,8 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         row = ship[ship.index("| A helper or a guarded git command exits non-zero"):ship.index("| This branch's PR was closed")]
         self.assertIn("`gh-issue-batch.sh`'s 4", row)
         self.assertIn("any of its `tick`", row)
+        # The sibling bullet says no exit of these is a stop.
+        self.assertIn("any of a sibling's filing", row)
         hand = ceiling[ceiling.index("gh-issue-hand.sh"):]
         self.assertTrue(hand.startswith("gh-issue-hand.sh <bug|security> <high|medium> <area>"), hand[:80])
 
