@@ -647,29 +647,40 @@ it, since a `wake` there reads no answer and the watch would end again at once.
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
-no entry's question, so on a row no run gave back and no merge left open any
-entry frees it, unless a run's `state.json` cannot be read, below: a conductor
-that leaves a row waiting on a further question keeps `question` on its issue. A
-row a run gave back waits on that hand-back, so a
-decision the executor already had frees nothing, or the night would relaunch it
-into the same obstacle. Neither the row nor an entry's date can show which came
-first, so `tasks back` and `done` record the decisions each issue held, and a
-conducted `board` prints `unanswered #<n>` with the hand-back's reason for a row
-that has none since. For a rest a merge left open the line names the decision
-that left it or the hold on that rest, which the merge's own reason, none or
-`merged with no review round`, does not say, and a row
-nothing the run recorded held gets no line, its `OWNER` being its placement's:
-`no reason recorded` read as an owner wait where it was a night's part limit
-(blueprint-harness#1128). `tasks lift` leaves a row so listed held, and with it
-one a run gave back before it kept that record, unless a decision is dated after
-the run's day. A rest whose `OWNER` is its placement's it holds too, as a
-conducted `wake` does, until a decision the merged group did not have, and says
-`held #<n>`: the merge deleted the issue's row, so the mark is newer than every
-decision that group had. One of those once freed such a row, and `wake` named
-for launch what its dispatcher had just placed for a human
-(blueprint-harness#1250). A run whose `state.json` it cannot read could have
-given back any row, so from there it holds every answered row no newer run
-accounts for, one no run ever gave back included. Nor does an entry
+no entry's question or answer, so on a row no run gave back and no merge left
+open any entry frees it but one that holds, unless a run's `state.json` cannot
+be read, below: a conductor that leaves a row waiting on a further question
+keeps `question` on its issue.
+
+An answer that means "not yet" or "this stays the owner's" is recorded with
+`issue_decisions.py record --holds`, which writes the entry as
+`- <date> (holds): Q: …`. While an issue's newest entry is so marked, neither
+`tasks lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>`
+with the entry's date; a later answer recorded without the mark frees it as
+any other does. Unmarked, such an answer released the row like a yes, and
+`OWNER` written back was lifted again at the next `wake`
+(blueprint-harness#1273). A row that waits only on a date takes the date in
+*Depends on* instead of `OWNER`, and becomes ready by itself when it passes.
+
+A row a run gave back waits on that hand-back, so a decision the executor
+already had frees nothing, or the night would relaunch it into the same
+obstacle. Neither the row nor an entry's date can show which came first, so
+`tasks back` and `done` record the decisions each issue held, and a conducted
+`board` prints `unanswered #<n>` with the hand-back's reason for a row that has
+none since. For a rest a merge left open the line names the decision that left
+it or the hold on that rest, which the merge's own reason, none or `merged with
+no review round`, does not say, and a row nothing the run recorded held gets no
+line, its `OWNER` being its placement's: `no reason recorded` read as an owner
+wait where it was a night's part limit (blueprint-harness#1128). `tasks lift`
+leaves a row so listed held, and with it one a run gave back before it kept that
+record, unless a decision is dated after the run's day. A rest whose `OWNER` is
+its placement's it holds too, as a conducted `wake` does, until a decision the
+merged group did not have, and says `held #<n>`: the merge deleted the issue's
+row, so the mark is newer than every decision that group had. One of those once
+freed such a row, and `wake` named for launch what its dispatcher had just
+placed for a human (blueprint-harness#1250). A run whose `state.json` it cannot
+read could have given back any row, so from there it holds every answered row no
+newer run accounts for, one no run ever gave back included. Nor does an entry
 free a row beside a `question` or `paused` label still on the issue: the helper
 cannot read which part an answer settles, so the conductor lifts the label only
 where its answer settles the whole wait. Such a row keeps its `OWNER`, and

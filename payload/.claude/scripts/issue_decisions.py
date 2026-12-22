@@ -1,8 +1,8 @@
 """The owner's answers to /dispatch's interview, written into an issue and acted on.
 
-`record` appends a dated answer under `## Owner decisions`, `unblock` drops `question` or `paused`, `close` comments and
-closes as not planned, `comment` only comments. Exit 2: refused, nothing written; 3: `gh` failed; 4: `tasks sync` left a
-row. The untrusted body is matched by heading line outside a fence; a retried `close` comments twice."""
+`record` appends a dated answer under `## Owner decisions`, `--holds` one that frees no row, `unblock` drops `question`
+or `paused`, `close` comments and closes as not planned, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
+`tasks sync` left a row. The untrusted body is read by heading outside a fence; a retried `close` comments twice."""
 
 import argparse
 import json
@@ -21,8 +21,11 @@ PART_LIMIT = 500
 # A close comment says why no work is needed: a few answers' worth, never a pasted file.
 COMMENT_LIMIT = 4 * PART_LIMIT
 LABELS = ("question", "paused")
+# The mark stands before "Q: ", where no question's or answer's text can reach it.
+HOLDS = " (holds)"
 ENTRY_RE = re.compile(
-    r"- \d{4}-\d{2}-\d{2}: Q: (?P<question>[^\r\n#][^\r\n]{0,%d}) A: (?P<answer>[^\r\n#][^\r\n]{0,%d})"
+    r"- \d{4}-\d{2}-\d{2}(?P<holds> \(holds\))?: Q: (?P<question>[^\r\n#][^\r\n]{0,%d})"
+    r" A: (?P<answer>[^\r\n#][^\r\n]{0,%d})"
     % (PART_LIMIT - 1, PART_LIMIT - 1)
 )
 ANY_HEADING = re.compile(r"#{1,6}\s")
@@ -60,10 +63,10 @@ def part(name, text):
     return text
 
 
-def entry(day, question, answer):
-    line = f"- {day.isoformat()}: Q: {part('question', question)} A: {part('answer', answer)}"
+def entry(day, question, answer, holds=False):
+    line = f"- {day.isoformat()}{HOLDS if holds else ''}: Q: {part('question', question)} A: {part('answer', answer)}"
     if not ENTRY_RE.fullmatch(line):
-        raise Refusal("the entry does not have the shape - <date>: Q: <question> A: <answer>")
+        raise Refusal("the entry does not have the shape - <date>[ (holds)]: Q: <question> A: <answer>")
     return line
 
 
@@ -96,6 +99,11 @@ def entries(body):
     end = next((i for i in range(at[0] + 1, len(lines)) if i not in code and ANY_HEADING.match(lines[i])),
                len(lines))
     return [lines[i].strip() for i in range(at[0] + 1, end) if i not in code and ENTRY_RE.fullmatch(lines[i].strip())]
+
+
+def holds(line):
+    """Whether an entry `entries` gave is marked as one that keeps its row the owner's."""
+    return ENTRY_RE.fullmatch(line)["holds"] is not None
 
 
 def append_decision(body, line):
@@ -280,8 +288,8 @@ def _synced(number):
                            f"py -3.12 .claude/scripts/dispatch_board.py tasks sync {number}")
 
 
-def record(number, question, answer, day):
-    line = entry(day, question, answer)
+def record(number, question, answer, day, holds=False):
+    line = entry(day, question, answer, holds)
     repo = repository()
     view = gh("issue", "view", number, "--repo", repo, "--json", "body")
     try:
@@ -300,6 +308,7 @@ def main(argv=None):
     rec.add_argument("--question-file", required=True)
     rec.add_argument("--answer-file", required=True)
     rec.add_argument("--date")
+    rec.add_argument("--holds", action="store_true", help="the answer keeps the row the owner's, so it frees nothing")
     rec.add_argument("--run", required=True)
     unb = sub.add_parser("unblock")
     unb.add_argument("number")
@@ -327,7 +336,7 @@ def main(argv=None):
             # Both reach a public issue, so each is held to the run, as the close comment is.
             question = run_file(args.question_file, directory, "--question-file", COMMENT_LIMIT)
             answer = run_file(args.answer_file, directory, "--answer-file", COMMENT_LIMIT)
-            record(number, question, answer, day)
+            record(number, question, answer, day, args.holds)
         elif args.command == "unblock":
             label = unblock_label(args.label)
             gh("issue", "edit", number, "--repo", repository(), "--remove-label", label)
