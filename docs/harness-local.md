@@ -42,10 +42,13 @@ as `harness_sync/legs.py` decides, and runs each recurring cause's check in
 `harness_sync/guard.py` decides both. Given the head the guard last passed on,
 it runs what changed after it, but the whole pull request where that head
 lacks a commit of `main` the merge ref holds, and every cause the pull request
-touches where `causes.json` changed after it. An entry is `issue`, `paths`,
-`os` (`ubuntu-latest`, `macos-latest` or `windows-latest`) and `run`, a bash
-line run from the merge ref's root with Python 3.12; its issue adds it and
-removes it.
+touches where `causes.json` changed after it. It runs `ci.yml` whole too where
+`main` changed `ci.yml` or `legs.py` since the branch forked, and asks for a
+rebase where `main` changed either, `causes.json` or `guard.py` after the merge
+ref was built, which GitHub does not rebuild when `main` moves. An entry is
+`issue`, `paths`, `os` (`ubuntu-latest`, `macos-latest` or `windows-latest`)
+and `run`, a bash line run from the merge ref's root with Python 3.12; its
+issue adds it and removes it.
 
 ## Residuals
 
