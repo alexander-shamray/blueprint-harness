@@ -3302,6 +3302,18 @@ class WakeTests(InRoot):
         # A Touch set `/pr` writes for the part widens it, where the merged pull request's own did not.
         (self.tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `src/b/*.cs` |\n", encoding="utf-8")
         self.assertEqual("launch: none", self.wake(self.text, **night)[-1])
+        # One over the whole tree holds every path, to another executor's `held` too.
+        (self.tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `*.md` |\n", encoding="utf-8")
+        self.assertEqual((1, "A1 holds paths it does not name"), self.ask("docs/x.md", group="E1", part=False))
+        # A rebase stopped on a conflict leaves no branch, and the part still holds what it was started on.
+        (self.tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `src/new.cs` |\n", encoding="utf-8")
+        subprocess.run([*self.git, "-C", str(self.tree), "switch", "-q", "--detach"], capture_output=True, check=True)
+        self.assertEqual("launch: B1", self.wake(self.text, **night)[-1])
+        self.assertEqual((1, "A1 holds src/c/three.cs\nA1 holds src/new.cs"),
+                         self.ask("src/c/three.cs", "src/new.cs", group="E1", part=False))
+        # A worktree git cannot read may hold anything.
+        with mock.patch.object(dr, "_changed_paths", mock.Mock(side_effect=db.Refusal("no git"))):
+            self.assertEqual("launch: none", self.wake(self.text, **night)[-1])
         # A record out of shape narrows nothing.
         (self.tree / dr.PART_RECORD).write_text("{}", encoding="utf-8")
         self.assertEqual("launch: none", self.wake(self.text, **night)[-1])
