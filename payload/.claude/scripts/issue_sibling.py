@@ -185,7 +185,7 @@ def file_there(name, kind, severity, area, path, symbol, text):
         try:
             number, url = issue_filing.create(checkout, slug, text, kind, severity, area, route)
         except issue_filing.NotFiled as why:
-            raise Stop(2, str(why)) from None
+            raise Stop(why.code, str(why)) from None
         except Refusal as why:
             raise Stop(1, str(why)) from None
         done = "filed"

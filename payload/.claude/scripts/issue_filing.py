@@ -21,7 +21,12 @@ FILED = re.compile(r"https://github\.com/(?P<slug>[\w.-]+/[\w.-]+)/issues/(?P<nu
 
 
 class NotFiled(Refusal):
-    """The issue was refused before anything reached GitHub. Any other Refusal of `create` leaves that unknown."""
+    """The issue was refused before anything reached GitHub. Any other Refusal of `create` leaves that unknown.
+    `code` is the exit CREATE gives for it: 2 for its arguments or the text, 3 for a failed read, 5 for a private name."""
+
+    def __init__(self, why, code=2):
+        super().__init__(why)
+        self.code = code
 
 
 def title(text):
@@ -54,19 +59,19 @@ def create(root, slug, text, kind, severity, area, route):
         if "refuse_private_names" not in _read(root / ".claude" / "scripts" / CREATE):
             raise NotFiled(f"{slug}'s {CREATE} refuses no private name until a harness sync lands")
     except OSError as error:
-        raise NotFiled(f"{slug}'s {CREATE} does not read: {error}") from None
+        raise NotFiled(f"{slug}'s {CREATE} does not read: {error}", 3) from None
     argv = [git_bash(), f".claude/scripts/{CREATE}", kind, severity, area, route]
     try:
         # Marked as an executor's, so CREATE writes no task-list row: that is the caller's.
         code, out, err = run_bounded(argv, root, 5 * CHILD_TIMEOUT, {**os.environ, DISPATCHED: "1"},
                                      text.encode("utf-8"))
     except OSError as error:
-        raise NotFiled(f"{CREATE} did not start: {error}") from None
+        raise NotFiled(f"{CREATE} did not start: {error}", 3) from None
     except subprocess.TimeoutExpired:
         raise Refusal(f"{CREATE} did not end, so whether {slug} has the issue is not known") from None
     said = one_line(err.decode("utf-8", errors="replace"), 300)
     if code in NOTHING_FILED:
-        raise NotFiled(f"{CREATE} exited {code}: {said}")
+        raise NotFiled(f"{CREATE} exited {code}: {said}", code)
     found = FILED.search(out.decode("utf-8", errors="replace"))
     if code or not found or found["slug"].casefold() != slug.casefold():
         raise Refusal(f"{CREATE} exited {code} and named no issue of {slug}, so whether it was filed is not known: "
