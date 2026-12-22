@@ -531,10 +531,10 @@ function draw() {
   const g = space.getContext("2d");
   g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round";
   const root = picked && tasks.get(picked), depth = id => id === picked ? 0 : root?.behind[id];
-  const taken = [], label = (x, y, rows, alpha, align = "left") => {
+  const taken = [], label = (x, y, rows, alpha, always = false) => {
     const wide = Math.max(...rows.map(([font, text]) => { g.font = font; return g.measureText(text).width; }));
-    const left = align === "left" ? x : x - wide / 2, spotted = [left - 2, y - 12, left + wide + 2, y + (rows.length - 1) * 15 + 4];
-    if (taken.some(t => t[0] < spotted[2] && t[2] > spotted[0] && t[1] < spotted[3] && t[3] > spotted[1])) return;
+    const left = always ? x - wide / 2 : x, spotted = [left - 2, y - 12, left + wide + 2, y + (rows.length - 1) * 15 + 4];
+    if (!always && taken.some(t => t[0] < spotted[2] && t[2] > spotted[0] && t[1] < spotted[3] && t[3] > spotted[1])) return;
     taken.push(spotted); g.globalAlpha = alpha;
     rows.forEach(([font, text, color], i) => { g.font = font; g.textAlign = "left"; g.textBaseline = "alphabetic";
       g.lineWidth = 3; g.strokeStyle = ink("bg"); g.strokeText(text, left, y + i * 15);
@@ -551,7 +551,7 @@ function draw() {
     const top = ring.reduce((a, b) => a.y < b.y ? a : b), counts = Object.keys(TASKS).filter(s => r.counts[s]);
     const told = r.error ? `✗ ${r.error}` : counts.map(s => `${TASKS[s][0]} ${r.counts[s]}`).join("  ") || "открытых задач нет";
     label(top.x, top.y - 24, [["600 14px system-ui", r.name, "text"],
-      ["12px system-ui", told + (r.new ? `  ◆ новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, "center");
+      ["12px system-ui", told + (r.new ? `  ◆ новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, true);
   }
   shown = [...tasks.values()].filter(listedNow).map(t => ({ t, ...flat(point(t.id)) })).filter(p => p.s).sort((a, b) => b.far - a.far);
   const by = new Map(shown.map(p => [p.t.id, p]));
