@@ -346,6 +346,8 @@ class TheRecorder(unittest.TestCase):
                 ' echo https://github.com/o/r/issues/1200 ;;\n'
                 '  "api "*) case "$2" in\n'
                 '    */pulls) [ "$STUB_PULLS" != fail ] || exit 1; printf "%s" "$STUB_PULLS" | jqarg "$@" ;;\n'
+                '    */runs/41/jobs"?"filter=all*) [ "${STUB_ALL:-}" != fail ] || exit 1;'
+                ' printf "%s" "${STUB_ALL:-$STUB_JOBS}" | jqarg "$@" ;;\n'
                 '    */runs/41/jobs"?"*) [ "$STUB_JOBS" != fail ] || exit 1; printf "%s" "$STUB_JOBS" | jqarg "$@" ;;\n'
                 '    */runs/*/jobs"?"*) id=${2%/jobs\\?*}; id=${id##*/}; f="$STUB_DIR/jobs$id";'
                 ' [ -f "$f" ] || exit 1; jqarg "$@" < "$f" ;;\n'
@@ -635,6 +637,20 @@ class TheRecorder(unittest.TestCase):
         self.assertIn("there is no commit to revert", edit)
         self.assertIn("- `gates`: no runner took it in 24 h 0 min, so no step ran\n", edit)
         self.assertLess(edit.index("- `gates`"), edit.index("Revert the pull request first"), "the filing's text stays")
+
+    def test_a_job_an_earlier_attempt_failed_still_judges_the_commit(self) -> None:
+        failed = {"id": 1, "name": "build", "conclusion": "failure", "run_attempt": 1,
+                  "steps": [{"name": "Test", "conclusion": "failure"}]}
+        queued = self.cancelled(4, "build", 24, run_attempt=2)
+        cases = ((json.dumps({"jobs": [failed, queued]}), "- `build` (failure), attempt 1\n"),
+                 ("fail", "- the earlier attempts could not be read\n"))
+        for everything, line in cases:
+            with self.subTest(line=line):
+                code, log, out = self.untaken(queued, STUB_ALL=everything)
+                self.assertEqual(0, code, out)
+                edit = log.split("gh issue edit 1104 --body-file -\n", 1)[1]
+                self.assertIn(f"Judge the commit by the attempts before it:\n\n{line}", edit)
+                self.assertNotIn("no commit to revert", edit)
 
     def test_a_job_that_failed_beside_them_still_judges_the_commit(self) -> None:
         code, log, out = self.untaken(self.cancelled(4, "build", 24),
