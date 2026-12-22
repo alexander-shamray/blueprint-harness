@@ -2634,6 +2634,30 @@ class WakeTests(InRoot):
         lines = wake()
         self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_an_answer_marked_as_one_that_holds_frees_no_row_until_a_newer_one_does(self):
+        # A decision ending "the row stays OWNER" freed its row at every wake, as a yes would.
+        free = "- 2026-11-01: Q: Rewrite history? A: Yes"
+        hold = "- 2026-11-01 (holds): Q: Rewrite history? A: Not at night"
+        kept = ["held #1711: its newest decision, of 2026-11-01, keeps it the owner's"]
+        freed = ["freed #1711: depends on none"]
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        for answers, lifted, woken, ending in (((hold,), kept, [], "end: drained"),
+                                               ((free, hold), kept, [], "end: drained"),
+                                               ((hold, free), freed, freed, "launch: A1")):
+            body = "\n".join(("Title\nBody\n\n## Owner decisions\n", *answers, ""))
+
+            def cli(*argv):
+                Path("todo.md").write_text(tasks_of(line(depends="OWNER", number=1711, gid="A1")), encoding="utf-8",
+                                           newline="")
+                return run_cli([*argv, "--tasks", "todo.md"], body_source={1711: body}.get,
+                               open_source=lambda: db.OpenIssues({1711}, labels={1711: {"bug"}}),
+                               branch_source=NO_BRANCH).splitlines()
+            with self.subTest(answers=answers):
+                shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+                self.assertEqual(lifted, cli("tasks", "lift", "--run", RUN))
+                lines = cli("wake", RUN, "--today", "2026-11-01")
+                self.assertEqual((woken, ending), ([text for text in lines if text.startswith("freed ")], lines[-1]))
+
     def test_a_placed_row_is_freed_once_its_launched_group_gave_it_back_and_an_answer_followed(self):
         # An issue one night filed, placed, launched and handed back stood on OWNER after its answer.
         first, second = "- 2026-11-01: Q: Which side? A: The left one", "- 2026-11-01: Q: And now? A: As it stands"
