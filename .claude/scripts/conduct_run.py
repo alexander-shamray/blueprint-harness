@@ -17,7 +17,7 @@ from pathlib import Path
 
 import conduct_board
 import conduct_watch
-from conduct_board import (CONDITIONS, add_question, additions, free_change, hang_lines, held_here, later,
+from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, hang_lines, held_here, later,
                            listed_at, load, moment, new_step, night_run, night_text, open_night, opened, plan, reached,
                            read_repo, rebalance, repository, run_dir, save, scope, stamp, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
@@ -495,7 +495,7 @@ def night_result(repo, entry):
         tokens = data["tokens"]
         whole = (data["run"] == name and data["ended"] in ("night-end", "stopped", "limit")
                  and all(isinstance(data[key], list) for key in RESULT_LISTS)
-                 and all(_number(number) for number in data["filed"])
+                 and all(_number(each) or isinstance(each, str) and ISSUE.fullmatch(each) for each in data["filed"])
                  and all(_number(item["pr"]) for item in data["merged"])
                  and all(isinstance(item["why"], str) and all(_number(n) for n in item["issues"])
                          and all(item[key] is None or isinstance(item[key], str) for key in ("script", "sha256"))
@@ -534,7 +534,8 @@ def _session(directory, sid, entry):
 
 
 def _numbers(numbers):
-    return ", ".join(f"#{number}" for number in numbers) or "none"
+    """Issues as a line shows them: this repository's by number, another's as the night's result names it."""
+    return ", ".join(each if isinstance(each, str) else f"#{each}" for each in numbers) or "none"
 
 
 def _move(directory, sid, status, **fields):

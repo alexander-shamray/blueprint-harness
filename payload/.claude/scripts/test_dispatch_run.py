@@ -1224,10 +1224,21 @@ class ResultTests(unittest.TestCase):
                     "full"):
             with self.subTest(bad=bad):
                 self.assertIsInstance(self.check({**MERGED_S1, "rounds": [bad]}), dr.Invalid)
-        for field, value in (("rounds", {}), ("filed", [0]), ("filed", ["1701"]), ("decisions", [3]),
+        for field, value in (("rounds", {}), ("filed", [0]), ("filed", ["1701"]), ("filed", ["o/shop#3"]),
+                             ("filed", ["shop#0"]), ("decisions", [3]),
                              ("workspace", {"worktree": WORKTREE}), ("workspace", {"worktree": 1, "removed": False})):
             with self.subTest(field=field, value=value):
                 self.assertIsInstance(self.check({**MERGED_S1, field: value}), dr.Invalid)
+
+    def test_an_issue_filed_in_a_sibling_is_named_with_its_repository(self):
+        got = self.check({**MERGED_S1, "filed": [1701, "blueprint-admin#1238"]})
+        self.assertEqual((1701, "blueprint-admin#1238"), got.filed)
+        self.assertEqual("#1701, blueprint-admin#1238", dr._issues_text(list(got.filed)))
+        # The night's own reading, `placed` from a run resumed included, keeps it, and no hold takes it for a number.
+        state = {"placed": ["blueprint-admin#9"], "groups": {"S1": {"filed": list(got.filed)}}}
+        self.assertEqual([1701, "blueprint-admin#1238", "blueprint-admin#9"],
+                         dr._filed_overnight(state, state["groups"]))
+        self.assertEqual({}, dr.filing_holds(state, {1238: None}))
 
     def test_an_outcome_or_review_end_outside_the_spec_is_invalid(self):
         for change in ({"outcome": "landed"}, {"outcome": None}, {"review_end": "tired"},
