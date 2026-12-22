@@ -191,9 +191,11 @@ another session changed it in between.
   `HARNESS_DISPATCHED` in each executor's environment, every `tasks` write,
   run-less or `--run`, refuses under it (#604), and a filing helper files
   and places nothing; the dispatcher places what the result's `filed`
-  names, through `tasks place --run`.
+  names, through `tasks place --run`, but for a `<repo>#<n>`, which is a
+  sibling's.
 - **A filing that cannot place its row still files.** The helper says so on
   stderr with the call that repairs it and exits 0, since a non-zero exit
   would read as a failed filing and file it twice.
-  `gh-issue-harness.sh` files in the harness from another repository, so it
-  places nothing: the harness's next `tasks reconcile` adds the row.
+  `gh-issue-harness.sh` and `gh-issue-sibling.sh` file in another
+  repository, so they place nothing: that one's next `tasks reconcile` adds
+  the row.
