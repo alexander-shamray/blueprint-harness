@@ -26,14 +26,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS,
-                            OWNER, PR_BODY, ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS, OpenIssues,
-                            Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed,
-                            _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git, git_bash,
-                            group_claim, groups, held_back, helper, lift, main_checkout, model_problem, one_line,
-                            open_issues, overlaps, parse_tasks, path_which, pick, pr_merged, _read_github, ready_groups,
-                            recurring, released, row_branch, run_bounded, scope_lists, strangers, task_list, to_place,
-                            touch_set, unplaced, _normalise, branch_paths, issue_paths)
+from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
+                            NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS,
+                            OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
+                            _failed, _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git,
+                            git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
+                            one_line, open_issues, overlaps, parse_tasks, path_which, pick, pr_merged, _read_github,
+                            ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
+                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
 import hang_watch
 from issue_decisions import entries
 from sync_pr import SYNC_HEAD
@@ -948,18 +948,16 @@ def _part_record(tree, branch):
     return record if shaped else None
 
 
-def _part_paths(tree, record, branch_source):
+def _part_paths(tree, record):
     """What a later part holds: the paths it was started on, and what `tree` has changed, holds uncommitted or declares
-    in a Touch set since the part before it merged. None when git cannot read `tree`."""
+    in a Touch set since the part before it merged; the whole tree when git cannot read it."""
     try:
-        branch, head = git(tree, "branch", "--show-current").strip(), git(tree, "rev-parse", "HEAD").strip()
-        uncommitted = _changed_paths(tree)
+        head, uncommitted = git(tree, "rev-parse", "HEAD").strip(), _changed_paths(tree)
     except Refusal:
-        return None
-    if not branch:
-        return None
+        return Part({EVERYWHERE})
     # The merge rewrote the merged branch's commits, so a diff from origin/main would still name the files it landed.
-    committed = frozenset() if head == record["head"] else branch_source(branch)
+    # Read from HEAD and not a branch's name, which a rebase in progress leaves the worktree without.
+    committed = frozenset() if head == record["head"] else branch_paths(tree, "HEAD")
     # Until `/pr` writes the next body, the one in the worktree is the merged pull request's.
     declared = frozenset() if _body_digest(tree) == record.get("body") else touch_set(tree)
     return Part(frozenset(record["paths"]) | committed | {_normalise(path) for path in uncommitted} | declared)
@@ -976,7 +974,7 @@ def executor_paths(root, entry, branch_source):
     tree = Path(root) / worktree
     record = _part_record(tree, branch)
     if record is not None:
-        return _part_paths(tree, record, branch_source)
+        return _part_paths(tree, record)
     if not _texts(start):
         return None
     own = _made_own(tree, branch, branch_source(branch)) if tree.is_dir() else None
@@ -989,14 +987,15 @@ def checked_out(root, branch):
     on a later part works on another branch, so its worktree is the one whose part record names this one."""
     committed = branch_paths(root, branch)
     try:
-        listed = _worktree_branches(git(root, "worktree", "list", "--porcelain"))
+        porcelain = git(root, "worktree", "list", "--porcelain")
     except Refusal:
         return committed
-    for tree in listed:
+    listed = _worktree_branches(porcelain)
+    # Every worktree and not `listed` alone, which leaves out one a rebase in progress has detached.
+    for tree in (text[len("worktree "):] for text in porcelain.splitlines() if text.startswith("worktree ")):
         record = _part_record(tree, branch)
-        own = None if record is None else _part_paths(tree, record, lambda name: branch_paths(root, name))
-        if own is not None:
-            return own
+        if record is not None:
+            return _part_paths(tree, record)
     trees = [tree for tree, ref in listed.items() if ref == f"refs/heads/{branch}"]
     return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None), committed)
 
