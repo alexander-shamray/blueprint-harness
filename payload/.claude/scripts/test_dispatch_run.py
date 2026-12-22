@@ -2653,7 +2653,8 @@ class WakeTests(InRoot):
                                open_source=lambda: db.OpenIssues({1711}, labels={1711: {"bug"}}),
                                branch_source=NO_BRANCH).splitlines()
             with self.subTest(answers=answers):
-                shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+                if (state_dir() / "bodies").is_dir():
+                    shutil.rmtree(state_dir() / "bodies")
                 self.assertEqual(lifted, cli("tasks", "lift", "--run", RUN))
                 lines = cli("wake", RUN, "--today", "2026-11-01")
                 self.assertEqual((woken, ending), ([text for text in lines if text.startswith("freed ")], lines[-1]))
