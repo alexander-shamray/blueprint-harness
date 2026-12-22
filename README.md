@@ -249,17 +249,17 @@ replaced, and so, once a later sync of the night has begun, has one shown
 waiting for a fix, refused before its launch or stopped short of a merge,
 since opening the later one closed its pull request as stale: it waits on
 nobody and is folded with the finished, though the night's report still lists
-the last two kinds as needing a human. A sync refused before its launch is not
-counted among what waits for the owner while its night is open, the later one
-begun or not: it is shown with its reason. One whose claimed merge could not
-be confirmed, which may have landed, and one handed back naming no issue,
-which only a human settles, stay. A running task and an open run's conductor
-say how long their session, its subagents included, has written nothing. An
-executor quiet for 15 minutes is marked as one that may hang, as dispatch's
-hang watch counts silence; a CI wait is as silent, and only that watch, which
-sees the commands, judges a hang. The conductor waits on its steps and on the
-owner in silence, so its time is never marked. The list's edge is dragged to
-set its width, which the browser keeps.
+the one refused before its launch as needing a human. A sync refused before
+its launch is not counted among what waits for the owner while its night is
+open, the later one begun or not: it is shown with its reason. One whose
+claimed merge could not be confirmed, which may have landed, and one handed
+back naming no issue, which only a human settles, stay. A running task and an
+open run's conductor say how long their session, its subagents included, has
+written nothing. An executor quiet for 15 minutes is marked as one that may
+hang, as dispatch's hang watch counts silence; a CI wait is as silent, and
+only that watch, which sees the commands, judges a hang. The conductor waits
+on its steps and on the owner in silence, so its time is never marked. The
+list's edge is dragged to set its width, which the browser keeps.
 
 *Граф задач* in the header opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository. A task stands under
