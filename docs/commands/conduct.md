@@ -48,8 +48,9 @@ them, while work that does not depend on the answer carries on.
 `/dispatch` does for the same issues; merges or applies anything the owner did
 not allow, or approves its own request; spends tokens while nothing is
 happening; gives a repository's task list a second writer, but for the
-`tasks sync` of a lifted row (*The survey*) or a closed one (*Questions*); or
-repeats merged work, or launches over a live night, after a restart.
+`tasks sync` of a lifted row (*The survey*), a closed one (*Questions*) or one
+for an issue it filed (*Filing an issue*); or repeats merged work, or launches
+over a live night, after a restart.
 
 ## Approaches
 
@@ -81,8 +82,8 @@ owner <- Telegram --> the official channel plugin, inside that session
 
 Three levels, rather than the conductor calling each repository's dispatch
 helpers itself: that keeps one writer per task list, but for the `tasks sync`
-of a lifted or closed row (*The survey*, *Questions*), and keeps the
-conductor's context small.
+of a lifted or closed row or of an issue it filed (*The survey*, *Questions*,
+*Filing an issue*), and keeps the conductor's context small.
 `/dispatch` changes by one token, `--conducted`, which
 `docs/commands/dispatch.md` argues in *The conducted token*.
 
