@@ -92,8 +92,7 @@ with and why, each line with its owner.
   workflows run the payload's copy rather than the rendered one, so a
   change to it is live here before a sync renders it; each target's own
   filing job runs the rendered `.github/main-red/record.sh`, and each has a
-  merge-time `main-red-guard` workflow of its own, but for `guidance-assistant`,
-  which has no such workflow yet (#1213); the recorder's cases are in
+  merge-time `main-red-guard` workflow of its own; the recorder's cases are in
   `harness_sync/tests/test_main_red_job.py`): the run, the head commit, the
   pull request it was merged from, and each failed job with the first
   failure line of its log, so a cause that recurs can be counted (#1113).
