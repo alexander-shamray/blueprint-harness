@@ -9,6 +9,5 @@ here=$(dirname "${BASH_SOURCE[0]}")
 pick_python || { echo "no Python 3.12 to file with, so nothing was filed" >&2; exit 3; }
 # Git Bash rewrites an argument opening with a slash for a native child, so a symbol such as `/health` would reach
 # Python as a Windows path. Nothing is converted then, the script's own path by hand.
-script="$here/issue_sibling.py"
-if command -v cygpath >/dev/null 2>&1; then script=$(cygpath -m "$script"); fi
-MSYS2_ARG_CONV_EXCL='*' exec $python "$script" "$@"
+dir=$(cd "$here" && { pwd -W 2>/dev/null || pwd; })  # `-W` is Git Bash's Windows path
+MSYS2_ARG_CONV_EXCL='*' exec $python "$dir/issue_sibling.py" "$@"
