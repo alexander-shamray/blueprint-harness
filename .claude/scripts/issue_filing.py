@@ -1,7 +1,7 @@
 """File one issue in the repository of a checkout, through that checkout's own gh-issue-create.sh.
 
-conduct_board.py's `file-issue` calls it. It holds no rule about who may file, how many or where, so a second caller
-brings its own. Why it is shaped so: docs/commands/conduct.md, *Filing an issue*.
+issue_sibling.py calls it for an executor, and the harness's conductor for itself. It holds no rule about who may file,
+how many or where: each caller brings its own. Why: docs/harness-boundaries.md, *Grant inventory and push helpers*.
 """
 
 import hashlib
