@@ -653,14 +653,15 @@ be read, below: a conductor that leaves a row waiting on a further question
 keeps `question` on its issue.
 
 An answer that means "not yet" or "this stays the owner's" is recorded with
-`issue_decisions.py record --holds`, which writes the entry as
-`- <date> (holds): Q: …`. While an issue's newest entry is so marked, neither
-`tasks lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>`
-with the entry's date; a later answer recorded without the mark frees it as
-any other does. Unmarked, such an answer released the row like a yes, and
-`OWNER` written back was lifted again at the next `wake`
-(blueprint-harness#1273). A row that waits only on a date takes the date in
-*Depends on* instead of `OWNER`, and becomes ready by itself when it passes.
+`issue_decisions.py record --holds`, which writes the entry as `- <date>
+(holds): Q: …`. While an issue's newest entry is so marked, neither `tasks
+lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>` with the
+entry's date where no `question` or `paused` label holds the row too; a later
+answer recorded without the mark frees it as any other does. Unmarked, such an
+answer released the row like a yes, and `OWNER` written back was lifted again
+at the next `wake` (blueprint-harness#1273). A row that waits only on a date
+takes the date in *Depends on* instead of `OWNER`, and becomes ready by itself
+when it passes.
 
 A row a run gave back waits on that hand-back, so a decision the executor
 already had frees nothing, or the night would relaunch it into the same
