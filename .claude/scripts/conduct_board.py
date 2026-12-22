@@ -1904,12 +1904,12 @@ def owner_lines(directory, steps, entries):
 
 
 def unread_answers(directory, steps):
-    """The issues answered since the last night of their repository started."""
+    """The issues answered since the last night of their repository started, but for an answer that holds its row."""
     entries, found = load(directory, "children.json"), set()
     for asked in load(directory, "questions.json").values():
         nights = [entries.get(step["id"], {}).get("launched") for step in steps
                   if (step["kind"], step["repo"]) == ("run", asked["repo"])]
-        told = asked["issue"] and asked["answer"] != "no" and asked["answered"]
+        told = asked["issue"] and asked["answer"] != "no" and not asked.get("holds") and asked["answered"]
         if told and all(later(told, at) for at in nights if at):
             found.add(f"{asked['repo']}#{asked['issue']}")
     return found
@@ -2115,7 +2115,7 @@ def decide(repo, *args):
         raise Refusal(f"{repo.name}'s issue_decisions.py {args[0]} exited {code}: {said}")
 
 
-def _record(directory, qid, asked, text, unblock, close):
+def _record(directory, qid, asked, text, unblock, close, holds):
     repo, number = reached(directory, asked["repo"], left=True), str(asked["issue"])
     run = Path(directory).name
     place = _decided_in(repo, run)
@@ -2124,7 +2124,7 @@ def _record(directory, qid, asked, text, unblock, close):
         _write(files["question"], asked["text"] + "\n")
         _write(files["answer"], text + "\n")
         decide(repo, "record", number, "--question-file", str(files["question"]),
-               "--answer-file", str(files["answer"]), "--run", run)
+               "--answer-file", str(files["answer"]), "--run", run, *(["--holds"] if holds else []))
         # A retry after a refusal below must not record the answer twice.
         with state_lock(directory):
             questions = load(directory, "questions.json")
@@ -2147,7 +2147,7 @@ def _record(directory, qid, asked, text, unblock, close):
         sync_row(repo, number)
 
 
-def answer(directory, qid, text, unblock=None, close=False, by=None):
+def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False):
     """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go. `by` names what
     gave it where no `question answer` did: the automerge setting, or the owner's Allow at an approval's prompt."""
     asked = load(directory, "questions.json").get(qid)
@@ -2161,14 +2161,17 @@ def answer(directory, qid, text, unblock=None, close=False, by=None):
         if text not in ("yes", "no"):
             raise Refusal(f"{qid} is a {asked['kind']} question, answered yes or no")
     recorded = asked["kind"] == "answer" and asked["issue"] is not None
-    if (unblock or close) and not recorded:
+    if (unblock or close or holds) and not recorded:
         raise Refusal(f"{qid} is about no issue an answer can change")
+    if holds and (unblock or close):
+        raise Refusal("--holds keeps the issue waiting on the owner, so it takes no --unblock and no --close")
     if recorded:
-        _record(directory, qid, asked, text, unblock, close)
+        _record(directory, qid, asked, text, unblock, close, holds)
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries = load(directory, "children.json")
-        questions[qid].update(answer=text, answered=stamp(), **({"by": by} if by else {}))
+        questions[qid].update(answer=text, answered=stamp(), **({"by": by} if by else {}),
+                              **({"holds": True} if holds else {}))
         waiting, free = set(_open(questions)), []
         for step in steps:
             if step["status"] == "pending" and qid in step["blocked_by"] and not waiting & set(step["blocked_by"]):
@@ -2184,7 +2187,7 @@ def untaken(directory, qid, unblock=None):
     """One line where the night running in the repository of `qid`'s issue cannot free its row by the answer, and why,
     so the issue is not reported as on its way; or None. A night that has opened no run yet reads it at its step 0.5."""
     asked = load(directory, "questions.json")[qid]
-    if asked["kind"] != "answer" or asked["issue"] is None or asked.get("closed"):
+    if asked["kind"] != "answer" or asked["issue"] is None or asked.get("closed") or asked.get("holds"):
         return None
     repo, number = reached(directory, asked["repo"], left=True), asked["issue"]
     step = next((s for s in plan(directory) if (s["kind"], s["status"], s["repo"]) == ("run", "running", repo.name)),
@@ -3380,6 +3383,7 @@ def _parser():
     t.add_argument("question")
     t.add_argument("--unblock", choices=issue_decisions.LABELS)
     t.add_argument("--close", action="store_true")
+    t.add_argument("--holds", action="store_true")
     for each in (s, t):
         each.add_argument("--run", required=True)
         each.add_argument("--from", dest="source", required=True)
@@ -3437,7 +3441,8 @@ def main(argv=None):
             on = args.kind == "merge" and load(directory, "state.json").get("automerge")
             print(automerge(directory, qid) if on else qid)
         elif args.command == "question":
-            freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close)
+            freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close,
+                           holds=args.holds)
             print(f"released {', '.join(freed) or 'none'}")
             unmoved = untaken(directory, args.question, args.unblock)
             if unmoved:
