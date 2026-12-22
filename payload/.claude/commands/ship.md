@@ -113,8 +113,8 @@ checkout and removes the worktree, however the review ended.
 
   Nothing is filed here unless work is left here; that issue says
   `Depends on <owner>/<repo>#<n>` and is no question to the owner. A `low` of
-  the harness's goes on its batch, `gh-issue-batch.sh harness`. No exit of
-  these helpers is a stop: at 5, a private target named in a public
+  the harness's goes on its batch, `gh-issue-batch.sh harness`; another
+  sibling's is an issue there. No exit of these helpers is a stop: at 5, a private target named in a public
   repository, or 2, write the text or arguments again; at 1, look there first.
   A finding left unfiled is reported, in `decisions` under `--dispatched`.
   (why: docs/commands/ship.md, *A sibling's defect is filed in the sibling*)

@@ -358,7 +358,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   issue there that names both. A private target is in reach of another
   private one alone. No second issue is filed at home unless work is left
   there; that one's body says `Depends on <owner>/<repo>#<n>`, and it is not
-  the owner's to answer
+  the owner's to answer. A `low` of the harness's is an item on its batch
+  instead (`gh-issue-batch.sh harness`), and one of any other sibling's is an
+  issue there, since no helper reaches that sibling's batch
   (`docs/commands/ship.md`, *A sibling's defect is filed in the sibling*).
 - **An issue's comments are read before it is judged unblocked**: the
   owner records live measurements that block an issue as comments.
