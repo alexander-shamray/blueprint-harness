@@ -215,45 +215,51 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watc
 
 ## The run viewer
 
-A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
-repositories `.harness/conduct.json` lists and of the private targets: each
-task's state, time, tokens and pull request, and the log of the chosen one as
-its session writes it, newest entry first, its subagents' logs included. An
-open run shows its running nights or tasks first and folds its finished ones,
-with them a failed conductor step that was a night or a wait, once a night of
-the same repository is done that was launched after the failed night was, or
-after the failed wait ended, and no pending step is still after it; a step with
-no such time, or a wait with no repository, stays; finished runs are in an
-archive section, closed until it is opened. An open night's heading counts
-issues: those it finished, those that run, and the
-*Remaining* and *Paused* rows of the repository's task list, *Remaining*
-including what waits on another issue or on the owner. A list that cannot be
-read leaves its two numbers out. A finished night says only how many it
-finished: the issues of its merged groups, less those its `result.json`, where
-it left one, names as still open. The conductor's heading counts its steps and,
-above them, the issues of the whole run: those finished or run by every night
-begun while it was open, the owner's included, but not one a run of `/deps`
-opens, and by an older one a step of it went on with and has not been launched
-again since, an issue of two nights once, and the rows of the task list of
-every repository it holds or such a night ran in, one with no open night
-included. If one of those lists cannot be read, the two numbers are left out.
-The log closes when its task leaves the list or is folded away. A harness sync
-handed back over an issue is shown as waiting for that issue's fix, and is not
-counted among what waits for the owner, unless the task list keeps the issue
-from every session: it waits on the owner, or is paused or tracked. A sync
-stopped by its closed pull request has been replaced, and so, once a later sync
-of the night has begun, has one shown waiting for a fix or stopped short of a
-merge, since opening the later one closed its pull request as stale: it waits
-on nobody and is folded with the finished, though the night's report still
-lists the last kind as needing a human. One whose claimed merge could not be
-confirmed, which may have landed, and one handed back naming no issue, which
-only a human settles, stay. A running task and an open run's conductor say how
-long their session, its subagents included, has written nothing. An executor
-quiet for 15 minutes is marked as one that may hang, as dispatch's hang watch
-counts silence; a CI wait is as silent, and only that watch, which sees the
-commands, judges a hang. The conductor waits on its steps and on the owner in
-silence, so its time is never marked. The list's edge is dragged to set its
-width, which the browser keeps.
+A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of
+the repositories `.harness/conduct.json` lists and of the private targets:
+each task's state, time, tokens and pull request, and the log of the chosen
+one as its session writes it, newest entry first, its subagents' logs
+included. An open run shows its running nights or tasks first and folds its
+finished ones, with them a failed conductor step that was a night or a wait,
+once a night of the same repository is done that was launched after the failed
+night was, or after the failed wait ended, and no pending step is still after
+it; a step with no such time, or a wait with no repository, stays; finished
+runs are in an archive section, closed until it is opened. The page's first
+line counts, over the open nights, the executors whose process runs, the
+groups finished, and what waits for the owner. An open night's heading counts
+issues: those it finished, those that run, with the running syncs named beside
+them, since a sync has no issue, and the *Remaining* and *Paused* rows of the
+repository's task list, *Remaining* including what waits on another issue or
+on the owner. A list that cannot be read leaves its two numbers out. A
+finished night says only how many it finished: the issues of its merged
+groups, less those its `result.json`, where it left one, names as still open.
+The conductor's heading counts its steps, the running nights apart from the
+waits and the questions, and, above them, the issues of the whole run: those
+finished or run by every night begun while it was open, the owner's included,
+but not one a run of `/deps` opens, and by an older one a step of it went on
+with and has not been launched again since, an issue of two nights once, and
+the rows of the task list of every repository it holds or such a night ran in,
+one with no open night included. If one of those lists cannot be read, the two
+numbers are left out. The log closes when its task leaves the list or is
+folded away. A harness sync handed back over an issue is shown as waiting for
+that issue's fix, and is not counted among what waits for the owner, unless
+the task list keeps the issue from every session: it waits on the owner, or is
+paused or tracked. A sync stopped by its closed pull request has been
+replaced, and so, once a later sync of the night has begun, has one shown
+waiting for a fix, refused before its launch or stopped short of a merge,
+since opening the later one closed its pull request as stale: it waits on
+nobody and is folded with the finished, though the night's report still lists
+the last two kinds as needing a human. A sync refused before its launch is not
+counted among what waits for the owner while its night is open, the later one
+begun or not: it is shown with its reason. One whose claimed merge could not
+be confirmed, which may have landed, and one handed back naming no issue,
+which only a human settles, stay. A running task and an open run's conductor
+say how long their session, its subagents included, has written nothing. An
+executor quiet for 15 minutes is marked as one that may hang, as dispatch's
+hang watch counts silence; a CI wait is as silent, and only that watch, which
+sees the commands, judges a hang. The conductor waits on its steps and on the
+owner in silence, so its time is never marked. The list's edge is dragged to
+set its width, which the browser keeps.
 
 *Граф задач* in the header opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository. A task stands under
