@@ -1073,6 +1073,49 @@ executor is over, whoever holds the number now. The `exit` in `state.json`
 says less: it is the last session read, and stays through a live relaunch. An
 executor whose `run` was killed leaves no record, and its pid alone is asked.
 
+## Cores
+
+On a hybrid processor Windows runs what an executor starts on the slow cores,
+however full they are, while the fast ones stand idle, and the machine reads
+as a third loaded (blueprint-harness#1274). What does it is the quality of
+service Windows gives by itself to a process that is not the foreground
+window's, not a setting of the harness: the executors' processes have a normal
+priority, every core in their affinity, and no throttling of their own.
+Measured on an i9-12900HX, on mains power on 2026-12-23, four busy workers ran
+0 to 3 % of their time on the fast cores as they are, with a raised priority,
+with no window, detached, given the fast cores as their CPU sets, or held to
+fast and slow cores together. They ran 99 to 100 % there once each turned
+power throttling off for itself. A child does not inherit that switch, and an
+executor starts thousands of short processes; it does inherit an affinity. So
+`run` holds itself to fast cores before it starts the executor.
+
+**Three executors at once share four fast cores, and the rest stay where
+Windows puts them.** Heat bounds the cores: with the nights filling the slow
+ones, a full burn of 15 seconds on four levelled off at 76 C, and on six or
+eight passed 80 C within seconds. Moving every executor would leave the slow
+cores idle, and the two halves do about the same work, so three is half of the
+six the owner's machine runs. Sixteen spec files of blueprint-frontend, the
+nights running:
+
+| Where | Suites at once | Wall | Peak |
+|---|---|---|---|
+| four fast cores | 1 | 45 s | 77 C |
+| as Windows places it, at the same time | 1 | 132 s | as above |
+| four fast cores, shared | 3 | 98 s each | 79 C |
+
+Three at once finish sooner than three in turn would, 98 s against 135, so a
+queue for full suites would gain nothing there (blueprint-harness#1265). Node
+and .NET count the cores they are held to, so a suite starts fewer workers too.
+
+A slot is a named kernel object of the owner's logon session, so every night
+on the machine counts against the same three, and it is free again however
+`run` ends. The executor keeps the cores it started with: one that started
+with no slot free does not move when one frees. The mask is a plain affinity
+and not a job's limit, so a script that cools the machine by moving processes
+still can, and a `run` already held to fewer cores takes no slot. Off Windows,
+on a processor of one class of core or of fewer than eight fast ones, and
+where any of the calls fails, `run` starts the executor as it did.
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the
