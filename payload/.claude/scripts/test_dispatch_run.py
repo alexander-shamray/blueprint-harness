@@ -1205,7 +1205,8 @@ print(own.value)"""
 
 def child_mask():
     """The affinity a process started now inherits."""
-    done = subprocess.run([sys.executable, "-P", "-c", MASK_NOW], capture_output=True, text=True, check=True)
+    done = subprocess.run([sys.executable, "-P", "-c", MASK_NOW], capture_output=True, encoding="utf-8",
+                          check=True)
     return int(done.stdout)
 
 
@@ -1254,8 +1255,9 @@ class FastCoreTests(InRoot):
             f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME, dr._fast_mask = 2, {dr.FAST_SLOT_NAME!r}, lambda sets: {lowest}",
             "with dr.fast_cores() as mask:", "    print(mask, flush=True)", "    sys.stdin.read()"))
         # Each a `run` of its own, as two nights' are, killed rather than ended.
-        holders = [subprocess.Popen([sys.executable, "-c", holder], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    text=True, env={**os.environ, "PYTHONPATH": str(Path(dr.__file__).parent)})
+        holders = [subprocess.Popen([sys.executable, "-P", "-c", holder], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, encoding="utf-8",
+                                    env={**os.environ, "PYTHONPATH": str(Path(dr.__file__).parent)})
                    for _ in range(2)]
         try:
             masks = [int(child.stdout.readline()) for child in holders]
