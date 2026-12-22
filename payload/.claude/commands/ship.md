@@ -100,18 +100,16 @@ checkout and removes the worktree, however the review ended.
   comments it on the issue. A rest that needs a human is `#<n> left open:
   <why>` instead; one left for the group's next PR is a part. (why:
   docs/commands/dispatch.md, *An issue landed in parts*)
-- **Before a dispatched session starts another part**, its last one merged and
-  its tree clean, it asks, naming every path the next part touches:
+- **Before a dispatched session starts another part**, the last merged and the
+  tree clean, it asks, naming every path that part touches:
 
   ```bash
   py -3.12 .claude/scripts/dispatch_board.py held <group> <path>... --part <run-dir>
   ```
 
-  `go on`, exit 0: it starts the part in this worktree on a new branch, from
-  `origin/main`, and those paths are its whole claim. Anything else, a
-  `yield: <groups>` or an exit 2 included, ends the session on
-  `#<n> part landed`. (why:
-  docs/commands/dispatch.md, *When a session goes on to another part*)
+  `go on`, exit 0: start it here on a new branch from `origin/main`; those
+  paths are its whole claim. Anything else, `yield: <groups>` or an exit 2,
+  ends the session on `#<n> part landed`. (why: docs/commands/dispatch.md, *When a session goes on to another part*)
 - **A dispatched group merging two PRs** puts a `merged #<n> from <branch>`
   line each in `decisions`, `pr` the last; a new branch's body names each
   issue of the group as `#<n>`. (why:
@@ -139,9 +137,8 @@ checkout and removes the worktree, however the review ended.
   before its first edit**: one the branch has not changed and neither its
   issues' text, its rows nor its Touch set names; a top-level directory the
   text or title names beside a path that may lie under it, a bare file name or
-  partial path included, names nothing by itself. Once
-  `artifacts/pr/part.json` exists, its `paths` stand in place of the text and
-  the rows. `py -3.12
+  partial path included, names nothing by itself; once
+  `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.12
   .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
   leaves the path alone: the change goes without it, or hands back with
   `reason` naming the group holding it. (why:
