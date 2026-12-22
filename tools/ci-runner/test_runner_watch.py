@@ -57,8 +57,12 @@ class WatchTest(unittest.TestCase):
                 if "/runs/9/" in line:
                     return json.dumps({"jobs": list(recent)})
                 return json.dumps({"jobs": looks.pop(0) if len(looks) > 1 else looks[0]})
-            run = {"status=queued": [{"id": 1}], "status=in_progress": [{"id": 1}]}
-            return json.dumps({"workflow_runs": next((v for k, v in run.items() if k in line), [{"id": 9}])})
+            if "status=" in line:
+                return json.dumps({"workflow_runs": [{"id": 1}]})
+            # The run holding `recent` is the oldest listed, after a full page no run of which has moved since the issue.
+            page = [{"id": 8, "updated_at": stamp(90000)}] * 100 if "&page=1&" in line else [
+                {"id": 9, "updated_at": stamp(60)}]
+            return json.dumps({"workflow_runs": page})
 
         full = {"GITHUB_ACTIONS": "true", "TARGETS_TOKEN": "reader", "GH_TOKEN": "writer", "RUN_URL": "https://run/1",
                 "PRIVATE_TARGETS": json.dumps([entry("secret-shop")] if targets is None else targets),
@@ -102,8 +106,13 @@ class WatchTest(unittest.TestCase):
         self.assertEqual("create", self.run_watch([self.STRANDED], issues=[self.issue(login="stranger")])[1][0][0][1])
 
     def test_the_issue_closes_only_on_a_job_begun_since_it_was_filed(self) -> None:
-        code, writes, _, out = self.run_watch([[]], recent=[job(4, "completed", 600, ("s",))], issues=[self.issue()])
+        code, writes, calls, out = self.run_watch([[]], recent=[job(4, "completed", 600, ("s",))], issues=[self.issue()])
         self.assertEqual((0, ["issue", "close", "7"]), (code, writes[0][0][:3]), out)
+        self.assertIn("created=%3E%3D", " ".join(" ".join(call[0]) for call in calls))
+        self.assertFalse([call for call in calls if "/runs/8/" in " ".join(call[0])], "an unmoved run is not read")
+        # One running now, whose run may be older than any listed, is the runner back as well.
+        running = [job(5, "in_progress", 60, ("s",))]
+        self.assertEqual("close", self.run_watch([running], issues=[self.issue()])[1][0][0][1])
         # A cancelled job carries a start too, so an emptied queue alone is no runner back.
         for recent in ([], [job(4, "completed", 600)], [job(4, "completed", 9000, ("s",))]):
             with self.subTest(recent=recent):
