@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,7 @@ RESET_KEYS = ("resetsAt", "resets_at", "resetAt", "reset_at")
 ACCOUNT_STATUSES = (400, 401)
 STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
+ERROR_ALREADY_EXISTS = 183
 # The executor's command, resolved from PATH when None; a suite points it at a fake, never through the environment.
 CLAUDE_COMMAND = None
 # Windows runs a bare executable name from the current directory before PATH unless this is set.
@@ -2082,6 +2084,73 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
     save_state(directory, state)
 
 
+# How many executors at once, over every night on the machine, hold the fast cores, and how many of those cores they
+# share. Four of an i9-12900HX's eight levelled off at 76 C under a full burn; six passed 80 C within seconds.
+FAST_SLOTS = 3
+FAST_CORES = 4
+FAST_SLOT_NAME = "Local\\blueprint-harness-fast-cores-{}"
+
+
+def _fast_mask(sets):
+    """The affinity mask of FAST_CORES cores of the fastest class in `sets`, SYSTEM_CPU_SET_INFORMATION records, or 0
+    where all are of one class, the fastest holds fewer than twice that many, or there is more than one group."""
+    cores, at = {}, 0
+    while at + 20 <= len(sets):
+        size, _, _, group, number, core, _, _, speed = struct.unpack_from("<IIIHBBBBB", sets, at)
+        if group or not size:
+            return 0
+        cores.setdefault(speed, {}).setdefault(core, []).append(number)
+        at += size
+    if len(cores) < 2 or len(cores[max(cores)]) < 2 * FAST_CORES:
+        return 0
+    fastest = cores[max(cores)]
+    return sum(1 << number for core in sorted(fastest)[:FAST_CORES] for number in fastest[core])
+
+
+@contextlib.contextmanager
+def fast_cores():
+    """Holds this process to the fast cores while one of the machine's slots is free; what it starts inherits that
+    (docs/commands/dispatch.md, *Cores*). Yields the mask, 0 where nothing was changed; no launch fails over it.
+
+    A slot is a named kernel object, which goes with its last handle, so it is free again however `run` ends. The mask
+    is no job limit, so whoever cools the machine can still move the executor."""
+    if os.name != "nt":
+        yield 0
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_size_t)] * 2)
+    kernel.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
+    kernel.GetSystemCpuSetInformation.argtypes = (wintypes.LPVOID, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG),
+                                                  wintypes.HANDLE, wintypes.ULONG)
+    this, own, system, size = kernel.GetCurrentProcess(), ctypes.c_size_t(), ctypes.c_size_t(), wintypes.ULONG()
+    kernel.GetSystemCpuSetInformation(None, 0, ctypes.byref(size), None, 0)
+    sets = ctypes.create_string_buffer(size.value)
+    known = (kernel.GetSystemCpuSetInformation(sets, size.value, ctypes.byref(size), None, 0)
+             and kernel.GetProcessAffinityMask(this, ctypes.byref(own), ctypes.byref(system)))
+    mask, slot = _fast_mask(sets.raw) if known and own.value == system.value else 0, None
+    for number in range(FAST_SLOTS if mask else 0):
+        slot = kernel.CreateMutexW(None, False, FAST_SLOT_NAME.format(number))
+        if slot and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
+            break
+        if slot:
+            kernel.CloseHandle(slot)
+        slot = None
+    held = bool(slot and kernel.SetProcessAffinityMask(this, mask))
+    try:
+        yield mask if held else 0
+    finally:
+        if held:
+            kernel.SetProcessAffinityMask(this, own.value)
+        if slot:
+            kernel.CloseHandle(slot)
+
+
+@fast_cores()
 def run_session(root, run, gid, open_source=None):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 

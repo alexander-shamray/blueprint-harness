@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -213,6 +214,10 @@ class InRoot(unittest.TestCase):
         os.chdir(self.tmp.name)
         self.addCleanup(os.chdir, here)
         self.root = Path(self.tmp.name)
+        # A fake executor's `run` would hold a slot a night's own wants.
+        slots = mock.patch.object(dr, "FAST_SLOTS", 0)
+        slots.start()
+        self.addCleanup(slots.stop)
         self.clock = NOW
         patcher = mock.patch.object(dr, "now", lambda: self.clock)
         patcher.start()
@@ -1175,6 +1180,115 @@ class LaunchTests(InRoot):
         with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", "print('{}')"]):
             run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
         self.assertTrue((state_dir() / "S1.session.json").is_file())
+
+
+def cpu_sets(*cores, group=0):
+    """SYSTEM_CPU_SET_INFORMATION records, one per thread, of cores given as (efficiency class, threads)."""
+    made, number = b"", 0
+    for speed, threads in cores:
+        first = number
+        for _ in range(threads):
+            made += struct.pack("<IIIHBBBBB", 32, 0, 256 + number, group, number, first, 0, 0, speed).ljust(32, b"\0")
+            number += 1
+    return made
+
+
+# An i9-12900HX: eight fast cores of two threads each, then eight slow ones.
+HYBRID = cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8)
+MASK_NOW = """import ctypes
+own, system = ctypes.c_size_t(), ctypes.c_size_t()
+kernel = ctypes.WinDLL("kernel32")
+kernel.GetCurrentProcess.restype = ctypes.c_void_p
+kernel.GetProcessAffinityMask(ctypes.c_void_p(kernel.GetCurrentProcess()), ctypes.byref(own), ctypes.byref(system))
+print(own.value)"""
+
+
+def child_mask():
+    """The affinity a process started now inherits."""
+    done = subprocess.run([sys.executable, "-P", "-c", MASK_NOW], capture_output=True, text=True, check=True)
+    return int(done.stdout)
+
+
+class FastCoreTests(InRoot):
+    """The slots are the machine's, so each case names its own and holds none a night could want."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("FAST_SLOTS", 2), ("FAST_SLOT_NAME", f"Local\\test-{uuid.uuid4()}-{{}}")):
+            patch = mock.patch.object(dr, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_mask_is_four_fast_cores_and_only_a_hybrid_with_eight_has_one(self):
+        self.assertEqual(0xFF, dr._fast_mask(HYBRID))
+        # Slow cores numbered first, and fast ones of one thread each.
+        self.assertEqual(0xF0, dr._fast_mask(cpu_sets(*[(0, 1)] * 4, *[(1, 1)] * 8)))
+        for name, sets in (("one class", cpu_sets(*[(0, 2)] * 16)), ("nothing read", b""),
+                           ("few fast cores", cpu_sets(*[(1, 2)] * 6, *[(0, 1)] * 8)),
+                           ("a second group", cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8, group=1))):
+            with self.subTest(name):
+                self.assertEqual(0, dr._fast_mask(sets))
+
+    @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
+    def test_a_slot_is_held_once_inherited_and_free_again(self):
+        whole = child_mask()
+        lowest = whole & -whole
+        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
+            with dr.fast_cores() as first:
+                if not first:
+                    self.skipTest("this suite is itself held to fewer cores")
+                self.assertEqual((lowest, lowest), (first, child_mask()))
+                # Held to fewer cores already, as a night cooled down is: no slot is taken and nothing is moved.
+                with dr.fast_cores() as nested:
+                    self.assertEqual((0, lowest), (nested, child_mask()))
+            self.assertEqual(whole, child_mask())
+            with dr.fast_cores() as again:
+                self.assertEqual(lowest, again)
+
+    @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
+    def test_a_full_count_leaves_the_next_executor_alone_until_a_holder_dies(self):
+        whole = child_mask()
+        lowest = whole & -whole
+        holder = "\n".join((
+            "import sys", "import dispatch_run as dr",
+            f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME, dr._fast_mask = 2, {dr.FAST_SLOT_NAME!r}, lambda sets: {lowest}",
+            "with dr.fast_cores() as mask:", "    print(mask, flush=True)", "    sys.stdin.read()"))
+        # Each a `run` of its own, as two nights' are, killed rather than ended.
+        holders = [subprocess.Popen([sys.executable, "-c", holder], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    text=True, env={**os.environ, "PYTHONPATH": str(Path(dr.__file__).parent)})
+                   for _ in range(2)]
+        try:
+            masks = [int(child.stdout.readline()) for child in holders]
+            if 0 in masks:
+                self.skipTest("this suite is itself held to fewer cores")
+            with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
+                with dr.fast_cores() as third:
+                    self.assertEqual((0, whole), (third, child_mask()))
+                holders[0].kill()
+                holders[0].wait()
+                with dr.fast_cores() as freed:
+                    self.assertEqual(lowest, freed)
+        finally:
+            for child in holders:
+                child.kill()
+                child.communicate()
+
+    @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
+    def test_run_starts_its_executor_on_the_cores_it_took(self):
+        whole = child_mask()
+        lowest = whole & -whole
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        task_text()
+        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), dr.fast_cores() as free:
+            pass
+        if not free:
+            self.skipTest("this suite is itself held to fewer cores")
+        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), \
+                mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", MASK_NOW]):
+            run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
+        session = json.loads((state_dir() / "S1.session.json").read_text(encoding="utf-8"))
+        self.assertEqual(str(lowest), session["stdout"].strip())
+        self.assertEqual(whole, child_mask())
 
 
 class ResultTests(unittest.TestCase):
