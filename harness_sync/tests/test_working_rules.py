@@ -140,7 +140,8 @@ class WorkingRulesTests(unittest.TestCase):
         self.assertIn("each later test at that limit is a line on it, not an issue", shared)
         self.assertIn("A test with a cause of its own keeps its own issue", shared)
         self.assertIn("No test is skipped, retried or loosened in what it asserts", shared)
-        self.assertIn("`A red main's cause recurs` issue is filed by test, whatever the limit, and stands", shared)
+        self.assertIn("The issue a red `main`'s recorder files for a test it counted is by test, whatever the limit, "
+                      "and stands", shared)
 
     def test_one_owner_per_fact_leaves_an_untouched_restatement_to_the_finding_bar(self):
         rule = _bullet(self.rules, "One owner per fact")
