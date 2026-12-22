@@ -2713,7 +2713,10 @@ def asked_by(command):
     if re.search(r"\bapprove[-_]issue\b", flat, re.IGNORECASE):
         for path in dict.fromkeys(re.findall(r"--from[=\s]+(\S+)", flat)):
             lines.append(f"{path}: {one_line(issue_filing.title(given(directory, ROOT / path)), 200)}")
-    return lines + [f"{setting} {to}" for setting, to in re.findall(r"\b(automerge|autofile)\s+(on|off)\b", flat)]
+    for setting, to in re.findall(r"\b(automerge|autofile)\b(?:\s+(on|off)\b)?", flat):
+        # The switch may stand after an option, where this does not look for it.
+        lines.append(f"{setting} {to}" if to else UNSAID)
+    return list(dict.fromkeys(lines))
 
 
 def _approved(directory, qid, kind):

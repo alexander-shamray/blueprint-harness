@@ -1994,6 +1994,9 @@ class TheApprovals(Workspace):
         self.assertIn(told, reason(f"{script} approve-merge 'Q'1 --run r"))
         self.assertNotIn("Q2:", reason(f"{script} approve-merge Q1 --run r # Q2"))
         self.assertTrue(reason(f"{script} autofile on --by terminal --run r").endswith(" | autofile on"))
+        both = reason(f"{script} approve-merge Q1 --run r; {script} autofile --by terminal on --run r")
+        self.assertIn(told, both)
+        self.assertIn("could not be read", both)
         # Where the records give nothing, the owner is told so rather than shown a bare prompt.
         self.assertNotIn("could not be read", reason(f"{script} approve-merge Q1 --run r"))
         for line in (f"{script} approve-merge $q", f"{script} approve-merge $q # Q1", f"{script} approve-merge Q9",
