@@ -339,6 +339,15 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   Batch issues titled `Low findings left by #<n>: …` already open are
   drained as they are, not merged into the batch; a `nit` is not filed
   (`docs/commands/ship.md`, *Step 5: the local review*).
+- **Tests that stop at one limit under load are one issue.** Tests that fail
+  only on a loaded machine, each at the same limit, such as the test
+  runner's default timeout, are taken to share one cause, the load: the
+  first one to recur opens one issue for the repository, which names the
+  limit, and each later test at that limit is a line on it, not an issue. A
+  test with a cause of its own keeps its own issue: one that races a
+  deadline it sets itself, one that fails well inside the limit, or one
+  whose lost time was measured and is its own work. No test is skipped,
+  retried or loosened in what it asserts to answer either.
 - **An issue, comment or batch item in a public repository names no private
   target**: neither its repository nor a word its `.harness/config.json`
   lists under `own_words`; write `a private target` in its place.
