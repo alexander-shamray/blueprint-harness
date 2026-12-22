@@ -155,6 +155,9 @@ class TheSibling(unittest.TestCase):
         self.assertEqual(5, done.returncode, done.stderr)
         self.assertIn(b'names "vault"', done.stderr)
         self.assertIn(b"usage: gh-issue-sibling.sh", run("shop", "bug").stderr)
+        # Git Bash would hand Python a symbol opening with a slash as a path under its own install.
+        done = run("shop", "bug", "medium", "code", PATH, "/health", stdin=text(f"`{PATH}:40`: `/health` is down."))
+        self.assertEqual(0, done.returncode, done.stderr)
 
     def test_a_repository_the_list_does_not_name_is_refused(self):
         for name in ("elsewhere", "o/shop", "../shop", ""):
