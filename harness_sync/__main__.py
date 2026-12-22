@@ -38,6 +38,7 @@ def _build_parser() -> argparse.ArgumentParser:
     leg.add_argument("--event", required=True, help="the workflow event name")
     grd = sub.add_parser("guard", help="print the legs and recurring causes main-red-guard runs on this merge ref")
     grd.add_argument("--since", default="", help="the head the guard last passed on: run only what changed after it")
+    grd.add_argument("--main", default="", help="main's own commit: refuse a merge ref built before it changed the rule")
     exits = "exit 0: matches; 1: differs, one line per difference; 2: refused (repository outside the data, data below the floor, two matching rulesets) or a gh call failed"
     rck = sub.add_parser("ruleset-check", help="compare the live main ruleset of each repository with rulesets/main.json and the private targets' checks", epilog=exits)
     rck.add_argument("--effective", action="store_true", help="read the rules in force on main (any token; no bypass list) and compare rules and checks only")
@@ -95,9 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "guard":
         try:
-            print(outputs(decide(Path.cwd(), args.since)))
+            print(outputs(decide(Path.cwd(), args.since, args.main)))
         except GuardError as exc:
-            print(f"harness_sync: {exc}", file=sys.stderr)
+            print(f"::error::{exc}", file=sys.stderr)
             return 1
         return 0
     if args.command == "private-mask":

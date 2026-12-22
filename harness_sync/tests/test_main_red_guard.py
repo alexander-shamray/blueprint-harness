@@ -116,6 +116,56 @@ class MergeRef(unittest.TestCase):
         self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"))
         self.assertEqual([CAUSE], decide(self.root, "1" * 40)["causes"])
 
+    def after_the_merge(self, rel: str, text: str) -> str:
+        """`main`'s commit changing `rel` after the merge ref was built, which HEAD stays on."""
+        self.git("switch", "-q", "-c", "newest", "HEAD^1")
+        self.write(rel, text)
+        newest = self.commit("main moved")
+        self.git("switch", "-q", "main")
+        return newest
+
+    def test_a_merge_built_before_main_changed_the_rule_or_the_causes_asks_for_a_rebase(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        for n, rel in enumerate((CAUSES, "harness_sync/legs.py", "harness_sync/guard.py", ".github/workflows/ci.yml")):
+            with self.subTest(rel=rel):
+                newest = self.after_the_merge(rel, f"changed {n}\n")
+                self.git("branch", "-q", "-D", "newest")
+                with self.assertRaisesRegex(GuardError, "rebase the branch onto main"):
+                    decide(self.root, newest=newest)
+
+    def test_a_main_that_moved_elsewhere_after_the_merge_is_judged_as_before(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        newest = self.after_the_merge("docs/other.md", "other\n")
+        self.assertEqual({"legs": True, "causes": []}, decide(self.root, newest=newest))
+
+    def test_a_merge_built_on_a_later_main_than_the_dispatched_one_is_not_stale(self) -> None:
+        # `main` can move between the dispatch and the checkout, and the merge then holds the newer rule.
+        dispatched = self.git("rev-parse", "HEAD")
+        self.causes([CAUSE, {**CAUSE, "issue": 8}])
+        self.commit("a cause after the dispatch")
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        self.assertTrue(decide(self.root, newest=dispatched)["legs"])
+
+    def test_a_main_commit_this_clone_lacks_asks_for_a_rebase(self) -> None:
+        self.merge(lambda: self.write("README.md", "docs\n"))
+        with self.assertRaises(GuardError):
+            decide(self.root, newest="1" * 40)
+
+    def test_a_rule_main_changed_since_the_fork_runs_the_legs(self) -> None:
+        # The pull request's own run may have skipped them by the older rule, on a merge built before the change.
+        reached = "payload/.claude/hooks/guard.py"
+        for rel in ("harness_sync/legs.py", ".github/workflows/ci.yml"):
+            with self.subTest(rel=rel):
+                self.git("switch", "-q", "-c", "work")
+                self.write(reached, f"for {rel}\n")
+                self.commit("work")
+                self.git("switch", "-q", "main")
+                self.write(rel, "changed\n")
+                self.commit("the rule moved")
+                self.git("merge", "-q", "--no-ff", "-m", "merge", "work")
+                self.assertTrue(decide(self.root)["legs"])
+                self.git("branch", "-q", "-D", "work")
+
     def test_a_head_that_is_not_a_merge_is_refused(self) -> None:
         self.write("README.md", "docs\n")
         self.commit("not a merge")
@@ -144,6 +194,12 @@ class MergeRef(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(0, main(["guard"]))
         self.assertEqual("legs=true\ncauses=[]\n", out.getvalue())
+        newest = self.after_the_merge(CAUSES, "changed\n")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(1, main(["guard", "--main", newest]))
+        # `main-red-guard.sh` exits 5 on an error line of the log saying so, and 3 on any other red.
+        self.assertRegex(err.getvalue(), r"\A::error::.*rebase the branch onto main")
         self.causes("not a list")
         with redirect_stderr(io.StringIO()):
             self.assertEqual(1, main(["guard"]))
@@ -162,6 +218,9 @@ class TheWorkflows(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/ci.yml", job)
         self.assertIn("ref: ${{ needs.decide.outputs.ref }}", job)
         self.assertIn("if: needs.decide.outputs.legs == 'true'", job)
+
+    def test_the_decision_is_given_the_main_the_run_was_dispatched_on(self) -> None:
+        self.assertIn('python -m harness_sync guard --since "$SINCE" --main "$GITHUB_SHA"', self.guard["decide"])
 
     def test_ci_is_callable_and_every_checkout_takes_the_ref(self) -> None:
         # A checkout left on the event's ref would test `main`'s own commit under the guard, not the merge ref.

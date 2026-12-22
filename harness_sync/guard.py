@@ -11,6 +11,8 @@ from harness_sync.legs import _git, changed_paths, should_test
 
 CAUSES = ".github/main-red-guard/causes.json"
 RUNNERS = ("ubuntu-latest", "macos-latest", "windows-latest")
+# What decides which legs a pull request's own run skipped, and which legs there are.
+RULE = (".github/workflows/ci.yml", "harness_sync/legs.py")
 
 
 class GuardError(Exception):
@@ -51,18 +53,27 @@ def _since(root: Path, since: str) -> list[str] | None:
     return None if out is None else [path for path in out.split("\0") if path]
 
 
-def decide(root: Path, since: str = "") -> dict:
-    """The legs to run, and the causes, for the merge ref at `root`.
+def _moved(root: Path, commits: str, *paths: str) -> bool:
+    """Whether the range changes one of `paths`, or cannot be read."""
+    return _git(root, "diff", "--name-only", "--no-renames", commits, "--", *paths) != ""
+
+
+def decide(root: Path, since: str = "", newest: str = "") -> dict:
+    """The legs to run, and the causes, for the merge ref at `root`, refused where `main`, at `newest`, has since
+    changed what judges it: GitHub does not rebuild a merge ref when `main` moves.
 
     `since` narrows the legs, and the causes where its `causes.json` is the merge ref's, to what changed after it, and
-    only where it holds every commit of `main` the merge does.
-    """
+    only where it holds every commit of `main` the merge does."""
     paths = changed_paths(root)
     if paths is None:
         raise GuardError("HEAD is not a merge commit, so it is not a pull request's merge ref")
+    # Three dots, so a merge built on a later `main` than `newest` is not stale.
+    if newest and _moved(root, f"HEAD^1...{newest}", *RULE, CAUSES, "harness_sync/guard.py"):
+        raise GuardError("main changed the skip rule, the causes or the guard after this merge was built: "
+                         "rebase the branch onto main")
     # The pull request's own run decided its legs over the whole merge, so `since` narrows what is run, not whether
-    # that run skipped them.
-    skipped = not should_test("pull_request", root)
+    # that run skipped them. It may have decided on an earlier merge, by the rule `main` has changed since the fork.
+    skipped = not should_test("pull_request", root) or _moved(root, "HEAD^2...HEAD^1", *RULE)
     whole = paths
     if since:
         delta = _since(root, since)
