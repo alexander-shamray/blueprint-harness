@@ -241,6 +241,7 @@ class TheFileStep(Stubbed):
         self.assertIn("gh issue comment 7 --body Red again at abc123", log)
         self.assertNotIn("issue create", log)
         self.assertNotIn("issue=", output, "a comment on an open issue is the same red main, not a new record")
+        self.assertIn("commented=7", output.splitlines(), "the no-runner step reads the issue commented on")
 
 
 class TheMainRedStep(Stubbed):
@@ -258,6 +259,7 @@ class TheMainRedStep(Stubbed):
         self.assertEqual(0, code, out)
         self.assertIn("gh issue comment 7 --body Red again at abc123", log)
         self.assertNotIn("issue=", output)
+        self.assertIn("commented=7", output.splitlines())
 
 
 RECORDER = ROOT / "payload" / ".github" / "main-red" / "record.sh"
@@ -273,7 +275,12 @@ class EachFilingJobRunsTheRecorder(unittest.TestCase):
             with self.subTest(workflow=workflow.name):
                 text = _jobs(workflow)[job]
                 self.assertIn("id: file", text)
-                self.assertEqual(2, text.count("if: steps.file.outputs.issue != ''"), "the checkout and the record")
+                self.assertIn("if: steps.file.outputs.issue != '' || steps.file.outputs.commented != ''", text,
+                              "the checkout serves both")
+                self.assertEqual(1, text.count("        if: steps.file.outputs.issue != ''"), "the record")
+                self.assertIn("if: steps.file.outputs.commented != ''", text)
+                self.assertIn("ISSUE: ${{ steps.file.outputs.commented }}", text)
+                self.assertIn('run: bash payload/.github/main-red/record.sh --beside "$ISSUE"', text)
                 self.assertIn("sparse-checkout: payload/.github/main-red", text)
                 self.assertIn("persist-credentials: false", text)
                 self.assertIn("ISSUE: ${{ steps.file.outputs.issue }}", text)
@@ -681,8 +688,34 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn("gh issue comment 1150 --body-file -", log)
                 self.assertIn("::error::#1104 does not say that no runner took its jobs", out)
 
+    def beside(self, *jobs: dict, **env: str) -> tuple[int, str, str]:
+        given = {"STUB_JOBS": json.dumps({"jobs": list(jobs)}), **env}
+        return self.record(self.TRACKER, "--beside", "1104", env=given)
+
+    def test_beside_a_comment_it_says_which_jobs_no_runner_took_and_records_nothing(self) -> None:
+        code, log, out = self.beside(self.cancelled(4, "build", 24))
+        self.assertEqual(0, code, out)
+        said = log.split("gh issue comment 1104 --body ", 1)[1]
+        self.assertTrue(said.startswith("**No runner took any red job of this run**"), said)
+        self.assertIn("- `build`: no runner took it in 24 h 0 min, so no step ran\n", said)
+        self.assertIn("The run: https://run/41", said)
+        self.assertNotIn("the text below", said)
+        for other in ("issue list", "issue view", "issue edit", "issue create", "issue comment 1150", "/pulls"):
+            self.assertNotIn(other, log)
+
+    def test_beside_a_comment_a_run_every_job_of_which_a_runner_took_says_nothing(self) -> None:
+        code, log, out = self.beside({"id": 2, "name": "build", "conclusion": "failure"})
+        self.assertEqual(0, code, out)
+        self.assertNotIn("issue comment", log)
+
+    def test_beside_a_comment_unread_jobs_turn_the_job_red(self) -> None:
+        code, log, out = self.record(self.TRACKER, "--beside", "1104", env={"STUB_JOBS": "fail"})
+        self.assertEqual(1, code, out)
+        self.assertNotIn("issue comment", log)
+        self.assertIn("::error::", out)
+
     def test_an_argument_that_is_not_one_issue_number_is_refused_before_gh_runs(self) -> None:
-        for args in ((), ("x",), ("1", "2")):
+        for args in ((), ("x",), ("1", "2"), ("--beside",), ("--beside", "x")):
             with self.subTest(args=args):
                 code, log, out = self.record([], *args)
                 self.assertEqual(2, code, out)
