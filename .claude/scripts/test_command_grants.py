@@ -337,19 +337,23 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
                 with self.subTest(command=name, push=command):
                     self.assertTrue(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
 
-    def test_each_sweep_refuses_the_harness_filing_helper(self):
-        # /ship alone files in the harness, and a sweep reads a tree it cannot trust; the settings do not allow
-        # the helper, and this deny holds the line if one ever did (as the force-push helpers' deny does).
+    def test_each_sweep_refuses_the_helpers_that_file_in_another_repository(self):
+        # /ship alone files in the harness or a sibling, and a sweep reads a tree it cannot trust; the settings do not
+        # allow either helper, and this deny holds the line if one ever did (as the force-push helpers' deny does).
         for name in self.SWEEPS:
-            with self.subTest(command=name):
-                self.assertTrue(any(bash_deny_matches(rule, "bash .claude/scripts/gh-issue-harness.sh bug high harness")
-                                    for rule in self.denies(name)))
+            for call in ("gh-issue-harness.sh bug high harness", "gh-issue-sibling.sh shop bug high code a.py run"):
+                with self.subTest(command=name, call=call):
+                    self.assertTrue(any(bash_deny_matches(rule, f"bash .claude/scripts/{call}")
+                                        for rule in self.denies(name)))
 
-    def test_only_ship_grants_the_harness_filing_helper(self):
-        grants = {p.name for p in COMMANDS.glob("*.md")
-                  if any("gh-issue-harness.sh" in e
-                         for e in frontmatter_list(p.read_text(encoding="utf-8"), "allowed-tools"))}
-        self.assertEqual({"ship.md"}, grants)
+    def test_only_ship_grants_the_helpers_that_file_in_another_repository(self):
+        allowed = (SCRIPTS.parents[1] / ".harness" / "settings.base.json").read_text(encoding="utf-8")
+        for helper in ("gh-issue-harness.sh", "gh-issue-sibling.sh"):
+            grants = {p.name for p in COMMANDS.glob("*.md")
+                      if any(helper in e for e in frontmatter_list(p.read_text(encoding="utf-8"), "allowed-tools"))}
+            with self.subTest(helper=helper):
+                self.assertEqual({"ship.md"}, grants)
+                self.assertNotIn(helper, allowed)
 
     def test_only_ship_holds_the_batch_helper_and_each_sweep_refuses_it(self):
         # The batch helper edits an issue's body and can write in the harness, so it is held as the harness

@@ -1853,6 +1853,28 @@ A failed tick comes after the merge, beside a filed issue or over a fix already
 on `main`, so nothing is lost and it is no stop; the result says the batch was
 left open and why, and the owner sees the row.
 
+## A sibling's defect is filed in the sibling
+
+An executor could file in the
+harness alone, so a defect in any other sibling was filed where the executor
+stood, marked as the owner's, and the conductor then filed a second issue where
+the code is: on 2026-12-22 two defects became four issues of the thirteen a
+run opened in two hours, each first one open until its second closed, and each
+asking for the owner's word twice (blueprint-harness#1264).
+`gh-issue-sibling.sh` files it once, there. It takes the file and the symbol as
+arguments because they are what tells one defect from another when two sessions
+word it differently: the owner's open issue there that names both, or has the
+same title, takes the text as a comment, and a text that leaves either out is
+refused, since no later search would find it. The issue's row is not placed
+from here: the sibling's list has its own writer, whose next `tasks reconcile`
+adds it. The result's `filed` holds `<repo>#<n>`, so the report and a conductor
+read which repository it is in, where a bare number had to be guessed from what
+changed during the night. An issue here is only for work that is left here, and
+it waits on the sibling's by a reference the board reads
+(`docs/harness/task-list.md`, *Placing a row in Remaining*), so no one has to
+answer it. The helper's refusals stop nothing: the change the run was started
+for does not depend on where a finding beside it is written down.
+
 ## Dispatched: the one token /dispatch passes
 
 `/dispatch` forks a worktree per task-list group and starts `/ship` in it as
