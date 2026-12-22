@@ -1035,16 +1035,18 @@ def _changed_in(read, number, entry):
 
 
 def _filed(step, night, entry, read):
-    """The issues elsewhere that a night filed. Its result has bare numbers, so one its own repository holds is that
-    repository's, and any other is that of the one place it changed since the night began, once every repository has
-    been read since the night ended."""
+    """The issues elsewhere that a night filed. Its result names one filed by gh-issue-sibling.sh as `<repo>#<n>`. A
+    bare number its own repository holds is that repository's, and any other is that of the one place it changed since
+    the night began, once every repository has been read since the night ended."""
+    named = [each for each in night.get("filed", []) if isinstance(each, str)]
     if not all(later(read.get(repo.name, {}).get("read"), entry.get("ended")) for repo in repositories()
                if not repo.held):
-        return []
+        return named
     own = read.get(step["repo"], {"updated": {}})
-    numbers = [number for number in night.get("filed", []) if str(number) not in own["updated"]]
+    numbers = [number for number in night.get("filed", [])
+               if number not in named and str(number) not in own["updated"]]
     places = {number: _changed_in(read, number, entry) for number in numbers}
-    return [f"{names[0]}#{number}" for number, names in places.items() if len(names) == 1]
+    return named + [f"{names[0]}#{number}" for number, names in places.items() if len(names) == 1]
 
 
 def _survey_since(directory, found, tried):

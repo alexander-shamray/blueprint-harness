@@ -1174,6 +1174,13 @@ class TheScope(Workspace):
                 self.assertTrue(self.look()[0].startswith(said), said)
                 self.forget()
 
+    def test_an_issue_a_night_names_with_its_repository_is_a_reason_whatever_else_changed(self):
+        self.begin()
+        self.night(filed=[f"{HARNESS}#5"])
+        for repo in (HARNESS, ADMIN, BACKEND):
+            self.issue(repo, 5, is_open=repo == HARNESS, updated="2099-01-01T00:00:00Z")
+        self.assertTrue(self.look()[0].startswith(f"add {HARNESS}: {HARNESS}#5: s1 in {BACKEND} filed it"))
+
     def test_a_filed_number_ties_nothing_while_a_place_it_may_be_in_does_not_read(self):
         self.begin()
         self.issue(HARNESS, 5, updated="2099-01-01T00:00:00Z")

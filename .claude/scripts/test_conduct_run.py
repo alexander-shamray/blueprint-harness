@@ -303,11 +303,19 @@ class WhatANightLeft(Runs):
     def test_a_result_out_of_shape_is_refused_rather_than_read(self):
         self.launched()
         for bad in ({"merged": [{"pr": "50"}]}, {"ended": "well"}, {"tokens": {}}, {"filed": None},
+                    {"filed": ["60"]}, {"filed": ["o/shop#60"]},
                     {"handbacks": [{"issues": [1]}]}, {"limit_reset": "soon"}):
             with self.subTest(bad=bad):
                 cb.save(self.run_dir, "children.json", {"s1": {"repo": BACKEND, "launched": "2020-01-01T00:00:00+00:00",
                                                                "run": self.night(**bad)}})
                 self.assertIn("not a night's result", self.helper("absorb", "s1")[1])
+
+    def test_absorb_shows_an_issue_filed_in_a_sibling_with_its_repository(self):
+        self.launched()
+        self.ends_with(filed=[60, f"{FRONTEND}#7"])
+        self.run_step()
+        self.envelope()
+        self.assertIn(f"filed: #60, {FRONTEND}#7", self.absorb())
 
     def test_absorb_limit_plans_limit_reset_wait(self):
         self.launched()

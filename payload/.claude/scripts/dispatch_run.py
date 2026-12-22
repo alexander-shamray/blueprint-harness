@@ -58,6 +58,8 @@ ROUND_KINDS = ("full", "recheck")
 RESULT_KEYS = ("group", "issues", "outcome", "pr", "title", "merge_oid", "rounds", "review_end", "filed",
                "reason", "workspace", "decisions")
 RESULT_CAP = 1 << 20
+# A `filed` entry of another repository's, as gh-issue-sibling.sh prints it: its name and the issue's number.
+SIBLING_ISSUE = re.compile(r"[A-Za-z0-9][\w.-]*#[1-9][0-9]{0,6}", re.ASCII)
 OID = re.compile(r"[0-9a-f]{40}")
 SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,80}")
 # A group holds an executor slot while it runs or waits to run again; a week's limit ends the night until it resets,
@@ -2292,6 +2294,11 @@ def _count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _filed(value):
+    """Whether `value` is an entry of a result's `filed`: this repository's issue by number, or `<repo>#<n>`."""
+    return _number(value) or isinstance(value, str) and SIBLING_ISSUE.fullmatch(value) is not None
+
+
 def _oid(value):
     return isinstance(value, str) and OID.fullmatch(value) is not None
 
@@ -2334,8 +2341,8 @@ def _result_problem(data, group, issues):
         if not (isinstance(item, dict) and sorted(item) == sorted(ROUND_KEYS) and item["kind"] in ROUND_KINDS
                 and all(_count(item[key]) for key in ROUND_KEYS[1:])):
             return f"round {n} is not full or recheck with raised, fixed and refused counts"
-    if not isinstance(data["filed"], list) or not all(_number(n) for n in data["filed"]):
-        return "filed is not a list of issue numbers"
+    if not isinstance(data["filed"], list) or not all(_filed(n) for n in data["filed"]):
+        return "filed is not a list of issue numbers and <repo>#<n>"
     space = data["workspace"]
     if not (isinstance(space, dict) and sorted(space) == ["removed", "worktree"]
             and isinstance(space["worktree"], str) and isinstance(space["removed"], bool)):
@@ -3741,7 +3748,8 @@ OWNER_DECISION = "owner's decision:"
 
 
 def _issues_text(numbers):
-    return ", ".join(f"#{n}" for n in numbers if _number(n)) if isinstance(numbers, list) and numbers else "none"
+    return ", ".join(n if isinstance(n, str) else f"#{n}" for n in numbers if _filed(n)) \
+        if isinstance(numbers, list) and numbers else "none"
 
 
 def _pr_text(entry):
@@ -3899,8 +3907,8 @@ def _took_owners(entry):
 
 
 def _filed_overnight(state, entries):
-    filed = [n for entry in entries.values() for n in (entry.get("filed") or []) if _number(n)]
-    return list(dict.fromkeys(filed + [n for n in state.get("placed") or [] if _number(n)]))
+    filed = [n for entry in entries.values() for n in (entry.get("filed") or []) if _filed(n)]
+    return list(dict.fromkeys(filed + [n for n in state.get("placed") or [] if _filed(n)]))
 
 
 def filing_holds(state, open_issues):
