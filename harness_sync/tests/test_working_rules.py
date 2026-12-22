@@ -134,6 +134,13 @@ class WorkingRulesTests(unittest.TestCase):
             self.assertRegex(workflow, rf"(?m)(?:^ +gate={re.escape(gate)} line=|^  {re.escape(gate)}:$)", gate)
         self.assertEqual(["closure-gate", "comment-gate", "commit-gate", "duplication-gate", "harness-drift"], gates)
 
+    def test_tests_at_one_limit_under_load_are_one_issue_and_a_cause_of_its_own_stays_apart(self):
+        shared = _bullet(self.rules, "Tests that stop at one limit under load are one issue")
+        self.assertIn("the first one to recur opens one issue for the repository", shared)
+        self.assertIn("each later test at that limit is a line on it, not an issue", shared)
+        self.assertIn("A test with a cause of its own keeps its own issue", shared)
+        self.assertIn("No test is skipped, retried or loosened in what it asserts", shared)
+
     def test_one_owner_per_fact_leaves_an_untouched_restatement_to_the_finding_bar(self):
         rule = _bullet(self.rules, "One owner per fact")
         self.assertIn("never by value", rule)
