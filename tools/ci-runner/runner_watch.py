@@ -9,7 +9,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -22,7 +22,9 @@ QUEUED_LIMIT = 3600
 # A runner between two jobs of a backlog runs none for a moment, so a second look has to agree.
 CONFIRM = 60
 TRIES = 3
-RECENT_RUNS = 30
+# A run made up to this many days before an issue may be rerun after it, and this many pages of those are read.
+RERUN_DAYS = 7
+PAGES = 10
 AUTHOR = "app/github-actions"
 SIGNED = "by the runner-watch workflow, not by hand or by a sweep."
 
@@ -63,14 +65,17 @@ class Target:
                 self._sleep(attempt * 10)
         raise AssertionError("unreachable")
 
-    def _jobs(self, *queries: str) -> list[dict]:
-        runs = {run["id"] for query in queries for run in self._get(f"runs?{query}")["workflow_runs"]}
-        return [job for run in sorted(runs) for job in self._get(f"runs/{run}/jobs?per_page=100")["jobs"]
-                if LABEL in job["labels"]]
+    def _runs(self, query: str) -> list[dict]:
+        return self._get(f"runs?{query}&per_page=100")["workflow_runs"]
+
+    def _jobs(self, runs: set[int]):
+        for run in sorted(runs):
+            yield from (job for job in self._get(f"runs/{run}/jobs?per_page=100")["jobs"] if LABEL in job["labels"])
 
     def waiting(self, now: float) -> dict[int, float]:
         """The jobs queued past the limit, each with its seconds in the queue; none while the runner runs a job."""
-        jobs = self._jobs("status=queued&per_page=100", "status=in_progress&per_page=100")
+        jobs = list(self._jobs({run["id"] for state in ("queued", "in_progress")
+                                for run in self._runs(f"status={state}")}))
         if any(job["status"] == "in_progress" for job in jobs):
             return {}
         waits = {job["id"]: now - seconds(job["created_at"]) for job in jobs if job["status"] == "queued"}
@@ -78,8 +83,14 @@ class Target:
 
     def took_one_since(self, moment: float) -> bool:
         """Whether the runner began a job after `moment`: a job no runner took has a start as well, but no step."""
-        return any(job["steps"] and seconds(job["started_at"]) > moment
-                   for job in self._jobs(f"per_page={RECENT_RUNS}"))
+        runs = {run["id"] for run in self._runs("status=in_progress")}
+        since = datetime.fromtimestamp(moment, timezone.utc).date() - timedelta(days=RERUN_DAYS)
+        for page in range(1, PAGES + 1):
+            listed = self._runs(f"created=%3E%3D{since}&page={page}")
+            runs |= {run["id"] for run in listed if seconds(run["updated_at"]) > moment}
+            if len(listed) < 100:
+                break
+        return any(job["steps"] and seconds(job["started_at"]) > moment for job in self._jobs(runs))
 
 
 def open_issues(gh, token: str) -> dict[str, tuple[int, float]]:
