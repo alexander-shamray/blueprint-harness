@@ -114,6 +114,7 @@ jobs:
           open=$(jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty' <<<"$list")
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Red again at $HEAD_SHA, and its failed jobs were not rerun: $RUN_URL"
+            echo "commented=$open" >> "$GITHUB_OUTPUT"
           else
             printf '%s\n' \
               "The \`CI\` run on a push to \`main\` did not pass at $HEAD_SHA ($CONCLUSION), and its failed jobs" \
@@ -135,11 +136,23 @@ jobs:
           fi
 
       # As `ci.yml`'s `main-red` job records its own filing. The checkout is `main`'s, the branch this event runs on.
-      - if: steps.file.outputs.issue != ''
+      - if: steps.file.outputs.issue != '' || steps.file.outputs.commented != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: payload/.github/main-red
           persist-credentials: false
+
+      # A comment files nothing and counts no record, but a runner that is gone has to be said somewhere.
+      - name: Say beside the comment which jobs no runner took
+        if: steps.file.outputs.commented != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ISSUE: ${{ steps.file.outputs.commented }}
+        run: bash payload/.github/main-red/record.sh --beside "$ISSUE"
 
       - name: Record it on the red main tracker
         if: steps.file.outputs.issue != ''
