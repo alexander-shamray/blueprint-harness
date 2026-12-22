@@ -2119,7 +2119,9 @@ def _record(directory, qid, asked, text, unblock, close, holds):
     repo, number = reached(directory, asked["repo"], left=True), str(asked["issue"])
     run = Path(directory).name
     place = _decided_in(repo, run)
-    if not asked.get("recorded"):
+    # Recorded again where a retry changes the mark, since the newest entry is the one a night reads.
+    mark = "holds" if holds else True
+    if asked.get("recorded") != mark:
         files = {"question": place / f"{qid}.question.txt", "answer": place / f"{qid}.answer.txt"}
         _write(files["question"], asked["text"] + "\n")
         _write(files["answer"], text + "\n")
@@ -2128,7 +2130,7 @@ def _record(directory, qid, asked, text, unblock, close, holds):
         # A retry after a refusal below must not record the answer twice.
         with state_lock(directory):
             questions = load(directory, "questions.json")
-            questions[qid]["recorded"] = True
+            questions[qid]["recorded"] = mark
             save(directory, "questions.json", questions)
     if unblock:
         decide(repo, "unblock", number, unblock)

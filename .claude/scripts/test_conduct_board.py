@@ -1595,6 +1595,14 @@ class TheQuestions(Workspace):
                 self.assertEqual(left, cb.unread_answers(self.run_dir, []))
         self.ask("Which one?")
         self.assertIn("about no issue", self.answer("Q2", "The first.", "--holds")[1])
+        # A first try recorded unmarked and then failed: a retry that holds is recorded again, marked.
+        self.ask("Rewrite history?", "--issue", f"{BACKEND}#8")
+        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("the sync failed")):
+            self.assertIn("the sync failed", self.answer("Q3", "Yes.", "--unblock", "question")[1])
+        self.assertEqual((0, "released none"), self.answer("Q3", "Not yet.", "--holds"))
+        calls = (self.parent / BACKEND / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([["record", "8"], ["unblock", "8"], ["record", "8", "--holds"]],
+                         [json.loads(line)[0][:3] for line in calls[-3:]])
 
     def test_an_answer_the_running_night_cannot_take_is_said_with_the_reason(self):
         # An issue was answered and reported as on its way, while its night held the row it had placed.
