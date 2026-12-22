@@ -26,6 +26,7 @@ import deps_run
 import dispatch_board
 import dispatch_run
 import issue_decisions
+import issue_filing
 from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, UNPLACED, Refusal,
                             _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
                             issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded,
@@ -67,10 +68,16 @@ ORDER = ("-harness", "-backend")
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
 SETTLED = ("owner", "paused", "tracking", "dated", "no-harness")
 MERGE_OK = "agent-merge-ok"
-# The subcommands an owner's yes lets the session call, each put to the owner again by Claude Code's own prompt.
+# The subcommands that do what a question asks, each put to the owner by Claude Code's own prompt.
 ANSWERED = ("apply", "approve-merge")
-# Those, and the setting under which the helper answers a merge question itself, which the same prompt turns on or off.
-APPROVALS = (*ANSWERED, "automerge")
+# Every subcommand the hook asks about and no frontmatter grants: those, `approve-issue`, which files the issue
+# `file-issue` may not, and the settings under which the helper answers a merge question or files an issue unasked.
+APPROVALS = (*ANSWERED, "approve-issue", "automerge", "autofile")
+# The most issues the autofile setting files in a day, over every run of this checkout: a loop cannot fill a tracker.
+FILINGS_A_DAY = 50
+# How many seconds a filing whose end is not known holds its text back: longer than one can take, and than GitHub
+# takes to list a new issue.
+FILING_WAIT = 900
 # What a merge the automerge setting answers may not change, at any depth, so a payload's copy counts: the harness,
 # whose settings hold the denies, whose hooks guard and whose commands' and agents' frontmatter grant, deny and hook,
 # and whose scripts the gates run; its config and the sync that renders it; the instructions and MCP servers a session
@@ -332,11 +339,11 @@ def pairs_changes(directory):
             for record in load(directory, "state.json").get("pairs_changed", [])]
 
 
-# Sleep and automerge
+# Sleep, automerge and autofile
 
 def switch(directory, key, on, by):
-    """Turn the open run's `key`, `sleep` or `automerge`, on or off, on the owner's word `by` names. state.json keeps
-    it, so a resumed run has it, and keeps each change."""
+    """Turn the open run's `key`, `sleep`, `automerge` or `autofile`, on or off, on the owner's word `by` names.
+    state.json keeps it, so a resumed run has it, and keeps each change."""
     with state_lock(directory):
         state = load(directory, "state.json")
         if bool(state.get(key)) != on:
@@ -1908,11 +1915,13 @@ def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
     lines = [f"run {state['run']}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
-             f"automerge {_on(state.get('automerge'))}, {', '.join(state['repos'])}", pairs_line(directory),
+             f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
+             + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
+             + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
-    for key in ("sleep", "automerge"):
+    for key in ("sleep", "automerge", "autofile"):
         if switched(directory, key):
             lines.append(f"{key} changed: {'; '.join(switched(directory, key))}")
     if additions(directory):
@@ -2022,9 +2031,14 @@ def own_script(directory, script, texts=(), publishes=(), paths=()):
 
 
 def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
-                 paths=()):
-    """A question's new id, with each of the `blocks` steps held on it."""
+                 paths=(), told=None):
+    """A question's new id, with each of the `blocks` steps held on it. `told` is an approval's text in the run's
+    language, which its prompt carries."""
     text = _part("question", text)
+    if told is not None:
+        if kind == "answer":
+            raise Refusal("--prompt goes with a merge or a script question, which a prompt asks")
+        told = _part("question", told)
     if script is None and (texts or publishes or paths):
         raise Refusal("--texts, --publishes and --paths go with --script")
     if script is not None and (kind != "script" or issue):
@@ -2038,6 +2052,12 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
     repo = repo and repo.name
     extra = ({"pr": pr} if pr is not None else own_script(directory, script, texts, publishes, paths) if script
              else handback(directory, repo, number) if kind == "script" else {})
+    if kind != "answer":
+        lang = load(directory, "state.json")["lang"]
+        if told is None and lang.split("-")[0].casefold() != "en":
+            raise Refusal(f"a {kind} question takes --prompt, a file with its text in the run's language, {lang}: the "
+                          "owner reads it in the prompt")
+        extra["prompt"] = told or text
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         pending = _ids(steps, "pending")
@@ -2125,7 +2145,7 @@ def _record(directory, qid, asked, text, unblock, close):
 
 def answer(directory, qid, text, unblock=None, close=False, by=None):
     """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go. `by` names what
-    answered in the owner's place: only the automerge setting does."""
+    gave it where no `question answer` did: the automerge setting, or the owner's Allow at an approval's prompt."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
@@ -2648,28 +2668,65 @@ def approves(command, tool):
 
 # Approvals
 
+UNSAID = "What it approves could not be read from the run's records: allow it only if you know what it does"
+
+
 def prompt(event):
     """What /conduct's PreToolUse hook answers: `ask` for a command that runs an approval or may, and for one or an
-    event that does not read; nothing for any other."""
+    event that does not read; nothing for any other. The reason carries the question, so the owner is asked once."""
+    said = [UNSAID]
     try:
         call = json.loads(event)
         asks = approves(call["tool_input"]["command"], call.get("tool_name"))
+        with contextlib.suppress(Exception):
+            said = asked_by(call["tool_input"]["command"]) or said
     except Exception:  # noqa: BLE001
         # A hook that fails lets the command run unasked.
         asks = True
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "ask",
-        "permissionDecisionReason": "A /conduct approval: the owner answers this, whatever the session says they "
-                                    "approved"}}) if asks else ""
+        "permissionDecisionReason": " | ".join(["A /conduct approval: the owner answers this, whatever the session "
+                                                "says they approved", *said])}}) if asks else ""
+
+
+def asked_by(command):
+    """What the open run's records say of `command`, for the owner to read in its prompt: each approval question it
+    names, in the run's language, the title of each text it would file, and each setting it turns. Every one named is
+    said, since which of them runs is not always known."""
+    run = opened()
+    if run is None or not _says(APPROVAL, command):
+        return []
+    directory, flat, lines = run_dir(run), QUOTING.sub("", command), []
+    questions = load(directory, "questions.json")
+    for qid in dict.fromkeys(re.findall(rf"\b{QUESTION_ID.pattern}\b", flat)):
+        asked = questions.get(qid)
+        if asked is None or asked["kind"] == "answer":
+            continue
+        about = [f"{asked['repo']}#{asked['issue']}"] if asked["issue"] else []
+        about += [f"PR #{asked['pr']}"] if asked["kind"] == "merge" else [asked["script"]]
+        about += [f"publishes in public {', '.join(asked['public'])}"] if asked.get("public") else []
+        lines.append(f"{qid}: {asked.get('prompt') or asked['text']} ({', '.join(about)})")
+    # A question named beside the approval, in a comment say, must not stand in for the one it runs.
+    for ran in re.findall(rf"\b(?:{'|'.join(ANSWERED)})\b(?:\s+(\S+))?", flat):
+        if questions.get(ran, {}).get("kind") not in ("merge", "script") and UNSAID not in lines:
+            lines.append(UNSAID)
+    if re.search(r"\bapprove[-_]issue\b", flat, re.IGNORECASE):
+        for path in dict.fromkeys(re.findall(r"--from[=\s]+(\S+)", flat)):
+            lines.append(f"{path}: {one_line(issue_filing.title(given(directory, ROOT / path)), 200)}")
+    return lines + [f"{setting} {to}" for setting, to in re.findall(r"\b(automerge|autofile)\s+(on|off)\b", flat)]
 
 
 def _approved(directory, qid, kind):
-    """The question, once it is a `kind` the owner's recorded answer approves."""
+    """The `kind` question the owner approves: by the Allow at the prompt this command waited for, kept as the answer
+    where the question is still open, or by a yes given before."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
     if asked["kind"] != kind:
         raise Refusal(f"{qid} is not a {kind} question")
+    if asked["answer"] is None:
+        answer(directory, qid, "yes", by="prompt")
+        return load(directory, "questions.json")[qid]
     if asked["answer"] != "yes":
         raise Refusal(f"{qid} was not answered yes")
     return asked
@@ -2996,6 +3053,91 @@ def automerge_again(directory):
     return lines
 
 
+# Filing an issue
+
+FILED = "filed.json"
+
+
+def filed_today():
+    """How many issues the autofile setting has filed today, or may have, over every run of this checkout."""
+    today = now().date().isoformat()
+    return sum(record["by"] == "autofile" and record["at"][:10] == today for record in filings())
+
+
+def filings():
+    """The record of every issue a run of this checkout filed, whichever run."""
+    return [record for path in sorted(conduct_dir().glob(f"*/{FILED}")) for record in load(path.parent, FILED, list)]
+
+
+def _not_filable(directory, digest, by):
+    """Why the text of this `digest` may not be filed as things stand now, or None."""
+    for record in filings():
+        if record["sha256"] == digest and record["number"]:
+            return f"this text was filed already, as {record['repo']}#{record['number']}"
+        if record["sha256"] == digest and (now() - datetime.fromisoformat(record["at"])).total_seconds() < FILING_WAIT:
+            return (f"a filing of this text in {record['repo']} at {record['at']} has no known end: look for it there, "
+                    f"or try again {FILING_WAIT // 60} minutes after it")
+    if by != "autofile":
+        return None
+    owners = "`approve-issue`, with the same options, puts this one to the owner"
+    if not load(directory, "state.json").get("autofile"):
+        return f"the autofile setting is off; {owners}"
+    if stopped(directory):
+        return f"the run is stopped; {owners}"
+    if filed_today() >= FILINGS_A_DAY:
+        return f"the autofile setting filed {FILINGS_A_DAY} issues today, the most it may; {owners}"
+    return None
+
+
+def file_issue(directory, name, text, *labels, by="autofile"):
+    """File `text`, a title, a blank line and a body, in the run's repository `name`, once, under the closed-set
+    `labels` its own helper takes, and place its row; the lines that say so. `by` is the setting, or the `prompt` the
+    owner allowed. The filing is on record before GitHub is asked, so filings side by side cannot pass the limit."""
+    repo, digest = reached(directory, name), issue_filing.digest(text)
+
+    def refuse():
+        why = _not_filable(directory, digest, by)
+        if why:
+            raise Refusal(why)
+    refuse()
+    twin = issue_filing.open_titled(repo.path, text)
+    if twin:
+        raise Refusal(f"{name}#{twin} is open under this title: nothing was filed")
+    base = conduct_dir()
+    with state_lock(base):
+        # Again, now that no other filing of this checkout can come between the reading and the record.
+        refuse()
+        kept = [record for record in load(directory, FILED, list) if record["sha256"] != digest]
+        save(directory, FILED, [*kept, {"at": stamp(), "by": by, "repo": name, "sha256": digest, "number": None,
+                                        "url": None, "title": one_line(issue_filing.title(text), 200)}])
+
+    def settle(change):
+        with state_lock(base):
+            save(directory, FILED, [each for record in load(directory, FILED, list)
+                                    for each in ([record] if record["sha256"] != digest else change(record))])
+    try:
+        number, url = issue_filing.create(repo.path, repo.slug, text, *labels)
+    except issue_filing.NotFiled:
+        settle(lambda _record: [])
+        raise
+    settle(lambda record: [{**record, "number": number, "url": url}])
+    lines = [f"filed {name}#{number} {url}"]
+    try:
+        sync_row(repo, number)
+    except Refusal as error:
+        # The issue is filed, so a refusal here would read as leave to file it again.
+        lines.append(f"its row is not placed, which the next night's reconcile does: {one_line(error, 200)}")
+    return lines
+
+
+def filing_line(record):
+    """A filing's line in the report."""
+    by = "by the run's autofile setting" if record["by"] == "autofile" else "at the owner's Allow"
+    where_ = f"{record['repo']}#{record['number']} {record['url']}" if record["number"] else \
+        f"{record['repo']}, whether it was filed is not known"
+    return f"- {where_}: {record['title']}, {by}, {record['at']}"
+
+
 # The report
 
 def conductor_tokens(sessions):
@@ -3047,7 +3189,7 @@ def report(directory):
     lines += ["", "## Questions", ""]
     for qid, asked in questions.items():
         about = f" on {asked['repo']}#{asked['issue']}" if asked["issue"] else ""
-        by = ", by the run's automerge setting" if asked.get("by") == "automerge" else ""
+        by = {"automerge": ", by the run's automerge setting", "prompt": ", at the prompt"}.get(asked.get("by"), "")
         lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
                                                              else "Not answered."))
     if not questions:
@@ -3055,6 +3197,9 @@ def report(directory):
     scripts = [script_line(qid, asked) for qid, asked in questions.items() if asked["kind"] == "script"]
     if scripts:
         lines += ["", "## Scripts", "", *scripts]
+    filed = [filing_line(record) for record in load(directory, FILED, list)]
+    if filed:
+        lines += ["", "## Issues filed", "", *filed]
     appeared = appeared_lines(read, load(directory, "news.json", list))
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
@@ -3077,6 +3222,8 @@ def report(directory):
               *(f"- --sleep turned {change}" for change in switched(directory, "sleep")),
               f"- automerge {_on(state.get('automerge'))} at the end",
               *(f"- automerge turned {change}" for change in switched(directory, "automerge")),
+              f"- autofile {_on(state.get('autofile'))} at the end",
+              *(f"- autofile turned {change}" for change in switched(directory, "autofile")),
               f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
               if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
@@ -3179,10 +3326,20 @@ def _parser():
     s.add_argument("switch", choices=("on", "off", "check"))
     s.add_argument("--by", choices=tuple(ASKED_IN))
     s.add_argument("--run", required=True)
-    s = sub.add_parser("automerge")
-    s.add_argument("switch", choices=("on", "off"))
-    s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
-    s.add_argument("--run", required=True)
+    for name in ("automerge", "autofile"):
+        s = sub.add_parser(name)
+        s.add_argument("switch", choices=("on", "off"))
+        s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
+        s.add_argument("--run", required=True)
+    for name in ("file-issue", "approve-issue"):
+        # No `--fro`: the prompt names the text by the option's whole name.
+        s = sub.add_parser(name, allow_abbrev=False)
+        s.add_argument("repo")
+        s.add_argument("--from", dest="source", required=True)
+        for option in ("--kind", "--severity", "--area", "--run"):
+            s.add_argument(option, required=True)
+        # The other routes' last lines say a sweep verified the finding, which no conductor can claim.
+        s.add_argument("--route", choices=("hand", "request"), required=True)
     sub.add_parser("prompt")
     for name in ANSWERED:
         s = sub.add_parser(name)
@@ -3209,6 +3366,7 @@ def _parser():
     s.add_argument("--issue")
     s.add_argument("--pr", type=int)
     s.add_argument("--script")
+    s.add_argument("--prompt")
     for name in ("--texts", "--publishes", "--paths"):
         s.add_argument(name, default="")
     t = actions.add_parser("answer")
@@ -3241,7 +3399,7 @@ def main(argv=None):
         directory = run_dir(args.run)
         if args.command == "sleep" and args.switch != "check" and not args.by:
             raise Refusal(f"sleep {args.switch} needs --by terminal or --by telegram")
-        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", *APPROVALS) or (
+        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", "file-issue", *APPROVALS) or (
                 args.command == "sleep" and args.switch != "check"):
             held_here(directory)
         if args.command == "survey":
@@ -3261,13 +3419,14 @@ def main(argv=None):
             print(set_pairs(directory, args.pairs, args.by))
         elif args.command == "sleep" and args.switch == "check":
             print(sleep_check(directory))
-        elif args.command in ("sleep", "automerge"):
+        elif args.command in ("sleep", "automerge", "autofile"):
             print(switch(directory, args.command, args.switch == "on", args.by))
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
             qid = add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
-                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths))
+                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths),
+                               None if args.prompt is None else given(directory, args.prompt))
             on = args.kind == "merge" and load(directory, "state.json").get("automerge")
             print(automerge(directory, qid) if on else qid)
         elif args.command == "question":
@@ -3287,6 +3446,10 @@ def main(argv=None):
             print(apply(directory, args.question))
         elif args.command == "approve-merge":
             print(approve_merge(directory, args.question))
+        elif args.command in ("file-issue", "approve-issue"):
+            print("\n".join(file_issue(directory, args.repo, given(directory, args.source), args.kind, args.severity,
+                                       args.area, args.route,
+                                       by="autofile" if args.command == "file-issue" else "prompt")))
         elif args.command == "report":
             print(report(directory).as_posix())
         else:
