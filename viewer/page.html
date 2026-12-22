@@ -551,7 +551,7 @@ function draw() {
     const top = ring.reduce((a, b) => a.y < b.y ? a : b), counts = Object.keys(TASKS).filter(s => r.counts[s]);
     const told = r.error ? `✗ ${r.error}` : counts.map(s => `${TASKS[s][0]} ${r.counts[s]}`).join("  ") || "открытых задач нет";
     label(top.x, top.y - 24, [["600 14px system-ui", r.name, "text"],
-      ["12px system-ui", told + (r.new ? `  · новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, "center");
+      ["12px system-ui", told + (r.new ? `  ◆ новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, "center");
   }
   shown = [...tasks.values()].filter(listedNow).map(t => ({ t, ...flat(point(t.id)) })).filter(p => p.s).sort((a, b) => b.far - a.far);
   const by = new Map(shown.map(p => [p.t.id, p]));
@@ -569,11 +569,15 @@ function draw() {
   }
   for (const p of shown) {
     const { t } = p, [mark, color] = TASKS[t.state], level = depth(t.id), r = p.r = Math.min(26, Math.max(level > 0 ? 8 : 4, DOT * p.s));
-    g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.globalAlpha = 1; g.fillStyle = ink("bg"); g.fill();
+    g.beginPath();
+    // A new task is a diamond, so its colour is not all that tells it.
+    if (t.new) { for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) g.lineTo(p.x + x * r * 1.35, p.y + y * r * 1.35); g.closePath(); }
+    else g.arc(p.x, p.y, r, 0, 7);
+    g.globalAlpha = 1; g.fillStyle = ink("bg"); g.fill();
     g.globalAlpha = root ? strength(level) : 1; g.fillStyle = ink(level > 0 ? "run" : t.new ? "new" : color); g.fill();
     if (r >= 6) { g.font = `700 ${Math.round(r * 1.25)}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillStyle = ink("bg"); g.fillText(level > 0 ? level : mark, p.x, p.y + 1); }
-    if (t.id === picked || t.cycle || t.id === over) { g.beginPath(); g.arc(p.x, p.y, r + 3, 0, 7); g.lineWidth = 2;
+    if (t.id === picked || t.cycle || t.id === over) { g.beginPath(); g.arc(p.x, p.y, r * (t.new ? 1.35 : 1) + 3, 0, 7); g.lineWidth = 2;
       g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
     g.globalAlpha = 1;
   }
@@ -602,7 +606,7 @@ function card() {
       el("small", "", ` ${TASKS[other.state][0]} ${TASKS[other.state][2]}`)); return li; };
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
-  if (t.new) rows.push(el("p", "new", t.outside ? "Новая: её ещё нет в списке задач" : "Новая: ни одна ночь её ещё не брала"));
+  if (t.new) rows.push(el("p", "new", t.outside ? "◆ Новая: её ещё нет в списке задач" : "◆ Новая: ни одна ночь её ещё не брала"));
   if (t.why) rows.push(el("p", "", t.why));
   if (t.reason) rows.push(el("p", "bad", t.reason));
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
@@ -625,7 +629,7 @@ function boxes() {
     i.onchange = () => { act(i.checked); redraw(); }; l.append(i, el("span", cls, ` ${text}`)); return l; };
   const flip = (set, key) => on => { set[on ? "delete" : "add"](key); };
   $("states").replaceChildren(...Object.entries(TASKS).map(([key, [mark, cls, word]]) => box(!off.has(key), flip(off, key), cls, `${mark} ${word}`)),
-    box(only, on => { only = on; }, "new", "только новые"));
+    box(only, on => { only = on; }, "new", "◆ только новые"));
   $("islands").replaceChildren(...isles.map(r => box(!gone.has(r.name), flip(gone, r.name), "", r.name)));
 }
 
