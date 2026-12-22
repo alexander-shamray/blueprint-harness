@@ -275,9 +275,9 @@ the rest of its group included:
 | waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
-A task no night has held in a group has a colour of its own until it is in work;
-a tracked one never has it. An open issue that is in no list comes from the
-survey the open conductor run keeps, whose age the page gives; with no such
+A task no night has held in a group is a diamond in a colour of its own until it
+is in work; a tracked one never is. An open issue that is in no list comes from
+the survey the open conductor run keeps, whose age the page gives; with no such
 survey the page says that these are not shown. Between two surveys a label
 changed or an issue closed on GitHub is not seen, since the page never asks
 GitHub. A list that cannot be read is said so on its island. From the main
