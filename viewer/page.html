@@ -204,7 +204,7 @@ function conductPart(c) {
     quiet: quiet(c.activity, false) }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
-  // A failed night a later one has made good waits on nobody, and keeps its own mark where it is folded.
+  // A failed night or wait a later night has made good waits on nobody, and keeps its own mark where it is folded.
   const finished = c.open ? c.steps.filter(s => FINISHED.includes(s.status) || s.superseded) : [];
   const lines = c.steps.filter(s => !finished.includes(s)).map(stepLine), order = ["run", "bad", "wait", "dim"];
   if (c.open) lines.sort((a, b) => order.indexOf(a.className) - order.indexOf(b.className));
