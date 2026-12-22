@@ -507,7 +507,9 @@ the tie-break (blueprint-harness#1078). The waves are set by hand per
 repository and a night's pool once followed how many rows were ready, so on
 2026-12-10 a run held eight pairs and used two while 43 open issues in three
 other repositories waited on one backend chain. Then the earliest wave goes
-first and table order breaks a tie; a later wave's group runs beside an
+first and table order breaks a tie, but for the rest of an issue landed in
+parts and what it overlaps, which go by how long each has waited (*When a
+session goes on to another part*); a later wave's group runs beside an
 earlier one when it is ready and free, since the wave is an order and the
 dependency is the rule (spec §6.1). A part-landed issue keeps its weight for
 its next part, since the rows behind it still name it. A dry run's list of what
@@ -518,7 +520,8 @@ owner's script resumed (*Resume*), or whose pull request the owner approved
 wave: its work is all but done, and its worktree holds that work, with the
 script's uncommitted edit where it made one there, which only its own
 executor can carry to a merge. After it, and before the heaviest, goes a
-group holding a cause that has turned `main` red again (*A recurring cause*).
+group holding a cause that has turned `main` red again (*A recurring cause*),
+and then a rest passed over twice.
 
 ## The berserk token
 
@@ -898,9 +901,9 @@ kept its group, since a lift made while the night ran otherwise waited under
 *Paused* for the next night (blueprint-harness#1102). Each wake records
 that reason as `held_back` in `state.json`, every ready group it left
 waiting with the group or *In progress* row its paths overlap, its own paths
-unknown, no slot left, a red `main`, or a small low findings batch other work
-goes ahead of, and a conductor's `status` names it
-beside the night's ready count.
+unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
+on to another part*), or a small low findings batch other work goes ahead of,
+and a conductor's `status` names it beside the night's ready count.
 
 The exit of another group is no better a moment for it, so `to-place --run`
 holds it: an issue with no row that last changed after the launch of a group
