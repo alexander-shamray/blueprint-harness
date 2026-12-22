@@ -288,9 +288,20 @@ printf '%s\n' \
 echo "recorded #$issue on #$tracker"
 
 # The filing was written before the jobs were read and asks for a revert, so what no runner took goes above it.
+# The latest attempt alone was read for them, so a job an earlier attempt ran to a failure is looked for first: that one
+# did judge the commit.
 unsaid=''
 if [ -n "$untaken" ]; then
-  if [ -z "$names" ]; then
+  earlier=''
+  if [ -z "$names" ] && ! earlier=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=100" \
+      --paginate --jq '.jobs[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .steps != [])
+        | "- `\(.name)` (\(.conclusion)), attempt \(.run_attempt)"' 2>/dev/null); then
+    earlier='- the earlier attempts could not be read'
+  fi
+  if [ -n "$earlier" ]; then
+    note=$'**No runner took any red job of the latest attempt**, so it says nothing of the commit:\n\n'"$untaken"$'\n'
+    note+=$'Judge the commit by the attempts before it:\n\n'"$earlier"
+  elif [ -z "$names" ]; then
     note="**No runner took any red job of this run**, so nothing was judged at $HEAD_SHA and there is no commit to"
     note+=$' revert, whatever the text below asks:\n\n'"$untaken"$'\n'
     note+='Bring the runner back, then rerun the failed jobs. Look for a commit only if they are red once a runner has'

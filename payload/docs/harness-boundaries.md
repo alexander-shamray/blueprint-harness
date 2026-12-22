@@ -3741,7 +3741,8 @@ may take from outside, never reach a title it admits; read again on 2026-12-11
 (#1161) for a .NET runner's `failed` or `Failed` id, a namespace-qualified
 name whose theory arguments are dropped the same way; and the red-main issue's
 body on 2026-12-22 (#1259), above which the recorder writes the names of the
-jobs no runner took, their time in the queue, a commit and fixed text. Held:
+jobs no runner took, their time in the queue, the names, conclusions and
+attempts of those that failed before, a commit and fixed text. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.
