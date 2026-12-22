@@ -2279,7 +2279,7 @@ class Result:
     merge_oid: str | None
     rounds: tuple[dict, ...]
     review_end: str | None
-    filed: tuple[int, ...]
+    filed: tuple[int | str, ...]
     reason: str | None
     workspace: dict
     decisions: tuple[str, ...]
