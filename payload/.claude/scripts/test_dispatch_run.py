@@ -3191,6 +3191,174 @@ class WakeTests(InRoot):
         self.assertEqual((1, ["B2 holds src/q.cs"]), held("src/q.cs", "docs/x.md"))
         self.assertEqual((0, ["free"]), held("src/r.cs", "docs/mine.md"))
 
+    def parts_night(self):
+        """A1 at work on 1711 in a real worktree, its first part merged, with B1 and C1 in Remaining beside it."""
+        quiet = {"capture_output": True, "check": True}
+        self.git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "init", "-q", "-b", "main", "."], **quiet)
+        Path(".gitignore").write_text("artifacts/\n", encoding="utf-8")
+        subprocess.run([*self.git, "add", ".gitignore"], **quiet)
+        subprocess.run([*self.git, "commit", "-q", "-m", "x"], **quiet)
+        subprocess.run([*self.git, "update-ref", "refs/remotes/origin/main", "HEAD"], **quiet)
+        self.tree = self.root / ".claude" / "worktrees" / "a1"
+        subprocess.run([*self.git, "worktree", "add", "-q", "-b", "feat/a1", str(self.tree)], **quiet)
+        self.commit("src/a/one.cs")
+        rows = [line(number=1711, gid="A1", task="Fix `src/a/one.cs`, `src/b/two.cs` and `src/c/three.cs`")]
+        self.b1 = line(number=1712, gid="B1", task="Fix `src/b/two.cs`")
+        self.c1 = line(number=1713, gid="C1", task="Fix `src/c/three.cs`")
+        record(RUN, "A1", status="running", branch="feat/a1", worktree=".claude/worktrees/a1", keys=["#1711"],
+               issues=[1711], rows=rows, launch_paths=["src/a/one.cs", "src/b/two.cs", "src/c/three.cs"])
+        self.text = db.move_to_in_progress(
+            tasks_of(*rows, self.b1, self.c1), db.groups(db.parse_tasks(tasks_of(*rows)))[0], "feat/a1",
+            ".claude/worktrees/a1", db.date(2026, 11, 1))
+        Path("todo.md").write_text(self.text, encoding="utf-8", newline="")
+        body = self.tree / "artifacts" / "pr" / "body.md"
+        body.parent.mkdir(parents=True)
+        body.write_text("| Touch set | `src/a/one.cs`, `src/b/two.cs` |\n", encoding="utf-8")
+
+    def commit(self, path):
+        quiet = {"capture_output": True, "check": True}
+        (self.tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.tree / path).write_text("", encoding="utf-8")
+        subprocess.run([*self.git, "-C", str(self.tree), "add", path], **quiet)
+        subprocess.run([*self.git, "-C", str(self.tree), "commit", "-q", "-m", path], **quiet)
+
+    def ask(self, *paths, group="A1", root=None, merged=lambda _branch: True, open_=frozenset(), part=True):
+        out = io.StringIO()
+        argv = ["held", group, *paths, "--tasks", "todo.md", "--today", "2026-11-01", "--root", str(root or self.tree)]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = db.main(argv + (["--part", f"artifacts/dispatch/{RUN}"] if part else []),
+                           body_source=lambda _n: "", open_source=lambda: open_, owned_source=OWNED,
+                           merged_source=merged)
+        return code, out.getvalue().strip()
+
+    def test_an_executor_is_told_to_yield_to_a_ready_group_its_claim_alone_holds_and_else_to_go_on(self):
+        self.parts_night()
+        record_file = self.tree / dr.PART_RECORD
+        before = (state_dir() / "state.json").read_bytes()
+        self.assertEqual((1, "yield: B1"), self.ask("src/b/two.cs"))
+        self.assertEqual((1, "yield: B1, C1"), self.ask("src/b/two.cs", "src/c/three.cs"))
+        self.assertFalse(record_file.exists())
+        # Neither a group that is not ready nor one another holder keeps out as well is what a yield would free.
+        waits = self.b1.replace("| none | Opus", "| after #1440 | Opus", 1)
+        Path("todo.md").write_text(self.text.replace(self.b1, waits), encoding="utf-8", newline="")
+        self.assertEqual((0, "go on"), self.ask("src/b/two.cs", open_=frozenset({1440})))
+        record_file.unlink()
+        other = "| D1 | 1790 | Another session's `src/d.cs`, beside #1712 | `fix/d` | started |"
+        both = self.b1.replace("Fix `src/b/two.cs`", "Fix `src/b/two.cs` and `src/d.cs`")
+        shown = self.text.replace(self.b1, both)
+        at = shown.index(next(row for row in shown.splitlines() if "`feat/a1`" in row))
+        Path("todo.md").write_text(shown[:at] + other + "\n" + shown[at:], encoding="utf-8", newline="")
+        self.assertEqual((0, "go on"), self.ask("src/b/two.cs"))
+        # What another group holds is no part of this one's, whoever waits.
+        self.assertEqual((1, "D1 holds src/d.cs"), self.ask("src/d.cs"))
+        # The executor writes nothing of the run's: the dispatcher alone does.
+        self.assertEqual(before, (state_dir() / "state.json").read_bytes())
+        self.assertFalse((state_dir() / "bodies").exists())
+
+    def test_the_question_is_refused_outside_a_merged_part_of_a_running_group(self):
+        self.parts_night()
+        code, said = self.ask("src/a/four.cs", merged=lambda _branch: False)
+        self.assertEqual(2, code)
+        self.assertIn("feat/a1 is not a merged part", said)
+        (self.tree / "loose.cs").write_text("", encoding="utf-8")
+        self.assertEqual(2, self.ask("src/a/four.cs")[0])
+        (self.tree / "loose.cs").unlink()
+        self.assertIn("is not the worktree", self.ask("src/a/four.cs", root=self.root)[1])
+        self.assertIn("B1 is not in this run", self.ask("src/a/four.cs", group="B1")[1])
+        self.assertFalse((self.tree / dr.PART_RECORD).exists())
+        self.assertEqual((0, "go on"), self.ask("src/a/four.cs"))
+
+    def test_the_claim_narrows_to_the_next_part_and_what_it_makes_its_own(self):
+        self.parts_night()
+        night = {"open_source": frozenset, "branch_source": None}
+        self.assertEqual("launch: none", self.wake(self.text, pairs=3, **night)[-1])
+        with mock.patch.object(dr, "SLEEP", lambda _: (state_dir() / "STOP").write_text("", encoding="utf-8")):
+            dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 3, "woke_pairs": 3})
+            watch = ["watch", RUN, "--tasks", "todo.md"]
+            self.assertEqual("stop file: yes", run_cli(watch, open_source=frozenset).strip())
+            (state_dir() / "STOP").unlink()
+            # The next part takes C1's file, so only an unready C1 lets it go on; the merged part's files are free.
+            text = self.text.replace(self.c1, self.c1.replace("| none | Opus", "| OWNER | Opus", 1))
+            Path("todo.md").write_text(text, encoding="utf-8", newline="")
+            self.assertEqual((0, "go on"), self.ask("src/c/three.cs"))
+            # A free pair does not wait for this executor's exit to take what it let go.
+            self.assertEqual("narrowed: A1", run_cli(watch, open_source=frozenset).strip())
+            self.assertEqual("launch: B1", self.wake(text, **night)[-1])
+            self.assertEqual("stop file: yes", run_cli(watch, open_source=frozenset).strip())
+        (state_dir() / "STOP").unlink()
+        self.assertEqual("launch: B1 C1", self.wake(self.text.replace("`src/c/three.cs` |", "`src/e.cs` |"),
+                                                    **night)[-1])
+        self.assertEqual("launch: B1", self.wake(self.text, **night)[-1], "the part holds its own file")
+        # Another executor asking `held` is answered from the same claim, on whatever branch the part is.
+        subprocess.run([*self.git, "-C", str(self.tree), "switch", "-q", "-c", "feat/a1-two", "origin/main"],
+                       capture_output=True, check=True)
+        self.commit("src/new.cs")
+        record(RUN, "E1", status="done")
+        self.assertEqual((0, "free"), self.ask("src/a/one.cs", "src/b/two.cs", group="E1", part=False))
+        for path in ("src/c/three.cs", "src/new.cs"):
+            self.assertEqual((1, f"A1 holds {path}"), self.ask(path, group="E1", part=False))
+        self.assertEqual("launch: B1", self.wake(self.text, **night)[-1])
+        # A Touch set `/pr` writes for the part widens it, where the merged pull request's own did not.
+        (self.tree / "artifacts" / "pr" / "body.md").write_text("| Touch set | `src/b/*.cs` |\n", encoding="utf-8")
+        self.assertEqual("launch: none", self.wake(self.text, **night)[-1])
+        # A record out of shape narrows nothing.
+        (self.tree / dr.PART_RECORD).write_text("{}", encoding="utf-8")
+        self.assertEqual("launch: none", self.wake(self.text, **night)[-1])
+
+    def test_a_rest_takes_its_turn_with_the_groups_it_held_and_passed_over_twice_goes_next(self):
+        landed = {"status": "done", "closed_from": "verified", "issues": [1], "keys": ["#1"],
+                  "rows": [line(number=1, gid="A1", task="Do `a.cs`")],
+                  "decisions": ["#1 part landed: the reader; left: the writer"]}
+        record(RUN, "A1", **landed)
+        rest = line(number=1, gid="A2", task="Do the rest of `a.cs`")
+        b, c, d = (line(number=n, gid=gid, task="Do `a.cs`", wave=2) for n, gid in ((2, "B1"), (3, "C1"), (4, "D1")))
+
+        def state(key):
+            return dr.load_state(state_dir())[key]
+        # On equal weight the groups it held have waited longer, whatever the waves; the rest is passed over twice.
+        self.assertEqual("launch: B1", self.wake(tasks_of(rest, b, c, d))[-1])
+        self.assertEqual({"1": 1}, state("passed_over"))
+        self.assertEqual({"A2", "C1", "D1"}, set(state("waiting")))
+        self.assertEqual("launch: C1", self.wake(tasks_of(rest, c, d))[-1])
+        self.assertEqual({"1": 2}, state("passed_over"))
+        self.assertEqual("launch: A2", self.wake(tasks_of(rest, d))[-1])
+        self.assertEqual({}, state("passed_over"))
+        self.assertEqual({"D1": "overlaps A2"}, state("held_back"))
+
+    def test_the_rest_goes_first_where_it_frees_the_most_and_a_group_new_to_the_wait_goes_after_it(self):
+        record(RUN, "A1", status="done", closed_from="verified", issues=[1], keys=["#1"],
+               rows=[line(number=1, gid="A1", task="Do `a.cs`")],
+               decisions=["#1 part landed: the reader; left: the writer"])
+        rest, b = line(number=1, gid="A2", task="Do `a.cs`", wave=2), line(number=2, gid="B1", task="Do `a.cs`")
+        behind = line(number=9, gid="Z9", task="Do `z.cs`", depends="after #1")
+        self.assertEqual("launch: A2", self.wake(tasks_of(rest, b, behind), open_source=lambda: {1, 2, 9})[-1])
+        # The rest has waited since the last wake and B1 only since this one.
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "waiting": {"A2": "2026-11-01T00:00:00+00:00"}})
+        self.assertEqual("launch: A2", self.wake(tasks_of(rest, b))[-1])
+
+    def test_a_rest_a_running_group_holds_is_not_passed_over_and_once_due_nothing_goes_round_it(self):
+        record(RUN, "A1", status="done", closed_from="verified", issues=[1], keys=["#1"],
+               rows=[line(number=1, gid="A1", task="Do `a.cs`")],
+               decisions=["#1 part landed: the reader; left: the writer"])
+        runs = line(number=5, gid="R5", task="Do `a.cs`")
+        record(RUN, "R5", status="running", issues=[5], keys=["#5"], rows=[runs])
+        rest = line(number=1, gid="A2", task="Do `a.cs` and `b.cs`")
+        b, c = line(number=2, gid="B1", task="Do `b.cs`"), line(number=3, gid="C1", task="Do `c.cs`")
+        moved = db.move_to_in_progress(tasks_of(runs, rest, b, c), db.groups(db.parse_tasks(tasks_of(runs)))[0],
+                                       "fix/r", ".claude/worktrees/r", db.date(2026, 11, 1))
+        self.assertEqual("launch: B1", self.wake(moved, pairs=2)[-1])
+        self.assertEqual({"1": 0}, dr.load_state(state_dir())["passed_over"])
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "passed_over": {"1": 2}})
+        self.assertEqual("launch: C1", self.wake(moved)[-1])
+        self.assertEqual({"A2": "overlaps R5", "B1": "A2 goes next, a rest passed over 2 times"},
+                         dr.load_state(state_dir())["held_back"])
+        # Behind another session's row, which no wake can end, it reserves nothing.
+        state = dr.load_state(state_dir())
+        del state["groups"]["R5"]
+        dr.save_state(state_dir(), state)
+        self.assertEqual("launch: B1 C1", self.wake(moved)[-1])
+
     def test_a_stop_file_ends_a_wait_whose_reset_has_already_passed(self):
         record(RUN, "S1", status="window", resets_at=(NOW - timedelta(minutes=5)).isoformat())
         (state_dir() / "STOP").write_text("", encoding="utf-8")

@@ -279,7 +279,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …`, `pairs: <k> to <m>` or `ready: #<n> …`, the loop again;
+   <s> s: …`, `pairs: <k> to <m>`, `ready: #<n> …` or `narrowed: <g> …`, the
+   loop again;
    `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
