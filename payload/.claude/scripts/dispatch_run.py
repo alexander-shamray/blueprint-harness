@@ -281,7 +281,7 @@ def _record_move(directory, gid, moved):
             # The session that yielded is the same work: what it spent and filed is the group's, whatever comes of it.
             if _yield_of(old):
                 sent = {key: _yield_of(old).get(key) for key in (*SENT_FROM, *YIELD_KEYS)}
-                moved = {**moved, **{key: old[key] for key in (*SPENT_KEYS, "filed") if key in old}}
+                moved = {**moved, **{key: old[key] for key in (*SPENT_KEYS, "filed", "rebases") if key in old}}
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
         state.setdefault("groups", {})[gid] = moved
@@ -2079,6 +2079,9 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
                  worktree=worktree, launched=now().isoformat(), crashes=0, launch_paths=launch_paths(directory, group),
                  mode=mode_of(state))
+    # A resumed, approved or yielded group's worktree already holds the rebases of its earlier launches: this launch
+    # counts from there, beside what a yielded session of this group made.
+    entry["rebases_before"] = (_rebases(Path(root) / worktree) or 0) - (entry.get("rebases") or 0)
     # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
     # or yielded launch spends it too: left on, it would approve what this executor pushes next, which the owner has
     # not seen.
@@ -3424,7 +3427,9 @@ def absorb(root, run, gid, run_refused=None):
                  verdict_relaunch=decision == "relaunch" and bool(end.verdict), verdict_sha256=written)
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
-    entry["rebases"] = _rebases(Path(root) / worktree)
+    begun = _rebases(Path(root) / worktree)
+    before = entry.get("rebases_before")
+    entry["rebases"] = None if begun is None else max(0, begun - (before if isinstance(before, int) else 0))
     if end.resets_at is not None:
         entry["resets_at"] = end.resets_at.isoformat()
     if isinstance(result, Result):
