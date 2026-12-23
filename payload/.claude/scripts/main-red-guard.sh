@@ -153,6 +153,8 @@ while :; do
       printf '%s\n' "$asked"
       exit 5
     fi
+    # A refused read empties the file, so what `asks_rebase` lost is held here and put back after `runner_failed`.
+    unread=$(< "$GH_READ_DROPS")
     if [ "$reruns" -eq 0 ] && jobs=$(runner_failed "$id"); then
       reruns=1
       echo "the runner failed and not the change: $jobs ended before a step of its own, so the guard is started" \
@@ -162,6 +164,7 @@ while :; do
       misses=0 status=unread url="run $id"
       continue
     fi
+    [ -z "$unread" ] || printf '%s\n' "$unread" >> "$GH_READ_DROPS"
     # Unread, it could be a red, a runner's failure or a rebase owed, so it is called none of them.
     [ ! -s "$GH_READ_DROPS" ] || cannot_say "main-red-guard is ${conclusion:-unknown} on $oid and why cannot be read: $url"
     echo "main-red-guard is ${conclusion:-unknown} on $oid: $url"

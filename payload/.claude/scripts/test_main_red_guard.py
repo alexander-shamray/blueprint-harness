@@ -38,12 +38,14 @@ STUB = (
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
     '      take drops; [ "${line:-${STUB_JOBS_DROP:-}}" != drop ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '      [ "$line" != refuse ] || { echo "HTTP 403: Forbidden" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
     '      src=jobs; [ ! -s "$STUB_DIR/later" ] || [ "$(grep -c "^workflow run" "$STUB_DIR/calls")" -lt 2 ] || src=later\n'
     '      for a; do f=$a; done; read -r rows < "$STUB_DIR/$src"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
     '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
+    '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
     '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
@@ -179,6 +181,15 @@ class MainRedGuard(unittest.TestCase):
                                  STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
         self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
         self.assertNotRegex(result.stderr, "(?m)^network: ")
+
+    def test_a_drop_the_next_read_was_refused_after_still_leaves_the_red_unread(self) -> None:
+        for env in ({"drops": ("drop", "refuse")}, {"drops": ("", "refuse"), "STUB_LOG_DROP": "1"}):
+            with self.subTest(env=env):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, states=RED, GH_READ_PAUSES="", **env)
+                self.assertEqual((2, 2), (result.returncode, self.reads("run view 9 --json jobs")), result.stdout)
+                self.assertRegex(result.stderr, "(?m)^network: ")
+                self.assertNotIn("main-red-guard is", result.stdout)
 
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
