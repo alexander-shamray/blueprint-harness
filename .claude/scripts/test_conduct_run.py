@@ -683,6 +683,17 @@ class AListener(Runs):
         with mock.patch.object(cr, "free_change", return_value=None):
             self.quiet(2)
 
+    def test_a_night_relaunched_into_its_run_tells_no_hand_back_again(self):
+        self.running_night()
+        self.night_with(G1={"issues": [1], "status": "handed-back", "absorbed": "x", "reason": "CI is not green"})
+        self.assertEqual((0, "news"), self.listen())
+        self.main("news", "--run", self.run_name)
+        for status in ("pending", "running"):
+            self.ended("s1", status)
+            cb.owe(self.run_dir)
+        self.assertEqual({BACKEND: "s1"}, cb.running_nights(cb.plan(self.run_dir)))
+        self.assertEqual([], cb.untold(self.run_dir))
+
     def test_a_task_list_or_a_state_that_does_not_read_hides_no_other(self):
         self.running_night()
         self.put(self.parent / ".todo" / f"{BACKEND}.md", "not a list")
