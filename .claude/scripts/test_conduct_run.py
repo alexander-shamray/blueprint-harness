@@ -34,6 +34,10 @@ class Runs(Workspace):
         super().setUp()
         self.table[os.getpid()] = 500.0
         self.spawned, self.slept, self.pulls, self.syncs, self.opened = [], [], {}, set(), {}
+        # One sleep between two passes; a case of the glances between them sets the real one.
+        glance = mock.patch.object(cr, "GLANCE", cr.POLL)
+        glance.start()
+        self.addCleanup(glance.stop)
         # What the child does while its waiter sleeps: by default it ends.
         self.meanwhile = lambda: self.table.pop(CHILD, None)
         for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
@@ -765,6 +769,32 @@ class AListener(Runs):
             self.assertIsNone(cb.free_change(self.run_dir))
         with mock.patch.object(cb, "_free_why", return_value="b has 1 ready and no step planned"):
             self.assertEqual("free 5: b has 1 ready and no step planned", cb.free_change(self.run_dir))
+
+    def test_it_looks_at_this_machines_files_each_minute_between_two_reads_of_github(self):
+        said, looks = "stands: an executor has written nothing, for 30 min", []
+
+        def stands(directory):
+            looks.append(len(self.probes))
+            return said if len(looks) == 8 else None
+        with mock.patch.object(cr, "GLANCE", 60), mock.patch.object(cr, "stands", stands), \
+                mock.patch.object(cr, "free_change", return_value=None):
+            self.assertEqual((0, said), self.listen())
+        self.assertEqual([60] * 7, self.slept)
+        # Two passes read GitHub, of two repositories each, and the eight looks add none.
+        self.assertEqual([2] * 5 + [4] * 3, looks)
+
+    def test_a_hand_back_and_a_night_that_could_start_are_seen_at_the_next_glance(self):
+        self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
+        with mock.patch.object(cr, "GLANCE", 60), mock.patch.object(cr, "free_change", return_value=None), \
+                mock.patch.object(cr, "rebalance", side_effect=[[], cr.Refusal("a lock is held"), ["s2"]]):
+            self.assertEqual((0, "start: s2"), self.listen())
+        self.assertEqual([60, 60], self.slept)
+        self.slept.clear()
+        self.meanwhile = lambda: self.tasks(ADMIN, task_row(1, "OWNER"))
+        with mock.patch.object(cr, "GLANCE", 60), mock.patch.object(cr, "free_change", return_value=None), \
+                mock.patch.object(cr, "rebalance", return_value=[]):
+            self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([60], self.slept)
 
     def test_a_night_that_could_start_ends_the_listener_for_the_session_to_start_it(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))

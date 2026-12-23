@@ -1794,6 +1794,103 @@ class TheRange(Later):
                          self.main("pairs", "4-8", "--by", "telegram", "--run", self.run_name))
 
 
+class WhatStands(Later):
+    """The listener wakes the session once for what has stood past its bound, and not for what passes."""
+
+    dispatched, surveyed = ThePool.dispatched, ThePool.surveyed
+
+    def night(self, live=1, **entry):
+        self.start(4)
+        self.planned(step("s1"))
+        self.wake()
+        self.surveyed(BACKEND, 1, 2, 3)
+        self.path = self.dispatched("s1", BACKEND, 4, running=live)
+        self.executor(**entry)
+
+    def executor(self, **entry):
+        """G0 as its run records it, launched now."""
+        state = json.loads(self.path.read_text(encoding="utf-8"))
+        state["groups"]["G0"].update(worktree=".claude/worktrees/a", launched=cb.stamp(), **entry)
+        self.put(self.path, json.dumps(state))
+
+    def wrote(self, name="a.jsonl"):
+        folder = cb.PROJECTS / cb.project_slug(os.path.abspath(self.parent / BACKEND / ".claude/worktrees/a"))
+        path = self.put(folder / name, "{}\n")
+        at = cb.now().timestamp()
+        os.utime(path, (at, at))
+
+    def looks(self, minutes, writes=None):
+        """What each look two minutes apart said, for so many minutes."""
+        said = []
+        for _ in range(minutes // 2):
+            self.skew += 2
+            if writes:
+                self.wrote(writes)
+            cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"),
+                                                 "machine": {"at": cb.stamp(), **self.load}})
+            said.append(cb.stands(self.run_dir))
+        return [each for each in said if each]
+
+    def test_executors_idle_over_work_that_could_start_are_told_once(self):
+        self.night()
+        said = self.looks(8, writes="a.jsonl")
+        self.assertEqual([], said)
+        said = self.looks(20, writes="a.jsonl")
+        self.assertEqual(1, len(said), said)
+        self.assertTrue(said[0].startswith("stands: idle 3: 3 held by s1"), said)
+        self.assertTrue(said[0].endswith(", for 10 min"), said)
+        # Taken and idle again, it is another.
+        self.dispatched("s1", BACKEND, 4, running=4)
+        self.assertEqual([], self.looks(2))
+        self.dispatched("s1", BACKEND, 4, running=1)
+        self.executor()
+        self.assertEqual(1, len(self.looks(14, writes="a.jsonl")))
+
+    def test_what_passes_before_its_bound_or_has_no_work_is_not_told(self):
+        self.night()
+        for _ in range(3):
+            self.assertEqual([], self.looks(8, writes="a.jsonl"))
+            self.dispatched("s1", BACKEND, 4, running=4)
+            self.assertEqual([], self.looks(2))
+            self.dispatched("s1", BACKEND, 4, running=1)
+            self.executor()
+        self.tasks(BACKEND)
+        for number in (1, 2, 3):
+            self.issue(BACKEND, number, is_open=False)
+        self.main("survey", "--run", self.run_name)
+        self.assertEqual([], self.looks(20, writes="a.jsonl"))
+
+    def test_a_silent_executor_is_told_once_and_again_only_once_it_has_written(self):
+        self.night(live=4)
+        for gid in ("G1", "G2", "G3"):
+            state = json.loads(self.path.read_text(encoding="utf-8"))
+            state["groups"][gid]["status"] = "week"
+            self.put(self.path, json.dumps(state))
+        self.wrote()
+        self.assertEqual([], self.looks(28))
+        # A subagent's file is the executor's own writing.
+        self.wrote("a/subagents/b.jsonl")
+        self.assertEqual([], self.looks(28))
+        self.assertEqual([f"stands: s1 {BACKEND} G0 has written nothing, for 30 min"], self.looks(40))
+        self.wrote()
+        self.assertEqual([f"stands: s1 {BACKEND} G0 has written nothing, for 30 min"], self.looks(40))
+
+    def test_an_overload_that_lasts_is_told_once_and_one_that_passes_is_not(self):
+        self.night(live=4)
+        self.load = TheRange.OVER
+        self.assertEqual([], self.looks(8, writes="a.jsonl"))
+        self.load = EASY
+        self.assertEqual([], self.looks(2, writes="a.jsonl"))
+        self.load = TheRange.OVER
+        said = self.looks(20, writes="a.jsonl")
+        self.assertEqual([f"stands: {cb.overload(self.load)}, for 10 min"], said)
+
+    def test_a_stopped_run_tells_nothing(self):
+        self.night()
+        self.main("stop", "--run", self.run_name)
+        self.assertEqual([], self.looks(40))
+
+
 class TheIdle(Workspace):
     """`status` says why each executor no night runs is idle, and the report adds up the hours they stood so."""
 
