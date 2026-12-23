@@ -69,6 +69,7 @@
           {
             "type": "command",
             "command": "set -- guard-git-argv.py rescue-snapshot.py guard-sed-crlf.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking git argv and sed line endings, saving what git would discard"
           }
         ]
@@ -79,6 +80,7 @@
           {
             "type": "command",
             "command": "set -- guard-git-argv.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking git argv"
           }
         ]
@@ -89,6 +91,7 @@
           {
             "type": "command",
             "command": "set -- guard-edit-target.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking edit target"
           }
         ]
