@@ -55,15 +55,17 @@ for pin; do
   dir=$cache/${repo%%/*}_${repo#*/}
   file=$dir/$commit.tar.gz
   if [ -e "$file" ]; then echo "kept $pin"; continue; fi
-  if [ -z "$down" ] && mkdir -p "$dir" && part=$(mktemp "$dir/.part.XXXXXX"); then
-    curl --silent --show-error --fail --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-time 120 \
-      --output "$part" "https://codeload.github.com/$repo/tar.gz/$commit"
+  if [ -n "$down" ]; then
+    why="not tried after the host failed"
+  elif why=$(mkdir -p "$dir" 2>&1) && part=$(mktemp "$dir/.part.XXXXXX"); then
+    why=$(curl --silent --show-error --fail --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-time 120 \
+      --output "$part" "https://codeload.github.com/$repo/tar.gz/$commit" 2>&1)
     code=$?
-    if [ $code = 0 ] && tar -tzf "$part" > /dev/null && mv "$part" "$file"; then echo "fetched $pin"; continue; fi
+    if [ $code = 0 ] && why=$(tar -tzf "$part" 2>&1 > /dev/null && mv "$part" "$file" 2>&1); then echo "fetched $pin"; continue; fi
     rm -f "$part"
     case $code in 0|22) ;; *) down=1 ;; esac
   fi
-  echo "missing $pin"
+  echo "missing $pin" $why
 done
 """
 
@@ -219,10 +221,10 @@ def fill_archives(github, repo: str, name: str, run_docker) -> None:
     lines = run_docker(["run", "--rm", "--volume", f"{ARCHIVES}/{name}:/cache", "--entrypoint", "bash", IMAGE,
                         "-c", FETCH, "fetch", "/cache", *pins]).splitlines()
     done = {word: [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
-            for word in ("kept", "fetched")}
+            for word in ("kept", "fetched", "missing")}
     print(f"{repo}: action archives: {len(done['fetched'])} fetched, {len(done['kept'])} already there")
-    if missing := [pin for pin in pins if pin not in done["kept"] + done["fetched"]]:
-        raise Failed(f"{repo}: action archives not fetched: {', '.join(missing)}")
+    if done["missing"]:
+        raise Failed(f"{repo}: action archives not fetched: {'; '.join(done['missing'])}")
 
 
 def offer_archives(github, repo: str, name: str, run_docker) -> None:
