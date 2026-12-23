@@ -3666,7 +3666,7 @@ class TheAutomerge(Workspace):
         return path
 
     def test_a_reviewed_part_no_pull_request_closes_the_issue_of_is_answered(self):
-        for body in ("Refs #7", "First of two.\n\nrefs: #6, #7.", "Refs #6 and #7"):
+        for body in ("Refs #7", "First of two.\n\nrefs: #6, #7.", "Refs #6 and #7", "Part of #7"):
             for fields in ({}, {"status": "handed-back", "closed_from": None}):
                 with self.subTest(body=body, **fields):
                     self.setUp()
@@ -3689,8 +3689,9 @@ class TheAutomerge(Workspace):
             ("a fork", {}, {"isCrossRepository": True}, "not the repository owner's"),
             ("a stranger", {}, {"author": {"login": "stranger"}}, "not the repository owner's"),
             ("moved as it was read", {}, {"headRefOid": other}, f"it moved from {HEAD}"),
-            ("a body with no word of it", {}, {"body": "Part of #7, Refs #70, Refs o/other#7"}, "does not say Refs #7"),
-            ("no body", {}, {"body": None}, "does not say Refs #7"))
+            ("a body with no word of it", {}, {"body": "See #7, Refs #70, Part of o/other#7"},
+             "says neither Refs #7 nor Part of #7"),
+            ("no body", {}, {"body": None}, "says neither Refs #7 nor Part of #7"))
         for name, night, text, why in cases:
             with self.subTest(name):
                 self.setUp()
