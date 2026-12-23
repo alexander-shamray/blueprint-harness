@@ -2505,11 +2505,13 @@ command it chains uses, because a deny on one of those outlasts the step.
 `test_command_grants.py` walks every command in the tree it runs in, a target's
 local ones too, so whether a route needs an entry point is a question about
 every target, not the payload.
-The `request` route has no helper, since no command but a conductor's
-(`docs/commands/dispatch.md`, *The conducted token*) files under it, through the
-two entry points of its own named below; it stays reachable by calling
-`gh-issue-create.sh` directly, and another command that comes to need it gets
-its own entry point of the same shape. Residual: a prefix
+The `request` route has no helper for the checkout's own repository, since no
+command but a conductor's (`docs/commands/dispatch.md`, *The conducted token*)
+files under it there, through the two entry points of its own named below; it
+stays reachable by calling `gh-issue-create.sh` directly, and another command
+that comes to need it gets its own entry point of the same shape. In another
+repository `gh-issue-harness.sh` and `gh-issue-sibling.sh`, which /ship holds,
+file an `enhancement` as a request. Residual: a prefix
 grant on a helper lets its holder choose that helper's own arguments, which here
 are the severity, the area and, on every entry but the mutation one, the kind,
 all in closed sets.
