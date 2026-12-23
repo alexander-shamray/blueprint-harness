@@ -845,14 +845,15 @@ def _brought(known, named, since):
     """Whether a finished step brought something after `since`. Its end alone is no change: a night may merge nothing,
     and a wait's condition may have held before anyone waited. A sync opened after `since` counts, though it was open
     before the wait began: the night launched then may not have seen it, and one it merged is no longer open.
-    So does one still open where the owner added the repository after `since`: their word sends a night to a sync the
-    last one gave back."""
+    So does one a wait found open after the owner added the repository, itself after `since`: their word sends a night
+    to a sync the last one gave back."""
     entry = known.entries.get(named["id"], {})
     if named["kind"] == "wait":
         return later(entry.get("unmet"), since) or later(entry.get("opened"), since) or (
             named["cond"]["type"] == "sync-pr-open" and any(
                 record["repo"] == named["repo"] and record["by"] == "the owner" and not record["dropped"]
-                and later(record["at"], since) for record in additions(known.directory)))
+                and later(record["at"], since) and later(entry.get("ended"), record["at"])
+                for record in additions(known.directory)))
     if named["kind"] == "run":
         night = load(known.directory, f"{named['id']}.result.json")
         return later(entry.get("ended"), since) and bool(night.get("merged") or night.get("filed"))

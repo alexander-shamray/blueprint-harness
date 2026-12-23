@@ -1368,6 +1368,20 @@ class TheScope(Workspace):
         self.ended("s4", opened=opened)
         self.assertIn(f"skip s5 {HARNESS}: nothing its trigger names changed", self.wake())
 
+    def test_a_sync_wait_that_ended_before_the_owners_word_is_no_change(self):
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        self.wake()
+        self.ended("s1")
+        self.planned(*self.steps().values(), wait("s2", HARNESS), step("s3", HARNESS, after=["s2"], trigger="s2"))
+        self.wake()
+        self.ended("s2", opened=cb.stamp())
+        self.assertEqual([f"launch s3 {HARNESS} --pairs 1"], self.wake())
+        self.ended("s3")
+        self.assertIn("none planned", self.scope("add", HARNESS, "--owner")[1])
+        again = step("s4", HARNESS, after=["s2"], trigger="s2")
+        self.assertIn("names nothing that changed", self.plan(*self.steps().values(), again)[1])
+
     def test_an_owners_answer_starts_one_night_past_the_additions(self):
         self.depends_outside()
         self.issue(HARNESS, 8)
