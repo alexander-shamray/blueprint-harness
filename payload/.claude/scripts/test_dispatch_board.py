@@ -936,6 +936,13 @@ class PathTests(unittest.TestCase):
                 self.assertEqual(["A1"], chosen("economy", *pairs))
                 self.assertEqual(["A1", "A2"], chosen("speed", *pairs))
 
+    def test_a_code_name_is_read_however_it_is_spelled(self):
+        for text, names in (("`load_state(directory)`", {"load_state"}), ("`Refunds.Add(order, sum)`:", {"Add"}),
+                            ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
+                            ("`README.md`, `low`, `CI` and `src/run.py`", set()), ("IClock outside", set())):
+            with self.subTest(text=text):
+                self.assertEqual(names, db.code_names(text))
+
     def test_speed_keeps_off_another_sessions_files_and_shares_a_dispatched_groups(self):
         group = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1", task="Do `src/run.py`"))))[0]
         for state, waits in (("in progress", True), ("dispatched 2026-12-23", False)):
