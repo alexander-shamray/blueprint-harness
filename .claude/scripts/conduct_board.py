@@ -436,13 +436,13 @@ def keep_reading(directory, read):
     word on it. Under the run's lock."""
     state, over = load(directory, "state.json"), overload(read)
     if bool(over) != bool(overload(state.get("machine"))):
-        _journal(directory, [over or "the machine is within its limits again"])
+        _journal(directory, [over or (machine_line(read) if "why" in read else
+                                      "the machine is within its limits again")])
     save(directory, "state.json", {**state, "machine": read})
     return over
 
 
-def machine_line(directory):
-    read = load(directory, "state.json").get("machine")
+def machine_line(read):
     if not isinstance(read, dict):
         return "machine: not read yet"
     if "why" in read:
@@ -2291,7 +2291,7 @@ def status_lines(directory):
              f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
-             idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(directory)]
+             idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     for key in ("sleep", "automerge", "autofile"):
