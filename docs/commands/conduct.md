@@ -324,9 +324,9 @@ that, with the next change adding its own.
 ## Budget
 
 `--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
-the owner's choice. Whether this machine carries six at once is unmeasured; the
-report says how many were reserved at once. A checkout holds one night at a
-time.
+the owner's choice. It is the most that run at once and no promise that the
+machine carries them (*The machine's load*); the report says how many were
+reserved at once. A checkout holds one night at a time.
 
 **One pool, counted by what each night may run.** A night starts with a share:
 the free executors over the nights ready now, rounded down, at least one and at
@@ -432,6 +432,49 @@ executor is free at once, since a night with a stop file launches nothing. No
 executor runs there to be stopped. Its next night is planned from what frees
 its work, as after any other. A span no pass looked at counts for nothing.
 
+**The machine's load.** The most executors are not the most work: on
+2026-12-23, with eight held, the processor's queue stood at 90 to 137 threads
+and each process start took 0.5 to 4 s, against 0.05. So `wake` and the
+listener's pass first take a reading, some 2.5 s, and past either limit
+nothing more is started:
+
+- No night starts, and `wake` prints `none: <steps> could start, but the
+  machine is overloaded: …`, never `end`.
+- Each running night's number falls to one, under what it runs too, so no group
+  takes the place of one that ends. No executor is stopped, and the pool still
+  counts each. One, since a night with none ends at its next wake: a night that
+  runs none may therefore still launch one group. So may a night launched
+  before the overload, up to its share, until its run opens and a pass can
+  lower it.
+- The first reading within the limits gives the numbers back, and ends the
+  listener with `start: <steps>` where a night can start. Until then the free
+  executors wake nobody, since the load passes by itself.
+
+`machine` in `conduct_board.py` is the one place the load is read, and
+`state.json`'s `machine` keeps the last reading, by which `status`, the idle
+reason and the idle count go: an executor idle under an overload is not one
+ready work could take. A reading under two minutes old is used again, so the
+session's `wake` agrees with the pass that woke it. A crossing of a limit is a
+line in `journal.md`.
+
+A reading is the processor's use over its span and the medians of five samples
+of its queue and of a start of Git's `dash`, which hooks and helpers start all
+day. Measured on the owner's laptop, 24 logical processors held to 3 GHz, on
+2026-12-23 with five of six executors at work, in 37 readings over five
+minutes, the median and the range:
+
+| | Working well | Overloaded, eight held | Limit |
+|---|---|---|---|
+| Processor's use | 93 %, 67 to 100 | not kept | none |
+| Threads waiting for it | 21, 1 to 88 | 90 to 137 | over 100 |
+| A process start | 0.07 s, 0.06 to 0.14 | 0.5 to 4 s | over 0.3 s |
+
+The use has no limit, since at 100 % a start still took a tenth of a second.
+Neither limit is enough alone: a queue near 90 was seen on both sides, and a
+start tells those apart. The limits are this machine's. Only Windows is read;
+elsewhere, or where a read fails, `status` says `machine: no reading, so no
+limit holds a start: <why>`, and the pool goes on by `--pairs` alone.
+
 **The weight.** Each open row of the scope's task lists weighs the open rows
 that wait on it, by *Depends on*, directly or through others: a row of
 another repository counts above any number of its own, and the longest chain
@@ -452,19 +495,20 @@ it runs, for the groups it could start until its next wake launches them, as
 what a night whose board has not run was launched with, as the one a night with
 none keeps until that wake ends it, or beyond the rows it could start on the
 critical path, for the rows its merges free; or free, with why no night takes
-them: the run stopped, a night that may start at the next wake, nothing in
-scope ready, what is ready held already, a night holding four, one raised at
-the next move, one whose ready issues wait on what it runs, with the overlaps
-its last wake found, one that is ending, a repository whose last nights merged
-nothing, or a pending step waiting on the owner or on the steps
-before it. With nothing ready, the line names in place of that the three
+them: the run stopped, the machine overloaded, a night that may start at the
+next wake, nothing in scope ready, what is ready held already, a night holding
+four, one raised at the next move, one whose ready issues wait on what it runs,
+with the overlaps its last wake found, one that is ending, a repository whose
+last nights merged nothing, or a pending step waiting on the owner or on the
+steps before it. With nothing ready, the line names in place of that the three
 heaviest rows held on `OWNER` that other rows wait on, by *The weight*, as `6
 free: blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the
 pool then is the owner's mark on the row the most work is behind, and "nothing
 in scope is ready" hid it for three hours on 2026-12-10 (#1083).
 `wake` and the listener's pass each count the idle executors, and how many of
 them ready work could take, as the pool counts it: what a running night could
-start, what the next one could where none runs, and four to a repository.
+start, what the next one could where none runs, and four to a repository; none
+while the machine is overloaded.
 They add the time since the count before, at what that one found, to
 `state.json`'s `idle`, with the executors at work beside it; the report gives
 all three in executor-hours. A
