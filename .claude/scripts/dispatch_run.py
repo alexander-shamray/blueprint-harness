@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,16 +27,16 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, ISSUE_REF, MODEL, MODELS, NOT_OWNERS, OWNER,
-                            ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS, OpenIssues, TASK, Weights,
-                            Refusal, _blocker, _bodies, _checked, _child, _every_text, _failed, _held, _number,
-                            _own_issues, _read, _row, _without_owner, _write, git, git_bash, group_claim, groups,
-                            held_back, helper, lift, model_problem, one_line, open_issues, parse_tasks, path_which,
-                            pick, pr_merged, _read_github, ready_groups, recurring, released, row_branch, run_bounded,
-                            scope_lists, strangers, task_list, to_place, touch_set, unplaced, _normalise, branch_paths,
-                            issue_paths)
+from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
+                            NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, GitHubDown, Group, HOLDING_LABELS, LABELS,
+                            OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
+                            _failed, _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git,
+                            git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
+                            one_line, open_issues, overlaps, parse_tasks, path_which, pick, pr_merged, _read_github,
+                            ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
+                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
 import hang_watch
-from issue_decisions import entries
+from issue_decisions import entries, holds
 from sync_pr import SYNC_HEAD
 
 try:
@@ -93,6 +94,7 @@ RESET_KEYS = ("resetsAt", "resets_at", "resetAt", "reset_at")
 ACCOUNT_STATUSES = (400, 401)
 STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
+ERROR_ALREADY_EXISTS = 183
 # The executor's command, resolved from PATH when None; a suite points it at a fake, never through the environment.
 CLAUDE_COMMAND = None
 # Windows runs a bare executable name from the current directory before PATH unless this is set.
@@ -333,14 +335,18 @@ def _asks(row):
 
 def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
-    and a line for each answered row a hand-back still holds. A freed issue is open, with neither `question` nor
-    `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did not."""
+    and a line for each answered row its newest decision or a hand-back still holds. A freed issue is open, with neither
+    `question` nor `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did
+    not, the newest not marked as one that holds."""
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
     answers = [row.number for row in held
                if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
                and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
-    given_back = _given_back(root, answers, bodies, strict=True)
-    return [n for n in answers if n not in given_back], [given_back[n] for n in answers if n in given_back]
+    newest = {n: _decisions(bodies[n])[-1] for n in answers}
+    kept = {n: f"held #{n}: its newest decision, of {line[2:12]}, keeps it the owner's"
+            for n, line in newest.items() if holds(line)}
+    kept.update(_given_back(root, [n for n in answers if n not in kept], bodies, strict=True))
+    return [n for n in answers if n not in kept], [kept[n] for n in answers if n in kept]
 
 
 def gave_back(entries, issue):
@@ -927,27 +933,75 @@ def launch_paths(directory, group):
     return sorted(frozenset().union(*(issue_paths(row.cells[TASK], _read(path)) for row, path in texts)))
 
 
+# What `held --part` leaves in an executor's worktree as it starts a later part, for every reader of its claim.
+PART_RECORD = Path("artifacts") / "pr" / "part.json"
+
+
+def _body_digest(tree):
+    body = Path(tree) / PR_BODY
+    return hashlib.sha256(body.read_bytes()).hexdigest() if body.is_file() else None
+
+
+def _part_record(tree, branch):
+    """The record of the later part a group recorded on `branch` works on in `tree`, or None where it is on its first
+    or the file is out of shape, which leaves the claim as wide as it was."""
+    try:
+        record = json.loads(_read(Path(tree) / PART_RECORD))
+    except (OSError, ValueError):
+        return None
+    shaped = (isinstance(record, dict) and record.get("branch") == branch and _path_text(record.get("head"))
+              and _texts(record.get("paths")) and record["paths"])
+    return record if shaped else None
+
+
+def _part_paths(tree, record):
+    """What a later part holds: the paths it was started on, and what `tree` has changed, holds uncommitted or declares
+    in a Touch set since the part before it merged; the whole tree when git cannot read it."""
+    try:
+        head, uncommitted = git(tree, "rev-parse", "HEAD").strip(), _changed_paths(tree)
+    except Refusal:
+        return Part({EVERYWHERE})
+    # The merge rewrote the merged branch's commits, so a diff from origin/main would still name the files it landed.
+    # Read from HEAD and not a branch's name, which a rebase in progress leaves the worktree without.
+    committed = frozenset() if head == record["head"] else branch_paths(tree, "HEAD")
+    # Until `/pr` writes the next body, the one in the worktree is the merged pull request's.
+    declared = frozenset() if _body_digest(tree) == record.get("body") else touch_set(tree)
+    return Part(frozenset(record["paths"]) | committed | {_normalise(path) for path in uncommitted} | declared)
+
+
 def executor_paths(root, entry, branch_source):
     """What a launched group's executor has made its own, from its `state.json` entry: what its issues named as it
     launched, what its branch changed since it left origin/main, read by `branch_source`, what its worktree holds
     uncommitted, and its Touch set. None before the executor has a branch in a worktree, or with no record of what
-    it launched on, so its claim stays every text the run read."""
+    it launched on, so its claim stays every text the run read. On a later part of an issue, what that part holds."""
     branch, worktree, start = entry.get("branch"), entry.get("worktree"), entry.get("launch_paths")
-    if not (isinstance(branch, str) and BRANCH_NAME.fullmatch(branch) and _path_text(worktree) and _texts(start)):
+    if not (isinstance(branch, str) and BRANCH_NAME.fullmatch(branch) and _path_text(worktree)):
         return None
     tree = Path(root) / worktree
+    record = _part_record(tree, branch)
+    if record is not None:
+        return _part_paths(tree, record)
+    if not _texts(start):
+        return None
     own = _made_own(tree, branch, branch_source(branch)) if tree.is_dir() else None
     return None if own is None else own | frozenset(start)
 
 
 def checked_out(root, branch):
     """What `held` takes another In progress row's branch to hold: what it changed since it left origin/main and, in
-    the worktree that has it checked out, what is uncommitted and the Touch set its pull request body declares."""
+    the worktree that has it checked out, what is uncommitted and the Touch set its pull request body declares. A group
+    on a later part works on another branch, so its worktree is the one whose part record names this one."""
     committed = branch_paths(root, branch)
     try:
-        listed = _worktree_branches(git(root, "worktree", "list", "--porcelain"))
+        porcelain = git(root, "worktree", "list", "--porcelain")
     except Refusal:
         return committed
+    listed = _worktree_branches(porcelain)
+    # Every worktree and not `listed` alone, which leaves out one a rebase in progress has detached.
+    for tree in (text[len("worktree "):] for text in porcelain.splitlines() if text.startswith("worktree ")):
+        record = _part_record(tree, branch)
+        if record is not None:
+            return _part_paths(tree, record)
     trees = [tree for tree, ref in listed.items() if ref == f"refs/heads/{branch}"]
     return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None), committed)
 
@@ -984,6 +1038,79 @@ def running_claims(root, directory, tasks, bodies, branch_source):
     claims = {g.id: group_claim(g, bodies, narrow[g.id]) if g.id in narrow else group_claim(g, wide)
               for g in running}
     return running, claims, narrow, wide
+
+
+def next_part(root, run, group, paths, text, today, body_source, open_source, branch_source, owned_source,
+              merged_source):
+    """Whether an executor that merged a part of its issue goes on to the next, on `paths`: the `yield:` line naming
+    each ready group its claim alone would hold back, or nothing once its worktree records the paths, which are then its
+    whole claim. It reads the run in the main checkout and writes nothing there."""
+    main = main_checkout(root)
+    run = Path(run).name
+    directory = run_dir(main, run)
+    state = load_state(directory)
+    entry, entries, tasks = _entry(state, group), state["groups"], parse_tasks(text)
+    if group not in running_ids(entries, tasks):
+        raise Refusal(f"{group} is not running in {run}")
+    tree, branch = Path(root).resolve(), _field(entry, group, "branch", _path_text)
+    if _same_path(main / _field(entry, group, "worktree", _path_text)) != _same_path(tree):
+        raise Refusal(f"{tree} is not the worktree {run} launched {group} in")
+    on = git(tree, "branch", "--show-current").strip()
+    if not on or _changed_paths(tree) or not merged_source(on):
+        raise Refusal(f"{on or 'a detached HEAD'} is not a merged part with nothing uncommitted beside it")
+    wanted = Part({_normalise(path) for path in paths} - {""})
+    candidates = groups(tasks)
+    listed = OpenIssues.of(open_source())
+    flag, kept = berserk(state)
+    resumed = resumes(main, candidates)[0]
+    resumed.update(approvals(main, run, candidates, listed, resumed)[0])
+    ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed)
+    ready = [g for g in candidates if ready_map[g.id][0]]
+
+    def copy(number):
+        found = _kept(directory / "bodies", number, listed.updated.get(number))
+        return body_source(number) if found is None else found
+    # With no run to `_bodies` nothing is cached: the dispatcher alone writes the run's copies.
+    bodies = _bodies(replace(tasks, remaining=[row for g in ready for row in g.rows]), None, copy)
+    running, claims, narrow, wide = running_claims(main, directory, tasks, bodies, branch_source)
+    others = [(claims[g.id], g.id, _own_issues(g)) for g in running if g.id != group]
+    others += [(claim, claim.ident, set(claim.issues))
+               for claim, row in _held(tasks, wide, branch_source, narrow, bodies) if row.group != group]
+    own = _entry_group(group, entry)
+    mine = group_claim(own, bodies, wanted), group, _own_issues(own)
+    waiting = []
+    for each in ready:
+        theirs = group_claim(each, bodies), each.id, _own_issues(each)
+        if overlaps(*theirs, *mine) and not any(overlaps(*theirs, *other) for other in others):
+            waiting.append(each.id)
+    if waiting:
+        return [f"yield: {', '.join(waiting)}"]
+    record = tree / PART_RECORD
+    record.parent.mkdir(parents=True, exist_ok=True)
+    _write(record, json.dumps({"branch": branch, "head": git(tree, "rev-parse", "HEAD").strip(),
+                               "body": _body_digest(tree), "paths": sorted(wanted)}, indent=2) + "\n")
+    return []
+
+
+def _parts_started(root, entries):
+    """{group id: the merged head its later part started from} for each group at work, as its worktree records it."""
+    found = {}
+    for gid, entry in entries.items():
+        if isinstance(entry, dict) and entry.get("status") in ACTIVE and _path_text(entry.get("worktree")):
+            record = _part_record(Path(root) / entry["worktree"], entry.get("branch"))
+            if record is not None:
+                found[gid] = record["head"]
+    return found
+
+
+def _rests(state, candidates):
+    """{group id: times passed over} for each of `candidates` holding an issue a merged group of this run landed a part
+    of, the count `wake` keeps by issue."""
+    passed = state.get("passed_over") if isinstance(state.get("passed_over"), dict) else {}
+    landed = {int(key[1:]) for entry in state.get("groups", {}).values() if entry.get("status") == "done"
+              for key in _parts(entry.get("decisions")) if key in (entry.get("keys") or [])}
+    counts = {g.id: [passed.get(str(n)) for n in _own_issues(g) & landed] for g in candidates}
+    return {gid: max(n if _number(n) else 0 for n in found) for gid, found in counts.items() if found}
 
 
 def running_holds(root, directory, tasks, bodies, branch_source):
@@ -1957,6 +2084,73 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
     save_state(directory, state)
 
 
+# How many executors at once, over every night on the machine, hold the fast cores, and how many of those cores they
+# share. Four of an i9-12900HX's eight levelled off at 76 C under a full burn; six passed 80 C within seconds.
+FAST_SLOTS = 3
+FAST_CORES = 4
+FAST_SLOT_NAME = "Local\\blueprint-harness-fast-cores-{}"
+
+
+def _fast_mask(sets):
+    """The affinity mask of FAST_CORES cores of the fastest class in `sets`, SYSTEM_CPU_SET_INFORMATION records, or 0
+    where all are of one class, the fastest holds fewer than twice that many, or there is more than one group."""
+    cores, at = {}, 0
+    while at + 20 <= len(sets):
+        size, _, _, group, number, core, _, _, speed = struct.unpack_from("<IIIHBBBBB", sets, at)
+        if group or not size:
+            return 0
+        cores.setdefault(speed, {}).setdefault(core, []).append(number)
+        at += size
+    if len(cores) < 2 or len(cores[max(cores)]) < 2 * FAST_CORES:
+        return 0
+    fastest = cores[max(cores)]
+    return sum(1 << number for core in sorted(fastest)[:FAST_CORES] for number in fastest[core])
+
+
+@contextlib.contextmanager
+def fast_cores():
+    """Holds this process to the fast cores while one of the machine's slots is free; what it starts inherits that
+    (docs/commands/dispatch.md, *Cores*). Yields the mask, 0 where nothing was changed; no launch fails over it.
+
+    A slot is a named kernel object, which goes with its last handle, so it is free again however `run` ends. The mask
+    is no job limit, so whoever cools the machine can still move the executor."""
+    if os.name != "nt":
+        yield 0
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_size_t)] * 2)
+    kernel.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
+    kernel.GetSystemCpuSetInformation.argtypes = (wintypes.LPVOID, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG),
+                                                  wintypes.HANDLE, wintypes.ULONG)
+    this, own, system, size = kernel.GetCurrentProcess(), ctypes.c_size_t(), ctypes.c_size_t(), wintypes.ULONG()
+    kernel.GetSystemCpuSetInformation(None, 0, ctypes.byref(size), None, 0)
+    sets = ctypes.create_string_buffer(size.value)
+    known = (kernel.GetSystemCpuSetInformation(sets, size.value, ctypes.byref(size), None, 0)
+             and kernel.GetProcessAffinityMask(this, ctypes.byref(own), ctypes.byref(system)))
+    mask, slot = _fast_mask(sets.raw) if known and own.value == system.value else 0, None
+    for number in range(FAST_SLOTS if mask else 0):
+        slot = kernel.CreateMutexW(None, False, FAST_SLOT_NAME.format(number))
+        if slot and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
+            break
+        if slot:
+            kernel.CloseHandle(slot)
+        slot = None
+    held = bool(slot and kernel.SetProcessAffinityMask(this, mask))
+    try:
+        yield mask if held else 0
+    finally:
+        if held:
+            kernel.SetProcessAffinityMask(this, own.value)
+        if slot:
+            kernel.CloseHandle(slot)
+
+
+@fast_cores()
 def run_session(root, run, gid, open_source=None):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
@@ -3467,8 +3661,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
     and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
-    step, on a row whose last open issue closed and on what the owner answered or approved since the last wake; on the
-    stop file, once no executor of the run is active, and at its limit; `wake` names a live one."""
+    step, on a row whose last open issue closed and on what the owner answered or approved, or a claim a later part
+    narrowed, since the last wake; on the stop file, with no executor active, and at its limit; `wake` names a live one."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -3505,6 +3699,11 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             parked |= _parked(tasks)
             # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
             free_pair = open_source is not None and _number(pairs) and pairs > running
+            started = _parts_started(root, state.get("groups", {})) if free_pair else {}
+            woke = state.get("woke_parts") if isinstance(state.get("woke_parts"), dict) else {}
+            narrowed_now = [gid for gid, head in started.items() if woke.get(gid) != head]
+            if narrowed_now:
+                return "narrowed: " + " ".join(narrowed_now)
             rows, ready = _on_issues(tasks_path) if free_pair else [], set()
             # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
             with contextlib.suppress(Refusal, OSError):
@@ -3554,7 +3753,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     out.append(f"free slots: {slots}")
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
-        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {}})
+        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {},
+                               "woke_parts": _parts_started(root, entries)})
     if _watching(directory):
         out.append("watch: running")
     if stop:
@@ -3611,8 +3811,12 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     weights = {g.id: weighed.of(slug, _own_issues(g)) for g in candidates}
     # A recurring red main's cause goes ahead of the rest of the night (docs/commands/dispatch.md, *A recurring cause*).
     urgent = recurring(candidates, bodies, owned)
+    # The rest of an issue landed in parts takes its turn with the groups it held (docs/commands/dispatch.md, *When a
+    # session goes on to another part*).
+    rests = _rests(state, candidates)
+    waited = state.get("waiting") if isinstance(state.get("waiting"), dict) else {}
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed,
-                  weights, urgent)
+                  weights, urgent, rests, waited)
     # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a group
     # whose only issue it is, which is then the one thing this wake may launch.
     red = red_source() if chosen else []
@@ -3621,10 +3825,17 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         chosen = pick([g for g in candidates if g.id in fixes] + running, ready_map, claims, [g.id for g in running],
                       taken, slots, lifted, resumed, weights, urgent) if fixes else []
     # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
-    held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen)
+    held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen, rests)
+    stamp = current.astimezone(timezone.utc).isoformat(timespec="seconds")
+    waited = {gid: waited.get(gid, stamp) for gid in held}
+    # Passed over: another group launched where this rest alone could have. One a running group holds only waits.
+    passed = {g.id for g in candidates if g.id in rests and chosen and not red and g.id not in chosen
+              and pick([g, *running], ready_map, claims, [r.id for r in running], taken, 1)}
+    counts = {str(n): rests[g.id] + (g.id in passed) for g in candidates if g.id in rests and g.id not in chosen
+              for n in _own_issues(g)}
     held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith(BATCH_HELD)})
     _note_held_back(directory, {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
-                                for gid, why in held.items()})
+                                for gid, why in held.items()}, waited, counts)
     if chosen:
         if red:
             out += red
@@ -3641,10 +3852,11 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
 
 
-def _note_held_back(directory, held):
-    """Write `held`, {group id: why}, as the state's `held_back`, under the run's lock."""
+def _note_held_back(directory, held, waited, passed):
+    """Write `held`, {group id: why}, as the state's `held_back`, `waited`, {group id: since when}, as its `waiting` and
+    `passed`, {issue: times}, as its `passed_over`, under the run's lock."""
     with state_lock(directory):
-        save_state(directory, {**load_state(directory), "held_back": held})
+        save_state(directory, {**load_state(directory), "held_back": held, "waiting": waited, "passed_over": passed})
 
 
 def _lift_answered(root, tasks_path, tasks, bodies, listed, state):

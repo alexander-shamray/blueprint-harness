@@ -208,15 +208,22 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   An issue that opens by saying there is no commit to revert, since no runner
   took any red job, is answered otherwise: the runner is brought back and the
   failed jobs are rerun. The recorder writes that line,
-  `.github/main-red/record.sh`, where the target's main-red job runs it.
+  `.github/main-red/record.sh`, where the target's main-red job runs it; run
+  with `--beside`, it says so in a comment, for a red run an issue already
+  open only takes a comment on.
 - **A red `main` is tried again by a workflow, never by a night.** While the
   issue of a red push run is open, `main-red-retry.yml` reruns the failed jobs
   of that workflow's newest push run, on the same commit, 15, 30 and 60
   minutes after the attempt before ended, writes each try on the issue before
   it starts, and closes the issue with its `Cause:` line on a try that is
-  green. Three tries an issue are all there are, so a red that stays is not
-  hidden: the rerun and the close are then the owner's, as they are for a run
-  no push started and for a green no try made. A session reruns nothing on a
+  green. Where the target's main-red job hears later attempts and closes the
+  issue inside the run, that close comes first and its words are the ones
+  recorded. The retry leaves a green try's close to the owner while a
+  `schedule` or `workflow_dispatch` run of that workflow is red, or a `Red
+  again` comment on the issue names a run no push started. Three tries an
+  issue are all there are, so a red that stays is not hidden: the rerun and
+  the close are then the owner's, as they are for a run no push started and
+  for a green no try made. A session reruns nothing on a
   night, since a second caller would spend the same tries faster and a grant
   to rerun is one to hide a red with. The issue is answered meanwhile as
   above, its fix launched without waiting for a try. A green try is recorded

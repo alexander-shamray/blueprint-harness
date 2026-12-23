@@ -4,6 +4,7 @@ Exit 2: refused; 3: a read failed; 5: the text names a private target; each with
 is not known, so look there first. Why: docs/harness-boundaries.md, *Grant inventory and push helpers*."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -206,6 +207,8 @@ def file_there(name, kind, severity, area, path, symbol, text):
 
 
 def main(argv):
+    # The entry point's, which kept the arguments from conversion; the helpers run from here choose their own.
+    os.environ.pop("MSYS2_ARG_CONV_EXCL", None)
     if len(argv) != 6:
         print(USAGE, file=sys.stderr)
         return 2
