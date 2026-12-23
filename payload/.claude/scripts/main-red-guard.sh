@@ -22,7 +22,7 @@ FIND=${MAIN_RED_GUARD_FIND:-10}
 LIMIT=${MAIN_RED_GUARD_LIMIT:-5400}
 # How many failed reads in a row end either loop below with 2. One does not: the guard runs once per head, and the run
 # goes on without the connection that dropped. A loop's next pass is its read's next try, so gh-read-bound.sh makes each
-# once there and notes in this file the ones the network dropped.
+# once there; this file holds each read the network dropped since one last answered.
 MISSES=5
 GH_READ_DROPS=$(mktemp)
 trap 'rm -f -- "$GH_READ_DROPS"' EXIT
@@ -158,6 +158,8 @@ while :; do
       misses=0 start=$SECONDS status=unread url="run $id"
       continue
     fi
+    # Unread, it could be a red, a runner's failure or a rebase owed, so it is called none of them.
+    [ ! -s "$GH_READ_DROPS" ] || cannot_say "main-red-guard is ${conclusion:-unknown} on $oid and why cannot be read: $url"
     echo "main-red-guard is ${conclusion:-unknown} on $oid: $url"
     exit 3
   fi
