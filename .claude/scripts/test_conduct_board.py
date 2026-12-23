@@ -3438,6 +3438,7 @@ hooks:
                 f"D=x; read -raD < d.txt; {status}; {read}", f"D=x; unset D; {status}; {read}",
                 f"D=x; eval \"$(cat d.txt)\"; {status}; {read}", f"D=x; . d.sh; {status}; {read}",
                 f"D=x; source d.sh; {status}; {read}", f"D=x; if . d.sh; then {read}; fi; {status}",
+                f"c=status; time -p . d.sh; {script} $c Q1",
                 f"D=x; export $(cat d.env); {status}; {read}", f"D=x; read -r \"$n\" < d.txt; {status}; {read}",
                 f"D=x; printf -v \"$n\" y; {status}; {read}", f"D=x; $c; {status}; {read}",
                 f"D=x; (( $n = 5 )); {status}; {read}", f"D=x; n=$((D=5)); {status}; {read}",

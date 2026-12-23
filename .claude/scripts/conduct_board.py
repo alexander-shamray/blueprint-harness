@@ -2606,7 +2606,9 @@ def _may_set(run, once):
     if not run.sets and any(_mentions(name, word.text) for word in run.words for name in once):
         return True
     words = list(run.words)
-    while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and words[0].text in RESERVED):
+    # An option here is `time`'s, whose command stands after it.
+    while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and (
+            words[0].text in RESERVED or words[0].text.startswith("-"))):
         words.pop(0)
     if not words:
         return False
