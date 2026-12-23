@@ -821,6 +821,15 @@ class AListener(Runs):
             self.assertEqual((0, "ended listen: could not read: a night's lock is held"), self.listen())
         self.assertEqual([cr.POLL] * (cr.MISSES - 1), self.slept)
 
+    def test_each_pass_gives_what_the_survey_found_unplaced_a_row_before_it_moves_the_pool(self):
+        passes = []
+        with mock.patch.object(cr, "place_new", side_effect=lambda directory: passes.append("rows")), \
+                mock.patch.object(cr, "rebalance", side_effect=lambda directory: passes.append("pool") or ["s2"]):
+            self.assertEqual((0, "start: s2"), self.listen())
+        self.assertEqual(["rows", "pool"], passes)
+        with mock.patch.object(cr, "place_new", side_effect=cr.Refusal("tasks sync 5 exited 2")):
+            self.assertEqual((0, "ended listen: could not read: tasks sync 5 exited 2"), self.listen())
+
     def test_a_sync_it_dispatched_ends_the_listener_for_the_session_to_plan_its_waits(self):
         said = f"sync: dispatched sync.yml on main aaaaaaa: main moved and {cr.SYNC_WORKFLOW} has no run"
         with mock.patch.object(cr, "sync_due", return_value=said):
