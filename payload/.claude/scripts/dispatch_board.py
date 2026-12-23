@@ -474,11 +474,11 @@ def _firm(cell):
     """The group ids and issue numbers a conflicts cell names for more than a file: a clause that names a path, and
     beside it nothing but ids and the words of `SHARES`, says only what the overlap of their paths does."""
     def shared(clause):
-        words = [word for word in re.split(r"[\s,:`.]+(?=\s|$)|[\s,:`]+", clause) if word]
+        words = [word for word in re.split(r"[\s,;:`.]+(?=\s|$)|[\s,;:`]+", clause) if word]
         paths = [word for word in words if extract_paths(f"`{word}`")]
         return bool(paths) and all(word in paths or word.casefold() in SHARES or ROW_GROUP.fullmatch(word)
                                    or NUMBER.fullmatch(word) for word in words)
-    clauses = [text for text in re.split(r";|\band with\b|\bconflicts with\b", cell) if not shared(text)]
+    clauses = [text for text in re.split(r"\band with\b|\bconflicts with\b", cell) if not shared(text)]
     return {name for text in clauses for name in (*ROW_GROUP.findall(text), *_numbers(text))}
 
 

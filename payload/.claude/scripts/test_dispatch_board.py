@@ -941,6 +941,8 @@ class PathTests(unittest.TestCase):
                            ("conflicts with B20: both change src/a.py.", set()), ("conflicts with #34", {34}),
                            ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
                            ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
+                           ("conflicts with A1 on `src/a.py`; both rewrite the launch flow", {"A1"}),
+                           ("conflicts with A1 on `src/a.py`; conflicts with B2 on `src/b.py`", set()),
                            ("touches `src/a.py`", set()), ("none", set())):
             with self.subTest(cell=cell):
                 self.assertEqual(firm, db._firm(cell))
