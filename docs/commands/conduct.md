@@ -779,6 +779,21 @@ to an approval or to what the hook does not see, or to anything where the line
 names an approval, since it may be the file that holds it. What an unknown
 program is fed on stdin is no argument, and a `$` there still asks.
 
+**A variable the line set to plain text is read as that text.** With
+`D=artifacts/conduct/<run>` two lines above a `py -c "…'$D/plan.json'…"`, the
+hook took the `$D` for text it could not see and prompted for a line that runs
+no approval (#1286). Now `$NAME` and `${NAME}` stand for what the line assigned,
+from where bash is certain to have assigned it, and the line is judged as if it
+were written out: an approval's word or the helper's path in such a variable is
+still an approval. The reading is given up, and the variable is as unread as any
+other, where its text holds an expansion or a `~`; where the assignment stands
+behind `&&` or `||`, in a pipe, a subshell, a function or an `if`, or after
+any of the last two; where the line spells the name anywhere else but as those
+two; and where a command may set it unnamed, such as `eval`, `source`,
+`command` or `read "$n"`. Outside quotes the text must also be one word with
+nothing in it bash would split or match against files. So a name also used as a
+plain word costs a prompt, never a missed approval.
+
 What it does not catch is a command that runs an approval and does not show it:
 a script written by an earlier command, the helper's name put together from
 parts, or a quoted text in which another program reads the call from a file. So
