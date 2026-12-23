@@ -412,6 +412,52 @@ its one yes being spent. A sync holds no row, so its hand-back is recorded as
 waiting on no issue: the next look takes it again, within the two retakes a
 night allows.
 
+## A stop for a check alone
+
+`/ship` step 6 stops on a red check, or one it could not read, and that stop
+marked the row `OWNER` like any other. On 2026-12-23 a pull request with a
+clean review stood on one check that could not reach Maven Central. The check
+passed on a rerun, and the owner was then asked twice to approve a merge
+nothing was wrong with (blueprint-harness#1314). So a stop the checks alone
+made says so, and the next `wake` that finds them green goes on with it.
+
+**Two lines of the result say it.** `reason` opens `checks: `, and `decisions`
+holds `reviewed <oid>`, the head the last round read: lines and no new keys,
+for the reason a part is one. `result` keeps both as the group's `checks_stop`,
+only where the review ended `clean` after at least one round. A review at its
+ceiling, a red `main`, the merge-time guard and a stop by `stop-group` leave
+none. The row is still marked, since a check that stays red does wait on
+somebody.
+
+**`wake` and `board` print `green <g>: …`** where all of this holds, and `board`
+otherwise says `green held <worktree>: <why>`:
+
+- the stop is the last launch of exactly the group's issues, in any run;
+- its worktree is on its branch, clean, and at the reviewed head;
+- the pull request changes no path only the owner approves: the harness, CI,
+  what a session loads, a guard or a ruleset, the list a conductor's `automerge`
+  setting goes by;
+- the issue's newest `## Owner decisions` entry is not marked `(holds)`;
+- the pull request is open at that head, and `pr-checks.sh` exits 0 on it;
+- the group is ready once the mark `tasks back` made is lifted. A row edited
+  since keeps the edit, and a mark it had before the launch stands.
+
+`launch` takes no flag for it. It reads all of this again, refuses a group no
+longer green in that worktree, and refuses another worktree while it is green,
+since a fresh fork would leave the work behind.
+
+**The session goes on at the merge gates.** The launcher's `(checks green: …)`
+clause names the pull request and the reviewed head, so `/ship` runs no round
+on a head it has read, and every gate of step 6 holds, the review of any later
+head among them. The launcher refuses a task text that carries the clause. A
+merge with no round counts as reviewed only where GitHub shows that pull
+request merged at that head.
+
+**One such launch a stop.** A group stopped again from it waits on the owner: a
+required check missing from the list, which `pr-checks.sh` cannot see, would
+otherwise launch a session at every wake. Nor does an approved launch leave a
+`checks_stop`, the owner's one yes being for that launch.
+
 ## A group merged in two pull requests
 
 A task cell may ask for a follow-up pull request once the first is green, and

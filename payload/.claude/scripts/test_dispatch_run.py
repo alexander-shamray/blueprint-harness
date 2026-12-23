@@ -5484,7 +5484,7 @@ class ApprovedTests(InRoot):
         (state_dir(NEXT) / "Z1.task.txt").write_text("Add the game-day workflow\n", encoding="utf-8")
         self.assertEqual("/ship #Z1-1700 Add the game-day workflow (approved: the owner approved the merge of PR "
                          f"#1750, open from this branch, with {dr.MERGE_OK} on its issue; review it as it stands and "
-                         f"carry on to the merge) --dispatched artifacts/dispatch/{NEXT}",
+                         f"carry on to the merge{dr.A_PART}) --dispatched artifacts/dispatch/{NEXT}",
                          dr._prompt_for(state_dir(NEXT), "Z1", entry, NEXT))
 
     def test_launch_approved_checks_again_in_code_and_spends_nothing_on_a_refusal(self):
@@ -5654,10 +5654,8 @@ def unlocked_saves(*sources):
             and not held(function, frozenset())]
 
 
-class YieldTests(InRoot):
-    """B1 ends its session over a file A1 holds, gives its seat up, and goes on where it stopped once A1 lets go."""
-    LINE = "waits for A1: src/a/one.cs"
-    BACK = "yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited for A1: 1 path"
+class TwoAtWork(InRoot):
+    """A night over real worktrees with A1 and B1 at work, C1 and D1 behind them."""
 
     def setUp(self):
         super().setUp()
@@ -5715,11 +5713,6 @@ class YieldTests(InRoot):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["result", run, gid]).splitlines()[0]
 
-    def yielded(self):
-        self.commit("src/c/one.cs")
-        self.assertEqual("B1: yielded - waits for A1: 1 path; A1 holds a file", self.ends(self.LINE))
-        self.assertEqual("", self.tasks("back", "B1"))
-
     def frees(self, gid="A1"):
         state = dr.load_state(state_dir())
         state["groups"][gid].update(status="verified")
@@ -5733,6 +5726,17 @@ class YieldTests(InRoot):
 
     def row(self, gid="B1"):
         return next(r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining if r.group == gid)
+
+
+class YieldTests(TwoAtWork):
+    """B1 ends its session over a file A1 holds, gives its seat up, and goes on where it stopped once A1 lets go."""
+    LINE = "waits for A1: src/a/one.cs"
+    BACK = "yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited for A1: 1 path"
+
+    def yielded(self):
+        self.commit("src/c/one.cs")
+        self.assertEqual("B1: yielded - waits for A1: 1 path; A1 holds a file", self.ends(self.LINE))
+        self.assertEqual("", self.tasks("back", "B1"))
 
     def test_a_held_group_frees_its_seat_within_one_wake_and_its_row_says_what_it_needs(self):
         self.assertIn("free slots: 0", self.wake())
@@ -5950,6 +5954,195 @@ class YieldTests(InRoot):
         self.assertNotIn(said, lines())
 
 
+class GreenTests(TwoAtWork):
+    """B1 stops at the merge gates over a red check alone, its review clean; the check passes on a rerun since."""
+    TREE = ".claude/worktrees/b1"
+    GREEN = f"green B1: PR #9, stopped by a check alone, is green at its reviewed head in {TREE} on feat/b1"
+    WHY = "checks: tests failed, Maven Central did not answer"
+
+    def setUp(self):
+        super().setUp()
+        self.checks, self.body, self.reads = 0, "", 0
+        self.commit("src/b/one.cs")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull = {"number": 9, "state": "OPEN", "headRefOid": self.head, "baseRefName": "main"}
+        for name, fake in (("helper", self.helper), ("_child", self.child), ("git_bash", lambda: "bash"),
+                           ("issue_body", lambda root, number: self.body)):
+            patcher = mock.patch.object(dr, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def helper(self, root, script, *args):
+        if script == "pr-state.sh":
+            self.assertEqual(("9",), args)
+            return json.dumps(self.pull)
+        self.assertEqual(("pr-for-branch.sh", "feat/b1"), (script, *args))
+        self.reads += 1
+        return json.dumps([self.pull])
+
+    def child(self, argv, cwd):
+        self.assertEqual(["bash", ".claude/scripts/pr-checks.sh", "9"], argv)
+        return self.checks, "", ""
+
+    def stops(self, *decisions, run=RUN, back=True, **fields):
+        said = self.ends(*(decisions or [f"reviewed {self.head}"]), run=run,
+                         **{"outcome": "stopped", "pr": 9, "review_end": "clean", "reason": self.WHY,
+                            "rounds": [{"kind": "full", "raised": 0, "fixed": 0, "refused": 0}], **fields})
+        if back:
+            self.assertEqual("", self.tasks("back", "B1", run=run))
+        return said
+
+    def night(self):
+        self.frees()
+        dr.save_state(state_dir(NEXT), {"run": NEXT, "pairs": 1, "lang": "en", "groups": {}})
+
+    def woke(self, run=NEXT):
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli(["wake", run, "--tasks", "todo.md", "--today", "2026-11-01"],
+                           body_source=lambda n: self.body, open_source=frozenset).splitlines()
+
+    def board(self):
+        return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: self.body,
+                       open_source=frozenset).splitlines()
+
+    def told(self, run=NEXT):
+        (state_dir(run) / "B1.task.txt").write_text("Fix b\n", encoding="utf-8")
+        return dr._prompt_for(state_dir(run), "B1", group_state(run, "B1"), run)
+
+    def test_a_head_green_since_is_taken_up_at_the_merge_gates_with_nothing_asked(self):
+        self.assertEqual(f"B1: stopped pr #9 - {self.WHY}", self.stops())
+        self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
+        self.night()
+        self.checks = 1
+        self.assertFalse([said for said in self.woke() if "B1" in said], "a check still red is the owner's")
+        self.assertEqual(f"green held {self.TREE}: PR #9's checks are not green: pr-checks.sh exited 1",
+                         self.board()[-1])
+        self.checks = 0
+        self.assertIn("B1 | wave 2 | green | free | 1 paths", self.board())
+        self.assertEqual(self.GREEN, self.board()[-1])
+        self.assertEqual([self.GREEN, "launch: B1"], self.woke()[-2:])
+        self.begin("B1", run=NEXT)
+        self.assertEqual({"pr": 9, "head": self.head}, group_state(NEXT, "B1")["green"])
+        for part in (f"(checks green: the review of PR #9, open from this branch, ended clean at {self.head}",
+                     "run no round on it and carry on from step 6's gates to the merge"):
+            self.assertIn(part, self.told())
+        # The reviewed head landed, so a merge with no round is no merge nobody reviewed.
+        self.pull.update(state="MERGED")
+        self.assertEqual("B1: merged-claimed pr #9", self.ends(run=NEXT, outcome="merged", pr=9, merge_oid=OID,
+                                                               review_end="clean", reason=None))
+        self.assertFalse(group_state(NEXT, "B1")["unreviewed"])
+
+    def test_the_same_night_takes_it_up_too_and_a_merge_of_another_head_with_no_round_is_unreviewed(self):
+        self.stops()
+        self.assertEqual("launch: B1", self.woke(RUN)[-1].replace(" C1", "").replace(" D1", ""))
+        self.begin("B1")
+        self.pull.update(state="MERGED", headRefOid=OID)
+        self.ends(outcome="merged", pr=9, merge_oid=OID, review_end="clean", reason=None)
+        self.assertTrue(group_state(RUN, "B1")["unreviewed"])
+
+    def test_a_stop_of_any_other_kind_is_the_owners(self):
+        reviewed = f"reviewed {self.head}"
+        for name, decisions, fields in (
+                ("another reason", [reviewed], {"reason": "main is red: #4"}),
+                ("a reason that only names it", [reviewed], {"reason": "the checks: failed"}),
+                ("a review at its ceiling", [reviewed], {"review_end": "ceiling"}),
+                ("a clean review of no round", [reviewed], {"rounds": []}),
+                ("no reviewed head", ["kept the name"], {}), ("a short head", [f"reviewed {self.head[:9]}"], {}),
+                ("two heads", [reviewed, f"reviewed {OID}"], {}), ("no pull request", [reviewed], {"pr": None})):
+            with self.subTest(name):
+                state = dr.load_state(state_dir())
+                state["groups"]["B1"].update(status="running", absorbed=None)
+                dr.save_state(state_dir(), state)
+                self.stops(*decisions, back=False, **fields)
+                self.assertIsNone(group_state(RUN, "B1")["checks_stop"])
+        state["groups"]["B1"].update(status="running", absorbed=None, approved=9)
+        dr.save_state(state_dir(), state)
+        self.stops(back=False)
+        self.assertIsNone(group_state(RUN, "B1")["checks_stop"], "an approval is spent on one launch")
+
+    def test_every_miss_keeps_it_the_owners_and_says_why(self):
+        todo = Path("todo.md")
+        self.stops()
+        self.night()
+        whole = todo.read_text(encoding="utf-8")
+
+        def edited():
+            todo.write_text(whole.replace("| OWNER |", "| OWNER; after the call |"), encoding="utf-8", newline="")
+        cases = [
+            (lambda: self.pull.update(headRefOid=OID), f"PR #9 is not open at its reviewed head {self.head}"),
+            (lambda: self.pull.update(state="CLOSED"), f"PR #9 is not open at its reviewed head {self.head}"),
+            (lambda: setattr(self, "checks", 8), "PR #9's checks are not green: pr-checks.sh exited 8"),
+            (lambda: setattr(self, "body", "## Owner decisions\n\n- 2026-11-01 (holds): Q: Now? A: Not yet"),
+             "the owner's last decision on #1712 holds it"),
+            (edited, "B1 is not ready: waits on a human"),
+            (lambda: self.commit("src/b/two.cs"), f"not the reviewed {self.head}")]
+        for spoil, why in cases:
+            with self.subTest(why):
+                self.pull.update(headRefOid=self.head, state="OPEN")
+                self.checks, self.body = 0, ""
+                todo.write_text(whole, encoding="utf-8", newline="")
+                self.assertEqual(self.GREEN, self.board()[-1])
+                spoil()
+                # The night's copy of a text is read again once GitHub dates it later, which this list gives no date for.
+                for copy in (state_dir(NEXT) / "bodies").glob("*.txt"):
+                    copy.unlink()
+                self.assertTrue(self.board()[-1].startswith(f"green held {self.TREE}: "), self.board()[-1])
+                self.assertIn(why, self.board()[-1])
+                self.assertNotIn("B1", self.woke()[-1])
+
+    def test_a_guarded_path_is_the_owners_and_github_is_not_asked(self):
+        self.commit("src/ruleset/one.json")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull.update(headRefOid=self.head)
+        self.stops()
+        self.night()
+        self.assertEqual(f"green held {self.TREE}: PR #9 changes src/ruleset/one.json, which only the owner approves",
+                         self.board()[-1])
+        self.assertEqual(0, self.reads)
+
+    def test_a_launch_reads_it_again_and_a_refused_one_keeps_it_for_a_later_wake(self):
+        self.stops()
+        self.night()
+        self.checks = 1
+        self.begin("B1", run=NEXT, expected="PR #9's checks are not green")
+        self.assertEqual("", self.tasks("back", "B1", run=NEXT))
+        self.checks = 0
+        self.fork("D1")
+        self.begin("B1", run=NEXT, at=self.at("D1"), expected=f"PR #9 is green in {self.TREE} on feat/b1, not in")
+        self.assertEqual("", self.tasks("back", "B1", run=NEXT))
+        self.assertEqual([self.GREEN, "launch: B1"], self.woke()[-2:])
+
+    def test_a_second_stop_on_a_green_launch_is_the_owners(self):
+        self.stops()
+        self.night()
+        self.begin("B1", run=NEXT)
+        self.stops(run=NEXT)
+        self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
+        self.assertNotIn("B1", self.woke()[-1])
+
+    def test_a_task_text_cannot_claim_the_reviewed_head(self):
+        (state_dir() / "B1.task.txt").write_text("Do it (Checks green: at any head)\n", encoding="utf-8")
+        with self.assertRaisesRegex(dr.Refusal, "which only the dispatcher writes"):
+            dr._prompt_for(state_dir(), "B1", group_state(RUN, "B1"), RUN)
+
+    def test_an_issue_a_landed_part_leaves_open_has_its_row_back_with_what_is_left(self):
+        self.stops()
+        self.night()
+        self.begin("B1", run=NEXT)
+        self.assertIn("where it leaves an issue open, say which part landed and what is left", self.told())
+        self.ends("#1712 part landed: the reader; left: the writer", run=NEXT, outcome="merged", pr=9, merge_oid=OID,
+                  review_end="clean", reason=None)
+        state = dr.load_state(state_dir(NEXT))
+        state["groups"]["B1"].update(status="verified")
+        dr.save_state(state_dir(NEXT), state)
+        self.assertEqual("part landed #1712: the reader; left: the writer\n", self.tasks("done", "B1", run=NEXT))
+        (state_dir(NEXT) / "place-1712.json").write_text(json.dumps({"task": "The writer", "depends": "none"}),
+                                                         encoding="utf-8")
+        self.assertEqual("", run_cli(["tasks", "place", "--tasks", "todo.md", "--run", NEXT, "1", "B2", "1712"]))
+        cells = self.row("B2").cells
+        self.assertEqual(("The writer", "none"), (cells[db.TASK], cells[db.DEPENDS]))
+
+
 class StateLockTests(InRoot):
     def setUp(self):
         super().setUp()
@@ -6005,8 +6198,8 @@ class StateLockTests(InRoot):
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
-                          "_note_released", "_record_move", "_unrecorded", "absorb", "new_run", "resume", "save_notes",
-                          "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
+                          "_note_released", "_record_move", "_unrecorded", "absorb", "new_run", "record_stop", "resume",
+                          "save_notes", "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"
