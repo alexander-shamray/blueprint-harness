@@ -1545,8 +1545,13 @@ top of the step reads the closure gate again.
 
 **Past the tries the helper prints a line opening `network:`**, only where that
 is why it exits, and the run goes on from the top of the step instead of
-stopping, whatever the step's rows say of that exit. Each round of tries takes
-minutes, so nothing sleeps between them. An hour is the most, a choice and not a
+stopping, whatever the step's rows say of that exit. Two are run again
+themselves: `git-push-force.sh` and the rebase helper's `publish`, since each
+publishes commits already rewritten here, which the top of the step would find
+unpushed and diverged. The rule ends where `MERGED` is read: the teardown's own
+rows say what each of its exits means, and a branch drop the network stopped is
+reported as any other is. Each round of tries takes minutes, so nothing sleeps
+between them. An hour is the most, a choice and not a
 measurement: an executor holds a seat other work could use. Past it the
 hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
 human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
