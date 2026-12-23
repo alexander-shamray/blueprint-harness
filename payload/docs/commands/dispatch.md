@@ -580,15 +580,15 @@ session goes on to another part*); a later wave's group runs beside an
 earlier one when it is ready and free, since the wave is an order and the
 dependency is the rule (spec §6.1). A part-landed issue keeps its weight for
 its next part, since the rows behind it still name it. A dry run's list of what
-would launch first leaves the weight out, since `board` prints none; `wake`'s
-is the one that launches. A group the owner's script resumed (*Resume*), or
-whose pull request the owner
-approved (*An approved pull request*), or that yielded its seat (*When a held
-group yields*), goes before every other, whatever its wave: its work is all but
-done, and its worktree holds that work, with the script's uncommitted edit
-where it made one there, which only its own executor can carry to a merge.
-After it, and before the heaviest, goes a group holding a cause that has turned
-`main` red again (*A recurring cause*), and then a rest passed over twice.
+would launch first leaves out the weight and the overlap order, since `board`
+prints neither; `wake`'s is the one that launches. A group the owner's script
+resumed (*Resume*), or whose pull request the owner approved (*An approved pull
+request*), or that yielded its seat (*When a held group yields*), goes before
+every other, whatever its wave: its work is all but done, and its worktree holds
+that work, with the script's uncommitted edit where it made one there, which
+only its own executor can carry to a merge. After it, and before the heaviest,
+goes a group holding a cause that has turned `main` red again (*A recurring
+cause*), and then a rest passed over twice.
 
 ## The mode
 
