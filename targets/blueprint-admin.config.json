@@ -1,6 +1,9 @@
 {
   "repo": "alexander-shamray/blueprint-admin",
   "task_list": ".todo/blueprint-admin.md",
+  "shared_documents": [
+    "docs/FEATURES.md"
+  ],
   "settings": {
     "env": {},
     "allow": [
