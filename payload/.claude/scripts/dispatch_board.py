@@ -81,8 +81,13 @@ READ_HELPERS = frozenset({"gh-issue-text.sh", "gh-issue-list.sh", "gh-issue-stat
                           "gh-issue-closed.sh", "gh-issue-depends.sh", "pr-for-branch.sh", "pr-state.sh",
                           "pr-closure-input.sh"})
 # GitHub answering 5xx, as gh words it for REST and for GraphQL, or a connection that dropped; such a read is made again
-# after each pause here.
-GITHUB_DROPPED = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b|i/o timeout|TLS handshake timeout")
+# after each pause here. The words are gh-read-bound.sh's DROPPED, which a test holds equal.
+GITHUB_DROPPED = re.compile(
+    r"HTTP 5[0-9][0-9]|status code: 5[0-9][0-9]|returned error: 5[0-9][0-9]|TLS handshake timeout|i/o timeout"
+    r"|[Cc]onnection (timed out|reset|refused|was reset|was aborted)|error connecting to|no such host"
+    r"|[Cc]ould not resolve host|[Ff]ailed to connect|[Nn]etwork is unreachable|unexpected EOF|early EOF|: EOF"
+    r"|connectex|wsarecv|wsasend|forcibly closed|server misbehaving|Client\.Timeout|Operation timed out"
+    r"|Recv failure|SSL_ERROR_SYSCALL|SSL connection timeout|hung up unexpectedly")
 READ_RETRIES = (5, 15)
 RETRY_SLEEP = time.sleep
 # A read GitHub did not answer: one of those left after the retries, or gh-read-bound.sh's line past its bound, which
