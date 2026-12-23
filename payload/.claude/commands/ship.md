@@ -727,10 +727,10 @@ target*)
    ```
 
    - **A helper that exits non-zero with a `network:` line got no answer, and
-     is no stop**, nor is a `git fetch` dropped so: return to the **top of
-     this step**, for up to an hour. Past it hand back, `reason` opening
-     `network: `, and a night takes it up. (why: docs/commands/ship.md,
-     *Step 6: the network*)
+     is no stop**, whatever its exit below, nor is a `git fetch` dropped so:
+     return to the **top of this step**, for up to an hour. Past it hand back,
+     `reason` opening `network: `. (why: docs/commands/ship.md, *Step 6: the
+     network*)
    - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, once more if that limit or its
      own (8) stops it, and read nothing until it exits; no agent waits. The wait
@@ -780,7 +780,7 @@ target*)
      names each one and is the CI-not-green stop, unless this run was started
      for the one issue it names, as `/ship #<n>` or under `--dispatched` with
      `<n>` its leading tag's only number: its revert or fix is what turns
-     `main` green. 2 is the read failing, and stops too.
+     `main` green. 2, a failed read, stops.
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
@@ -791,8 +791,7 @@ target*)
    - **A non-empty workspace read is not a stop**: commit — **scoped**,
      always — push, re-enter step 5 for a recheck of what this workspace
      added, or on a plan PR whatever *A plan is reviewed once, for
-     contradiction* leaves it, then return to the **top of this step**, not
-     to this gate.
+     contradiction* leaves it, then return to the **top of this step**.
    - **A number taken twice is not merged.** Where this branch numbered a
      shared document's entry, `git fetch origin main` and read `git diff
      HEAD...origin/main -- <document>`: that number there takes the rebase
@@ -823,6 +822,7 @@ target*)
    |---|---|
    | 8 | Not a stop: resolve, `git add`, `continue` |
    | Any failure of the push itself | Not a stop: `publish` |
+   | `publish`'s `network:` | `publish` |
    | 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 14 | Stops; `abort` is the way out |
 
    A rebase rewrites the SHAs, so then take the non-empty gate's route:
