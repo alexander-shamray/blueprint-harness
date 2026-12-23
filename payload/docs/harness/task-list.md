@@ -173,7 +173,7 @@ another session changed it in between.
   *Tracking*, `--task`, `--why` and `--resume` in *Paused*. A cell the
   section has no column for is refused, *Labels* becomes GitHub's, a `--group`
   ends an unplaced row's wait, and a `question` keeps its `OWNER`. With no
-  cell it moves a row by its labels and changes no other.
+  cell it moves a row by its labels and counts a low findings batch's items.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
   each owed row's branch through `pr-for-branch.sh`, and applies every
   rule above at once outside *In progress*: rows of closed issues deleted,
