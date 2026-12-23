@@ -472,8 +472,9 @@ minutes, the median and the range:
 | A process start | 0.07 s, 0.06 to 0.14 | 0.5 to 4 s | over 0.3 s |
 
 The use has no limit, since at 100 % a start still took a tenth of a second.
-Neither limit is enough alone: a queue near 90 was seen on both sides, and a
-start tells those apart. The limits are this machine's. Only Windows is read;
+The queue alone is not enough: one near 90 was seen on both sides, and a start
+tells those apart. It has its limit all the same, past every reading of a
+machine working well, for threads that pile up before starts slow. The limits are this machine's. Only Windows is read;
 elsewhere, or where a read fails, `status` says `machine: no reading, so no
 limit holds a start: <why>`, and the pool goes on by `--pairs` alone.
 
