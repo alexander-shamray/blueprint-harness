@@ -18,6 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from statistics import median
 
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
 # Last, so it answers only for issue_filing.py, the payload's, until a sync renders it beside this file.
@@ -65,6 +66,14 @@ BARREN = 3
 # How many minutes a night may run nothing, with nothing to start, before the run ends it: longer than any of the 76
 # nights measured on 2026-12-23 took to end by itself, 11.3 minutes, and than the next one's start costs.
 EMPTY_FOR = 20
+# Past either of these the machine is overloaded and nothing more is started: how many threads wait for a processor, and
+# how many seconds a process takes to start, each the median of `SAMPLES`. docs/commands/conduct.md, *The machine's
+# load*, has what was measured.
+QUEUE_LIMIT, START_LIMIT = 100, 0.3
+# How many samples a reading takes, how many seconds apart, and after how many a process start is given up.
+SAMPLES, SAMPLE_PAUSE, START_TIMEOUT = 5, 0.4, 5
+# For how many seconds a reading is used again: a `wake` goes by the one on which the listener woke the session.
+FRESH = 120
 # The classes a night does not take, so a new issue in one waits on the owner however long a night runs beside it.
 ASKED = ("owner", "paused")
 # Which repository's night is started first where not all can be, by how its name ends.
@@ -343,6 +352,104 @@ def pairs_changes(directory):
     """Each change of the run's number of executors since `start`. A run opened before there could be one has no key."""
     return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
             for record in load(directory, "state.json").get("pairs_changed", [])]
+
+
+# The machine
+
+def machine():
+    """The machine's load now, the one place it is read: `use`, the processor's percent busy, `queue`, the threads
+    waiting for it, and `start`, the seconds a process takes to start; or `why` there is no reading."""
+    if os.name != "nt":
+        return {"at": stamp(), "why": "only Windows is read"}
+    try:
+        return {"at": stamp(), **_sampled()}
+    except (Refusal, OSError, AttributeError, subprocess.SubprocessError) as error:
+        return {"at": stamp(), "why": one_line(error, 200)}
+
+
+def _sampled():
+    import ctypes
+    from ctypes import wintypes
+    kernel, pdh = ctypes.WinDLL("kernel32"), ctypes.WinDLL("pdh")
+
+    class Value(ctypes.Structure):
+        _fields_ = [("status", wintypes.DWORD), ("large", ctypes.c_longlong)]
+    query, counter, value = ctypes.c_void_p(), ctypes.c_void_p(), Value()
+    pdh.PdhOpenQueryW.argtypes = (wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
+    pdh.PdhAddEnglishCounterW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
+    pdh.PdhGetFormattedCounterValue.argtypes = (ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p)
+    pdh.PdhCollectQueryData.argtypes = pdh.PdhCloseQuery.argtypes = (ctypes.c_void_p,)
+    pdh_fmt_large = 0x400
+
+    def counted(code):
+        if code:
+            raise OSError(f"the processor's queue could not be read: PDH error {code & 0xffffffff:#x}")
+
+    def times():
+        idle, system, user = (wintypes.FILETIME() for _ in range(3))
+        if not kernel.GetSystemTimes(*map(ctypes.byref, (idle, system, user))):
+            raise OSError("the processor's times could not be read")
+        return [(each.dwHighDateTime << 32) + each.dwLowDateTime for each in (idle, system, user)]
+    # Git's own dash, which each helper and hook starts, as every executor does all day.
+    dash, queues, starts = str(Path(git_bash()).parents[1] / "usr" / "bin" / "dash.exe"), [], []
+    counted(pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)))
+    try:
+        counted(pdh.PdhAddEnglishCounterW(query, r"\System\Processor Queue Length", 0, ctypes.byref(counter)))
+        before = times()
+        for _ in range(SAMPLES):
+            counted(pdh.PdhCollectQueryData(query))
+            counted(pdh.PdhGetFormattedCounterValue(counter, pdh_fmt_large, None, ctypes.byref(value)))
+            queues.append(value.large)
+            began = time.perf_counter()
+            # One that takes longer still is past every limit, and is no failed reading.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                run_bounded([dash, "-c", ":"], ROOT, START_TIMEOUT)
+            starts.append(time.perf_counter() - began)
+            time.sleep(SAMPLE_PAUSE)
+        # The system's time holds the idle time.
+        idle, system, user = (after - was for after, was in zip(times(), before))
+    finally:
+        pdh.PdhCloseQuery(query)
+    return {"use": round(100 * (1 - idle / max(1, system + user))), "queue": median(queues),
+            "start": round(median(starts), 3)}
+
+
+def reading(directory):
+    """The run's last reading of the machine while it is `FRESH`, or a new one, which takes seconds: called before the
+    run's lock is taken."""
+    kept = load(directory, "state.json").get("machine")
+    at = moment(kept.get("at")) if isinstance(kept, dict) else None
+    return kept if at and 0 <= (now() - at).total_seconds() < FRESH else machine()
+
+
+def overload(read):
+    """How the reading is past a limit, or None. With no reading there is none to be past."""
+    if not isinstance(read, dict) or "why" in read:
+        return None
+    past = [f"{read['queue']} threads wait for the processor, over {QUEUE_LIMIT}"] * (read["queue"] > QUEUE_LIMIT)
+    past += [f"a process takes {read['start']:.2f} s to start, over {START_LIMIT}"] * (read["start"] > START_LIMIT)
+    return f"the machine is overloaded: {' and '.join(past)}" if past else None
+
+
+def keep_reading(directory, read):
+    """Keep the reading a pass goes by, with a line in the journal where it crosses a limit, and return `overload`'s
+    word on it. Under the run's lock."""
+    state, over = load(directory, "state.json"), overload(read)
+    if bool(over) != bool(overload(state.get("machine"))):
+        _journal(directory, [over or "the machine is within its limits again"])
+    save(directory, "state.json", {**state, "machine": read})
+    return over
+
+
+def machine_line(directory):
+    read = load(directory, "state.json").get("machine")
+    if not isinstance(read, dict):
+        return "machine: not read yet"
+    if "why" in read:
+        return f"machine: no reading, so no limit holds a start: {read['why']}"
+    return (f"machine: processor {read['use']} %, {read['queue']} threads waiting for it, a process start "
+            f"{read['start']:.2f} s, at {read['at']}" + (", overloaded: nothing more is started" if overload(read)
+                                                         else ""))
 
 
 # Sleep, automerge and autofile
@@ -1635,7 +1742,7 @@ def startable(directory, night):
     return Starts(count, frozenset(issues), not (count or fresh or active or owed))
 
 
-def pool(directory, steps, entries, nights):
+def pool(directory, steps, entries, nights, over=None):
     """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). A running night
     keeps what it runs and what it could start beside it (`startable`), but where that is more than it has and weighs
     more than all that waits to start, it is raised first; a night left waiting takes what a night below it in the
@@ -1643,9 +1750,13 @@ def pool(directory, steps, entries, nights):
     four at most; and what none wants raises a running night heading the critical path to four."""
     total, held = load(directory, "state.json")["pairs"], holding(directory, steps, entries)
     movable = [night for night in held if night.path and not night.ending]
+    if over:
+        # No night starts, and each running one goes to one, under what it runs too, so that what ends is not replaced.
+        return {}, {night.sid: 1 for night in movable if night.ceiling != 1}
     starts = {night.sid: startable(directory, night) for night in movable}
     want = {night.sid: max(night.floor, min(SHARE, night.live + starts[night.sid].count)) for night in movable}
-    ceiling = {night.sid: min(night.ceiling, want[night.sid]) for night in movable}
+    # An overload may have left a number under what the night runs, which it holds all the same.
+    ceiling = {night.sid: min(max(night.ceiling, night.live), want[night.sid]) for night in movable}
     weight = heft(directory, {night.repo: starts[night.sid].issues for night in movable})
     order = sorted(movable, key=lambda each: (weight(each.repo)[0], _rank(each.repo)))
 
@@ -1685,14 +1796,14 @@ def pool(directory, steps, entries, nights):
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
 
 
-def move_ceilings(directory, steps, entries, moves):
+def move_ceilings(directory, steps, entries, moves, over=None):
     """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
-    holds by then, and a line for each that moved."""
+    holds by then, but while the machine is `over` its limit, and a line for each that moved."""
     lines = []
     for night in (night for night in holding(directory, steps, entries) if night.sid in moves):
         with state_lock(night.path):
             state = load_state(night.path)
-            was, to = state.get("pairs"), max(moves[night.sid], _live(state), 1)
+            was, to = state.get("pairs"), max(moves[night.sid], 0 if over else _live(state), 1)
             if _number(was) and was != to:
                 save_state(night.path, {**state, "pairs": to})
                 lines.append(f"pool {night.sid} {night.repo}: {was} to {to}")
@@ -1729,17 +1840,21 @@ def end_empty(directory, steps, entries):
 def rebalance(directory):
     """What the listener does between wakes: end the empty nights and move the running ones' ceilings as `wake` would.
     The nights that could start now it leaves to `wake`, since only the session starts one, and names them."""
+    if stopped(directory):
+        return []
+    read = reading(directory)
     with state_lock(directory):
         if stopped(directory):
             return []
+        over = keep_reading(directory, read)
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
         lines = end_empty(directory, steps, entries)
         # Before `settle_asks`, whose ended steps are the next `wake`'s to write.
         save(directory, "children.json", entries)
         settle_asks(steps, entries, set(_open(questions)))
-        share, moves = pool(directory, steps, entries, candidates(directory, steps, entries, questions))
+        share, moves = pool(directory, steps, entries, candidates(directory, steps, entries, questions), over)
         if not share:
-            lines += move_ceilings(directory, steps, entries, moves)
+            lines += move_ceilings(directory, steps, entries, moves, over)
         count_idle(directory, steps, entries)
     if lines:
         _journal(directory, lines)
@@ -1801,7 +1916,8 @@ def free_change(directory):
     found with some free, counts aside, else None. A night that frees an executor wakes nobody, so a free reason that
     changes is the listener's to report: one the session could act on otherwise waited until the owner asked."""
     with state_lock(directory):
-        if stopped(directory):
+        # An overload passes by itself, and `rebalance` names the nights that can start once it has.
+        if stopped(directory) or overload(load(directory, "state.json").get("machine")):
             return None
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
         held = holding(directory, steps, entries)
@@ -1853,6 +1969,9 @@ def _free_why(directory, steps, entries, questions, held, ready, starts, overlap
     what it runs too, which every landing changes and no move of the session's mends, so it is no news to it."""
     if stopped(directory):
         return "the run is stopped"
+    over = overload(load(directory, "state.json").get("machine"))
+    if over:
+        return over
     starting = candidates(directory, steps, entries, questions)
     if starting:
         return f"{', '.join(step['id'] for step in starting)} may start at the next wake"
@@ -1913,6 +2032,8 @@ def count_idle(directory, steps, entries):
     at what was idle when it began."""
     state, held = load(directory, "state.json"), holding(directory, steps, entries)
     idle, usable, *_ = idle_counts(directory, held)
+    # An overloaded machine has no room for them, whatever is ready.
+    usable = 0 if overload(state.get("machine")) else usable
     at = stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), at)
     save(directory, "state.json", {**state, "idle": {
@@ -1975,12 +2096,14 @@ def wake(directory):
     """What to start now, each marked as started. With nothing to start, why, or `end`."""
     # First, so a merge answered now is not asked, and its night is among those that start.
     merges = automerge_again(directory)
+    read, held_up = None if stopped(directory) else reading(directory), None
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries, waiting = load(directory, "children.json"), set(_open(questions))
         settle_asks(steps, entries, waiting)
         lines, idle = [], []
-        if not stopped(directory):
+        if read and not stopped(directory):
+            over = keep_reading(directory, read)
             lines = end_empty(directory, steps, entries)
             idle = skip_idle(directory, steps, entries, questions)
             due = _due(steps)
@@ -1994,8 +2117,10 @@ def wake(directory):
                 _started(step, entries)
                 lines.append(f"wait {step['id']} {step['cond']['type']}")
             nights = candidates(directory, steps, entries, questions)
-            share, moves = pool(directory, steps, entries, nights)
-            lines += move_ceilings(directory, steps, entries, moves)
+            share, moves = pool(directory, steps, entries, nights, over)
+            lines += move_ceilings(directory, steps, entries, moves, over)
+            if over and nights:
+                held_up = f"none: {', '.join(step['id'] for step in nights)} could start, but {over}"
             for step in (s for s in nights if s["id"] in share):
                 _started(step, entries, pairs=share[step["id"]])
                 lines.append(f"launch {step['id']} {step['repo']} --pairs {share[step['id']]}")
@@ -2008,7 +2133,7 @@ def wake(directory):
                 save(directory, name, value)
     # A ceiling moved or a night ended is no start: what runs is said beside it.
     started = [line for line in lines if not line.startswith(("pool ", "stop "))]
-    tail = [] if started else _idle(directory, steps, questions)
+    tail = [] if started else [held_up] if held_up else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
@@ -2166,7 +2291,7 @@ def status_lines(directory):
              f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
-             idle_line(directory, steps, entries, load(directory, "questions.json"))]
+             idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     for key in ("sleep", "automerge", "autofile"):

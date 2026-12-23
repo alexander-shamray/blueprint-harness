@@ -34,6 +34,9 @@ REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "bluepr
          "example-frontend"]
 HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
 FIRST = "first run"
+# The machine's real reader, which every Workspace replaces with the reading it holds.
+MACHINE = cb.machine
+EASY = {"use": 60, "queue": 5, "start": 0.06}
 
 
 def task_row(number, depends="none", labels="bug", group=None):
@@ -99,9 +102,12 @@ class Workspace(unittest.TestCase):
             if name != "example-frontend":
                 self.conducted(name)
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
+        self.load = EASY
         held_issues = lambda repo: (self.issues.get(repo.name, {}), self.owners(repo.path))  # noqa: E731
         for patch in (mock.patch.object(cb, "ROOT", self.root),
                       mock.patch.object(cb, "now", ticking(cb.now)),
+                      mock.patch.object(cb, "machine", lambda: {"at": cb.stamp(), **self.load}),
+                      mock.patch.object(cb, "FRESH", 0),
                       mock.patch.object(conduct_watch, "created", self.table.get),
                       mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
                       mock.patch.object(cb, "owned_issues", self.owners),
@@ -1320,7 +1326,8 @@ class WhatANightCanStart(Workspace):
         backend, harness = self.held_night()
         self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
         code = ("import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import conduct_board as cb; "
-                "cb.ROOT = pathlib.Path(sys.argv[2]); print('ready', flush=True); sys.stdin.readline(); "
+                "cb.ROOT = pathlib.Path(sys.argv[2]); "
+                "cb.machine = lambda: {'at': cb.stamp(), 'why': 'no case reads it'}; print('ready', flush=True); sys.stdin.readline(); "
                 "cb.rebalance(sys.argv[3])")
         passes = [subprocess.Popen([sys.executable, "-c", code, str(SCRIPTS), str(self.root), str(self.run_dir)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -1336,6 +1343,107 @@ class WhatANightCanStart(Workspace):
         journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
         self.assertEqual((1, 1), (journal.count(f"pool s1 {BACKEND}: "), journal.count(f"pool s2 {HARNESS}: ")))
         self.assertEqual((2, 3), (self.ceiling(backend), self.ceiling(harness)))
+
+
+class TheMachine(Workspace):
+    """Past a limit of the machine's load nothing more is started, and nothing that runs is stopped."""
+
+    dispatched, surveyed, ceiling = ThePool.dispatched, ThePool.surveyed, ThePool.ceiling
+    QUEUED, SLOW = {**EASY, "queue": 137}, {**EASY, "start": 1.2}
+    WAITS = "the machine is overloaded: 137 threads wait for the processor, over 100"
+
+    def status(self):
+        return self.main("status", "--run", self.run_name)[1].splitlines()
+
+    def test_a_reading_past_either_limit_is_an_overload_and_one_at_it_is_not(self):
+        at = {"use": 100, "queue": cb.QUEUE_LIMIT, "start": cb.START_LIMIT}
+        for read, over in ((at, None), (EASY, None), ({"why": "none"}, None), (None, None), (self.QUEUED, self.WAITS),
+                           (self.SLOW, "the machine is overloaded: a process takes 1.20 s to start, over 0.3"),
+                           ({**self.QUEUED, "start": 1.2}, f"{self.WAITS} and a process takes 1.20 s to start, over 0.3")):
+            with self.subTest(read=read):
+                self.assertEqual(over, cb.overload(read))
+
+    def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
+        self.start()
+        self.planned(step("s1"))
+        for self.load in (self.QUEUED, self.SLOW):
+            self.assertEqual([f"none: s1 could start, but {cb.overload(self.load)}"], self.wake())
+            self.assertEqual("pending", self.steps()["s1"]["status"])
+            # It passes by itself, so it wakes nobody.
+            self.assertEqual([], cb.rebalance(self.run_dir))
+            self.assertIsNone(cb.free_change(self.run_dir))
+        self.load = EASY
+        self.assertEqual(["s1"], cb.rebalance(self.run_dir))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+
+    def test_past_a_limit_what_ends_is_not_replaced_and_what_runs_goes_on(self):
+        self.start(pairs=6)
+        self.planned(step("s1"))
+        self.wake()
+        self.surveyed(BACKEND, 1, 2)
+        night = self.dispatched("s1", BACKEND, 4, running=3)
+        self.load = self.QUEUED
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual(1, self.ceiling(night))
+        self.assertFalse((night.parent / "STOP").exists())
+        self.assertEqual(3, cb._live(json.loads(night.read_text(encoding="utf-8"))))
+        # The night's own wake counts what is free by that number: none, though one of its three has ended.
+        self.dispatched("s1", BACKEND, 1, running=2, ended=1)
+        self.assertIn("lowered this night to 1", dr.over_pool(cb.load_state(night.parent), "A1"))
+        self.assertEqual(["none: s1 running"], self.wake())
+        said = self.status()
+        self.assertEqual("pairs 6, free 4", said[1])
+        self.assertEqual(f"idle 4: 4 free: {self.WAITS}", said[2])
+        self.assertTrue(said[3].startswith("machine: processor 60 %, 137 threads waiting for it, a process start 0.06 s"))
+        self.assertTrue(said[3].endswith(", overloaded: nothing more is started"))
+        idle = cb.load(self.run_dir, "state.json")["idle"]
+        self.assertEqual((4, 0), (idle["idle"], idle["usable"]))
+        self.load = EASY
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 4", "none: s1 running"], self.wake())
+        journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
+        self.assertEqual((1, 1), (journal.count(f" {self.WAITS}\n"), journal.count("within its limits again")))
+
+    def test_what_a_night_runs_past_a_lowered_number_takes_nothing_from_another(self):
+        self.start(pairs=6)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.wake()
+        self.surveyed(ADMIN, 1, 2)
+        backend = self.dispatched("s1", BACKEND, 1, running=3)
+        admin = self.dispatched("s2", ADMIN, 1, running=1)
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 3", f"pool s2 {ADMIN}: 1 to 3", "none: s1, s2 running"],
+                         self.wake())
+        self.assertEqual((3, 3), (self.ceiling(backend), self.ceiling(admin)))
+
+    def test_a_machine_that_gives_no_reading_is_named_and_holds_nothing(self):
+        self.start()
+        self.assertEqual("machine: not read yet", self.status()[3])
+        self.planned(step("s1"))
+        self.load = {"why": "only Windows is read"}
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual("machine: no reading, so no limit holds a start: only Windows is read", self.status()[3])
+        with mock.patch.object(cb.os, "name", "posix"):
+            self.assertEqual("only Windows is read", MACHINE()["why"])
+
+    def test_a_fresh_reading_is_used_again_so_a_wake_agrees_with_the_listener_that_brought_it(self):
+        self.start()
+        self.planned(step("s1"))
+        with mock.patch.object(cb, "FRESH", 120):
+            self.assertEqual(["s1"], cb.rebalance(self.run_dir))
+            self.load = self.QUEUED
+            self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual(137, cb.reading(self.run_dir)["queue"])
+
+    @unittest.skipUnless(os.name == "nt", "only Windows is read")
+    def test_this_machine_gives_a_reading_and_a_read_that_fails_is_none(self):
+        with mock.patch.object(cb, "SAMPLES", 2), mock.patch.object(cb, "SAMPLE_PAUSE", 0.05):
+            read = MACHINE()
+            self.assertEqual({"at", "use", "queue", "start"}, set(read), read)
+            self.assertTrue(0 <= read["use"] <= 100 and read["queue"] >= 0 and read["start"] > 0, read)
+            with mock.patch.object(cb, "git_bash", side_effect=cb.Refusal("no Git bash")):
+                self.assertEqual("no Git bash", MACHINE()["why"])
+            slow = subprocess.TimeoutExpired("dash", 5)
+            with mock.patch.object(cb, "run_bounded", side_effect=slow):
+                self.assertNotIn("why", MACHINE())
 
 
 class TheIdle(Workspace):
@@ -1964,7 +2072,7 @@ class AnOlderRun(Workspace):
         # What an older script still running there reads is as it was, the new repository among the rest.
         state = cb.load(self.run_dir, "state.json")
         self.assertEqual({**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
-                         {key: value for key, value in state.items() if key not in ("added", "idle")})
+                         {key: value for key, value in state.items() if key not in ("added", "idle", "machine")})
         self.assertEqual(0, self.main("report", "--run", OLD_RUN)[0])
 
 
