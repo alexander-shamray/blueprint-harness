@@ -55,8 +55,8 @@ checkout and removes the worktree, however the review ended.
   `--dispatched` it is the `stopped` ending, with the line in `reason`. (why:
   docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
 - **Under the standalone token `--dispatched <run-dir>`**, two more
-  things, beyond the sync section's own, a yield and step 6's `network:`
-  hour, hand the change back unmerged: it
+  things, beyond the sync section's own, a yield, `held`'s 2 and step 6's
+  `network:` hour, hand the change back unmerged: it
   needs a resource only the owner has; or the issue's own text says the
   decision is the owner's and no `## Owner decisions` entry settles it. The
   launcher's `(approved: …)` clause settles both for the PR it names. An
