@@ -384,7 +384,7 @@ def pairs_line(directory):
     free, _ = budget(directory, plan(directory), load(directory, "children.json"))
     state = load(directory, "state.json")
     low, high = ends(state)
-    unread = low < high and "why" in (state.get("machine") or {})
+    unread = state["pairs"] == low < high and "why" in (state.get("machine") or {})
     return (f"pairs {state['pairs']}{f' of {low}-{high}' if low < high else ''}, free {max(0, free)}"
             + (f", {-free} over it until they end" if free < 0 else "")
             + (", kept at the lower end while the machine gives no reading" if unread else ""))
