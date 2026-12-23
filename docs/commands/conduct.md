@@ -374,17 +374,19 @@ six executors for five ready groups that each overlapped a group it ran, while
 the harness had four ready issues and one executor (#1290). So `startable`
 counts the ready groups that overlap neither a running group nor one another:
 
-- What holds a group is what the night's last wake recorded in `held_back`,
-  and it holds until the group named there lands, starts a later part, or
-  leaves the task list. Any other reason, a red `main` or a small low batch,
-  holds until the next wake.
+- What holds a group is what the night's last wake recorded in `held_back`, and
+  it holds until the group named there starts a later part, or lands and its
+  row leaves *In progress*. Any other reason, a red `main` or a small low
+  batch, holds until the next wake.
 - Two groups that only wait for a slot are judged against each other by
   `/dispatch`'s own overlap rule, on the issue texts that wake kept in its run
-  directory, the heaviest first as its `pick` takes them.
+  directory and by the directories of the night's own checkout, the heaviest
+  first as its `pick` takes them.
 - A group no wake has judged counts: the raise it brings ends the night's
   `watch`, and the wake after that judges it.
 - An issue in no group yet does not count, since the night places it first,
-  and beside a sync nothing does, since a night launches nothing there.
+  and beside a sync nothing does until its merge is verified, since a night
+  launches nothing there.
 
 A night therefore often holds exactly what it runs, and gets the rest back one
 pool move after a landing rather than keeping it through the hours before.

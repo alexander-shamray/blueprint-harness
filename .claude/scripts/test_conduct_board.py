@@ -1120,6 +1120,12 @@ class WhatANightCanStart(Workspace):
         self.tasks(BACKEND, task_row(1, group="A1"), in_progress=["| Z1 | 9 | Fix it | `fix/it` | started |"])
         self.assertEqual(0, self.starts()[0])
         self.tasks(BACKEND, task_row(1, group="A1"))
+        # So is a group of the night's own that ended with its row left, which its next wake counts again.
+        self.night("s1", BACKEND, 1, running=("X1",), landed=("Z1",), held_back={"A1": "overlaps Z1"})
+        self.assertEqual(1, self.starts()[0])
+        self.tasks(BACKEND, task_row(1, group="A1"), in_progress=["| Z1 | 9 | Fix it | `fix/it` | started |"])
+        self.assertEqual(0, self.starts()[0])
+        self.tasks(BACKEND, task_row(1, group="A1"))
         # A later part holds other files than the wake read; one that wake saw is as it recorded.
         self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "overlaps X1"}, woke_parts={"X1": "b" * 40})
         for head, count in (("c" * 40, 1), ("b" * 40, 0)):
@@ -1134,6 +1140,9 @@ class WhatANightCanStart(Workspace):
         sync = {"kind": "sync", "status": "running"}
         self.night("s1", BACKEND, 4, groups={"sync-9": sync})
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
+        # Nor before the night has verified the merge.
+        self.night("s1", BACKEND, 1, groups={"sync-9": {**sync, "status": "merged-claimed"}})
+        self.assertEqual(["none: s1 running"], self.wake())
         self.night("s1", BACKEND, 1, groups={"sync-9": {**sync, "status": "closed"}})
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
 
