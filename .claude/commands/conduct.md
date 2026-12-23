@@ -190,7 +190,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      |---|---|
      | `green` | The merge question, below |
      | `pending` | A `checks-green` wait, its `number` the pull request, then step 4; the merge question once it is `done`, this again once it is `failed` |
-     | `red`, and each failed run's log shows a cause outside the change: a network failure, a refused download, a container or a runner that never started | Write one line a run, `<run id> <a part of the log line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
+     | `red`, and each failed run's log shows a cause outside the change: a network failure, a refused download, a container that never started | Write one line a run, `<run id> <a part of the log line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
      | `a night's`, a cause in the change, one you cannot tell, or a refusal that names the limit of two | Work for a night: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and what its log says, then a `run` whose `trigger` names `Q<k>` where no night runs there |
 
      Never rerun a check any other way. Each rerun is named in step 6's
