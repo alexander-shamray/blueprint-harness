@@ -335,23 +335,26 @@ first wake may launch all of it.
 **The conductor moves that number**, under the night's own lock, so no share
 stays reserved for work that is not there:
 
-- A running night keeps what it runs, and what its repository's ready issues
-  need beside it, at most four, and never less than one, since a night with
-  none ends at its next wake. The rest goes back to the pool at once. Ready is
-  read from the last survey, without the issues its task list now holds *In
-  progress*, which a night moves without GitHub knowing. A night whose run
-  has placed or moved no group yet keeps what it was launched with: it runs
-  none only because its interview has not reached a board.
+- A running night keeps what it runs and what it could start beside it
+  (*What a night can start*), at most four, and never less than one, since a
+  night with none ends at its next wake. The rest goes back to the pool at
+  once. Ready is read from the last survey, without the issues its task list
+  now holds *In progress*, which a night moves without GitHub knowing. A night
+  whose run has placed or moved no group yet keeps what it was launched with:
+  it runs none only because its interview has not reached a board.
+- A running night that could start more than it was left, as when a group
+  that held others lands, takes it back before a night that waits to start,
+  where its rows weigh more than those of every such night.
 - A night left waiting for an executor takes what a night below it in the
   owner's order holds and does not run, and only where that starts it. No
   running executor is stopped, and no lower night takes from a higher one.
-- What is left raises a running night with ready work, the one whose ready
-  rows weigh most first, then in the owner's order.
+- What is left raises a running night with work it could start, the one whose
+  such rows weigh most first, then in the owner's order.
 - What no ready work wants then raises a night whose ready rows head the
   critical path to four, so the chain's next rows launch the moment its
   merges free them, rather than at the next pool move. A night that starts
-  takes it back first, since every pass lowers a ceiling to what the night's
-  ready work wants before it raises one.
+  takes it back first, since every pass lowers a ceiling to what the night
+  could start before it raises one.
 
 `wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
 it moved; the listener does it between wakes (*Waking*). A number lowered
@@ -364,6 +367,27 @@ allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
 repository with the harness sync that carries them. A night the owner
 started, without `--conducted`, is counted by the share it was given and
 never moved.
+
+**What a night can start.** A night's number counted its ready issues, and
+those may all wait on what it runs. On 2026-12-23 a backend night held two of
+six executors for five ready groups that each overlapped a group it ran, while
+the harness had four ready issues and one executor (#1290). So `startable`
+counts the ready groups that overlap neither a running group nor one another:
+
+- What holds a group is what the night's last wake recorded in `held_back`,
+  and it holds until the group named there lands, starts a later part, or
+  leaves the task list. Any other reason, a red `main` or a small low batch,
+  holds until the next wake.
+- Two groups that only wait for a slot are judged against each other by
+  `/dispatch`'s own overlap rule, on the issue texts that wake kept in its run
+  directory, the heaviest first as its `pick` takes them.
+- A group no wake has judged counts: the raise it brings ends the night's
+  `watch`, and the wake after that judges it.
+- An issue in no group yet does not count, since the night places it first,
+  and beside a sync nothing does, since a night launches nothing there.
+
+A night therefore often holds exactly what it runs, and gets the rest back one
+pool move after a landing rather than keeping it through the hours before.
 
 **The weight.** Each open row of the scope's task lists weighs the open rows
 that wait on it, by *Depends on*, directly or through others: a row of
@@ -381,22 +405,25 @@ that row in the `why` of the step that runs it.
 
 **Idle executors are said and counted.** `status` prints `idle <k>: <why>`,
 or `idle: none`, for the executors no night runs: held by a night beyond what
-it runs, for its ready issues until its next wake launches them, as what a
-night whose board has not run was launched with, as the one a night with
+it runs, for the groups it could start until its next wake launches them, as
+what a night whose board has not run was launched with, as the one a night with
 none keeps until that wake ends it, or beyond its ready rows on the critical
 path, for the rows its merges free; or free, with why no night
 takes them: the run stopped, a night that may start at the next wake, nothing
 in scope ready, what is ready held already, a night holding four, one raised
-at the next move, or a pending step waiting on the owner or on the steps before
-it. With nothing ready, the line names in place of that the three heaviest rows
-held on `OWNER` that other rows wait on, by *The weight*, as `6 free:
-blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the pool then
-is the owner's mark on the row the most work is behind, and "nothing in scope
-is ready" hid it for three hours on 2026-12-10 (#1083).
+at the next move, one whose ready issues wait on what it runs, with the
+overlaps its last wake found, or a pending step waiting on the owner or on the
+steps before it. With nothing ready, the line names in place of that the three
+heaviest rows held on `OWNER` that other rows wait on, by *The weight*, as `6
+free: blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the
+pool then is the owner's mark on the row the most work is behind, and "nothing
+in scope is ready" hid it for three hours on 2026-12-10 (#1083).
 `wake` and the listener's pass each count the idle executors, and how many of
-them ready work could take, an issue to an executor and four to a repository as
-the pool counts it, and add the time since the count before, at what that one
-found, to `state.json`'s `idle`; the report gives both in executor-hours. A
+them ready work could take, as the pool counts it: what a running night could
+start, an issue to an executor where no night runs, and four to a repository.
+They add the time since the count before, at what that one found, to
+`state.json`'s `idle`, with the executors at work beside it; the report gives
+all three in executor-hours. A
 span with no count, the session down, is counted at what was idle when it
 began, and a stopped run's idle executors, which the owner chose, are not
 counted past its last count.
@@ -435,11 +462,12 @@ starts nothing also keeps, in `free.json`, why the executors free in the pool
 idle, and the listener ends with `free <k>: <why>` where some are free and the
 reason differs from that of the last pass that found some free. A count in it
 is no new reason, since a night's merges move counts all night and none of
-them is the session's to act on. A run's first pass only records it, since
-the session read `status` before it started the listener, and news ends the
-listener first, since every wake reads `status`. The session acts on the
-reason: ready rows with no night ahead are a night, and a give-back waiting on
-nothing of the owner's it answers itself, as it does a `held` line
+them is the session's to act on; nor is a running night whose ready issues wait
+on what it runs, which only `status` names. A run's first pass only records
+it, since the session read `status` before it started the listener, and news
+ends the listener first, since every wake reads `status`. The session acts on
+the reason: ready rows with no night ahead are a night, and a give-back waiting
+on nothing of the owner's it answers itself, as it does a `held` line
 (*Questions*).
 
 **The listener cuts a sync nobody else would** (#1139). On 2026-12-11 a
