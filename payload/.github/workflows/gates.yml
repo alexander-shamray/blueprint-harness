@@ -50,6 +50,12 @@ concurrency:
 # request that leaves this file alone, to a base carrying every gate, posts no
 # status of its own.
 
+# The `gates` job makes each call to GitHub up to four times, pausing between,
+# since one lost connection would turn a required gate red or leave it pending.
+# A step fails when all four have failed, and what a judge says is final. The
+# loop is spelled out at each call because the commit gate's suite, which reads
+# these scripts for head code, refuses a function that runs what it is handed.
+
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
 # `tools/ci-runner/` sets it on a private target to its own runner.
@@ -113,9 +119,19 @@ jobs:
             exit 0
           fi
           for gate in $GATES; do
-            gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
-              -f state=pending -f context="$gate" -f target_url="$RUN_URL" \
-              -f description="judging the head with the base commit's gate" > /dev/null
+            got=no
+            for pause in 0 5 10 20; do
+              if [ "$got" = no ]; then
+                sleep "$pause"
+                if gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+                  -f state=pending -f context="$gate" -f target_url="$RUN_URL" \
+                  -f description="judging the head with the base commit's gate" > /dev/null; then got=yes; fi
+              fi
+            done
+            if [ "$got" = no ]; then
+              echo "::error::$gate was not marked pending"
+              exit 1
+            fi
           done
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -196,13 +212,33 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          pr=$(gh pr view "$PR" --repo "$REPO" \
-            --json number,url,body,commits,closingIssuesReferences,headRefOid,author)
-          # `$url` is a GraphQL variable, not the shell's, so the query stays in single quotes.
-          # shellcheck disable=SC2016
-          read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
-            query($url: URI!) { resource(url: $url) { ... on PullRequest {
-              closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }')
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              if pr=$(gh pr view "$PR" --repo "$REPO" \
+                --json number,url,body,commits,closingIssuesReferences,headRefOid,author); then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the pull request was not read"
+            exit 1
+          fi
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              # `$url` is a GraphQL variable, not the shell's, so the query stays in single quotes.
+              # shellcheck disable=SC2016
+              if read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
+                query($url: URI!) { resource(url: $url) { ... on PullRequest {
+                  closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }'); then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the closing issues' titles were not read"
+            exit 1
+          fi
           jq -e '.data.resource.closingIssuesReferences.pageInfo.hasNextPage == false' <<<"$read" > /dev/null
           jq --argjson read "$read" --arg repo "$REPO" '
             ([$read.data.resource.closingIssuesReferences.nodes[]
@@ -351,7 +387,18 @@ jobs:
           git -C "$dest" init -q
           git -C "$dest" remote add origin "$HARNESS_REPO"
           # Blobless: all of main's commits for the ancestry tests, no file content.
-          git -C "$hist" fetch -q --no-tags --filter=blob:none -- origin '+refs/heads/main:refs/remotes/origin/main'
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              if git -C "$hist" fetch -q --no-tags --filter=blob:none \
+                -- origin '+refs/heads/main:refs/remotes/origin/main'; then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the harness repository's main was not fetched"
+            exit 1
+          fi
           if ! git -C "$hist" merge-base --is-ancestor -- "$sha" refs/remotes/origin/main; then
             echo "::error::harness commit $sha is not on the harness repository's main"
             exit 1
@@ -368,7 +415,17 @@ jobs:
             fi
           fi
           # Only now, with the commit proven to be on main, fetch its content.
-          git -C "$dest" fetch -q --no-tags --depth 1 -- origin "$sha"
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              if git -C "$dest" fetch -q --no-tags --depth 1 -- origin "$sha"; then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the payload at $sha was not fetched"
+            exit 1
+          fi
           git -C "$dest" checkout -q FETCH_HEAD -- payload
           echo "payload at harness commit $sha"
 
@@ -482,9 +539,30 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          pr_json=$(gh pr view "$PR" --repo "$REPO" --json number,body,changedFiles)
-          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | {filename, previous_filename, status}' |
-            jq -s --argjson pr "$pr_json" '$pr + {files: .}' |
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              if pr_json=$(gh pr view "$PR" --repo "$REPO" --json number,body,changedFiles); then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the pull request was not read"
+            exit 1
+          fi
+          got=no
+          for pause in 0 5 10 20; do
+            if [ "$got" = no ]; then
+              sleep "$pause"
+              if files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+                --jq '.[] | {filename, previous_filename, status}'); then got=yes; fi
+            fi
+          done
+          if [ "$got" = no ]; then
+            echo "::error::the pull request's files were not read"
+            exit 1
+          fi
+          jq -s --argjson pr "$pr_json" '$pr + {files: .}' <<<"$files" |
             python "$RUNNER_TEMP/locality-gate/locality_gate.py" --map "$RUNNER_TEMP/locality-gate/classes.yml"
 
       # Each gate's line, fixed as this step's outputs before anything the head
@@ -584,9 +662,16 @@ jobs:
             if [ "$state" != success ]; then
               echo "::error::$gate: $description; this job holds its output"
             fi
-            if ! gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
-              -f state="$state" -f context="$gate" -f target_url="$RUN_URL" \
-              -f description="$description" > /dev/null; then
+            got=no
+            for pause in 0 5 10 20; do
+              if [ "$got" = no ]; then
+                sleep "$pause"
+                if gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+                  -f state="$state" -f context="$gate" -f target_url="$RUN_URL" \
+                  -f description="$description" > /dev/null; then got=yes; fi
+              fi
+            done
+            if [ "$got" = no ]; then
               echo "::error::$gate: its verdict was not posted, so its check stays pending"
               posted=1
             fi
