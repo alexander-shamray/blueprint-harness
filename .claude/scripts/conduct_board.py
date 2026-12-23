@@ -991,9 +991,12 @@ def owe(directory):
                     news_of(about[0], "handed back", None, why)
                     # Its rows are marked a moment after: the same news.
                     handed[key] = about
-        # A night relaunched after a limit goes on in the same run, so what was told of it stays told; the rows one that
-        # is not running has yet to mark are another night's to mark.
-        handed = {key: about if key in live or key.split(" ", 1)[0] in unread else [] for key, about in handed.items()}
+        # A night sent back to `pending` goes on in the same run, so what was told of it stays told, and its rows are
+        # still its to mark; once it has ended for good they are another night's.
+        going_on = unread | {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "pending")
+                             and entries.get(step["id"], {}).get("launched")}
+        handed = {key: about if key in live or key.split(" ", 1)[0] in going_on else []
+                  for key, about in handed.items()}
         # A repository no survey has read has nothing told to compare with.
         for name in (each for each in repos if each in read and not repos[each].held):
             listed = {f"{name}#{issue['number']}": issue for issue in read[name]["issues"]}

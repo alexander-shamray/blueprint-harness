@@ -692,7 +692,21 @@ class AListener(Runs):
             self.ended("s1", status)
             cb.owe(self.run_dir)
         self.assertEqual({BACKEND: "s1"}, cb.running_nights(cb.plan(self.run_dir)))
+        # It stopped before it marked the row, and marks it now.
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        cb.owe(self.run_dir)
         self.assertEqual([], cb.untold(self.run_dir))
+
+    def test_a_hand_back_of_an_ended_night_hides_no_mark_a_later_one_makes(self):
+        self.running_night()
+        self.night_with(G1={"issues": [1], "status": "handed-back", "absorbed": "x", "reason": "CI is not green"})
+        self.assertEqual((0, "news"), self.listen())
+        self.main("news", "--run", self.run_name)
+        self.ended("s1")
+        cb.owe(self.run_dir)
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        cb.owe(self.run_dir)
+        self.assertEqual([f"{BACKEND}#1"], [record["issue"] for record in cb.untold(self.run_dir)])
 
     def test_an_issue_the_owners_by_its_label_is_not_told_again_once_its_row_is_marked(self):
         self.issue(BACKEND, 3, "question")
