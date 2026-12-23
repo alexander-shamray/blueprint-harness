@@ -395,15 +395,23 @@ def _numbers(text):
     return {int("".join(groups)) for groups in NUMBER.findall(DATE.sub(" ", text))}
 
 
+class Part(frozenset):
+    """The paths a group's later part holds. Its issues' texts name the merged parts' files too, so a claim made of
+    these reads no text."""
+
+
 def group_claim(group, bodies, own=frozenset()):
     """What a group may touch: what its rows and their issues' `bodies` name, and `own`, what a running group's executor
-    has made its own (`dispatch_run.executor_paths`). A conflicts cell declares a directory it names, so it claims."""
-    paths, named, issues, unknown = set(own), set(), set(), False
+    has made its own (`dispatch_run.executor_paths`), or that alone where it is a `Part`. A conflicts cell declares a
+    directory it names, so it claims."""
+    paths, named, issues, unknown, later = set(own), set(), set(), False, isinstance(own, Part)
     own = {r.number for r in group.rows}
     for row in group.rows:
-        paths |= extract_paths(row.cells[CONFLICTS])
         named |= set(ROW_GROUP.findall(row.cells[CONFLICTS])) - {group.id}
         issues |= _numbers(row.cells[CONFLICTS]) - own
+        if later:
+            continue
+        paths |= extract_paths(row.cells[CONFLICTS])
         unknown = unknown or (row.number is not None and row.number not in bodies)
         paths |= issue_paths(row.cells[TASK], bodies.get(row.number, ""))
     return Claim(frozenset(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
@@ -423,6 +431,8 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     dispatched = row.cells[HEADERS["In progress"].index("State")].startswith("dispatched")
     paths = (issue_paths(task, body) if dispatched else extract_paths(task) | extract_paths(body)) | set(branch_paths)
     unknown = row.number is not None and row.number not in bodies
+    if isinstance(branch_paths, Part):
+        paths, unknown = branch_paths, EVERYWHERE in branch_paths
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
     return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths or EVERYWHERE in paths,
@@ -781,21 +791,43 @@ def scope_lists(root, tasks):
     return own, {**lists, own: tasks}
 
 
-def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=()):
-    """Up to `slots` group ids to launch, of `candidates`, every group, running ones included: a group in `first`,
-    one the owner's script or approval resumed, its work all but done; then one in `urgent`, whose cause turns `main`
-    red and so holds every launch; then the heaviest by `weights`, {group id: Weight}, whose merge frees the most rows
-    elsewhere; then the earliest wave, within it a group in `lifted` after the rest, so a limit ends the night on the
-    riskier work, and table order breaks a tie."""
+# How often the rest of an issue landed in parts is passed over before it goes ahead of what outweighs it.
+REST_PASSES = 2
+
+
+def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=(),
+         rests=None, waited=None):
+    """Up to `slots` group ids to launch, of `candidates`, running ones included: one in `first`, which the owner's
+    script or approval resumed; then one in `urgent`, whose cause turns `main` red and so holds every launch; then the
+    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` after the rest, so
+    a limit ends the night on the riskier work, then table order. `rests` (`dispatch_run._rests`) and `waited`, {group
+    id: since when}, order as docs/commands/dispatch.md says, *When a session goes on to another part*."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     chosen = []
-    weights = weights or {}
+    weights, rests, waited = weights or {}, rests or {}, waited or {}
+
+    def rank(i):
+        gid = candidates[i].id
+        return gid not in first, gid not in urgent, rests.get(gid, 0) < REST_PASSES, weights.get(gid, Weight()).rank
+
+    def meet(i, j):
+        a, b = candidates[i], candidates[j]
+        return overlaps(claims.get(a.id, unknown), a.id, _own_issues(a),
+                        claims.get(b.id, unknown), b.id, _own_issues(b))
+
     order = sorted(range(len(candidates)),
-                   key=lambda i: (candidates[i].id not in first, candidates[i].id not in urgent,
-                                  weights.get(candidates[i].id, Weight()).rank,
-                                  candidates[i].wave, candidates[i].id in lifted, i))
+                   key=lambda i: (*rank(i), candidates[i].wave, candidates[i].id in lifted, i))
+    waiting = {i for i in order if candidates[i].id not in running and ready_map.get(candidates[i].id, (False, ""))[0]}
+    for rest in [i for i in order if i in waiting and 0 <= rests.get(candidates[i].id, -1) < REST_PASSES]:
+        spots = [at for at, i in enumerate(order)
+                 if i == rest or i in waiting and rank(i) == rank(rest) and meet(i, rest)]
+        # "~" sorts after every stamp: a group no wake has left waiting yet has waited least, and a rest least of all.
+        turns = sorted((order[at] for at in spots),
+                       key=lambda i: (waited.get(candidates[i].id, "~"), candidates[i].id in rests))
+        for at, i in zip(spots, turns):
+            order[at] = i
     for i in order:
         group = candidates[i]
         if len(chosen) >= slots:
@@ -803,28 +835,43 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
         if group.id in running or not ready_map.get(group.id, (False, ""))[0]:
             continue
         claim, issues = claims.get(group.id, unknown), _own_issues(group)
-        if any(overlaps(claim, group.id, issues, other, oid, oissues) for other, oid, oissues in held):
+        by = [oid for other, oid, oissues in held if overlaps(claim, group.id, issues, other, oid, oissues)]
+        if by:
+            if _reserves(group, claim, by, {*running, *chosen}, rests):
+                held.append((claim, group.id, issues))
             continue
         chosen.append(group.id)
         held.append((claim, group.id, issues))
     return chosen
 
 
-def held_back(candidates, ready_map, claims, running, taken, chosen):
+def _reserves(group, claim, by, ours, rests):
+    """Whether a rest that the groups `by` hold keeps what overlaps it from launching round it: once it is due, and only
+    behind `ours`, this run's groups, since another session's row may hold its files all night."""
+    return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
+
+
+def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None):
     """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
-    In progress row or chosen group whose claim its own overlaps, its own paths unknown, or no slot left."""
+    In progress row or chosen group whose claim its own overlaps, its own paths unknown, a rest in `rests` it overlaps
+    that goes next, or no slot left."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
             if (g.id in running or g.id in chosen) and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
+    waiting = [(g, claims.get(g.id, unknown), _own_issues(g)) for g in candidates
+               if g.id not in running and g.id not in chosen and ready_map.get(g.id, (False, ""))[0]]
+    holders = {g.id: [oid for other, oid, oissues in held if overlaps(claim, g.id, issues, other, oid, oissues)]
+               for g, claim, issues in waiting}
+    due = [(claim, g.id, issues) for g, claim, issues in waiting
+           if _reserves(g, claim, holders[g.id], {*running, *chosen}, rests or {})]
     out = {}
-    for group in candidates:
-        if group.id in running or group.id in chosen or not ready_map.get(group.id, (False, ""))[0]:
-            continue
-        claim, issues = claims.get(group.id, unknown), _own_issues(group)
-        by = [oid or "an In progress row" for other, oid, oissues in held
-              if overlaps(claim, group.id, issues, other, oid, oissues)]
-        out[group.id] = ("no slot left" if not by else "its paths are unknown, so it runs beside nothing"
+    for group, claim, issues in waiting:
+        by = [oid or "an In progress row" for oid in holders[group.id]]
+        after = [oid for other, oid, oissues in due
+                 if oid != group.id and overlaps(claim, group.id, issues, other, oid, oissues)]
+        out[group.id] = (f"{after[0]} goes next, a rest passed over {REST_PASSES} times" if after and not by
+                         else "no slot left" if not by else "its paths are unknown, so it runs beside nothing"
                          if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
     return out
 
@@ -1658,6 +1705,12 @@ def _write(path, text):
         raise Refusal(f"could not write {path}: {error}") from None
 
 
+def _kept(cache, number, now):
+    """The run's copy of an issue's text in `cache`, or None without one or once the issue moved past it."""
+    copy, stamp = cache / f"{number}.txt", cache / f"{number}.updated"
+    return _read(copy) if copy.is_file() and (now is None or (stamp.is_file() and _read(stamp) == now)) else None
+
+
 def _bodies(tasks, run, fetch, updated=None):
     """Each row's issue text, from the run's copy while the list's `updatedAt` for it is the one the copy was read
     at, and read again once it moves: an edit made during the night, adding a file another group claims, reaches the
@@ -1670,8 +1723,9 @@ def _bodies(tasks, run, fetch, updated=None):
         cached = cache / f"{n}.txt" if cache else None
         stamp = cache / f"{n}.updated" if cache else None
         now = updated.get(n)
-        if cached and cached.is_file() and (now is None or (stamp.is_file() and _read(stamp) == now)):
-            found[n] = _read(cached)
+        kept = _kept(cache, n, now) if cache else None
+        if kept is not None:
+            found[n] = kept
             continue
         found[n] = fetch(n)
         if cached:
@@ -2307,6 +2361,9 @@ def _parser():
     h.add_argument("group")
     h.add_argument("paths", nargs="+")
     h.add_argument("--tasks")
+    # The run directory of an executor that has merged a part of its issue and would start the next on `paths`.
+    h.add_argument("--part", metavar="RUN_DIR")
+    h.add_argument("--today")
     t = sub.add_parser("tasks")
     actions = t.add_subparsers(dest="action", required=True)
     # A day session's `done`, `back`, `place` and `rewrite` name no run; its list is the one the config names.
@@ -2422,8 +2479,12 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
         elif args.command == "held":
             # What another executor holds uncommitted, or declared in its Touch set, is held as its commits are.
             held_from = branch_source or (lambda branch: dispatch_run.checked_out(root, branch))
-            lines = held_paths(_read(args.tasks or task_list(root)), args.group, args.paths, bodies_from, held_from)
-            print("\n".join(lines or ["free"]))
+            text = _read(args.tasks or task_list(root))
+            lines = held_paths(text, args.group, args.paths, bodies_from, held_from)
+            if args.part is not None and not lines:
+                lines = dispatch_run.next_part(root, args.part, args.group, args.paths, text, today, bodies_from,
+                                               open_from, branch_from, owned_from, merged_from)
+            print("\n".join(lines or ["free" if args.part is None else "go on"]))
             return 1 if lines else 0
         elif args.command == "tasks" and getattr(args, "run", None) is None:
             _day_command(args, issues_from_, merged_from, owned_from)

@@ -3765,8 +3765,9 @@ filer that hears any other event reopens the reading. `main-red-retry.yml`
 hears the same event and files nothing: it runs `main`'s own script, reads of
 the run it heard only its conclusion, in the job's condition, and writes on the
 open issue only the job and step names of the default branch's workflow, a
-commit, a run link, an attempt's number and conclusion and fixed text, never a
-line of a log, which can hold outside text. Admitted on 2026-12-01
+commit, a run link, an attempt's number and conclusion, the event and id of a
+run no push started and fixed text, never a line of a log, which can hold
+outside text. Admitted on 2026-12-01
 (#741), and read again for the two added events on 2026-12-11 (#1151): the
 red-main titles by `main-red-open.sh`'s own rule, whose suffix is a workflow
 name in the repository's file and whose body holds a commit, a run link, the
@@ -3784,7 +3785,9 @@ may take from outside, never reach a title it admits; read again on 2026-12-11
 name whose theory arguments are dropped the same way; and the red-main issue's
 body on 2026-12-22 (#1259), above which the recorder writes the names of the
 jobs no runner took, their time in the queue, the names, conclusions and
-attempts of those that failed before, a commit and fixed text. Held:
+attempts of those that failed before, a commit and fixed text, and the same,
+with the run's link, in the comment `record.sh --beside` writes on an issue
+already open. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.

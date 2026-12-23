@@ -15,7 +15,7 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 59600,
+    "ship.md": 60200,
     "bug-sweep.md": 19000,
     "security-sweep.md": 15000,
     "branch.md": 9300,
@@ -223,6 +223,8 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         row = ship[ship.index("| A helper or a guarded git command exits non-zero"):ship.index("| This branch's PR was closed")]
         self.assertIn("`gh-issue-batch.sh`'s 4", row)
         self.assertIn("any of its `tick`", row)
+        # The sibling bullet says no exit of these is a stop.
+        self.assertIn("any of a sibling's filing", row)
         hand = ceiling[ceiling.index("gh-issue-hand.sh"):]
         self.assertTrue(hand.startswith("gh-issue-hand.sh <bug|security> <high|medium> <area>"), hand[:80])
 

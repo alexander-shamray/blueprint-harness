@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Reruns the failed jobs of a red `main` while its `main is red` issue is open: the newest push run's, on its own commit,
-# 15, 30 and 60 minutes after the attempt before ended. Each try is written on the issue first, so its comments are the
-# count. A green try closes it; a red past the last is the owner's (docs/harness/working-rules.md, *CI*).
+# Reruns the failed jobs of the newest push run while its `main is red` issue is open, 15, 30 and 60 minutes after the
+# attempt before ended, each try written on the issue first and so counted. A green try closes it unless a run no push
+# started is red; that close, and a red past the last try, are the owner's (docs/harness/working-rules.md, *CI*).
 # Usage: retry.sh [--wait], with GH_REPO set. `--wait` stays until no issue has a try left; without it, one look.
 set -euo pipefail
 
@@ -32,6 +32,7 @@ issues() {
 look() {
   local issue=$1 body first workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion try_attempt try_sha try_url kind at tried number jobs last_attempt
+  local again='' left='' other='' event
   local spent='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
@@ -52,20 +53,26 @@ look() {
 
   comments=$(gh api "repos/$GH_REPO/issues/$issue/comments?per_page=100" --paginate --jq '.[]
     | select(.user.login == "github-actions[bot]" and .user.type == "Bot")
-    | select(.body | test("\nCommented by \\.github/main-red/retry\\.sh\\.\\s*$"))
     | (.created_at | fromdateiso8601) as $at
-    | if (.body | startswith("No try left: ")) then ["spent", $at, 0, 0, "-"]
+    | if (.body | startswith("Red again ")) then
+        ["again", $at, (.body | capture("/actions/runs/(?<id>[0-9]+)").id), 0, "-"]
+      elif (.body | test("\nCommented by \\.github/main-red/retry\\.sh\\.\\s*$") | not) then empty
+      elif (.body | startswith("No try left: ")) then ["spent", $at, 0, 0, "-"]
+      elif (.body | startswith("Left open: ")) then ["left", $at, 0, 0, "-"]
       elif (.body | startswith("GitHub refused that rerun")) then ["refused", $at, 0, 0, "-"]
       elif (.body | test("^Try [0-9]+ of [0-9]+: ")) then
         ["try", $at, (.body | capture("/actions/runs/(?<id>[0-9]+)").id),
          (.body | capture("after attempt (?<n>[0-9]+) ended").n | tonumber + 1),
          ([.body | split("\n")[] | select(startswith("- ")) | ltrimstr("- ")] | join("; "))]
-      else empty end | @tsv') || return 1
+      else empty end
+    | @tsv') || return 1
   # `last_attempt` is the attempt the last try started, and 0 where GitHub refused it.
   tries=0 last_run='' last_attempt=0 last_at=0 jobs_tried=''
   while IFS=$'\t' read -r kind at tried number jobs; do
     case $kind in
       spent) spent=1 ;;
+      left) left=1 ;;
+      again) again+=" $tried" ;;
       refused) last_attempt=0 ;;
       try) tries=$((tries + 1)) last_run=$tried last_attempt=$number last_at=$at jobs_tried=$jobs ;;
     esac
@@ -80,6 +87,28 @@ look() {
     [ "$status" = completed ] || { echo "#$issue: the run tried, $last_run, is $status"; waiting=1; return 0; }
     [ "$try_conclusion" = success ] && [ "$try_attempt" = "$last_attempt" ] ||
       { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
+    # The try cleared the push run alone, so a red that a run of another kind left on this issue, or stands with, is
+    # not the retry's to close.
+    for number in $again; do
+      event=$(gh api "repos/$GH_REPO/actions/runs/$number" --jq .event) || return 1
+      [ "$event" = push ] || { other="the \`Red again\` of run $number, a \`$event\` run,"; break; }
+    done
+    for event in schedule workflow_dispatch; do
+      [ -z "$other" ] || break
+      newest=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=$event&status=completed&per_page=1" \
+        --jq '.workflow_runs[0] | "\(.conclusion // "none") \(.html_url)"') || return 1
+      case ${newest%% *} in
+        failure | cancelled | timed_out | startup_failure)
+          other="the newest completed \`$event\` run, \`${newest%% *}\` at ${newest#* }," ;;
+      esac
+    done
+    if [ -n "$other" ]; then
+      [ -n "$left" ] || gh issue comment "$issue" --body "Left open: the try at $try_url is green, and $other is not cleared by it, so the close is the owner's.
+
+$SIGNED" || return 1
+      echo "#$issue: a red of a run no push started stands, so the close is the owner's"
+      return 0
+    fi
     # The failed job and step are what the workflow knows of the outage; the log's line is on the red main tracker, as
     # a log can hold outside text and a night's executor reads this issue.
     gh issue close "$issue" --comment "The failed jobs passed on the same commit after $tries of $total tries: $try_url
