@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, step 6's `network:` exits, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -707,9 +707,7 @@ target*)
 6. **Merge, then tear the workspace down.** The review has ended — clean,
    on findings refused under the *Comments* rule, under *A plan is reviewed
    once, for contradiction*, or at its ceiling with its open findings
-   filed as step 5 maps them — so merge. Never hold the PR because the
-   review is unconverged; report findings per round and whether the rate was
-   still flat when the budget ran out.
+   filed as step 5 maps them — so merge, unconverged or not.
 
    Six things gate it, none a judgement:
 
@@ -728,6 +726,11 @@ target*)
    git fetch origin <branch>
    ```
 
+   - **A helper that exits non-zero with a `network:` line got no answer, and
+     is no stop**, nor is a `git fetch` dropped so: return to the **top of
+     this step**, for up to an hour. Past it hand back, `reason` opening
+     `network: `, and a night takes it up. (why: docs/commands/ship.md,
+     *Step 6: the network*)
    - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, once more if that limit or its
      own (8) stops it, and read nothing until it exits; no agent waits. The wait
@@ -836,8 +839,8 @@ target*)
    The helper spells `gh pr merge --rebase --match-head-commit <oid>`
    itself; never add a raw `gh pr merge` grant beside it. `<oid>` is the
    `headRefOid` from the `pr-state.sh` read that returned a *known*
-   mergeability; never refresh it after the checks wait. Never land by a push
-   to `main`. (why: docs/commands/ship.md, *Step 6: the landing*)
+   mergeability; never refresh it after the checks wait. (why:
+   docs/commands/ship.md, *Step 6: the landing*)
 
    Now put the workspace back as step 0 wants it. **The order is the
    instruction**, and four of the nine lines depend on step 1's outcome:
