@@ -31,7 +31,8 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
                             OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
-                            _failed, _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git,
+                            CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
+                            _touch, _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
@@ -1107,6 +1108,14 @@ def running_claims(root, directory, tasks, bodies, branch_source):
     return running, claims, narrow, wide
 
 
+def _going_on(root, run, candidates, listed, body_source, branch_source):
+    """Each of `candidates` whose work is on a branch already, by id: resumed, approved, green or yielded."""
+    found = resumes(root, candidates)[0]
+    found.update(approvals(root, run, candidates, listed, found)[0])
+    found.update(greens(root, candidates, found, body_source)[0])
+    return {**yields(root, candidates, branch_source)[0], **found}
+
+
 def next_part(root, run, group, paths, text, today, body_source, open_source, branch_source, owned_source,
               merged_source):
     """Whether an executor that merged a part of its issue goes on to the next, on `paths`: the `yield:` line naming
@@ -1129,10 +1138,7 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
     candidates = groups(tasks)
     listed = OpenIssues.of(open_source())
     flag, kept = berserk(state)
-    resumed = resumes(main, candidates)[0]
-    resumed.update(approvals(main, run, candidates, listed, resumed)[0])
-    resumed.update(greens(main, candidates, resumed, body_source)[0])
-    resumed = {**yields(main, candidates, branch_source)[0], **resumed}
+    resumed = _going_on(main, run, candidates, listed, body_source, branch_source)
     kept_claims = yielded_claims(resumed)
     mode = mode_of(state)
     ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed, mode)
@@ -1183,6 +1189,183 @@ def _rests(state, candidates):
               for key in _parts(entry.get("decisions")) if key in (entry.get("keys") or [])}
     counts = {g.id: [passed.get(str(n)) for n in _own_issues(g) & landed] for g in candidates}
     return {gid: max(n if _number(n) else 0 for n in found) for gid, found in counts.items() if found}
+
+
+# In `speed` a long issue is split into parts, an issue of its own each, which run side by side
+# (docs/commands/dispatch.md, *A long issue split*). Long is this many paths named in this many words: a fifth of the
+# 322 issues this repository's nights had read by 2026-12-24.
+LONG_PATHS = 4
+LONG_WORDS = 400
+# The most parts of one issue: each costs a session, a review and a CI run of its own.
+SPLIT_PARTS = 4
+SPLIT_KEYS = {"title", "body", "paths"}
+# The fixed last line `gh-issue-create.sh` asks of each route a part is filed under.
+SPLIT_TRAILERS = {"hand": "Filed by hand rather than by a sweep: no second auditor verified it at filing.",
+                  "request": "Filed by hand as a requested change, not a finding: nothing was verified at filing."}
+WHOLE_LANDED = "every part of it landed, and it waits to be closed"
+
+
+def _splits(root):
+    """{issue: its parts' numbers} for each issue a run of this checkout split, every part of it filed."""
+    found = {}
+    for state in _run_states(root):
+        for number, split in (state["splits"].items() if isinstance(state.get("splits"), dict) else ()):
+            if (number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts"))
+                    and split["parts"] and len(split["parts"]) == split.get("of")):
+                found[int(number)] = split["parts"]
+    return found
+
+
+def whole_landed(root, candidates, ready_map, open_set, splits):
+    """{group id: (issue, its parts)} for each ready group of one split issue whose every part a run merged and closed:
+    nothing is left of it but its close. A part closed any other way leaves the group to an executor, which looks."""
+    merged = {n for entry in _run_entries(root) if entry.get("status") == "done" for n in _entry_issues(entry)}
+    found = {}
+    for group in candidates:
+        number = group.rows[0].number
+        if len(group.rows) == 1 and number in splits and ready_map[group.id][0] and all(
+                n in merged and n not in open_set for n in splits[number]):
+            found[group.id] = number, splits[number]
+    return found
+
+
+def long_lines(chosen, bodies, open_set, splits):
+    """A line for each group of `chosen` that is one long issue, for the dispatcher to split or to launch whole: never a
+    `Low findings batch`, an issue split before or a part of one."""
+    known = {*splits, *(n for parts in splits.values() for n in parts), *open_set.batches}
+    out = []
+    for group in chosen:
+        row = group.rows[0]
+        if len(group.rows) > 1 or row.number in known:
+            continue
+        text = bodies.get(row.number, "")
+        paths, words = len(unshared(issue_paths(row.cells[TASK], text))), len(text.split())
+        if paths >= LONG_PATHS and words >= LONG_WORDS:
+            out.append(f"long {group.id}: #{row.number} names {paths} paths in {words} words")
+    return out
+
+
+def _split_parts(directory, number):
+    """The parts `<run>/split-<number>.json` gives: a file, as an issue's text never reaches a shell."""
+    path = Path(directory) / f"split-{number}.json"
+    try:
+        parts = json.loads(_read(path))
+    except (OSError, ValueError) as error:
+        raise Refusal(f"could not read {path}: {error}") from None
+    if not (isinstance(parts, list) and 2 <= len(parts) <= SPLIT_PARTS):
+        raise Refusal(f"{path} is not a list of 2 to {SPLIT_PARTS} parts")
+    for part in parts:
+        if not (isinstance(part, dict) and set(part) == SPLIT_KEYS and _path_text(part["title"])
+                and _path_text(part["body"]) and _texts(part["paths"]) and part["paths"]):
+            raise Refusal(f"a part of {path} is not an object of {', '.join(sorted(SPLIT_KEYS))}, `paths` a list")
+        _one_line(part["title"], "a part's title")
+        # Bash drops a NUL on the way to GitHub, so what is filed would not be the text judged here.
+        if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", part["title"] + part["body"]):
+            raise Refusal(f"a part of {path} holds a control character")
+        # One token each: a space, a line break or a backtick in one would write text of its own into the issue.
+        unread = [p for p in part["paths"] if not WAITED_PATH.fullmatch(p) or not extract_paths(f"`{p}`")]
+        if unread:
+            raise Refusal(f"{one_line(', '.join(map(repr, unread)))} in {path} is no path the board reads")
+    return parts
+
+
+def _split_text(number, part, at, count, trailer):
+    paths = "\n".join(f"- `{path}`" for path in part["paths"])
+    return (f"{part['title'].strip()}\n\nPart {at} of {count} of #{number}, split so that its parts run side by side. "
+            f"What #{number} says, its `Owner decisions` included, holds here. Another part is another pull request's "
+            f"work. This one's pull request closes this issue and names #{number} with `Refs`, never a closing word: "
+            f"#{number} closes once every part has landed.\n\n{part['body'].strip()}\n\n## Paths\n\n{paths}\n\n"
+            f"{trailer}\n")
+
+
+def _split_labels(labels):
+    """(kind, severity, area, route) a part of an issue with these labels is filed under."""
+    kind = next((name for name in ("security", "bug", "test-gap") if name in labels), "enhancement")
+    severity = next((name for name in ("critical", "high", "medium", "low") if name in labels), "medium")
+    area = next((name for name in ("harness", "code", "documentation") if name in labels), "code")
+    if "test" in labels and area != "documentation":
+        area += ",test"
+    return kind, severity, area, "request" if kind == "enhancement" else "hand"
+
+
+def _apart(number, row, body, parts, texts, gids):
+    """Refuse parts the issue's text does not keep apart: a path it does not name, one it names that no part holds, or
+    two parts sure to clash, which `wake` would launch one after the other."""
+    named = issue_paths(row.cells[TASK], body)
+    wanted = [{_normalise(path) for path in part["paths"]} for part in parts]
+    strange = sorted(path for paths in wanted for path in paths if not any(_touch(path, q) for q in named))
+    if strange:
+        raise Refusal(f"#{number}'s text does not name {', '.join(strange)}, so it does not allow that part")
+    missed = sorted(q for q in unshared(named) if not any(_touch(path, q) for paths in wanted for path in paths))
+    if missed:
+        raise Refusal(f"#{number} names {', '.join(missed)}, which no part holds")
+    claims = []
+    for at, (part, text, gid) in enumerate(zip(parts, texts, gids), 1):
+        cells = ("1", gid, str(at), "a part", "none", "none", row.cells[MODEL], row.cells[CONFLICTS])
+        claims.append((group_claim(Group(gid, 1, (_row("Remaining", _line(cells, "")),), row.cells[MODEL]), {at: text}),
+                       gid, {at}))
+    for at, one in enumerate(claims):
+        for other, two in enumerate(claims[at + 1:], at + 1):
+            if clashes(*one, *two):
+                both = ", ".join(sorted(one[0].names & two[0].names))
+                raise Refusal(f"parts {at + 1} and {other + 1} of #{number} are sure to clash"
+                              + (f": both name {both}" if both else ""))
+
+
+def _note_split(directory, number, split):
+    with state_lock(directory):
+        state = load_state(directory)
+        splits = state["splits"] if isinstance(state.get("splits"), dict) else {}
+        state["splits"] = {**splits, str(number): split}
+        save_state(directory, state)
+
+
+def split_issue(root, run, number, tasks_path, today, body_source, open_source, owned_source, branch_source):
+    """File each part of issue `number` as an issue of its own and return (issue, title, labels) for each, for
+    `split_rows`. What is filed is kept in state.json as it is filed, so a split cut short goes on where it stopped."""
+    import issue_filing
+    directory = run_dir(root, run)
+    state = load_state(directory)
+    if mode_of(state) != "speed":
+        raise Refusal(f"{run} runs in economy, which keeps an issue in one group")
+    candidates = groups(parse_tasks(_read(tasks_path)))
+    group = next((g for g in candidates if number in _own_issues(g)), None)
+    if group is None or len(group.rows) > 1:
+        raise Refusal(f"#{number} has no group of its own in Remaining")
+    listed, splits = OpenIssues.of(open_source()), _splits(root)
+    if number in listed.batches or any(number in parts for parts in splits.values()):
+        raise Refusal(f"#{number} is a low findings batch or a part itself, which is not split")
+    ok, why = runnable(group, owned_source(), listed, today)
+    if not ok:
+        raise Refusal(f"{group.id} is not ready: {why}")
+    if _going_on(root, run, [group], listed, body_source, branch_source):
+        raise Refusal(f"{group.id}'s work is on a branch already, so it goes on whole")
+    row, parts = group.rows[0], _split_parts(directory, number)
+    labels = listed.labels.get(number) or _row_labels(row)
+    kind, severity, area, route = _split_labels(labels)
+    texts = [_split_text(number, part, at, len(parts), SPLIT_TRAILERS[route]) for at, part in enumerate(parts, 1)]
+    if any(_decisions(text) for text in texts):
+        # Read from the whole text as it is filed, since what comes before a section decides whether it is one.
+        raise Refusal(f"split-{number}.json records an owner's decision, which only the owner gives")
+    _apart(number, row, body_source(number), parts, texts,
+           fresh_groups(parse_tasks(_read(tasks_path)), group.id[0], len(parts), state.get("groups", {})))
+    digests = [issue_filing.digest(text) for text in texts]
+    before = state["splits"].get(str(number)) if isinstance(state.get("splits"), dict) else None
+    filed = list(before["parts"]) if isinstance(before, dict) and _numbers_list(before.get("parts")) else []
+    if filed and before.get("texts") != digests[:len(filed)]:
+        raise Refusal(f"parts of #{number} are filed as {_issues_text(filed)}, and split-{number}.json changed since")
+    # The one a filing cut short may have left on GitHub, whose number nothing here holds.
+    unsure = len(filed) if isinstance(before, dict) else None
+    for at in range(len(filed), len(parts)):
+        _note_split(directory, number, {"of": len(parts), "parts": filed, "texts": digests[:at]})
+        found = issue_filing.open_titled(root, texts[at]) if at == unsure else None
+        if found is None:
+            found = issue_filing.create(Path(root), _own_slug(Path(root)), texts[at], kind, severity, area, route)[0]
+        filed.append(found)
+        _note_split(directory, number, {"of": len(parts), "parts": filed, "texts": digests[:at + 1]})
+        _note_placed(directory, found)
+    cell = ", ".join((kind, severity, *area.split(",")))
+    return [(issue, part["title"], cell) for issue, part in zip(filed, parts)]
 
 
 def running_holds(root, directory, tasks, bodies, branch_source):
@@ -1823,14 +2006,18 @@ def _yield_of(entry):
     return sent if held else None
 
 
-def _run_entries(root):
-    """Every group every run recorded, the oldest run first; a run that cannot be read is left out."""
+def _run_states(root):
+    """Every run's state, the oldest first; a run that cannot be read is left out."""
     base, found = Path(root) / "artifacts" / "dispatch", []
     for path in sorted(p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)) if base.is_dir() else ():
         with contextlib.suppress(OSError, Refusal):
-            entries = load_state(path).get("groups", {})
-            found += [e for e in entries.values() if isinstance(e, dict)] if isinstance(entries, dict) else []
+            found.append(load_state(path))
     return found
+
+
+def _run_entries(root):
+    """Every group every run recorded, the oldest run first."""
+    return [e for state in _run_states(root) for e in state.get("groups", {}).values() if isinstance(e, dict)]
 
 
 def _last_sent(entries, own, sent_of):
@@ -4214,6 +4401,11 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     before = restored(resumed)
     mode = mode_of(state)
     ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode)
+    # A split issue is closed by the dispatcher once its last part landed, and no executor is spent on it.
+    splits = _splits(root)
+    for gid, (number, parts) in whole_landed(root, candidates, ready_map, open_set, splits).items():
+        ready_map[gid] = False, WHOLE_LANDED
+        out.append(f"parts landed #{number}: {_issues_text(parts)}")
     lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset()), g.id in kept_claims) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
@@ -4259,6 +4451,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         named = {gid: lifted[gid] for gid in chosen if gid in lifted}
         # The report names what the flag released, so it is recorded from the one read that launched it.
         _note_released(directory, named)
+        if mode == "speed" and not red:
+            out += long_lines([g for g in candidates if g.id in chosen and g.id not in resumed], bodies, open_set, splits)
         return (out + [resumed_line(gid, resumed[gid]) for gid in chosen if gid in resumed]
                 + [f"released {gid}: {why}" for gid, why in named.items()] + [f"launch: {' '.join(chosen)}"])
     if red:
