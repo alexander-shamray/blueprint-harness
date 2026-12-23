@@ -998,11 +998,14 @@ class WhatANightCanStart(Workspace):
         return backend, harness
 
     def test_status_names_whom_a_group_that_gave_its_seat_up_waits_for_and_over_how_much(self):
+        self.start(pairs=1)
         night = self.yielded_night(held_back={"B7": "overlaps X3", "C1": "B7 goes next, it yielded its seat"})
         self.assertEqual(", its last wake holding B7 (waits for X3: 2 paths), C1 (B7 goes next, it yielded its seat)",
                          cb._held_back(night(["a", "b"])))
         self.assertIn("B7 (waits for X3: 1 path)", cb._held_back(night(["a"])))
         self.assertIn("B7 (overlaps X3)", cb._held_back(night(None)))
+        now = self.yielded_night(held_back={"B7": "overlaps Y1"})
+        self.assertIn("B7 (overlaps Y1)", cb._held_back(now(["a", "b"])), "Y1 holds it over other files")
 
     def yielded_night(self, **state):
         """A maker of nights whose B7 gave its seat up over its `paths`, for `_held_back` to read."""
@@ -1010,7 +1013,6 @@ class WhatANightCanStart(Workspace):
             self.put(self.run_dir / "night" / "state.json", json.dumps({**state, "groups": {"B7": {
                 "status": "returned", "closed_from": "yielded", "waits": {"holders": ["X3"], "paths": paths}}}}))
             return mock.Mock(path=self.run_dir / "night")
-        self.start(pairs=1)
         return night
 
     def test_what_a_nights_overlaps_hold_goes_to_the_other_repositories_within_one_pass(self):

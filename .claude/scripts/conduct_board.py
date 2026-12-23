@@ -1839,9 +1839,11 @@ def _held_back(night):
         entry = groups.get(gid) if isinstance(groups.get(gid), dict) else {}
         waits = entry.get("waits") if entry.get("closed_from") == "yielded" else None
         paths = waits.get("paths") if isinstance(waits, dict) else None
-        if not isinstance(paths, list) or not str(why).startswith(OVERLAPS):
+        by = str(why).removeprefix(OVERLAPS)
+        # Another group may hold it now, over other files than those it gave way for.
+        if not isinstance(paths, list) or by == why or not set(by.split(", ")) <= set(waits.get("holders") or []):
             return why
-        return f"waits for {why.removeprefix(OVERLAPS)}: {len(paths)} path{'' if len(paths) == 1 else 's'}"
+        return f"waits for {by}: {len(paths)} path{'' if len(paths) == 1 else 's'}"
     return ", its last wake holding " + ", ".join(f"{gid} ({said(gid, why)}{waiting(gid)})"
                                                   for gid, why in sorted(held.items()))
 
