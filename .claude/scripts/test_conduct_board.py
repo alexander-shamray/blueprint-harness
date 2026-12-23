@@ -332,6 +332,38 @@ class TheSurvey(Workspace):
         self.assertEqual({"1": "tasks sync 1 exited 3: gh failed"},
                          cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
 
+    def test_a_row_blocked_by_an_answered_question_elsewhere_is_hinted_and_stays_blocked(self):
+        # A list of the owner's decisions stays open for the rest of them, and held a row whose one was answered.
+        decided = "Which?\n\n## Owner decisions\n\n- 2026-11-30: Q: Old? A: No\n- 2026-12-08: Q: Which? A: The first\n"
+        texts = {5: (["question"], decided, "2026-12-01"), 6: (["question"], "Which?", "2026-12-01"),
+                 7: (["bug"], decided, "2026-12-01"), 8: (["Question"], decided, "2026-12-09"),
+                 9: (["question"], decided, "2026-12-01"), 11: (["question"], decided, "2026-12-01")}
+        read = []
+
+        def gh(argv, _cwd):
+            read.append((argv[argv.index("--repo") + 1], argv[3]))
+            labels, body, day = texts[int(argv[3])]
+            # The last is a stranger's, who could have written the decision too.
+            by = "stranger" if argv[3] == "11" else "O"
+            return 0, json.dumps({"author": {"login": by}, "labels": [{"name": name} for name in labels],
+                                  "body": body, "createdAt": f"{day}T10:00:00Z"}), ""
+        self.start()
+        for number in texts:
+            self.issue(BACKEND, number, is_open=number != 9)
+            self.issue(ADMIN, number)
+        self.issue(ADMIN, 10)
+        self.tasks(ADMIN, *(task_row(n, f"o/{BACKEND}#{n}") for n in texts), task_row(10, "#5"))
+        hint = f"{ADMIN}#5 hint: o/{BACKEND}#5 is a question whose text holds an owner's decision of 2026-12-08; " \
+               "where it settles this wait, record that as an answer here"
+        with mock.patch.object(cb, "path_which", lambda name: name), mock.patch.object(cb, "_child", gh):
+            lines = self.survey("--repos", ADMIN)
+        self.assertEqual([hint], [said for said in lines if " hint: " in said])
+        self.assertIn(f"{ADMIN}#5 blocked Title", lines, "a hint releases nothing")
+        self.assertEqual({(f"o/{BACKEND}", str(n)) for n in (5, 6, 7, 8, 11)}, set(read), "a closed one is not read")
+        with mock.patch.object(cb, "path_which", lambda name: name), \
+                mock.patch.object(cb, "_child", return_value=(1, "", "gone")):
+            self.assertFalse(any(" hint: " in said for said in self.survey("--repos", ADMIN)))
+
     def test_a_dry_run_moves_no_lifted_row(self):
         self.issue(BACKEND, 1)
         self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |"])
