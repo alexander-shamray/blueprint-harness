@@ -214,6 +214,15 @@ class EveryHelperOfStep6(Stubbed):
                 self.assertRegex(run.stderr, r"(?m)^network: ")
 
 
+    def test_a_watch_a_refusal_ended_names_no_network(self):
+        # The repository's read drops once and answers, then every read of the head is refused.
+        stub = STUB.replace('  "pr view") case', '  "pr view") echo "HTTP 403: Forbidden" >&2; exit 1; case')
+        (self.dir / "gh").write_text(stub, encoding="utf-8", newline="\n")
+        run = self.helper("pr-checks.sh", "7", "--watch", STUB_DROPS="1", PR_CHECKS_INTERVAL_SECONDS="0")
+        self.assertEqual(3, run.returncode, run.stderr)
+        self.assertNotRegex(run.stderr, r"(?m)^network: ")
+
+
 class TheMerge(Stubbed):
     def setUp(self):
         super().setUp()
