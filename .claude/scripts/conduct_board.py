@@ -2365,6 +2365,15 @@ def _filed_by_none(directory, night, repo, numbers):
         names(gid) is not None and number not in names(gid) for gid in holds[number]))
 
 
+def _keep_unmoved(directory, name, number, why):
+    """Say in the survey that the issue got no row, as `_move_lifted` does of one that did not move: the listener's
+    next pass reads the repository again for it, and an issue that is gone from there is then no longer tried."""
+    with state_lock(directory):
+        read = load(directory, "survey.json")
+        read.setdefault(name, {}).setdefault("unmoved", {})[str(number)] = one_line(why, 200)
+        save(directory, "survey.json", read)
+
+
 def place_new(directory):
     """Add a row, unplaced, for each ready issue that has none in the repository of a night at work, while an executor
     is free: the night's watch ends on the row and its session places it, where it otherwise read the issue at the
@@ -2384,12 +2393,16 @@ def place_new(directory):
             tasks = parse_tasks(_read(repo.tasks))
             bare = ready_now(directory, night.repo) - {row.number for row in dispatch_board._rows(tasks)}
             for number in _filed_by_none(directory, night, repo, bare) if bare else ():
-                sync_row(repo, number)
-                _journal(directory, [f"unplaced {night.repo}#{number}: a row for {night.sid} to place"])
+                try:
+                    sync_row(repo, number)
+                except Refusal as error:
+                    _keep_unmoved(directory, night.repo, number, error)
+                else:
+                    _journal(directory, [f"unplaced {night.repo}#{number}: a row for {night.sid} to place"])
         except (OSError, TypeError, ValueError, Refusal) as error:
             failed = failed or error
     if failed:
-        raise failed if isinstance(failed, Refusal) else Refusal(f"a row was not added: {one_line(failed, 200)}")
+        raise Refusal(f"a task list was not read for its new issues: {one_line(failed, 200)}")
 
 
 def idle_counts(directory, held):
