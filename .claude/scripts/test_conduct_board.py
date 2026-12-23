@@ -1330,9 +1330,43 @@ class TheScope(Workspace):
         self.ended("s2", unmet=cb.stamp())
         self.wake()
         self.ended("s3")
-        kept = self.state()
-        self.assertIn("names nothing that changed", self.scope("add", HARNESS, "--owner")[1])
-        self.assertEqual(kept, self.state())
+        kept = self.steps()
+        code, said = self.scope("add", HARNESS, "--owner")
+        self.assertEqual(0, code, said)
+        self.assertIn("2 more nights and none planned", said)
+        self.assertEqual(kept, self.steps())
+        self.assertIn("names nothing that changed", self.plan(*kept.values(), step("s4", HARNESS, trigger="s2 came"))[1])
+
+    def test_the_owner_adds_again_a_repository_whose_only_work_is_a_sync_its_last_night_gave_back(self):
+        self.depends_outside()
+        with mock.patch.object(cb, "NIGHTS", 1):
+            self.scope("add", HARNESS)
+        opened = cb.stamp()
+        self.wake()
+        cb.save(self.run_dir, "s1.result.json", {**NIGHT, "merged": [], "filed": [], "handbacks": [
+            {"group": "sync-9", "issues": [], "why": "a red check"}]})
+        self.issue(HARNESS, 5, is_open=False)
+        self.ended("s1")
+        self.main("survey", "--run", self.run_name)
+        again = [wait("s2", HARNESS), step("s3", HARNESS, after=["s2"], trigger="s2: the sync given back")]
+        self.assertIn("the owner can add it again", self.plan(*self.steps().values(), *again)[1])
+        code, said = self.scope("add", HARNESS, "--owner")
+        self.assertEqual(0, code, said)
+        self.assertTrue(said.startswith(f"added {HARNESS} for 2 more nights and none planned"), said)
+        self.assertEqual(["s1"], list(self.steps()))
+        self.assertEqual(("the owner", 3, None), tuple(self.state()["added"][-1][key] for key in ("by", "nights", "step")))
+        self.assertIn("is in this run's scope", self.scope("add", HARNESS, "--owner")[1])
+        self.planned(*self.steps().values(), *again)
+        self.assertEqual(["wait s2 sync-pr-open"], self.wake())
+        # Open since before s1 launched, so only the owner's word makes it a change.
+        self.ended("s2", opened=opened)
+        self.assertEqual([f"launch s3 {HARNESS} --pairs 1"], self.wake())
+        self.ended("s3")
+        # That word is spent on the night it started: the same sync starts no other.
+        self.planned(*self.steps().values(), wait("s4", HARNESS), step("s5", HARNESS, after=["s4"], trigger="s4"))
+        self.wake()
+        self.ended("s4", opened=opened)
+        self.assertIn(f"skip s5 {HARNESS}: nothing its trigger names changed", self.wake())
 
     def test_an_owners_answer_starts_one_night_past_the_additions(self):
         self.depends_outside()

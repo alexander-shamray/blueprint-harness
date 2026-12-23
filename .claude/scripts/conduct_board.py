@@ -844,10 +844,15 @@ def facts(directory, steps, entries, questions):
 def _brought(known, named, since):
     """Whether a finished step brought something after `since`. Its end alone is no change: a night may merge nothing,
     and a wait's condition may have held before anyone waited. A sync opened after `since` counts, though it was open
-    before the wait began: the night launched then may not have seen it, and one it merged is no longer open."""
+    before the wait began: the night launched then may not have seen it, and one it merged is no longer open.
+    So does one still open where the owner added the repository after `since`: their word sends a night to a sync the
+    last one gave back."""
     entry = known.entries.get(named["id"], {})
     if named["kind"] == "wait":
-        return later(entry.get("unmet"), since) or later(entry.get("opened"), since)
+        return later(entry.get("unmet"), since) or later(entry.get("opened"), since) or (
+            named["cond"]["type"] == "sync-pr-open" and any(
+                record["repo"] == named["repo"] and record["by"] == "the owner" and not record["dropped"]
+                and later(record["at"], since) for record in additions(known.directory)))
     if named["kind"] == "run":
         night = load(known.directory, f"{named['id']}.result.json")
         return later(entry.get("ended"), since) and bool(night.get("merged") or night.get("filed"))
@@ -1150,7 +1155,8 @@ def _rank(name):
 
 def add_repo(directory, name, owner=False):
     """Take a listed repository into the run, on the run's own reason or on the `owner`'s word, and plan its night; that
-    night's step. It is placed before those of a lower order and after nothing, so it waits on none of them."""
+    night's step. It is placed before those of a lower order and after nothing, so it waits on none of them. Where
+    nothing there changed since its last night, the owner's word still gives it its nights, with None for the step."""
     repo = repositories([name])[0]
     _refuse_addition(directory, repo, owner)
     if owner:
@@ -1179,8 +1185,11 @@ def add_repo(directory, name, owner=False):
             steps.insert(next(lower, len(steps)), step)
             known = facts(directory, steps, load(directory, "children.json"), load(directory, "questions.json"))
             fault = _trigger_fault(step, replace(known, read={**known.read, name: read}))
-            if fault:
+            if fault and not owner:
                 raise Refusal(fault)
+            if fault:
+                steps.remove(step)
+                planned = [None]
         state.setdefault("added", []).append({"repo": name, "at": stamp(), "by": "the owner" if owner else "the run",
                                               "why": why, "nights": used + NIGHTS, "dropped": None,
                                               "step": planned[0]})
@@ -3452,7 +3461,11 @@ def main(argv=None):
         elif args.command == "scope" and args.action == "look":
             print("\n".join(look_lines(directory) or ["none"]))
         elif args.command == "scope" and args.action == "add":
-            print(f"added {args.repo}, {add_repo(directory, args.repo, args.owner)} runs it")
+            sid = add_repo(directory, args.repo, args.owner)
+            print(f"added {args.repo}, {sid} runs it" if sid else
+                  f"added {args.repo} for {NIGHTS} more nights and none planned: no issue ready there changed since its "
+                  "last night; for a sync, plan a sync-pr-open wait there and a run after it whose trigger names the "
+                  "wait")
         elif args.command == "scope":
             drop_repo(directory, args.repo)
             print(f"{args.repo} is out of the run")
