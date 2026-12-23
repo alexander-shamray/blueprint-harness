@@ -808,17 +808,17 @@ shells it starts, and fails on one more. An env-var prefix, `VAR=1 cmd`,
 stays out of a hook command. No command names `bash` or `sh`, which on `PATH`
 may be the WSL launcher; Claude Code passes a hook's command to Git Bash on
 Windows, and the shell reading the line is that one.
-A machine without Git Bash falls back to PowerShell, where no
-wrapper runs: the hints, the root check and the refresh are dropped, and the
-guards' residual is *The guard launcher*'s. Python exits 2 on a file it
-cannot open, as when a worktree is emptied under a session still running in
-it, and under `UserPromptSubmit` that erases every prompt; the index hooks'
-launchers turn every non-zero exit into their line and 0, so none reaches
-the harness. Each starts its hook through `runpy` from `-c`, which reads
-`CLAUDE_PROJECT_DIR` from the environment rather than having it spliced into
-the program, which a path holding a quote would break. The refresh hook sets
-its own environment — `CBX_NO_SKILL_AUTO_UPDATE=1`, which it owes because it
-calls the CLI rather than the `cbx` wrapper that would have set it.
+A machine without Git Bash falls back to PowerShell, where no wrapper runs: the
+hints, the root check and the refresh are dropped, and the guards' residual is
+*The guard launcher*'s. Python exits 2 on a file it cannot open, as when a
+checkout's hooks go and its settings stay, and under `UserPromptSubmit` that
+erases every prompt; the index hooks' launchers turn every non-zero exit into
+their line and 0, so none reaches the harness. Each starts its hook through
+`runpy` from `-c`, which reads `CLAUDE_PROJECT_DIR` from the environment rather
+than having it spliced into the program, which a path holding a quote would
+break. The refresh hook sets its own environment — `CBX_NO_SKILL_AUTO_UPDATE=1`,
+which it owes because it calls the CLI rather than the `cbx` wrapper that would
+have set it.
 
 `examples/hooks/settings.json` carries the same block. It sits under
 `examples/`, which Claude Code does not read, so it documents the wiring
