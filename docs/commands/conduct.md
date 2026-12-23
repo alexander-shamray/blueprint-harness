@@ -207,7 +207,7 @@ run there before it:
 
 | Spelling | Counts as a change when |
 |---|---|
-| `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, a `sync-pr-open` wait's sync was opened, an `ask` was answered |
+| `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, a `sync-pr-open` wait's sync was opened, or was still open when the owner added its repository, an `ask` was answered |
 | `Q<n>` | It was answered, or its merge approved, after that night started, or is open and in this step's `blocked_by` |
 | `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
 
@@ -281,10 +281,15 @@ another for as long as each files something. An addition is therefore good for
 two nights, the one it was made for and one for what came of it, and the run
 adds a repository by itself once. `plan rewrite` refuses a third, an issue left
 there no longer holds the run open, and it is named to the owner, whose `add`
-is good for two more, the first of which still needs something that changed. A
-night the owner's answer starts, an approved merge's among them, is the owner's
-own: each answer pays for one, and holds the run open until it has had it. A
-repository the run started with has no such number.
+is good for two more, the first of which still needs something that changed.
+Where nothing did, their `add` records the two nights and plans none, and says
+so (#1287): the work left may be a sync the last night gave back, which no
+issue shows. The session then plans a `sync-pr-open` wait and a `run` after it,
+and a sync the wait finds open counts as a change even where it was open before
+that last night, for the one night the owner's word sends to it. A night the
+owner's answer starts, an approved merge's among them, is the owner's own: each
+answer pays for one, and holds the run open until it has had it. A repository
+the run started with has no such number.
 
 Naming an issue holds no run open. One named with `end` is for the next run's
 `--repos`, since the report closes this one.
