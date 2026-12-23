@@ -3917,7 +3917,7 @@ class SplitTests(InRoot):
         self.assertEqual(["enhancement high harness request"] * 2, self.filed())
         text = (self.root / "filed.1501").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("Do the first half\n\nPart 1 of 2 of #1306"), text)
-        self.assertIn("closes this issue and names #1306 with `Refs`, never a closing word", text)
+        self.assertIn("closes this issue and names #1306 with Refs, never a closing word", text)
         self.assertIn("## Paths\n\n- `src/a.py`\n- `src/b.py`\n", text)
         self.assertEqual(dr.SPLIT_TRAILERS["request"], text.splitlines()[-1])
         rows = self.rows()
@@ -3927,8 +3927,7 @@ class SplitTests(InRoot):
         self.assertEqual("#1501, #1502", rows[1306].cells[db.DEPENDS])
         self.assertEqual([1501, 1502, 1306, 1400], list(rows), "a row sits below what it waits for")
         self.assertEqual([1501, 1502], dr.load_state(state_dir())["placed"])
-        self.assertIn("refused: C8 is not ready: depends on open #1501, #1502",
-                      self.split() if self.open.update({1501, 1502}) is None else "")
+        self.assertIn("split before, and is not split", self.split())
 
     def test_the_issue_closes_with_its_last_part_and_no_executor_runs_for_it(self):
         self.split()
@@ -3960,6 +3959,11 @@ class SplitTests(InRoot):
         dr.save_state(state_dir(), state)
         said = self.cli("wake", later).splitlines()
         self.assertEqual((False, "launch: C8"), (any(text.startswith("parts landed") for text in said), said[-1]))
+        # Nor did one whose merge left a rest, which somebody then closed.
+        for said in ("#1502 part landed: a half; left: the other", "#1502 left open: a key"):
+            state["groups"]["C10"].update(status="done", decisions=[said])
+            dr.save_state(state_dir(), state)
+            self.assertEqual("launch: C8", self.cli("wake", later).splitlines()[-1])
         # Closed, it frees what waits on it.
         self.open -= {1306}
         self.write(tasks_of(self.BEHIND))
@@ -3987,6 +3991,10 @@ class SplitTests(InRoot):
                 before = Path("todo.md").read_bytes()
                 self.assertIn(why, self.split())
                 self.assertEqual((before, []), (Path("todo.md").read_bytes(), self.filed()))
+        # Wider than anything the issue names.
+        with mock.patch.dict(self.texts, {1306: self.LONG.replace("src/d.py", "docs/d.md")}):
+            self.parts([first, {**second, "paths": ["src/c.py", "docs/"]}])
+            self.assertIn("does not name docs, so", self.split())
         self.parts(self.PARTS)
         for why, text in {
             "is not ready: waits on a human": tasks_of(self.ROW.replace("| none | Opus", "| OWNER | Opus")),
@@ -4013,8 +4021,48 @@ class SplitTests(InRoot):
         self.assertIn("are filed as #1501, and split-1306.json changed since", self.split())
         self.parts(self.PARTS)
         self.listed((1502, self.PARTS[1]["title"]))
-        self.assertIn("split #1306 into #1501 as C9, #1502 as C10", self.split())
+        # Until it is finished the issue launches nothing, in a later night and in either mode too.
+        later = "20261102-220000"
+        dr.save_state(state_dir(later), {"run": later, "pairs": 3, "lang": "en", "groups": {}})
+        self.open |= {1501, 1502}
+        said = self.cli("wake", later).splitlines()
+        self.assertEqual((True, "end: drained"), ("split cut short: #1306" in said, said[-1]))
+        self.assertIn("split #1306 into #1501 as C9, #1502 as C10", self.cli("tasks", "split", "--run", later, "1306"))
         self.assertEqual(2, len(self.filed()))
+        self.texts.update({1501: "`src/a.py`", 1502: "`src/c.py`"})
+        said = self.cli("wake", later).splitlines()
+        self.assertEqual((False, "launch: C9 C10"), ("split cut short: #1306" in said, said[-1]))
+
+    def test_a_split_whose_rows_were_not_written_holds_the_issue_and_files_nothing_again(self):
+        with mock.patch.object(db, "split_rows", side_effect=db.Refusal("no")):
+            self.assertIn("refused: no", self.split())
+        self.assertIn("split cut short: #1306", self.cli("wake", RUN).splitlines())
+        self.assertIn("split #1306 into", self.split())
+        self.assertEqual(2, len(self.filed()))
+
+    def test_a_filing_refused_before_github_leaves_the_issue_to_launch_whole(self):
+        self.creates("exit 2\n")
+        self.assertIn("gh-issue-create.sh exited 2", self.split())
+        self.assertEqual("launch: C8", self.cli("wake", RUN).splitlines()[-1])
+
+    def test_two_parts_about_a_migration_share_no_table_the_helper_wrote(self):
+        self.parts([{**part, "body": f"A migration of `{table}`."} for part, table in
+                    zip(self.PARTS, ("orders", "refunds"))])
+        self.assertIn("split #1306 into", self.split())
+        with mock.patch.object(dr, "_split_records", lambda _root: {}):
+            shared = [{**part, "body": "A migration of `orders`.", "paths": ["src/a.py", *part["paths"]]}
+                      for part in self.PARTS]
+            self.write(tasks_of(self.ROW))
+            self.parts(shared)
+            self.assertIn("both name migrated orders", self.split())
+
+    def test_a_group_that_named_the_split_issue_keeps_off_each_part(self):
+        beside = line(number=1400, gid="D1", task="Do `src/a.py`", conflicts="conflicts with C8: one design")
+        self.write(tasks_of(self.ROW, beside))
+        moved = line(number=1401, gid="E1", task="Do `src/a.py`", conflicts="conflicts with #1306: one design")
+        record(RUN, "E1", status="running", issues=[1401], keys=["#1401"], rows=[moved])
+        self.split()
+        self.assertEqual({"conflicts with D1, E1"}, {self.rows()[n].cells[db.CONFLICTS] for n in (1501, 1502)})
 
 
 class WatchTests(InRoot):

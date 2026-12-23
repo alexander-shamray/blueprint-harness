@@ -259,8 +259,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    some part. Then run `py -3.12 .claude/scripts/dispatch_board.py tasks split
    --tasks <list> --run <run> <n>`, and `wake` again, which launches the parts.
    Mend a refusal of the file once; on any other, or with no such parts, launch
-   the group whole. Once a part is filed, run a split cut short again before
-   anything of that issue launches. (why: docs/commands/dispatch.md, *A long
+   the group whole. A `split cut short: #<n>` line holds that issue until its
+   split is run again as it is. (why: docs/commands/dispatch.md, *A long
    issue split*)
 
    **A free slot is watched**: once a `launch:` line, `launch: none`
