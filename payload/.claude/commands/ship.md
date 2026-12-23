@@ -709,7 +709,7 @@ target*)
    once, for contradiction*, or at its ceiling with its open findings
    filed as step 5 maps them — so merge, unconverged or not.
 
-   Six things gate it, none a judgement:
+   Six gates, none a judgement:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
@@ -727,10 +727,11 @@ target*)
    ```
 
    - **A helper that exits non-zero with a `network:` line got no answer, and
-     is no stop**, whatever its exit below, nor is a `git fetch` dropped so:
-     return to the **top of this step**, for up to an hour. Past it hand back,
-     `reason` opening `network: `. (why: docs/commands/ship.md, *Step 6: the
-     network*)
+     is no stop** until `MERGED` is read, whatever its exit below, nor a
+     `git fetch` dropped so: run `git-push-force.sh` or `publish` again, for
+     any other return to the **top of this step**, for up to an hour. Past it
+     hand back, `reason` opening `network: `. (why: docs/commands/ship.md,
+     *Step 6: the network*)
    - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, once more if that limit or its
      own (8) stops it, and read nothing until it exits; no agent waits. The wait
@@ -780,7 +781,7 @@ target*)
      names each one and is the CI-not-green stop, unless this run was started
      for the one issue it names, as `/ship #<n>` or under `--dispatched` with
      `<n>` its leading tag's only number: its revert or fix is what turns
-     `main` green. 2, a failed read, stops.
+     `main` green. 2 stops.
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
@@ -816,13 +817,12 @@ target*)
    conflict, resolve in the replayed commit, `git add`, then the same helper
    with `continue`, or `abort` to put the branch back; `publish` retries a
    replay that finished and only the push failed. Never merge `main`
-   forward, conflict or not.
+   forward.
 
    | Exit | |
    |---|---|
    | 8 | Not a stop: resolve, `git add`, `continue` |
    | Any failure of the push itself | Not a stop: `publish` |
-   | `publish`'s `network:` | `publish` |
    | 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 14 | Stops; `abort` is the way out |
 
    A rebase rewrites the SHAs, so then take the non-empty gate's route:
