@@ -1497,6 +1497,20 @@ class Starts:
     issues: frozenset
 
 
+@contextlib.contextmanager
+def paths_of(root):
+    """Judge paths by the checkout `root`, as its own night does: dispatch_board.py reads which names are directories
+    from the checkout it is in, which is the conductor's."""
+    own = dispatch_board.ROOT
+    dispatch_board.ROOT = Path(root)
+    dispatch_board._directory_names.cache_clear()
+    try:
+        yield
+    finally:
+        dispatch_board.ROOT = own
+        dispatch_board._directory_names.cache_clear()
+
+
 def startable(directory, night):
     """The `Starts` of a running night: its ready groups that overlap neither a group it runs nor one another. What
     holds a group is what the night's last wake found, until the group that held it ends or starts a later part; a
@@ -1537,11 +1551,15 @@ def startable(directory, night):
     # The texts the last wake read. A group with one missing was not there then, and is no reason to hold another.
     texts = {row.number: dispatch_board._kept(night.path / "bodies", row.number, None)
              for group in free for row in group.rows}
+    read = [group for group in free if all(texts[row.number] is not None for row in group.rows)]
+    made = {}
+    if len(read) > 1:
+        with paths_of(repo.path):
+            made = {group.id: dispatch_board.group_claim(group, texts) for group in read}
     count, issues, claims = 0, set(), []
     for group in free:
-        own = {row.number for row in group.rows}
-        if all(texts[number] is not None for number in own):
-            claim = dispatch_board.group_claim(group, texts)
+        own, claim = {row.number for row in group.rows}, made.get(group.id)
+        if claim is not None:
             if any(dispatch_board.overlaps(claim, group.id, own, *other) for other in claims):
                 continue
             claims.append((claim, group.id, own))

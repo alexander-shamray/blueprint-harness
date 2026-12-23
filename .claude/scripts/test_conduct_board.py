@@ -1070,6 +1070,24 @@ class WhatANightCanStart(Workspace):
         (night.parent / "bodies" / "2.txt").unlink()
         self.assertEqual((3, {1, 2, 3}), self.starts())
 
+    def test_paths_are_judged_by_the_nights_own_checkout(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1, "B1": 2})
+        night = self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "no slot left", "B1": "no slot left"})
+        # A directory each names beside a file under it claims nothing by itself, where the checkout has it.
+        self.texts(night, i1="In `services/`, fix `services/a.py`", i2="In `services/`, fix `services/b.py`")
+        (self.parent / BACKEND / "tests" / "services").mkdir(parents=True)
+        self.assertEqual((1, {1}), self.starts())
+        (self.parent / BACKEND / "services" / "ordering").mkdir(parents=True)
+        own = db.ROOT
+        self.assertEqual((2, {1, 2}), self.starts())
+        # A path with no file type is one where its first name is a directory there.
+        self.texts(night, i1="Fix `services/ordering` and `x.py`", i2="Fix `services/ordering` and `y.py`")
+        self.assertEqual((1, {1}), self.starts())
+        self.assertEqual(own, db.ROOT)
+
     def test_a_group_of_two_issues_takes_one_executor_and_an_unplaced_issue_none(self):
         self.start(pairs=4)
         self.planned(step("s1"))
