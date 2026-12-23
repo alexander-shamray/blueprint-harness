@@ -3392,6 +3392,70 @@ hooks:
             with self.subTest(line=line):
                 self.assertTrue(self.asks(line))
 
+    def test_the_hook_reads_a_variable_the_line_set_to_plain_text(self):
+        script = "py -3.12 .claude/scripts/conduct_board.py"
+        status = f"{script} status --run r"
+        read = "py -3.12 -c \"import json; print(json.load(open('$D/plan.json')))\""
+        for line in (
+                f"D=artifacts/conduct/r\n{status}\n{read}", f"D=artifacts/conduct/r; {status}; {read.replace('$D', '${D}')}",
+                f"D='artifacts/con duct/r' && {status} && {read}", f"{status} | tail -1\nD=x E=$(date)\n{read}",
+                f"D=x; ({read}); {status}", f"D=x; for q in a b; do {read}; done; {status}",
+                f"D=x; pwsh -c - <<E\n$D\nE\n{status}", f"D=x; echo \"`py -3.12 -c \"$D\"`\"; {status}",
+                f"D=x; timeout 60 {script} status --run $D", f"D=x; bash $D/y.sh; {status}",
+                f"s=.claude/scripts/conduct_board.py; py -3.12 $s status --run r", f"c=status; {script} $c --run r"):
+            with self.subTest(line=line):
+                self.assertFalse(self.asks(line))
+
+    def test_the_hook_asks_where_a_variable_holds_an_approval_or_may_have_changed(self):
+        path = ".claude/scripts/conduct_board.py"
+        script = f"py -3.12 {path}"
+        status = f"{script} status --run r"
+        read = "py -3.12 -c \"print('$D')\""
+        for name in cb.APPROVALS:
+            for line in (f"c={name}; {script} $c Q1", f"c={name}\n{script} \"${{c}}\" Q1", f"s={path}; py -3.12 $s {name} Q1",
+                         f"a={name[:3]}; b={name[3:]}; {script} $a$b Q1", f"c={name}; timeout 60 {script} $c Q1",
+                         f"c='{name} Q1'; bash -c \"{script} $c\"",
+                         f"a={name[:3]}; b={name[3:]}; F=x.sh; echo \"{script} $a$b Q1\" > $F; bash $F"):
+                with self.subTest(line=line):
+                    self.assertTrue(self.asks(line))
+        for line in (
+                # Set twice, or from what bash works out.
+                f"D=x; D=y; {status}; {read}", f"D=x; D+=y; {status}; {read}", f"D=$(cat d.txt); {status}; {read}",
+                f"D=`cat d.txt`; {status}; {read}", f"D=$HOME; {status}; {read}", f"D=~/x; {status}; {read}",
+                f"D=(x y); {status}; {read}", f"D=; {status}; {read}",
+                # Never set, set for one command, or set after its use.
+                f"{status}; {read}", f"D=x {status}; {read}", f"{status}; {read}; D=x", f"'D=x'; {status}; {read}",
+                f"pwsh -c - <<E; D=x\n$D\nE\n{status}",
+                # Set where bash may not come, or in a shell of its own.
+                f"cd x && D=x; {status}; {read}", f"cd x ||\nD=x\n{status}; {read}", f"(D=x); {status}; {read}",
+                f"if cd x; then D=x; fi; {status}; {read}", f"f() {{ D=x; }}; {status}; {read}",
+                f"function f {{\nD=x\n}}; {status}; {read}", f"D=x | cat; {status}; {read}",
+                f"echo x | D=x; {status}; {read}", f"D=x & {status}; {read}", f"D=x && cd y & {status}; {read}",
+                f"{{ cd y; D=x; }} | cat; {status}; {read}",
+                # Changed by another command, one it does not name among them.
+                f"D=x; read -r D < d.txt; {status}; {read}", f"D=x; for D in $(cat d.txt); do {read}; done; {status}",
+                f"D=x; printf -v D %s \"$(cat d.txt)\"; {status}; {read}", f"D=x; printf -vD y; {status}; {read}",
+                f"D=x; read -raD < d.txt; {status}; {read}", f"D=x; unset D; {status}; {read}",
+                f"D=x; eval \"$(cat d.txt)\"; {status}; {read}", f"D=x; . d.sh; {status}; {read}",
+                f"D=x; source d.sh; {status}; {read}", f"D=x; if . d.sh; then {read}; fi; {status}",
+                f"D=x; export $(cat d.env); {status}; {read}", f"D=x; read -r \"$n\" < d.txt; {status}; {read}",
+                f"D=x; printf -v \"$n\" y; {status}; {read}", f"D=x; $c; {status}; {read}",
+                f"D=x; (( $n = 5 )); {status}; {read}", f"D=x; n=$((D=5)); {status}; {read}",
+                f"D=x; : ${{D:=y}}; {status}; {read}", f"D=x; declare -n n=D; n=y; {status}; {read}",
+                f"PWD=x; cd y; {status}; {read.replace('$D', '$PWD')}",
+                # Changed under a name put together from variables the line shows.
+                f"foo=status; a=fo; read -r ${{a}}o < c.txt; {script} $foo Q1", f"foo=x; a=fo; export ${{a}}o=y; {status}; pwsh -c $foo",
+                f"foo=x; a=fo; declare \"${{a}}o=y\"; {status}; pwsh -c $foo", f"foo=x; a=fo; printf -v ${{a}}o y; {status}; pwsh -c $foo",
+                # No assignment, since an expansion makes the word look like one.
+                f"a=fo; ${{a}}o=status; {script} $foo Q1 # foo=", f"a=fo; ${{a}}o=x; {status}; pwsh -c $foo # foo=1",
+                # Braces round a variable make several words of one.
+                f"s={path}; py -3.12 {{$s,apply}} Q1", f"s={path}; py -3.12 {{${{s}},apply}} Q1",
+                f"py -3.12 {{'{path}',apply}} Q1", f"py -3.12 {{\"{path}\",apply}} Q1",
+                # More than one word, or none that can be told, once bash splits it.
+                f"D='x y'; pwsh -c $D; {status}", f"D='*'; pwsh -c $D; {status}", f"IFS=x; D=axb; pwsh -c $D; {status}"):
+            with self.subTest(line=line):
+                self.assertTrue(self.asks(line))
+
     def test_the_hook_reads_powershell_by_its_words_alone(self):
         script = "py -3.12 .claude/scripts/conduct_board.py"
         self.assertFalse(self.asks(f"{script} status --run r", "PowerShell"))

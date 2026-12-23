@@ -2265,6 +2265,7 @@ ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
 ARITHMETIC = re.compile(r"\$\(\([^()`'\"\\]*\)\)")
 DOLLAR_QUOTED = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.DOTALL)
 BACKTICKED = re.compile(r"`((?:[^`\\]|\\.)*)`", re.DOTALL)
+VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 PARAMETER = re.compile(r"\$(?:\w+|[@*#?$!-])")
 # What another shell or a `-c` text may still expand where bash handed it on as written.
 EXPANDS = re.compile(r"[$`]|%\w+%")
@@ -2284,6 +2285,14 @@ GIT_READS = frozenset("""add blame branch cat-file commit diff fetch grep log ls
     rev-parse show status worktree""".split())
 # Those that run what they read on stdin, or a command they put together themselves.
 UNREADABLE = frozenset({"alias", "eval", "parallel", "xargs"})
+# Those that set a variable an expansion may name, and those that run in this shell what the line may not show.
+SETTERS = frozenset("declare export getopts let local mapfile read readarray readonly typeset unset".split())
+UNSEEN = frozenset({"alias", "builtin", "command", "eval", "function", "source", "trap"})
+# Those bash sets itself, or splits by.
+BASHS_OWN = re.compile(r"_|BASH\w*|COLUMNS|COMP_\w+|COPROC|DIRSTACK|EPOCH\w+|E?UID|FUNCNAME|GROUPS|HISTCMD|IFS|LINENO|LINES|"
+                       r"MAPFILE|OLDPWD|OPT\w+|PIPESTATUS|PPID|PWD|RANDOM|READLINE_\w+|REPLY|SECONDS|SHELLOPTS|SHLVL|SRANDOM")
+# Text bash leaves as one word, unchanged, where no quote stands round its expansion.
+UNSPLIT = re.compile(r"[\w./:@%+,=-]+")
 # Those that hand a word to a shell, which expands what bash left in it. One missing here has that word read as data.
 HAND_ON = SHELLS | UNREADABLE | frozenset("""
     ash awk csh fish flock git make mksh npm npx script ssh su sudo tcsh tmux trap watch wsl""".split())
@@ -2308,18 +2317,23 @@ class Run:
     words: list = field(default_factory=list)
     fed: list = field(default_factory=list)
     wrote: list = field(default_factory=list)
+    # Whether the line itself spells every word as an assignment, none made one by an expansion or a quote.
+    sets: bool = True
 
 
 class Shell:
     """The simple commands a bash line runs, in `runs`, those in its substitutions among them. It raises Unread where
-    it loses the line rather than read on."""
+    it loses the line rather than read on. A variable of `once`, `_once`'s, is read as its text in `known` from where
+    the line sets it for certain."""
 
-    def __init__(self, text):
+    def __init__(self, text, once=frozenset(), known=()):
         self.text, self.at, self.runs = text, 0, []
+        self.once, self.known = once, dict(known)
 
     def commands(self, nested=False):
         """Read to the end, or past the `)` that closes a `nested` list."""
-        run, bodies = Run(), []
+        # `sure` while bash comes to the command here whatever the one before it did.
+        run, bodies, sure = Run(), [], not nested
         while self.at < len(self.text):
             char = self.text[self.at]
             redirect, operator = REDIRECT.match(self.text, self.at), OPERATOR.match(self.text, self.at)
@@ -2332,6 +2346,8 @@ class Shell:
                 self.at = len(self.text) if end < 0 else end
             elif char == "\n":
                 self.at += 1
+                self._learn(run, sure and not bodies)
+                sure = not nested and (sure or bool(run.words))
                 run = self._end(run)
                 for body in bodies:
                     self._body(*body)
@@ -2340,6 +2356,11 @@ class Shell:
                 self._redirect(run, bodies, redirect)
             elif operator:
                 self.at = operator.end()
+                self._learn(run, sure and not bodies and operator[0] in (";", "&&", "||"))
+                sure = not nested and operator[0] == ";"
+                if operator[0] == "&":
+                    # What it follows ran in a shell of its own, a whole `&&` list among it.
+                    self.once, self.known = frozenset(), {}
                 run = self._end(run)
                 if operator[0] in ("|", "|&"):
                     run.fed.append(Word("", True))
@@ -2353,7 +2374,7 @@ class Shell:
                 name = FUNCTION.match(self.text, self.at)
                 if not name or len(run.words) > 2:
                     raise Unread("a ( inside a command")
-                self.at, run = name.end(), Run()
+                self.at, run, self.once = name.end(), Run(), frozenset()
             elif char == "(":
                 # A subshell, or an array's values, read as a command though they run nothing.
                 self.at += 1
@@ -2364,9 +2385,22 @@ class Shell:
                 descriptor = self.text[start:self.at].isdigit() and self.text.startswith(("<", ">"), self.at)
                 if not descriptor:
                     run.words.append(word)
+                    run.sets &= bool(ASSIGNMENT.match(self.text, start))
         if nested or bodies:
             raise Unread("a substitution, a subshell or a heredoc with no end")
         self._end(run)
+
+    def _learn(self, run, sure):
+        """Keep in `known` the variables `run` sets to plain text, where it does nothing else and is `sure` to run."""
+        if run.words and run.words[0].text in RESERVED | {"case", "for", "function", "select"}:
+            # A list from here on may be skipped, or be a pipe's.
+            self.once = frozenset()
+        if not sure or run.fed or run.wrote or not run.sets:
+            return
+        for word in run.words:
+            name, _, value = word.text.partition("=")
+            if name in self.once and value and not word.open and "~" not in value and not EXPANDS.search(value):
+                self.known[name] = value
 
     def _end(self, run):
         self.runs.append(run)
@@ -2405,13 +2439,13 @@ class Shell:
             raise Unread("a heredoc with no end")
         body = Word("\n".join(lines))
         if not quoted:
-            inner = Shell(body.text)
+            inner = Shell(body.text, known=self.known)
             body = inner._expanded("")
             self.runs += inner.runs
         run.fed.append(body)
 
     def _word(self):
-        parts, opened = [], False
+        parts, opened, globs = [], False, False
         while self.at < len(self.text):
             char = self.text[self.at]
             if self.text.startswith(("<(", ">("), self.at):
@@ -2439,10 +2473,12 @@ class Shell:
                 if not plain:
                     raise Unread("a character no word holds")
                 self.at = plain.end()
-                word = Word(plain[0], plain[0] not in BRACKETS and any(each in plain[0] for each in "*?[{"))
+                word = Word(plain[0])
+                globs |= any(each in plain[0] for each in "*?[{")
             parts.append(word.text)
             opened |= word.open
-        return Word("".join(parts), opened)
+        text = "".join(parts)
+        return Word(text, opened or globs and text not in BRACKETS)
 
     def _expanded(self, close):
         """What stands to the quote `close`, or to the end where there is none, as bash reads a double-quoted text."""
@@ -2471,12 +2507,17 @@ class Shell:
 
     def _expansion(self, quoted):
         """The word the `$` or the backtick here leaves, what it runs read into `runs`."""
+        named = VARIABLE.match(self.text, self.at)
+        value = self.known.get(named[1] or named[2]) if named else None
+        if value is not None and (quoted or UNSPLIT.fullmatch(value)):
+            self.at = named.end()
+            return Word(value)
         if self.text[self.at] == "`":
             ticked = BACKTICKED.match(self.text, self.at)
             if not ticked:
                 raise Unread("a backtick with no end")
             self.at = ticked.end()
-            inner = Shell(re.sub(r'\\([`$\\"])' if quoted else r"\\([`$\\])", r"\1", ticked[1]))
+            inner = Shell(re.sub(r'\\([`$\\"])' if quoted else r"\\([`$\\])", r"\1", ticked[1]), known=self.known)
             inner.commands()
             self.runs += inner.runs
         elif sums := ARITHMETIC.match(self.text, self.at):
@@ -2541,6 +2582,43 @@ def _subcommand_approves(words):
     none of APPROVALS."""
     known = {*_parser()._subparsers._group_actions[0].choices, "-h", "--help"} - {*APPROVALS}
     return not words or words[0].open or words[0].text not in known
+
+
+def _mentions(name, text):
+    """How often `text` spells `name`, but for `$NAME` and `${NAME}`. An option may hold it too, as `printf -vNAME`."""
+    rest = re.sub(rf"\$(?:{name}(?!\w)|\{{{name}\}})", " ", text)
+    return len(re.findall(rf"(?<!\w)(?:-\w*)?{name}(?!\w)", rest))
+
+
+def _once(command):
+    """The variables `command` names once beside each `$NAME` and `${NAME}`, to set them, so none of its commands that
+    spells the name changes it."""
+    if "((" in command or "IFS" in command:
+        return frozenset()
+    names = set(re.findall(r"(?<![^\s;&|])([A-Za-z_]\w*)=", command))
+    return frozenset(name for name in names if not BASHS_OWN.fullmatch(name)
+                     and _mentions(name, command) == _mentions(name, QUOTING.sub("", command)) == 1)
+
+
+def _may_set(run, once):
+    """Whether `run` may set a variable the line does not show it to: one it does not name, or one of `once` whose name
+    it puts together from others."""
+    if not run.sets and any(_mentions(name, word.text) for word in run.words for name in once):
+        return True
+    words = list(run.words)
+    while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and words[0].text in RESERVED):
+        words.pop(0)
+    if not words:
+        return False
+    texts = {word.text for word in words}
+    if words[0].open or words[0].text == "." or texts & UNSEEN:
+        return True
+    if "printf" in texts:
+        at = [word.text for word in words].index("printf") + 1
+        first = words[at:at + 1]
+        return any(word.open or word.text.startswith("-v") and any(each.open for each in words[at + 1:at + 2])
+                   for word in first)
+    return bool(texts & SETTERS) and any(word.open and not ASSIGNMENT.match(word.text) for word in words)
 
 
 def _hidden(run, every):
@@ -2660,14 +2738,20 @@ def _run_approves(words, fed, written, hidden):
 def _approves(command, written=frozenset(), hidden=frozenset()):
     """Whether the bash line `command` may run an approval. `written` are the files a command around it wrote, where
     that command names one, and `hidden` the variables it set that may hold one."""
-    shell = Shell(command)
+    shell, read = Shell(command), Shell(command, _once(command))
     shell.commands()
-    if _says(APPROVAL, command):
+    read.commands()
+    if not any(_may_set(run, _once(command)) for run in read.runs):
+        shell = read
+    # An approval put together from variables the reader knows is named by the words alone.
+    named = _says(APPROVAL, command) or any(
+        _says(APPROVAL, word.text) for run in shell.runs for word in (*run.words, *run.fed))
+    if named:
         wrote = [word for run in shell.runs for word in run.wrote]
         wrote += [word for run in shell.runs for word in run.words if _named(run.words[0]) in WRITERS]
         written = (written | {_named(word) for word in wrote}) - {""}
     # Where an approval is named, a variable may hold the file it was written to.
-    every = bool(written) or _says(APPROVAL, command)
+    every = bool(written) or named
     hidden = hidden.union(*(_hidden(run, every) for run in shell.runs))
     return any(_run_approves(run.words, run.fed, written, hidden) for run in shell.runs)
 
