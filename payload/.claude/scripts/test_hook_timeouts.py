@@ -7,17 +7,15 @@ which for `index-query-hint.py` means the hint is silently not delivered.
 import json
 import unittest
 
-from review_helpers import SETTINGS, setUpModule
+from review_helpers import SETTINGS, hook_arguments, setUpModule
 
 # A hint runs under hint-bound.sh, the root check and the refresh under index-hook.sh and a guard under run-guard.sh,
 # each of which may launch `py`, so all three share the floor, and so does any hook still started as `py` itself.
-LAUNCHERS = ("py ", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh"',
-             'sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"',
-             'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"')
+LAUNCHERS = ("hint-bound.sh", "run-guard.sh", "index-hook.sh")
 
 # The base's hooks by launcher: the two hints, three guard commands, one each for Bash, PowerShell and the edit
 # tools, and the root check and the two refreshes.
-COUNTS = {LAUNCHERS[1]: 2, LAUNCHERS[2]: 3, LAUNCHERS[3]: 3}
+COUNTS = dict(zip(LAUNCHERS, (2, 3, 3)))
 
 # The slowest `py` start measured was 2.9 s; a hook needs that and its own work, with room to spare.
 FLOOR_SECONDS = 15
@@ -35,12 +33,13 @@ class PyLauncherHooksOutliveASlowStart(unittest.TestCase):
         commands = [hook["command"] for _, hook in self.hooks()]
         for launcher, count in COUNTS.items():
             with self.subTest(launcher=launcher):
-                found = [command for command in commands if command.startswith(launcher)]
+                found = [command for command in commands if hook_arguments(command, launcher)]
                 self.assertGreaterEqual(len(found), count, "the scan matched too few hooks to be looking at the settings")
 
     def test_a_py_hook_with_a_timeout_allows_a_slow_launcher_start(self):
         for event, hook in self.hooks():
-            if not hook["command"].startswith(LAUNCHERS) or "timeout" not in hook:
+            launched = any(hook_arguments(hook["command"], launcher) for launcher in LAUNCHERS)
+            if not (launched or hook["command"].startswith("py ")) or "timeout" not in hook:
                 continue
             with self.subTest(event=event, command=hook["command"]):
                 self.assertGreaterEqual(hook["timeout"], FLOOR_SECONDS)
