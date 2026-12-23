@@ -48,8 +48,9 @@ them, while work that does not depend on the answer carries on.
 `/dispatch` does for the same issues; merges or applies anything the owner did
 not allow, or approves its own request; spends tokens while nothing is
 happening; gives a repository's task list a second writer, but for the
-`tasks sync` of a lifted row (*The survey*), a closed one (*Questions*) or one
-for an issue it filed (*Filing an issue*); or repeats merged work, or launches
+`tasks sync` of a lifted row (*The survey*), a closed one (*Questions*), one
+for an issue it filed (*Filing an issue*) or one filed beside a night at work
+(*Waking*); or repeats merged work, or launches
 over a live night, after a restart.
 
 ## Approaches
@@ -82,8 +83,9 @@ owner <- Telegram --> the official channel plugin, inside that session
 
 Three levels, rather than the conductor calling each repository's dispatch
 helpers itself: that keeps one writer per task list, but for the `tasks sync`
-of a lifted or closed row or of an issue it filed (*The survey*, *Questions*,
-*Filing an issue*), and keeps the conductor's context small.
+of a lifted or closed row, of an issue it filed or of one filed beside a night
+(*The survey*, *Questions*, *Filing an issue*, *Waking*), and keeps the
+conductor's context small.
 `/dispatch` changes by one token, `--conducted`, which
 `docs/commands/dispatch.md` argues in *The conducted token*.
 
@@ -690,6 +692,25 @@ session runs `wake`. A move costs no wake of the session. It looks once a
 minute between its five-minute reads of GitHub, at this machine's files alone,
 so a freed executor is seen a minute or two after it is freed, and later only
 while a change on GitHub is settled and surveyed.
+
+**An issue filed beside a night at work gets its row at once** (#1305). A
+night's `watch` reads its task list, and an issue with no row was left to the
+next exit of an executor: on 2026-12-23 two of the backend's, filed at 13:27 and
+13:35 beside one long group, stood unplaced until 14:26 with three executors
+free. So each pass, after its reads of GitHub and while an executor is free,
+runs that repository's `tasks sync <n>` for each ready issue with no row where a
+night has a group at work. The row is unplaced, the `watch` ends on it within a
+minute, and the night's session places it. An issue has a row from then on, so
+it wakes its night once.
+
+The night holds each issue changed since a running executor's launch until that
+one exits, since the executor may have filed it on top of what it is still to
+merge (`docs/commands/dispatch.md`, *Waking*). It cannot tell who filed one; an
+executor's own sessions can, since a filing prints the issue's address there. So
+an issue is given its row only once two minutes have passed since it changed and
+no session of such an executor names it; one that is named, or whose executor
+has no session to read, waits for the exit as before. Neither of the backend's
+two was named.
 
 **What has stood too long wakes the session once** (#1306). Idle seats, and a
 night asleep on them, were found when the owner asked why so few agents ran,

@@ -1918,6 +1918,16 @@ class ASleepingNight(Later):
         self.path = self.dispatched("s1", repo, pairs, running=1)
         self.wake()
 
+    def group(self, repo, said="{}", ago=60):
+        """G0 as its run records it, launched `ago` minutes ago, with a session that printed `said`, None for none."""
+        state = json.loads(self.path.read_text(encoding="utf-8"))
+        state["groups"]["G0"].update(worktree=".claude/worktrees/a",
+                                     launched=(cb.now() - timedelta(minutes=ago)).isoformat())
+        self.put(self.path, json.dumps(state))
+        if said is not None:
+            folder = cb.PROJECTS / cb.project_slug(os.path.abspath(self.parent / repo / ".claude/worktrees/a"))
+            self.put(folder / "a.jsonl", said + "\n")
+
     def watched(self, repo, meanwhile):
         """What the night's own watch ends on, where `meanwhile` happens during its first step."""
         steps = []
@@ -1944,6 +1954,66 @@ class ASleepingNight(Later):
             self.assertEqual([], cb.rebalance(self.run_dir))
             self.assertLessEqual(self.held(), 3)
         self.assertEqual("pairs: 1 to 2", self.watched(HARNESS, freed))
+
+    def test_an_issue_filed_beside_a_running_night_is_given_a_row_its_watch_ends_on_once(self):
+        self.night(BACKEND, pairs=3, ready=())
+        self.group(BACKEND, "the issue #2499 it was given")
+
+        def filed():
+            self.issue(BACKEND, 5, updated=cb.stamp())
+            self.skew += 3
+            self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+            cb.place_new(self.run_dir)
+        self.assertEqual("to place: #5", self.watched(BACKEND, filed))
+        self.assertIn(f"unplaced {BACKEND}#5: a row for s1 to place",
+                      (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+        cb.place_new(self.run_dir)
+        self.assertEqual([(BACKEND, 5)], self.synced)
+
+    def test_an_issue_a_running_executor_may_have_filed_waits_for_its_exit(self):
+        # Its text may build on what that executor is still to merge.
+        self.night(BACKEND, pairs=3, ready=())
+        self.issue(BACKEND, 5, updated=cb.stamp())
+        self.main("survey", "--run", self.run_name)
+        for name, said, later in (("its session printed the address", "https://github.com/o/r/issues/5", 3),
+                                  ("its session names it", "filed as #5", 0), ("it has no session yet", None, 0)):
+            with self.subTest(name):
+                shutil.rmtree(cb.PROJECTS, ignore_errors=True)
+                self.skew += later
+                self.group(BACKEND, said)
+                cb.place_new(self.run_dir)
+                self.assertEqual([], self.synced)
+        # Filed a moment ago, it may not be in the session yet.
+        self.issue(BACKEND, 5, updated=cb.stamp())
+        self.main("survey", "--run", self.run_name)
+        self.group(BACKEND)
+        cb.place_new(self.run_dir)
+        self.assertEqual([], self.synced)
+        # One from before the launch is no filing of its own.
+        self.group(BACKEND, "read #5", ago=-1)
+        cb.place_new(self.run_dir)
+        self.assertEqual([(BACKEND, 5)], self.synced)
+
+    def test_no_row_is_added_with_no_executor_free_or_for_what_no_night_takes(self):
+        self.night(BACKEND, pairs=1, ready=())
+        self.group(BACKEND)
+        self.issue(BACKEND, 5)
+        self.issue(BACKEND, 6, "question")
+        self.issue(ADMIN, 7)
+        self.main("survey", "--run", self.run_name)
+        self.skew += 3
+        cb.place_new(self.run_dir)
+        self.assertEqual([], self.synced)
+        self.main("pairs", 2, "--by", "terminal", "--run", self.run_name)
+        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"),
+                                             "machine": {"at": cb.stamp(), "use": 99, "queue": 900, "start": 0.1}})
+        cb.place_new(self.run_dir)
+        self.assertEqual([], self.synced)
+        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "machine": None})
+        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("gh failed")):
+            self.assertRaisesRegex(cb.Refusal, "gh failed", cb.place_new, self.run_dir)
+        cb.place_new(self.run_dir)
+        self.assertEqual([(BACKEND, 5)], self.synced)
 
     def test_an_executor_left_unused_past_the_bound_goes_to_a_night_that_waits(self):
         self.night()
