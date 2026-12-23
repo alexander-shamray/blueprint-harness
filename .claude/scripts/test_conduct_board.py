@@ -1004,14 +1004,15 @@ class WhatANightCanStart(Workspace):
                          cb._held_back(night(["a", "b"])))
         self.assertIn("B7 (waits for X3: 1 path)", cb._held_back(night(["a"])))
         self.assertIn("B7 (overlaps X3)", cb._held_back(night(None)))
+        self.assertIn("B7 (overlaps X3)", cb._held_back(night(["a", "b"], ["X3", "Y1"])), "one path may be Y1's")
         now = self.yielded_night(held_back={"B7": "overlaps Y1"})
         self.assertIn("B7 (overlaps Y1)", cb._held_back(now(["a", "b"])), "Y1 holds it over other files")
 
     def yielded_night(self, **state):
         """A maker of nights whose B7 gave its seat up over its `paths`, for `_held_back` to read."""
-        def night(paths):
+        def night(paths, holders=("X3",)):
             self.put(self.run_dir / "night" / "state.json", json.dumps({**state, "groups": {"B7": {
-                "status": "returned", "closed_from": "yielded", "waits": {"holders": ["X3"], "paths": paths}}}}))
+                "status": "returned", "closed_from": "yielded", "waits": {"holders": holders, "paths": paths}}}}))
             return mock.Mock(path=self.run_dir / "night")
         return night
 
