@@ -353,7 +353,8 @@ stays reserved for work that is not there:
   once. Ready is read from the last survey, without the issues its task list
   now holds *In progress*, which a night moves without GitHub knowing. A night
   whose run has placed or moved no group yet keeps what it was launched with:
-  it runs none only because its interview has not reached a board.
+  it runs none only because its interview has not reached a board. An overload
+  is the exception to each of these (*The machine's load*).
 - A running night that could start more than it was left, as when a group
   that held others lands, takes it back before a night that waits to start,
   where its rows weigh more than those of every such night.
@@ -374,7 +375,8 @@ it moved; the listener does it between wakes (*Waking*). A number lowered
 between a night's `wake` and its moves is never passed: `tasks move` refuses a
 group past it, before its rows leave *Remaining*, so none is marked for the
 owner, and a group once moved is counted, so no later move lowers the night
-below it. A raised number ends the night's `watch`, which a conducted night
+below it but an overload's (*The machine's load*), which its `launch` does not
+ask about. A raised number ends the night's `watch`, which a conducted night
 keeps running beside its executors, and its next wake launches what it
 allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
 repository with the harness sync that carries them. A night the owner
