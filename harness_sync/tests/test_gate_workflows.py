@@ -130,8 +130,15 @@ def find_bash() -> str | None:
     return shutil.which("bash")
 
 
-def run_step(script: str, env: dict[str, str], cwd: Path | None = None) -> tuple[int, str, str]:
-    """A step's script under bash: its exit, its output and what it wrote to $GITHUB_OUTPUT."""
+def run_step(script: str, env: dict[str, str], cwd: Path | None = None,
+             stubs: str | None = None) -> tuple[int, str, str]:
+    """A step's script under bash: its exit, its output and what it wrote to $GITHUB_OUTPUT. The programs in `stubs`
+    stand in for the machine's."""
+    if stubs is not None:
+        # Set inside the script: Git for Windows' bash puts its own `/usr/bin`, a `sleep` and a `git` in it, ahead of
+        # the PATH it is started with.
+        script = 'PATH="$(cd "$STUBS" && pwd):$PATH"\n' + script
+        env = {**env, "STUBS": Path(stubs).as_posix()}
     bash = find_bash()
     if bash is None:
         raise RuntimeError("bash is what the steps run under")  # not a skip: a skip passes unrun
@@ -579,6 +586,8 @@ GH_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_CALLS"
 exit "${STUB_EXIT:-0}"
 """
+# The pause between a call's tries, which no case waits out.
+SLEEP_STUB = "#!/usr/bin/env bash\n"
 POST = re.compile(r"^api --method POST repos/o/r/statuses/(\w+) -f state=(\w+) -f context=([\w-]+) "
                   r"-f target_url=\S+ -f description=(.*)$")
 
@@ -587,14 +596,14 @@ def post_statuses(step_id: str, env: dict[str, str]) -> tuple[int, str, dict[str
     """A posting step's script, run as written beside a stub `gh`: its exit, its output, and each context posted with
     its state and description."""
     with tempfile.TemporaryDirectory() as directory:
-        stub = Path(directory) / "gh"
-        stub.write_text(GH_STUB, encoding="utf-8", newline="\n")
-        stub.chmod(0o755)
+        for name, text in (("gh", GH_STUB), ("sleep", SLEEP_STUB)):
+            (Path(directory) / name).write_text(text, encoding="utf-8", newline="\n")
+            (Path(directory) / name).chmod(0o755)
         calls = Path(directory) / "calls"
         calls.write_text("", encoding="utf-8")
         rc, out, _ = run_step(step_script(step_id), {
-            "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_CALLS": calls.as_posix(), "REPO": "o/r",
-            "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40, "RUN_URL": "https://example.invalid/run", **env})
+            "STUB_CALLS": calls.as_posix(), "REPO": "o/r", "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40,
+            "RUN_URL": "https://example.invalid/run", **env}, stubs=directory)
         lines = calls.read_text(encoding="utf-8").splitlines()
     statuses = {}
     for line in lines:
@@ -632,7 +641,7 @@ class TheClosureInput(unittest.TestCase):
         read = {"data": {"resource": {"closingIssuesReferences": {"pageInfo": {"hasNextPage": more}, "nodes": nodes}}}}
         with tempfile.TemporaryDirectory() as directory:
             here = Path(directory)
-            for name, text in (("gh", CLOSURE_GH_STUB), ("python", PYTHON_STUB)):
+            for name, text in (("gh", CLOSURE_GH_STUB), ("python", PYTHON_STUB), ("sleep", SLEEP_STUB)):
                 (here / name).write_text(text, encoding="utf-8", newline="\n")
                 (here / name).chmod(0o755)
             (here / "pr.json").write_text(json.dumps({"number": 5, "closingIssuesReferences": entries}),
@@ -640,10 +649,10 @@ class TheClosureInput(unittest.TestCase):
             (here / "read.json").write_text(json.dumps(read), encoding="utf-8")
             (here / "calls").write_text("", encoding="utf-8")
             rc, out, _ = run_step(step_script("closure"), {
-                "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_CALLS": (here / "calls").as_posix(),
+                "STUB_CALLS": (here / "calls").as_posix(),
                 "STUB_PR": (here / "pr.json").as_posix(), "STUB_READ": (here / "read.json").as_posix(),
                 "STUB_JUDGED": (here / "judged").as_posix(), "STUB_FAIL": "1" if fail else "",
-                "RUNNER_TEMP": directory, "PR": "5", "REPO": "O/R"})
+                "RUNNER_TEMP": directory, "PR": "5", "REPO": "O/R"}, stubs=directory)
             calls = (here / "calls").read_text(encoding="utf-8").splitlines()
             judged = here / "judged"
             handed = json.loads(judged.read_text(encoding="utf-8")) if judged.is_file() and judged.stat().st_size \
@@ -743,6 +752,151 @@ class ThePublish(unittest.TestCase):
         rc, out, _ = self.publish({}, STUB_EXIT="1")
         self.assertEqual(1, rc, out)
         self.assertIn("stays pending", out)
+
+
+# A call to GitHub in a step's script, and the one shape each is made in: up to four tries, then the branch that fails.
+CALL = re.compile(r"""(?<![\w./$"-])(?:gh\b|git (?:-C \S+ )?(?:fetch|clone|pull|ls-remote)\b)""")
+TRIED_AGAIN = re.compile(
+    r'^( *)got=no\n\1for pause in 0 5 10 20; do\n\1  if \[ "\$got" = no \]; then\n\1    sleep "\$pause"\n'
+    r'\1    if (.*?); then got=yes; fi\n\1  fi\n\1done\n\1if \[ "\$got" = no \]; then\n', re.M | re.S)
+# Every call the workflow makes: its step, how it opens there, and what tells it apart among the calls the step makes.
+CALLS = [("pending", "gh api --method POST ", "context=commit-gate"),
+         ("closure", "pr=$(gh pr view ", "gh pr view"),
+         ("closure", "read=$(gh api graphql ", "gh api graphql"),
+         ("drift_fetch", 'git -C "$hist" fetch ', "--filter=blob:none"),
+         ("drift_fetch", 'git -C "$dest" fetch ', "--depth 1"),
+         ("locality", "pr_json=$(gh pr view ", "gh pr view"),
+         ("locality", 'files=$(gh api "repos/$REPO/pulls/$PR/files" ', "pulls/5/files"),
+         ("publish", "gh api --method POST ", "context=commit-gate")]
+
+
+def calls_of(script: str) -> tuple[list[str], int]:
+    """The calls to GitHub a script makes in the retry's shape, one to a loop, and how many it makes outside it."""
+    tried = [found.group(2) for found in TRIED_AGAIN.finditer(script)]
+    alone = [call for call in tried if len(CALL.findall(call)) == 1 and "python" not in call]
+    return alone, len(CALL.findall(script)) - len(alone)
+
+
+# `gh` and `git` alike: each call recorded, the one STUB_MATCH names failing its first STUB_FAILS times after a part of
+# an answer, as a paginated read cut short leaves one.
+LOSSY_STUB = """#!/usr/bin/env bash
+line="${0##*/} $*"
+line=${line//$'\\n'/ }
+printf '%s\\n' "$line" >> "$STUB_DIR/calls"
+if [[ "$line" == *"$STUB_MATCH"* ]]; then
+  echo x >> "$STUB_DIR/tries"
+  if [ "$(wc -l < "$STUB_DIR/tries")" -le "$STUB_FAILS" ]; then echo '{"filename":"cut"}'; exit 1; fi
+fi
+case "$line" in
+  "gh pr view"*) echo '{"number":5,"closingIssuesReferences":[]}' ;;
+  "gh api graphql"*)
+    echo '{"data":{"resource":{"closingIssuesReferences":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' ;;
+  "gh api repos/o/r/pulls/"*) echo '{"filename":"a"}' ;;
+esac
+"""
+RECORDING_SLEEP_STUB = """#!/usr/bin/env bash
+echo "$1" >> "$STUB_DIR/pauses"
+"""
+# The drift step's manifest read, or a judge, whose input is kept and whose verdict STUB_VERDICT gives.
+JUDGE_STUB = """#!/usr/bin/env bash
+if [ "$1" = -I ]; then printf '%040d\\n' 0; exit 0; fi
+cat >> "$STUB_DIR/judged"
+echo x >> "$STUB_DIR/judgements"
+exit "$STUB_VERDICT"
+"""
+
+
+class EveryCallIsTriedAgain(unittest.TestCase):
+    """One lost connection must not turn a required gate red or leave it pending, so each call to GitHub is made up to
+    four times; a call that never succeeds still fails its step, and a judge's verdict is never asked for twice."""
+
+    def run_lossy(self, step: str, match: str, fails: int, verdict: int = 0) -> tuple[int, str, dict[str, list[str]]]:
+        """A step run as written with one call failing: its exit, its output, and the lines each stub recorded."""
+        with tempfile.TemporaryDirectory() as directory:
+            here = Path(directory)
+            for name, text in (("gh", LOSSY_STUB), ("git", LOSSY_STUB), ("sleep", RECORDING_SLEEP_STUB),
+                               ("python", JUDGE_STUB)):
+                (here / name).write_text(text, encoding="utf-8", newline="\n")
+                (here / name).chmod(0o755)
+            (here / ".harness").mkdir()
+            (here / ".harness" / "manifest.json").write_text("{}", encoding="utf-8")
+            rc, out, _ = run_step(step_script(step), {
+                "STUB_DIR": here.as_posix(), "STUB_MATCH": match, "STUB_FAILS": str(fails),
+                "STUB_VERDICT": str(verdict), "RUNNER_TEMP": here.as_posix(), "PR": "5", "REPO": "o/r", "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
+                "RUN_URL": "https://example.invalid/run", "HARNESS_REPO": "https://example.invalid/harness",
+                "GATES": " ".join(sorted(CHECKS)), **{line: "true success" for line in LINE_OF.values()}},
+                cwd=here, stubs=directory)
+            recorded = {name: (here / name).read_text(encoding="utf-8").splitlines() if (here / name).is_file() else []
+                        for name in ("calls", "tries", "pauses", "judged", "judgements")}
+        return rc, out, recorded
+
+    def test_each_call_the_workflow_makes_is_named_here_and_tried_again(self) -> None:
+        text = GATES_YML.read_text(encoding="utf-8")
+        found = []
+        for job in jobs_of(text):
+            for step in steps_of(text, job):
+                if "        run: |\n" not in step:
+                    # A one-line script has no room for the loop, so a call in one is refused where it stands.
+                    self.assertNotRegex("\n".join(re.findall(r"(?m)^ +(?:- )?run: (.*)$", step)), CALL)
+                    continue
+                calls, bare = calls_of(run_block(step))
+                with self.subTest(step=name_of(step)):
+                    self.assertEqual(0, bare, "a call to GitHub outside the retry loop")
+                found += [(re.search(r"(?m)^        id: (\w+)$", step)[1], call) for call in calls]
+        self.assertEqual([step for step, _, _ in CALLS], [step for step, _ in found])
+        for (step, opening, _), (_, call) in zip(CALLS, found):
+            with self.subTest(step=step, call=opening):
+                self.assertTrue(call.startswith(opening), call)
+
+    def test_the_scan_sees_a_call_outside_the_loop(self) -> None:
+        # The positive control: a scan that matched nothing would pass a bare call.
+        loop = ('got=no\nfor pause in 0 5 10 20; do\n  if [ "$got" = no ]; then\n    sleep "$pause"\n'
+                '    if %s; then got=yes; fi\n  fi\ndone\nif [ "$got" = no ]; then\n  exit 1\nfi\n')
+        self.assertEqual((["x=$(gh api a)"], 0), calls_of(loop % "x=$(gh api a)"))
+        for bare in ("x=$(gh api a)\n", "gh pr view 5 | jq .\n", "if ! gh api a; then exit 1; fi\n",
+                     'git -C "$dest" fetch -q -- origin main\n', "git fetch -q origin main\n",
+                     # A loop whose last failure nothing reads would pass a read that never succeeded.
+                     (loop % "x=$(gh api a)").split("if [ \"$got\" = no ]; then\n  exit")[0]):
+            with self.subTest(bare=bare):
+                self.assertEqual(([], 1), calls_of(bare))
+        # A judge in the loop would be asked again after its red, and two calls in one share their tries.
+        self.assertEqual(([], 1), calls_of(loop % "gh api a | python judge.py"))
+        self.assertEqual(([], 2), calls_of(loop % "x=$(gh api a) && y=$(gh api b)"))
+
+    def test_a_call_that_fails_three_times_passes_on_its_fourth(self) -> None:
+        for step, opening, match in CALLS:
+            with self.subTest(step=step, call=opening):
+                rc, out, recorded = self.run_lossy(step, match, fails=3)
+                self.assertEqual(0, rc, out)
+                self.assertEqual(4, len(recorded["tries"]))
+                self.assertEqual(["5", "10", "20"], [pause for pause in recorded["pauses"] if pause != "0"])
+                if step in ("closure", "locality"):
+                    # What a failed try printed never reaches the judge.
+                    handed = json.loads("\n".join(recorded["judged"]))
+                    self.assertEqual(5, handed["number"])
+                    self.assertEqual([{"filename": "a"}] if step == "locality" else None, handed.get("files"))
+
+    def test_a_call_that_never_succeeds_fails_its_step_and_judges_nothing(self) -> None:
+        for step, opening, match in CALLS:
+            with self.subTest(step=step, call=opening):
+                rc, out, recorded = self.run_lossy(step, match, fails=99)
+                self.assertEqual(1, rc, out)
+                self.assertIn("::error::", out)
+                self.assertEqual(4, len(recorded["tries"]))
+                self.assertEqual([], recorded["judgements"])
+                if step == "publish":
+                    # The verdicts after the lost one are still posted.
+                    self.assertTrue(any("context=locality-gate" in call for call in recorded["calls"]))
+                if step == "drift_fetch":
+                    self.assertFalse(any(" checkout " in call for call in recorded["calls"]))
+
+    def test_a_gate_that_judged_red_is_not_tried_again(self) -> None:
+        for step in ("closure", "locality"):
+            with self.subTest(step=step):
+                rc, out, recorded = self.run_lossy(step, "no such call", fails=0, verdict=1)
+                self.assertEqual(1, rc, out)
+                self.assertEqual(1, len(recorded["judgements"]))
+                self.assertEqual({"0"}, set(recorded["pauses"]))
 
 
 # A `gh … list` bounded by `--limit N`, and the check that a page of N rows, which may be a cut prefix, is seen.
