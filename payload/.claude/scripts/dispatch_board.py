@@ -78,7 +78,8 @@ BRANCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/()-]*")
 CHILD_TIMEOUT = 120
 # The helpers that only read GitHub, so a failure on GitHub's side may be read again; a helper that writes never is.
 READ_HELPERS = frozenset({"gh-issue-text.sh", "gh-issue-list.sh", "gh-issue-state.sh", "gh-issue-owned.sh",
-                          "gh-issue-closed.sh", "pr-for-branch.sh", "pr-state.sh", "pr-closure-input.sh"})
+                          "gh-issue-closed.sh", "gh-issue-depends.sh", "pr-for-branch.sh", "pr-state.sh",
+                          "pr-closure-input.sh"})
 # GitHub answering 5xx, as gh words it for REST and for GraphQL; such a read is made again after each pause here.
 GITHUB_5XX = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b")
 READ_RETRIES = (5, 15)
@@ -810,6 +811,10 @@ class Weights:
         return longest > 0 and any(self.chain((slug.casefold(), number)) == longest for number in numbers)
 
 
+def _own_slug(main):
+    return json.loads(_read(main / ".harness" / "config.json"))["repo"].casefold()
+
+
 def scope_lists(root, tasks):
     """(this repository's slug, {slug: Tasks}) over the task lists of the checkouts beside the main checkout, this
     one's being `tasks`, the list as just read: the scope a weight is counted across. A checkout whose config or list
@@ -817,7 +822,7 @@ def scope_lists(root, tasks):
     alone, under the empty slug."""
     try:
         main = main_checkout(root)
-        own = json.loads(_read(main / ".harness" / "config.json"))["repo"].casefold()
+        own = _own_slug(main)
         beside = sorted(path for path in main.parent.iterdir() if path.is_dir() and path != main)
     except (Refusal, OSError, ValueError, LookupError, TypeError, AttributeError):
         return "", {"": tasks}
@@ -1401,7 +1406,11 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     wave = cells.get("wave") or (str(existing.wave) if existing else str(kept.wave) if kept
                                  else str(max(waves, default=1)))
     # A group the helper made up is no session's placement, so the row waits until one regroups it.
-    depends = cells.get("depends") or (UNPLACED if fresh else kept.cells[DEPENDS] if kept else "none")
+    before = kept.cells[DEPENDS] if kept else "none"
+    if cells.get("group"):
+        # The caller chose a group, so the row no longer waits for a session to choose one.
+        before = before.replace(UNPLACED, "").strip(" ;") or "none"
+    depends = cells.get("depends") or (UNPLACED if fresh else before)
     if "question" in issue.labels and not OWNER.search(depends):
         depends = "OWNER" if depends.casefold() == "none" else f"OWNER; {depends}"
     model = cells.get("model") or (existing.model if existing else None) or (kept.cells[MODEL] if kept else None)
@@ -1419,10 +1428,40 @@ def _insert(lines, section, cells):
         _place(lines, line, section)
 
 
+def _rewrite_cells(text, row, issue, cells, owned):
+    """(the list with the caller's `cells` written on `row`, which stays in its section, and what each changed cell
+    was), or (None, why nothing was). *Labels* is GitHub's, as in any row the helper writes."""
+    section, columns = row.section, HEADERS[row.section]
+    other = ("why", "resume") if section != "Paused" else ("wave", "group", "depends", "model", "conflicts")
+    stray = [name for name in other if name in cells]
+    if stray:
+        raise Refusal(f"{row.key} is in {section}, whose rows have no cell for --{', --'.join(stray)}")
+    lines = _lines(text)
+    index = next(i for i in _table(lines, _scan(lines), section)[2] if lines[i].rstrip("\r") == row.line)
+    rest = lines[:index] + lines[index + 1:]
+    _remove(lines, section, {row.key})
+    if section == "Paused":
+        cells = {"why": row.cells[3], "resume": row.cells[4], **cells}
+    new = list(_cells_for(section, issue, parse_tasks("\n".join(lines)), cells, row, owned))
+    # The same number however the row spells it, so its spelling is no change.
+    new[NUMBER_AT[section]] = row.cells[NUMBER_AT[section]]
+    was = [f"{name} was {old!r}" for name, old, now in zip(columns, row.cells, new) if old != now]
+    asks = ("; it is labelled question, so its Depends on keeps OWNER"
+            if "question" in issue.labels and "depends" in cells and not OWNER.search(cells["depends"]) else "")
+    if not was:
+        return None, f"{row.key} is already in {section} with those cells{asks}"
+    if section == "Paused" or list(row.cells[:TASK_AT[section] - 1]) == new[:TASK_AT[section] - 1]:
+        lines = rest[:index] + [_line(new, _cr(rest))] + rest[index:]
+    else:
+        _insert(lines, section, new)
+    return _checked("\n".join(lines), text), f"changed {row.key} in {section}: {'; '.join(was)}{asks}"
+
+
 def settle(text, issue, cells=None, new=False, owned=frozenset()):
     """(the list with `issue`'s row where its live state puts it, what was done), or (None, why nothing was).
 
-    A closed issue's row is deleted; an open one's added, or moved by its labels. An In progress row is its session's
+    A closed issue's row is deleted; an open one's added, or moved by its labels, and one already in its section takes
+    the `cells` given. An In progress row is its session's
     to end with `done` or `back`, so nothing here moves it (spec section 4). `new` is a filing: a row there is refused."""
     cells = _caller_cells(cells)
     tasks, key = parse_tasks(text), f"#{issue.number}"
@@ -1440,6 +1479,8 @@ def settle(text, issue, cells=None, new=False, owned=frozenset()):
             return None, f"{key} is closed and has no row"
         _remove(lines, row.section, {key})
         return _checked("\n".join(lines), text), f"deleted {key} from {row.section}: the issue is closed"
+    if row is not None and row.section == target and cells:
+        return _rewrite_cells(text, row, issue, cells, owned)
     if row is not None and row.section == target:
         at = TASK_AT[target]
         task = _counted(row.cells[at], issue)
@@ -1456,12 +1497,92 @@ def settle(text, issue, cells=None, new=False, owned=frozenset()):
     return _checked("\n".join(lines), text), done
 
 
-def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), ends=lambda _row: None):
+DEPENDS_HEADING = re.compile(r"#{1,6}[ \t]+depends on:?[ \t#]*", re.IGNORECASE)
+# What stands between two entries of a *Depends on* cell, kept as written where an entry beside it goes.
+BETWEEN = re.compile(r"(\s*[;,]\s*|\s+and\s+)")
+# The words a reference is written with and no reason of a session's: `after #n` says no more than `#n`.
+REF_WORDS = re.compile(r"(?:\b(?:after|waits on|wait on|waiting on|blocked by|depends on)\b|[\s.])*", re.IGNORECASE)
+
+
+def section_refs(text, slug):
+    """The issues `text`'s *Depends on* sections name, as `_refs` reads a cell, or None where it has no such section."""
+    # At call time: a workflow and a script's suite take this module without that one.
+    from issue_decisions import ANY_HEADING, fenced
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    code, inside, found = fenced(lines)[0], False, None
+    for i, line in enumerate(lines):
+        if i in code:
+            continue
+        if ANY_HEADING.match(line):
+            inside = bool(DEPENDS_HEADING.fullmatch(line))
+            found = set() if inside and found is None else found
+        elif inside:
+            found |= _refs(line, slug)
+    return found
+
+
+def _without_refs(cell, gone, slug):
+    """`cell` less each entry that is a reference of `gone` and nothing more. An entry holding other words is a
+    session's, and is kept whole."""
+    parts = BETWEEN.split(cell)
+    kept = []
+    for before, entry in zip(["", *parts[1::2]], parts[::2]):
+        named = _refs(entry, slug)
+        words = ISSUE_REF.sub(" ", FOREIGN_REF.sub(" ", entry))
+        if not (named and named <= gone and REF_WORDS.fullmatch(words)):
+            kept.append((before, entry))
+    result = "".join((before if i else "") + entry for i, (before, entry) in enumerate(kept)) or "none"
+    # `after 71, 72` reads apart as it does not together, so a cell that loses more than was asked is left alone.
+    return result if _refs(result, slug) - gone == _refs(cell, slug) - gone else cell
+
+
+def settle_depends(text, sections, slug, is_open=lambda _ref: True):
+    """(the list less each dependency a row copied from its issue and the issue has dropped, a line per one, a line per
+    other open one the two disagree on). `sections` is {issue: its texts, newest first}. One an earlier text's section
+    named was copied from it; one none ever named a session wrote, and it stays. An issue whose texts never had the
+    section says nothing."""
+    notes, kept = [], []
+
+    def shown(ref):
+        return f"#{ref[1]}" if ref[0] == slug else f"{ref[0]}#{ref[1]}"
+    lines = _lines(text)
+    for section in ("Remaining", "Tracking"):
+        for i in _table(lines, _scan(lines), section)[2]:
+            row = _row(section, lines[i])
+            texts = [section_refs(each, slug) for each in sections.get(row.number, ())]
+            if all(each is None for each in texts):
+                continue
+            named, once = texts[0] or set(), set().union(*(each or () for each in texts[1:]))
+            cell = row.cells[DEPENDS]
+            held = _refs(cell, slug)
+            result = _without_refs(cell, (held & once) - named, slug)
+            left = _refs(result, slug)
+            if result != cell:
+                cells = list(row.cells)
+                cells[DEPENDS] = result
+                lines[i] = _line(cells, _cr([lines[i]]))
+            for ref in sorted(held - named):
+                if ref not in left:
+                    notes.append(f"dropped {shown(ref)} from {row.key}'s Depends on: its issue named it there and no "
+                                 "longer does")
+                elif ref in once:
+                    kept.append(f"kept {shown(ref)} in {row.key}'s Depends on: its issue no longer names it there, but "
+                                "the cell gives it words of a session's")
+                elif is_open(ref):
+                    kept.append(f"kept {shown(ref)} in {row.key}'s Depends on: a session wrote it, its issue never "
+                                "named it there")
+            kept.extend(f"{row.key}'s issue depends on open {shown(ref)}, which its row does not name"
+                        for ref in sorted(named - held) if ref != (slug, row.number) and is_open(ref))
+    return _checked("\n".join(lines), text) if notes else text, notes, kept
+
+
+def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), ends=lambda _row: None,
+              depends=lambda text: (text, [], [])):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
-    `issues` is every issue, open and closed; `merged(branch)` says whether a branch's pull request merged; `owned`
-    the issues `gh-issue-owned.sh` names, the owner's and admitted workflows', whose titles alone a new row may
-    carry; `ends(row)` how the run that moved a row ends it, or None while its executor still works."""
+    `issues` is every issue; `merged(branch)` whether its pull request merged; `owned` the issues `gh-issue-owned.sh`
+    names, whose titles alone a new row may carry; `ends(row)` how the run that moved a row ends it, or None while its
+    executor works; `depends` is `settle_depends` over what the issues say, last, so a row placed here is compared."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
@@ -1499,7 +1620,8 @@ def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), end
     for number in sorted(n for n, issue in issues.items() if issue.open and n not in present):
         text, done = settle(text, issues[number], new=True, owned=owned)
         notes.append(f"{done}{', unplaced' if where(issues[number]) == 'Remaining' else ''}")
-    return text, notes, kept
+    text, dropped, differ = depends(text)
+    return text, notes + dropped, kept + differ
 
 
 def _same_issues(before, after):
@@ -1603,7 +1725,7 @@ def _work(value):
     return None if value == "owed" else _issue(value)
 
 
-def _whole_list(args, path, issues_source, merged_source, owned_source):
+def _whole_list(args, path, issues_source, merged_source, owned_source, sections_source):
     """init, reconcile and rewrite: the commands that read or rebuild the whole list rather than one issue's row."""
     if args.action == "init":
         if not path.exists():
@@ -1627,18 +1749,30 @@ def _whole_list(args, path, issues_source, merged_source, owned_source):
         return
     # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import row_end
-    issues, owned, notes = issues_source(), owned_source(), []
+    issues, owned, sections, notes = issues_source(), owned_source(), sections_source(), []
+    try:
+        slug = _own_slug(main_checkout("."))
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        # Its own issues are still told by a bare #n; only one written with the repository's name is not.
+        slug = ""
+
+    @functools.cache
+    def is_open(ref):
+        if ref[0] == slug:
+            return ref[1] not in issues or issues[ref[1]].open
+        return foreign_state(".", *ref) != "CLOSED"
 
     def edit(text):
         result, done, kept = reconcile(text, issues, merged_source, owned,
-                                       lambda row: row_end(main_checkout("."), path, row))
+                                       lambda row: row_end(main_checkout("."), path, row),
+                                       lambda text: settle_depends(text, sections, slug, is_open))
         notes[:] = done + kept
         return result if result != text else None
     _swap(path, edit)
     print("\n".join(notes) or "the list already matches GitHub; nothing written")
 
 
-def _day_command(args, issues_source, merged_source, owned_source):
+def _day_command(args, issues_source, merged_source, owned_source, sections_source):
     # The settings base grants every session these prefixes, so the run-less forms write only the list the config
     # names. The same `done`, `back`, `place` and `rewrite` prefixes reach the --run forms, which refuse without the
     # run's state.json, and refuse under the executor's mark in `main`.
@@ -1651,7 +1785,7 @@ def _day_command(args, issues_source, merged_source, owned_source):
                       "the result's filed names")
     path = task_list(".")
     if args.action in ("init", "reconcile", "rewrite"):
-        _whole_list(args, path, issues_source, merged_source, owned_source)
+        _whole_list(args, path, issues_source, merged_source, owned_source, sections_source)
         return
     if args.action in ("place", "sync"):
         number = _issue(args.issue)
@@ -2386,6 +2520,19 @@ def owned_issues(root):
     return frozenset(data)
 
 
+def issue_sections(root):
+    """{issue: its texts, newest first} for each open issue any of whose texts says `Depends on`."""
+    refused = Refusal("gh-issue-depends.sh did not print a list of issues with their texts")
+    try:
+        found = {item["number"]: item["texts"] for item in json.loads(helper(root, "gh-issue-depends.sh"))}
+    except (ValueError, LookupError, TypeError):
+        raise refused from None
+    if not all(_number(number) and isinstance(texts, list) and all(isinstance(each, str) for each in texts)
+               for number, texts in found.items()):
+        raise refused
+    return found
+
+
 def main_red(root):
     """Each open `main is red` line, none for a green `main`; a read that cannot say green is refused, never read so."""
     code, out, err = _read_github([git_bash(), ".claude/scripts/main-red-open.sh"], root, ok=(0, 3))
@@ -2486,7 +2633,7 @@ def _parser():
 
 
 def main(argv=None, body_source=None, open_source=None, branch_source=None, weekly_source=None, owned_source=None,
-         red_source=None, issues_source=None, merged_source=None, resumes_source=None):
+         red_source=None, issues_source=None, merged_source=None, resumes_source=None, sections_source=None):
     import dispatch_run
     args = _parser().parse_args(argv)
     if args.command == "tasks" and args.action in ("done", "back") and args.run is None:
@@ -2566,7 +2713,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             print("\n".join(lines or ["free" if args.part is None else "go on"]))
             return 1 if lines else 0
         elif args.command == "tasks" and getattr(args, "run", None) is None:
-            _day_command(args, issues_from_, merged_from, owned_from)
+            _day_command(args, issues_from_, merged_from, owned_from,
+                         sections_source or (lambda: issue_sections(root)))
         elif args.command == "tasks":
             # The granted `tasks` prefixes reach --run, whose state.json and handbacks.json decide what the
             # dispatcher launches; an executor's `--root` could name the main checkout's.

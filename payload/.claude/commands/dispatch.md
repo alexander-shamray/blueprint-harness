@@ -84,7 +84,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       exit 2 is no stop: first re-cut those groups and `tasks rewrite` them
       as step 5 does, since its `reconcile` refuses that list.
    5. `py -3.12 .claude/scripts/dispatch_board.py tasks reconcile` applies
-      GitHub's state; report each row it leaves. Under the run's
+      GitHub's state; report each row it leaves, and settle at the re-cut
+      each reference it says a row and its issue disagree on. Under the run's
       `--conducted`, then free the rows the conductor's answers settle:
 
       ```bash
