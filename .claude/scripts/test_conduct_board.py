@@ -1740,7 +1740,9 @@ class TheRange(Later):
         self.opened()
         self.passes(*[self.ROOMY] * 11)
         # One read that fails is no machine without readings.
-        self.passes({"why": "no Git bash"}, self.FULL)
+        self.passes({"why": "no Git bash"})
+        self.assertNotIn("lower end", self.main("status", "--run", self.run_name)[1])
+        self.passes(self.FULL)
         self.assertEqual(4, self.number())
         self.passes(*[{"why": "no Git bash"}] * 4)
         self.assertEqual((2, (4, 2)), (self.number(), self.moves()[-1]))
