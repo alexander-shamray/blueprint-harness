@@ -37,6 +37,7 @@ STUB = (
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
+    '      [ -z "${STUB_JOBS_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
     '      for a; do f=$a; done; read -r rows < "$STUB_DIR/jobs"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
@@ -161,6 +162,12 @@ class MainRedGuard(unittest.TestCase):
                 result = self.run_helper("12", OID, states=RED, STUB_LOG=ASKS, **env)
                 self.assertEqual(3, result.returncode)
                 self.assertIn("so it stays red", result.stderr)
+
+    def test_a_red_run_whose_jobs_the_network_dropped_is_unread_and_not_red(self) -> None:
+        result = self.run_helper("12", OID, states=RED, STUB_JOBS_DROP="1")
+        self.assertEqual((2, 1), (result.returncode, len(self.dispatched())), result.stdout)
+        self.assertRegex(result.stderr, "(?m)^network: ")
+        self.assertNotIn("main-red-guard is", result.stdout)
 
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)

@@ -32,17 +32,17 @@ bounded() {
 }
 
 # The seconds before each further try of a read the network dropped. A caller that holds its child to a shorter limit,
-# or loops over its reads itself, sets it empty, for one try; such a loop names a file in GH_READ_DROPS to learn which
-# of its misses the network made.
+# or loops over its reads itself, sets it empty, for one try. A caller that goes on after a failed read names a file in
+# GH_READ_DROPS to learn whether the network made it.
 GH_READ_PAUSES="${GH_READ_PAUSES-10 30 60 120}"
 
 # What gh and git print where the connection or GitHub's own side failed. Anything else is an answer, a refused token or
-# a missing pull request among them, and is never asked for again.
+# a missing pull request among them, and is never asked for again. dispatch_board.py's GITHUB_DROPPED is the same list.
 DROPPED='HTTP 5[0-9][0-9]|status code: 5[0-9][0-9]|returned error: 5[0-9][0-9]|TLS handshake timeout|i/o timeout'
 DROPPED="$DROPPED"'|[Cc]onnection (timed out|reset|refused|was reset|was aborted)|error connecting to|no such host'
 DROPPED="$DROPPED"'|[Cc]ould not resolve host|[Ff]ailed to connect|[Nn]etwork is unreachable|unexpected EOF|early EOF|: EOF'
 DROPPED="$DROPPED"'|connectex|wsarecv|wsasend|forcibly closed|server misbehaving|Client\.Timeout|Operation timed out'
-DROPPED="$DROPPED"'|Recv failure|SSL_ERROR_SYSCALL|SSL connection timeout|hung up unexpectedly|did not answer within'
+DROPPED="$DROPPED"'|Recv failure|SSL_ERROR_SYSCALL|SSL connection timeout|hung up unexpectedly'
 
 # `dropped <status> <stderr>`: whether a failed call never got its answer.
 dropped() {
@@ -70,8 +70,8 @@ tried() {
   rm -f -- "$held"
   [ -z "$said" ] || printf '%s\n' "$said" >&2
   if dropped "$rc" "$said"; then
-    if [ -n "$GH_READ_PAUSES" ]; then echo "network: $name got no answer" >&2
-    elif [ -n "${GH_READ_DROPS:-}" ]; then echo "$name" >> "$GH_READ_DROPS"; fi
+    [ -z "$GH_READ_PAUSES" ] || echo "network: $name got no answer" >&2
+    [ -z "${GH_READ_DROPS:-}" ] || echo "$name" >> "$GH_READ_DROPS"
   fi
   printf '%s' "${out%x}"
   return "$rc"
