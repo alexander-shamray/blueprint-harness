@@ -108,7 +108,9 @@ class StubbedChecks(unittest.TestCase):
         self.put("STATUS", {"statuses": list(statuses)})
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
                "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, "STUB_REFUSAL": REFUSAL,
-               "PR_CHECKS_INTERVAL_SECONDS": "0", "PR_CHECKS_REREAD_SECONDS": "0", **more}
+               "PR_CHECKS_INTERVAL_SECONDS": "0", "PR_CHECKS_REREAD_SECONDS": "0",
+               # One try a read: the tries after it are test_step6_reads.py's.
+               "GH_READ_PAUSES": "", **more}
         return subprocess.run([BASH, str(HELPER), "7", *args], capture_output=True, text=True, encoding="utf-8",
                               env=env, cwd=cwd)
 
@@ -511,7 +513,7 @@ class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
         self.assertIn("changes is counted as success", r.stderr)
         self.assertEqual(4, self.passes())
 
-    def test_without_the_flag_one_failed_read_ends_it(self):
+    def test_without_the_flag_a_failed_read_is_no_pass_to_make_again(self):
         self.drop("jobs", 1)
         r = self.checks()
         self.assertEqual(3, r.returncode, r.stderr)
