@@ -1,7 +1,7 @@
 ---
 description: Order work between the sibling repositories - survey their open issues, plan across them, run each one's /dispatch headless in that order until nothing is left to move, and reach the owner in Telegram
-argument-hint: "[--pairs <1-12>] [--repos <a,b>] [--lang <code>] [--fixed-scope] [--sleep] [--dry-run]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_board.py file-issue:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
+argument-hint: "[--pairs <1-12>] [--mode speed|economy] [--repos <a,b>] [--lang <code>] [--fixed-scope] [--sleep] [--dry-run]"
+allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py mode:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_board.py file-issue:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 hooks:
   PreToolUse:
@@ -37,19 +37,20 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
 
 ## Steps
 
-0. **Start or resume.** Read `--pairs` (default 6), `--lang` (default `ru`),
-   `--repos`, `--fixed-scope`, which keeps the run in the repositories it starts
-   with, `--sleep` and `--dry-run` from the arguments, and from nowhere else.
+0. **Start or resume.** Read `--pairs` (default 6), `--mode` (default
+   `economy`), `--lang` (default `ru`), `--repos`,
+   `--fixed-scope`, which keeps the run in the repositories it starts with,
+   `--sleep` and `--dry-run` from the arguments, and from nowhere else.
    Without the tool `mcp__plugin_telegram_telegram__reply`, stop before
    anything is opened: the owner starts the session as `claude --channels
    plugin:telegram@claude-plugins-official`. Then:
 
    ```bash
-   py -3.12 .claude/scripts/conduct_board.py start --pairs <n> --lang <code> [--repos <a,b>] [--fixed-scope] [--sleep]
+   py -3.12 .claude/scripts/conduct_board.py start --pairs <n> --mode <mode> --lang <code> [--repos <a,b>] [--fixed-scope] [--sleep]
    ```
 
    Exit 0 prints a new run's name. Exit 3 prints the open run's, which this
-   session now holds, with the pairs, language and scope it started with: go
+   session now holds, with the pairs, mode, language and scope it has: go
    to *Resume*. A refusal naming another session's pid ends this one. Under
    `--dry-run`, run `survey --dry-run [--repos <a,b>]` alone, write the plan of
    step 2 in the reply, and stop: nothing is opened, locked or written, and a
@@ -120,7 +121,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | An approval, a merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing; if the last nights merged none, tell Telegram |
-   | `pool <step> <repo>: <k> to <m>`, `stop <step> <repo>: …` | Executors moved, or an idle night ended: nothing |
+   | `pool <step> <repo>: <k> to <m>`, `stop <step> <repo>: …`, `mode <step> <repo>: …` | Executors moved, an idle night ended, or a night was told the run's mode: nothing |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
@@ -176,6 +177,9 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      then step 4. A lower one
      stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
      on|off`, `automerge on|off` and `autofile on|off`.
+   - **The owner asks for speed or for economy**, there or in Telegram: `mode
+     speed --by …` or `mode economy --by …`, then step 4. It stops nothing.
+     (why: docs/commands/conduct.md, *The mode*)
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
      says, or an approval, below.

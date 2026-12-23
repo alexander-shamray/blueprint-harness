@@ -43,6 +43,8 @@ from harness_sync import private
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
 SHARE = 4
+# What a run counts first: the wall clock, or tokens. One opened before there were two is the second, as it ran.
+MODES = ("speed", "economy")
 KINDS = ("run", "wait", "ask")
 STATUSES = ("pending", "running", "done", "failed")
 # What each condition is told by: a number on GitHub, a time, or the repository alone.
@@ -280,7 +282,7 @@ def _take(directory, me):
             save(directory, "state.json", state)
 
 
-def start(pairs, lang, names=None, fixed=False, sleep=False):
+def start(pairs, lang, names=None, fixed=False, sleep=False, mode="economy"):
     """(the run's name, whether it was open already); the calling session holds it either way. An open run keeps what
     it was started with, but that `sleep` turns its --sleep on: the owner typed it in the terminal."""
     if pairs not in PAIRS:
@@ -307,7 +309,7 @@ def start(pairs, lang, names=None, fixed=False, sleep=False):
         except OSError as error:
             raise Refusal(f"could not create {directory}: {error}") from None
         save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "fixed": fixed,
-                                       "sleep": sleep, "started": stamp()})
+                                       "sleep": sleep, "mode": mode, "started": stamp()})
         save(directory, "plan.json", [])
         _take(directory, me)
         # Last, so no reader finds an open run that is not whole.
@@ -352,6 +354,93 @@ def pairs_changes(directory):
     """Each change of the run's number of executors since `start`. A run opened before there could be one has no key."""
     return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
             for record in load(directory, "state.json").get("pairs_changed", [])]
+
+
+# The mode
+
+def mode_of(directory):
+    return load(directory, "state.json").get("mode", "economy")
+
+
+def set_mode(directory, mode, by):
+    """Change the open run's mode on the owner's word `by` names, and tell each running night at once. It stops nothing:
+    what a night starts next follows it."""
+    with state_lock(directory):
+        state = load(directory, "state.json")
+        was = state.get("mode", "economy")
+        if was != mode:
+            state.setdefault("mode_changed", []).append({"at": stamp(), "from": was, "to": mode, "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, "mode": mode})
+        told = tell_mode(directory, plan(directory), load(directory, "children.json"))
+        if told:
+            _journal(directory, told)
+    return "\n".join([f"mode {mode}", *told])
+
+
+def mode_changes(directory):
+    return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
+            for record in load(directory, "state.json").get("mode_changed", [])]
+
+
+def tell_mode(directory, steps, entries):
+    """Write the run's mode into each running night's state.json, under that run's lock, where it differs, and a line
+    for each. A night whose checkout no sync has brought `clashes` keeps the key and goes on as `economy`."""
+    mode, lines = mode_of(directory), []
+    for night in holding(directory, steps, entries):
+        if not night.path or load_state(night.path).get("mode", "economy") == mode:
+            continue
+        with state_lock(night.path):
+            save_state(night.path, {**load_state(night.path), "mode": mode})
+        lines.append(f"mode {night.sid} {night.repo}: {mode}")
+    return lines
+
+
+def speeds(directory, repo):
+    """Whether a night in `repo` starts overlapping groups together now: the run is in `speed`, and that checkout's
+    dispatch_board.py and this one both tell a sure clash from an overlap, which a sync brings to each."""
+    if mode_of(directory) != "speed" or not hasattr(dispatch_board, "clashes"):
+        return False
+    try:
+        return "def clashes(" in _read(repo.path / ".claude" / "scripts" / "dispatch_board.py")
+    except OSError:
+        return False
+
+
+def mode_hours(state, until):
+    """{mode: how many hours the run was in it} from its start to `until`."""
+    found, since, mode = Counter(), state["started"], None
+    for record in [*state.get("mode_changed", []), {"at": until, "from": state.get("mode", "economy")}]:
+        mode = record["from"]
+        found[mode] += max(0.0, (moment(record["at"]) - moment(since)).total_seconds() / 3600)
+        since = record["at"]
+    return found
+
+
+def mode_lines(directory, steps, until):
+    """A line per mode the run was in: its hours, and what the executors launched under it came to, by the nights'
+    results. A night that kept no split ran every group as `economy` runs, and kept no count of rebases."""
+    keys = ("groups", "rebases", "unmerged", "input", "output", "cost_usd")
+    hours, spent = mode_hours(load(directory, "state.json"), until), {}
+    for step in (step for step in steps if step["kind"] == "run"):
+        night = load(directory, f"{step['id']}.result.json")
+        if not night:
+            continue
+        split = night.get("modes")
+        if not isinstance(split, dict):
+            split = {"economy": {**night["tokens"], "groups": len(night["merged"]) + len(night["handbacks"]),
+                                 "unmerged": len(night["handbacks"])}}
+        for mode in MODES:
+            came = split.get(mode) if isinstance(split.get(mode), dict) else {}
+            spent[mode] = [had + (came[key] if type(came.get(key)) in (int, float) else 0)
+                           for had, key in zip(spent.get(mode, [0] * len(keys)), keys)]
+    lines = []
+    for mode in MODES:
+        groups_run, rebases, unmerged, given_in, out, cost = spent.get(mode, [0] * len(keys))
+        if hours[mode] or groups_run:
+            lines.append(f"- {mode}: {hours[mode]:.1f} h, {groups_run} groups, {rebases} rebases, {unmerged} ended "
+                         f"with nothing merged; executors' tokens {given_in} in, cache included, {out} out, "
+                         f"${cost:.2f}")
+    return lines
 
 
 # The machine
@@ -1635,6 +1724,24 @@ def released(steps, known, ready):
             and ready(step["repo"]) and not _trigger_fault(step, known, launching=True)]
 
 
+def light(directory, name):
+    """Whether all a new night in the repository could do is one group of lows nothing waits on, which is not worth a
+    night's fixed cost beside other work."""
+    ready, repo = ready_now(directory, name), scope(directory).get(name) or repository(name)
+    try:
+        _, waiting, fresh = _placed(repo, ready)
+    except (OSError, TypeError, ValueError, Refusal):
+        return False
+    if fresh or len(waiting) != 1 or open_night(repo)[0]:
+        return False
+    weights, slugs, _ = weighed(directory)
+    own = {row.number for row in waiting[0].rows}
+    weight = weights.of(slugs[name], own) if weights is not None and name in slugs else None
+    return (not (weight and weight.cross + weight.same) and all(
+        "low" in {label.strip().casefold() for label in row.cells[dispatch_board.LABELS].split(",")}
+        for row in waiting[0].rows))
+
+
 def candidates(directory, steps, entries, questions):
     """The nights that may start now, one to a checkout, the repository whose ready rows weigh most first, then by
     the owner's order and then the plan's: those due, and those released early."""
@@ -1653,6 +1760,11 @@ def candidates(directory, steps, entries, questions):
                 and not barred(step, spent, entries, questions)):
             busy.add(step["repo"])
             nights.append(step)
+    if mode_of(directory) == "economy":
+        # With nothing running and nothing better to start it goes all the same, or the run would never end.
+        worth = [step for step in nights if not light(directory, step["repo"])]
+        if worth or running_nights(steps):
+            return worth
     return nights
 
 
@@ -1684,6 +1796,7 @@ def apart(directory, repo, free, bodies):
     it waits for that one. The heaviest first, then the earliest wave, then what overlaps the fewest others, as the
     night's own `pick` takes them. `bodies` keeps the issue texts a wake read, None where none did."""
     weights, slugs, _ = weighed(directory) if len(free) > 1 else (None, {}, {})
+    rule = dispatch_board.clashes if speeds(directory, repo) else dispatch_board.overlaps
     # A group with a text missing was not there at that wake, and is no reason to hold another.
     texts = {row.number: bodies and dispatch_board._kept(bodies, row.number, None)
              for group in free for row in group.rows}
@@ -1692,7 +1805,7 @@ def apart(directory, repo, free, bodies):
     if len(read) > 1:
         with paths_of(repo.path):
             made = {group.id: dispatch_board.group_claim(group, texts) for group in read}
-    meets = {gid: {other for other in made if other != gid and dispatch_board.overlaps(
+    meets = {gid: {other for other in made if other != gid and rule(
         made[gid], gid, own[gid], made[other], other, own[other])} for gid in made}
 
     def rank(group):
@@ -1764,6 +1877,9 @@ def startable(directory, night):
     outside = {row.group for row in tasks.in_progress} - active
     holders = (active - later_part) | outside | {"an In progress row"}
     judged = state.get("held_back") if isinstance(state.get("held_back"), dict) else {}
+    if state.get("woke_mode") != "speed" and speeds(directory, repo):
+        # Its last wake held them by the other mode's rule, so they count as groups no wake has judged.
+        judged = {}
 
     def held(gid):
         why = str(judged.get(gid, NO_SLOT))
@@ -1882,7 +1998,7 @@ def rebalance(directory):
             return []
         over = keep_reading(directory, read)
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
-        lines = end_empty(directory, steps, entries)
+        lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
         # Before `settle_asks`, whose ended steps are the next `wake`'s to write.
         save(directory, "children.json", entries)
         settle_asks(steps, entries, set(_open(questions)))
@@ -2039,7 +2155,9 @@ def _free_why(directory, steps, entries, questions, held, ready, starts, overlap
             why.append(f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}")
         else:
             after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
-            why.append(f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
+            trivial = not after and mode_of(directory) == "economy" and light(directory, name)
+            why.append(f"{pending[0]['id']} {name} holds one low group, which in economy waits until no other night "
+                       "runs" if trivial else f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
     return "; ".join(why) or "what is ready is held by the nights running"
 
 
@@ -2138,7 +2256,7 @@ def wake(directory):
         lines, idle = [], []
         if read and not stopped(directory):
             over = keep_reading(directory, read)
-            lines = end_empty(directory, steps, entries)
+            lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
             idle = skip_idle(directory, steps, entries, questions)
             due = _due(steps)
             early = {q for s in steps if s["kind"] == "ask" and s["status"] == "pending" and s not in due
@@ -2166,7 +2284,7 @@ def wake(directory):
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
     # A ceiling moved or a night ended is no start: what runs is said beside it.
-    started = [line for line in lines if not line.startswith(("pool ", "stop "))]
+    started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode "))]
     tail = [] if started else [held_up] if held_up else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
@@ -2321,13 +2439,15 @@ def unread_answers(directory, steps):
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
-    lines = [f"run {state['run']}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
+    lines = [f"run {state['run']}, mode {mode_of(directory)}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
              f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
+    if mode_changes(directory):
+        lines.append(f"mode changed: {'; '.join(mode_changes(directory))}")
     for key in ("sleep", "automerge", "autofile"):
         if switched(directory, key):
             lines.append(f"{key} changed: {'; '.join(switched(directory, key))}")
@@ -3716,12 +3836,14 @@ def report(directory):
     limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) else \
         f"of {state['pairs']} executors at once"
     # Counted to now from the last count, but for a stopped run, whose idle executors the owner chose.
-    hours, ready_hours, used_hours = idle_hours(state.get("idle"), state["idle"]["at"] if stopped(directory)
-                                                and state.get("idle") else stamp())
+    until = state["idle"]["at"] if stopped(directory) and state.get("idle") else stamp()
+    hours, ready_hours, used_hours = idle_hours(state.get("idle"), until)
     lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
               f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
               f"idle in all and {used_hours:.1f} at work",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
+              f"- mode {mode_of(directory)} at the end",
+              *(f"- mode changed {change}" for change in mode_changes(directory)), *mode_lines(directory, steps, until),
               f"- --sleep {_on(state.get('sleep'))} at the end",
               *(f"- --sleep turned {change}" for change in switched(directory, "sleep")),
               f"- automerge {_on(state.get('automerge'))} at the end",
@@ -3808,6 +3930,7 @@ def _parser():
     s.add_argument("--pairs", type=int, default=6)
     s.add_argument("--lang", default="ru")
     s.add_argument("--repos")
+    s.add_argument("--mode", choices=MODES, default="economy")
     s.add_argument("--fixed-scope", action="store_true")
     s.add_argument("--sleep", action="store_true")
     s = sub.add_parser("survey")
@@ -3824,6 +3947,10 @@ def _parser():
     s.add_argument("--run", required=True)
     s = sub.add_parser("pairs")
     s.add_argument("pairs", type=int)
+    s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
+    s.add_argument("--run", required=True)
+    s = sub.add_parser("mode")
+    s.add_argument("mode", choices=MODES)
     s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
     s.add_argument("--run", required=True)
     s = sub.add_parser("sleep")
@@ -3895,7 +4022,8 @@ def main(argv=None):
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
         if args.command == "start":
-            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope, args.sleep)
+            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope, args.sleep,
+                                  args.mode)
             print(name)
             return 3 if existed else 0
         if args.command == "survey" and args.dry_run:
@@ -3904,7 +4032,7 @@ def main(argv=None):
         directory = run_dir(args.run)
         if args.command == "sleep" and args.switch != "check" and not args.by:
             raise Refusal(f"sleep {args.switch} needs --by terminal or --by telegram")
-        if args.command in ("wake", "news", "pairs", "plan", "question", "scope", "file-issue", *APPROVALS) or (
+        if args.command in ("wake", "news", "pairs", "mode", "plan", "question", "scope", "file-issue", *APPROVALS) or (
                 args.command == "sleep" and args.switch != "check"):
             held_here(directory)
         if args.command == "survey":
@@ -3922,6 +4050,8 @@ def main(argv=None):
             print("\n".join(news(directory) or ["none"]))
         elif args.command == "pairs":
             print(set_pairs(directory, args.pairs, args.by))
+        elif args.command == "mode":
+            print(set_mode(directory, args.mode, args.by))
         elif args.command == "sleep" and args.switch == "check":
             print(sleep_check(directory))
         elif args.command in ("sleep", "automerge", "autofile"):

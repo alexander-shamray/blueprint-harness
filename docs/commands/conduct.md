@@ -542,6 +542,44 @@ shares by it. A lower number stops no night and takes from none what it runs:
 nothing more is started or raised until the nights running hold fewer
 executors than it.
 
+## The mode
+
+`economy` counts tokens and `speed` the wall clock (#1306): one run has tokens
+to spare and idles seats behind overlaps, another has the week's limit ahead
+of it. The owner chooses, with `--mode` at the start, `economy` where it names
+none, or with `mode speed|economy --by terminal|telegram` while the run is
+open. A run opened before there were two has none on record and is in
+`economy`, and takes the command as any other does. A change is a line in
+`state.json`, `status` and the report, and is written at once into the
+`state.json` of each running night, as `pairs` is; the listener's pass and
+`wake` tell a night opened since. No executor is stopped: what starts next
+follows it.
+
+| | `speed` | `economy` |
+|---|---|---|
+| Groups that overlap | Start together, but for a sure clash (`docs/commands/dispatch.md`, *The mode*) | Wait |
+| A small `Low findings batch` | Starts where a pair is free | Waits while other work is ready |
+| A night for one group of lows that nothing waits on | Starts | Waits while another night runs or could start |
+
+In `speed` the counts of what a night can start (*Budget*) go by the same
+rule, where the night's checkout and this one both hold it, which a harness
+sync brings; a night without it goes on as `economy`. What a night's last wake
+held by the other mode's rule counts as not judged, so the raise ends its
+`watch` and the wake after that judges it. The mode touches no review round,
+check, merge gate or model.
+
+A night has its fixed cost, a dispatcher's session and its interview with the
+board, whatever it lands. That one low is not worth it is a choice and not a
+measurement; with nothing else running such a night starts, so the run ends.
+
+The report gives, for each mode the run was in, its hours, and of the groups
+launched under it how many there were, the rebases onto `main` they began, how
+many ended with nothing merged, and the executors' tokens. The last but one is
+the most that can be lost work: a hand-back that waits on the owner is in it
+too. A night from before the split is counted as `economy`, which is how it
+ran, with no count of its rebases. A dispatcher's own tokens, and the
+conductor's, belong to no mode.
+
 ## Waking
 
 The session wakes on a background task's exit or a Telegram message, and never
@@ -1144,7 +1182,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs and each change of them, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
+| `state.json` | Pairs, the mode and each change of either, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
