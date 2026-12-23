@@ -80,13 +80,14 @@ CHILD_TIMEOUT = 120
 READ_HELPERS = frozenset({"gh-issue-text.sh", "gh-issue-list.sh", "gh-issue-state.sh", "gh-issue-owned.sh",
                           "gh-issue-closed.sh", "gh-issue-depends.sh", "pr-for-branch.sh", "pr-state.sh",
                           "pr-closure-input.sh"})
-# GitHub answering 5xx, as gh words it for REST and for GraphQL; such a read is made again after each pause here.
-GITHUB_5XX = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b")
+# GitHub answering 5xx, as gh words it for REST and for GraphQL, or a connection that dropped; such a read is made again
+# after each pause here.
+GITHUB_DROPPED = re.compile(r"HTTP 5\d\d\b|status code: 5\d\d\b|i/o timeout|TLS handshake timeout")
 READ_RETRIES = (5, 15)
 RETRY_SLEEP = time.sleep
-# A read GitHub did not answer: a 5xx left after the retries, or gh-read-bound.sh's line past its bound, which has
-# waited long enough already and is not made again.
-GITHUB_DOWN = re.compile(rf"{GITHUB_5XX.pattern}|did not answer within|i/o timeout|TLS handshake timeout")
+# A read GitHub did not answer: one of those left after the retries, or gh-read-bound.sh's line past its bound, which
+# has waited long enough already and is not made again.
+GITHUB_DOWN = re.compile(rf"{GITHUB_DROPPED.pattern}|did not answer within")
 # How long a timed-out child's output may take to close once its tree is ended.
 DRAIN_TIMEOUT = 10
 # The checkout this file is in, whose directory names say which backticked slash tokens are paths.
@@ -1137,7 +1138,8 @@ def needing(line, paths):
     group's claim in both sections. Who held them stays in state.json, since a group named in a row keeps the two apart
     for as long as that group runs, whatever it still holds."""
     cells = list(_row("Remaining", line).cells)
-    cells[TASK] = f"{NEEDS.sub('', cells[TASK])}; needs {', '.join(f'`{path}`' for path in paths)}"
+    needs = f"; needs {', '.join(f'`{path}`' for path in paths)}" if paths else ""
+    cells[TASK] = NEEDS.sub("", cells[TASK]) + needs
     return _line(cells, "")
 
 
@@ -2428,6 +2430,10 @@ def run_bounded(argv, cwd, timeout, env=None, stdin=None):
     """(code, stdout, stderr) as bytes, or subprocess.TimeoutExpired once `timeout` has passed and the child's tree is
     ended. `subprocess.run`'s own timeout kills the direct child and then, on Windows, waits with no limit for pipes a
     grandchild still holds, so the wait after the kill is bounded here too (docs/harness/pitfalls.md)."""
+    if timeout <= CHILD_TIMEOUT:
+        # The end would come inside the pauses gh-read-bound.sh makes, so its reads are made once, and a caller here
+        # that has retries of its own makes those.
+        env = {"GH_READ_PAUSES": "", **(os.environ if env is None else env)}
     process, job = _start(argv, cwd, env, stdin is not None)
     try:
         out, err = process.communicate(stdin, timeout=timeout)
@@ -2462,10 +2468,10 @@ def _child(argv, cwd):
 
 def _read_github(argv, cwd, ok=(0,), child=None):
     """`child`'s (code, out, err) for a read, `_child`'s by default, made again after each of READ_RETRIES while
-    GitHub answers 5xx."""
+    GitHub answers 5xx or the connection drops."""
     for pause in (*READ_RETRIES, None):
         code, out, err = (child or _child)(argv, cwd)
-        if code in ok or pause is None or not GITHUB_5XX.search(f"{err}\n{out}"):
+        if code in ok or pause is None or not GITHUB_DROPPED.search(f"{err}\n{out}"):
             return code, out, err
         RETRY_SLEEP(pause)
 
