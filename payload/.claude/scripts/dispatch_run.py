@@ -32,7 +32,7 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
                             OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
                             CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
-                            _touch, _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
+                            _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
@@ -1202,24 +1202,34 @@ SPLIT_KEYS = {"title", "body", "paths"}
 # The fixed last line `gh-issue-create.sh` asks of each route a part is filed under.
 SPLIT_TRAILERS = {"hand": "Filed by hand rather than by a sweep: no second auditor verified it at filing.",
                   "request": "Filed by hand as a requested change, not a finding: nothing was verified at filing."}
+SPLIT_SHORT = "its split was cut short, and it waits to be run again"
 WHOLE_LANDED = "every part of it landed, and it waits to be closed"
 
 
-def _splits(root):
-    """{issue: its parts' numbers} for each issue a run of this checkout split, every part of it filed."""
+def _split_records(root):
+    """{issue: the record of its split} over the runs of this checkout, the latest run's where two hold one."""
     found = {}
     for state in _run_states(root):
         for number, split in (state["splits"].items() if isinstance(state.get("splits"), dict) else ()):
-            if (number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts"))
-                    and split["parts"] and len(split["parts"]) == split.get("of")):
-                found[int(number)] = split["parts"]
+            if number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts")):
+                found[int(number)] = split
     return found
+
+
+def _splits(records):
+    """{issue: its parts' numbers} for each split of `records` whose parts have their rows."""
+    return {number: split["parts"] for number, split in records.items() if split.get("placed") is True}
 
 
 def whole_landed(root, candidates, ready_map, open_set, splits):
     """{group id: (issue, its parts)} for each ready group of one split issue whose every part a run merged and closed:
     nothing is left of it but its close. A part closed any other way leaves the group to an executor, which looks."""
-    merged = {n for entry in _run_entries(root) if entry.get("status") == "done" for n in _entry_issues(entry)}
+    def finished(entry, n):
+        # `done` too ends a merge that left its issue open, whose rest somebody may have closed undone.
+        texts = [" ".join(d.split()) for d in entry.get("decisions") or () if isinstance(d, str)]
+        return not any(text.startswith((f"#{n} part landed:", f"#{n} left open:")) for text in texts)
+    merged = {n for entry in _run_entries(root) if entry.get("status") == "done" for n in _entry_issues(entry)
+              if finished(entry, n)}
     found = {}
     for group in candidates:
         number = group.rows[0].number
@@ -1245,9 +1255,12 @@ def long_lines(chosen, bodies, open_set, splits):
     return out
 
 
-def _split_parts(directory, number):
-    """The parts `<run>/split-<number>.json` gives: a file, as an issue's text never reaches a shell."""
+def _split_parts(directory, number, before):
+    """The parts `<run>/split-<number>.json` gives: a file, as an issue's text never reaches a shell. A split an earlier
+    run cut short, `before`, is read from that run where this one has written none; the run read from comes second."""
     path = Path(directory) / f"split-{number}.json"
+    if before and RUN_NAME.fullmatch(str(before.get("run"))) and not path.is_file():
+        path = path.parent.parent / before["run"] / path.name
     try:
         parts = json.loads(_read(path))
     except (OSError, ValueError) as error:
@@ -1266,14 +1279,15 @@ def _split_parts(directory, number):
         unread = [p for p in part["paths"] if not WAITED_PATH.fullmatch(p) or not extract_paths(f"`{p}`")]
         if unread:
             raise Refusal(f"{one_line(', '.join(map(repr, unread)))} in {path} is no path the board reads")
-    return parts
+    return parts, path.parent.name
 
 
 def _split_text(number, part, at, count, trailer):
+    # Nothing of its own in backticks: in a text about a migration each such word reads as a table both parts change.
     paths = "\n".join(f"- `{path}`" for path in part["paths"])
     return (f"{part['title'].strip()}\n\nPart {at} of {count} of #{number}, split so that its parts run side by side. "
-            f"What #{number} says, its `Owner decisions` included, holds here. Another part is another pull request's "
-            f"work. This one's pull request closes this issue and names #{number} with `Refs`, never a closing word: "
+            f"What #{number} says, its owner's decisions included, holds here. Another part is another pull request's "
+            f"work. This one's pull request closes this issue and names #{number} with Refs, never a closing word: "
             f"#{number} closes once every part has landed.\n\n{part['body'].strip()}\n\n## Paths\n\n{paths}\n\n"
             f"{trailer}\n")
 
@@ -1293,10 +1307,13 @@ def _apart(number, row, body, parts, texts, gids):
     two parts sure to clash, which `wake` would launch one after the other."""
     named = issue_paths(row.cells[TASK], body)
     wanted = [{_normalise(path) for path in part["paths"]} for part in parts]
-    strange = sorted(path for paths in wanted for path in paths if not any(_touch(path, q) for q in named))
+
+    def within(path, q):
+        return f"/{q}/" in f"/{path}/"
+    strange = sorted(path for paths in wanted for path in paths if not any(within(path, q) for q in named))
     if strange:
         raise Refusal(f"#{number}'s text does not name {', '.join(strange)}, so it does not allow that part")
-    missed = sorted(q for q in unshared(named) if not any(_touch(path, q) for paths in wanted for path in paths))
+    missed = sorted(q for q in unshared(named) if not any(within(path, q) for paths in wanted for path in paths))
     if missed:
         raise Refusal(f"#{number} names {', '.join(missed)}, which no part holds")
     claims = []
@@ -1313,11 +1330,18 @@ def _apart(number, row, body, parts, texts, gids):
 
 
 def _note_split(directory, number, split):
+    """Record how far the split of `number` got, or that there is none where `split` is None."""
     with state_lock(directory):
         state = load_state(directory)
-        splits = state["splits"] if isinstance(state.get("splits"), dict) else {}
-        state["splits"] = {**splits, str(number): split}
+        splits = dict(state["splits"]) if isinstance(state.get("splits"), dict) else {}
+        splits.pop(str(number), None)
+        state["splits"] = {**splits, **({} if split is None else {str(number): split})}
         save_state(directory, state)
+
+
+def split_placed(directory, number):
+    """Record that the parts of `number` have their rows, which is what ends its split."""
+    _note_split(directory, number, {**load_state(directory)["splits"][str(number)], "placed": True})
 
 
 def split_issue(root, run, number, tasks_path, today, body_source, open_source, owned_source, branch_source):
@@ -1326,21 +1350,25 @@ def split_issue(root, run, number, tasks_path, today, body_source, open_source, 
     import issue_filing
     directory = run_dir(root, run)
     state = load_state(directory)
-    if mode_of(state) != "speed":
+    records = _split_records(root)
+    before = records.get(number)
+    # One cut short is finished in either mode, since its issue launches nothing until it is.
+    if mode_of(state) != "speed" and before is None:
         raise Refusal(f"{run} runs in economy, which keeps an issue in one group")
     candidates = groups(parse_tasks(_read(tasks_path)))
     group = next((g for g in candidates if number in _own_issues(g)), None)
     if group is None or len(group.rows) > 1:
         raise Refusal(f"#{number} has no group of its own in Remaining")
-    listed, splits = OpenIssues.of(open_source()), _splits(root)
-    if number in listed.batches or any(number in parts for parts in splits.values()):
-        raise Refusal(f"#{number} is a low findings batch or a part itself, which is not split")
+    listed = OpenIssues.of(open_source())
+    if (number in listed.batches or number in _splits(records)
+            or any(number in split["parts"] for split in records.values())):
+        raise Refusal(f"#{number} is a low findings batch, a part itself or split before, and is not split")
     ok, why = runnable(group, owned_source(), listed, today)
     if not ok:
         raise Refusal(f"{group.id} is not ready: {why}")
     if _going_on(root, run, [group], listed, body_source, branch_source):
         raise Refusal(f"{group.id}'s work is on a branch already, so it goes on whole")
-    row, parts = group.rows[0], _split_parts(directory, number)
+    row, (parts, source) = group.rows[0], _split_parts(directory, number, before)
     labels = listed.labels.get(number) or _row_labels(row)
     kind, severity, area, route = _split_labels(labels)
     texts = [_split_text(number, part, at, len(parts), SPLIT_TRAILERS[route]) for at, part in enumerate(parts, 1)]
@@ -1350,19 +1378,28 @@ def split_issue(root, run, number, tasks_path, today, body_source, open_source, 
     _apart(number, row, body_source(number), parts, texts,
            fresh_groups(parse_tasks(_read(tasks_path)), group.id[0], len(parts), state.get("groups", {})))
     digests = [issue_filing.digest(text) for text in texts]
-    before = state["splits"].get(str(number)) if isinstance(state.get("splits"), dict) else None
-    filed = list(before["parts"]) if isinstance(before, dict) and _numbers_list(before.get("parts")) else []
+    filed = list(before["parts"]) if before else []
     if filed and before.get("texts") != digests[:len(filed)]:
         raise Refusal(f"parts of #{number} are filed as {_issues_text(filed)}, and split-{number}.json changed since")
     # The one a filing cut short may have left on GitHub, whose number nothing here holds.
-    unsure = len(filed) if isinstance(before, dict) else None
+    unsure = len(filed) if before else None
+
+    def note():
+        _note_split(directory, number, {"run": source, "parts": filed, "texts": digests[:len(filed)]})
+    note()
     for at in range(len(filed), len(parts)):
-        _note_split(directory, number, {"of": len(parts), "parts": filed, "texts": digests[:at]})
         found = issue_filing.open_titled(root, texts[at]) if at == unsure else None
         if found is None:
-            found = issue_filing.create(Path(root), _own_slug(Path(root)), texts[at], kind, severity, area, route)[0]
+            try:
+                found = issue_filing.create(Path(root), _own_slug(Path(root)), texts[at], kind, severity, area,
+                                            route)[0]
+            except issue_filing.NotFiled:
+                if not filed:
+                    # Nothing reached GitHub, so there is no split to finish and the issue may launch whole.
+                    _note_split(directory, number, None)
+                raise
         filed.append(found)
-        _note_split(directory, number, {"of": len(parts), "parts": filed, "texts": digests[:at + 1]})
+        note()
         _note_placed(directory, found)
     cell = ", ".join((kind, severity, *area.split(",")))
     return [(issue, part["title"], cell) for issue, part in zip(filed, parts)]
@@ -4402,7 +4439,14 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     mode = mode_of(state)
     ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode)
     # A split issue is closed by the dispatcher once its last part landed, and no executor is spent on it.
-    splits = _splits(root)
+    records = _split_records(root)
+    splits = _splits(records)
+    for group in candidates:
+        # Launched whole, it would do the work of the parts already filed.
+        cut = sorted(n for n in _own_issues(group) if n in records and n not in splits)
+        if cut and ready_map[group.id][0]:
+            ready_map[group.id] = False, SPLIT_SHORT
+            out.append(f"split cut short: {_issues_text(cut)}")
     for gid, (number, parts) in whole_landed(root, candidates, ready_map, open_set, splits).items():
         ready_map[gid] = False, WHOLE_LANDED
         out.append(f"parts landed #{number}: {_issues_text(parts)}")
