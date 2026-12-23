@@ -350,11 +350,11 @@ stays reserved for work that is not there:
   running executor is stopped, and no lower night takes from a higher one.
 - What is left raises a running night with work it could start, the one whose
   such rows weigh most first, then in the owner's order.
-- What no ready work wants then raises a night whose ready rows head the
-  critical path to four, so the chain's next rows launch the moment its
-  merges free them, rather than at the next pool move. A night that starts
-  takes it back first, since every pass lowers a ceiling to what the night
-  could start before it raises one.
+- What no ready work wants then raises a night of which a row it runs or could
+  start heads the critical path to four, so the chain's next rows launch the
+  moment its merges free them, rather than at the next pool move. A night that
+  starts takes it back first, since every pass lowers a ceiling to what the
+  night could start before it raises one.
 
 `wake` does this and prints `pool <step> <repo>: <k> to <m>` for each number
 it moved; the listener does it between wakes (*Waking*). A number lowered
@@ -409,13 +409,13 @@ that row in the `why` of the step that runs it.
 or `idle: none`, for the executors no night runs: held by a night beyond what
 it runs, for the groups it could start until its next wake launches them, as
 what a night whose board has not run was launched with, as the one a night with
-none keeps until that wake ends it, or beyond its ready rows on the critical
-path, for the rows its merges free; or free, with why no night
-takes them: the run stopped, a night that may start at the next wake, nothing
-in scope ready, what is ready held already, a night holding four, one raised
-at the next move, one whose ready issues wait on what it runs, with the
-overlaps its last wake found, or a pending step waiting on the owner or on the
-steps before it. With nothing ready, the line names in place of that the three
+none keeps until that wake ends it, or beyond the rows it could start on the
+critical path, for the rows its merges free; or free, with why no night takes
+them: the run stopped, a night that may start at the next wake, nothing in
+scope ready, what is ready held already, a night holding four, one raised at
+the next move, one whose ready issues wait on what it runs, with the overlaps
+its last wake found, or a pending step waiting on the owner or on the steps
+before it. With nothing ready, the line names in place of that the three
 heaviest rows held on `OWNER` that other rows wait on, by *The weight*, as `6
 free: blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the
 pool then is the owner's mark on the row the most work is behind, and "nothing
