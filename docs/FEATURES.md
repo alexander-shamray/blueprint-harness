@@ -59,7 +59,8 @@ A command with much to argue keeps its runbook in
   orders work across several repositories, runs each one's `/dispatch` and
   reaches the owner in Telegram for questions and approvals. A pull request
   handed back only for a check that failed outside the change has that check
-  run again, twice at most, with no question
+  run again, twice at most, with no question, and once it is green a night
+  merges it at the head its review ended clean at
   ([`conduct.md`](commands/conduct.md); [`README.md`](../README.md), *The
   conductor*).
 - **The number of executors follows the machine's load**: between two ends the
