@@ -138,9 +138,9 @@ checkout and removes the worktree, however the review ended.
   `shared_documents`, which is no claim, so `held` answers `free`. With all else
   committed, run `git push -u origin <branch>`, then step 6's rebase helper with
   `start`; then add this change's rows, a numbered entry, as an ADR, taking the
-  next number free there, and commit them before `/pr`. Where a later rebase
-  conflicts in one, keep both sides' rows; this branch's entry takes the next
-  free number again, in every file naming it. (why:
+  next number free there, and commit them before `/pr`. A later rebase keeps
+  both sides' rows, and after it an entry whose number `main` took gets the next
+  free one, in every file naming it. (why:
   docs/commands/dispatch.md, *Shared documents*)
 - **Under `--dispatched`, a path outside the group's claim asks `held`
   as the change is planned, before its first edit**, every such path in one
@@ -787,7 +787,8 @@ target*)
    - **A number taken twice is not merged.** Where this branch numbered a
      shared document's entry, `git fetch origin main` and read `git diff
      HEAD...origin/main -- <document>`: that number there takes the rebase
-     below, conflict or not.
+     below, conflict or not. After any rebase, `Grep` the document for it too:
+     on two entries, this branch's gets a new one.
    - **The guard runs last, on a reviewed head**, once per head:
      `main-red-guard.sh` in the background, `timeout` 7200000. 0 passes; 3
      is the CI-not-green stop, 2 stops too; 4 returns to the **top of this

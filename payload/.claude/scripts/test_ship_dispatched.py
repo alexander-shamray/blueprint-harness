@@ -455,12 +455,13 @@ class SharedDocuments(unittest.TestCase):
         rule = between(flat(ship()), "A shared document is amended last", "(why:")
         steps = ["With all else committed", "git push -u origin <branch>",
                  "step 6's rebase helper with start", "the next number free there", "before /pr",
-                 "keep both sides' rows", "takes the next free number again"]
+                 "keeps both sides' rows", "after it an entry whose number main took", "gets the next free one"]
         self.assertEqual(sorted(steps, key=rule.index), steps)
 
     def test_a_number_main_took_meanwhile_is_read_before_the_merge(self):
         rule = between(flat(ship_step_6()), "A number taken twice is not merged.", "The guard runs last")
-        for kept in ("git fetch origin main", "git diff HEAD...origin/main -- <document>", "conflict or not"):
+        for kept in ("git fetch origin main", "git diff HEAD...origin/main -- <document>", "conflict or not",
+                     "After any rebase, Grep the document for it too"):
             with self.subTest(kept=kept):
                 self.assertIn(kept, rule)
 

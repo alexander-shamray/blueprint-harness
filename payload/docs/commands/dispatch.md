@@ -546,9 +546,10 @@ last, on a `main` it has just rebased onto, so the window in which two branches
 hold different additions is the review and the checks rather than the whole run,
 and the second to land rebases and keeps both sides. A number, an ADR's, is
 taken there too. It is read once more before the merge, since two rows git
-merges without a conflict can still carry one number. Two groups that rewrite
-the same section meet as a conflict at that rebase, and the recheck and the
-gates read what resolved it.
+merges without a conflict can still carry one number: in what `main` has that
+the branch lacks, and, since a clean rebase leaves nothing there, in the
+document itself. Two groups that rewrite the same section meet as a conflict at
+that rebase, and the recheck and the gates read what resolved it.
 
 ## The berserk token
 
