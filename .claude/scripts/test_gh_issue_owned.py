@@ -143,7 +143,8 @@ class OwnedIssues(unittest.TestCase):
                 with self.subTest(hang=hang, timeout=program):
                     start = time.monotonic()
                     done = self.run_it([{"number": 1, "author": {"login": "ada"}}], hang=hang,
-                                       env={"GH_READ_BOUND_SECONDS": "1", "GH_READ_TIMEOUT": program})
+                                       env={"GH_READ_BOUND_SECONDS": "1", "GH_READ_PAUSES": "",
+                                            "GH_READ_TIMEOUT": program})
                     self.assertLess(time.monotonic() - start, 20)
                     self.assertEqual(124, done.returncode, done.stderr)
                     self.assertIn(f"gh {hang} ", done.stderr)

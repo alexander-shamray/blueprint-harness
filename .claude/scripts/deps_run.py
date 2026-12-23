@@ -1048,7 +1048,8 @@ class Repairs:
         state, issue = record.get("state"), record.get("issue")
         record["prs"] = sorted({*record.get("prs", []), *(pr["number"] for pr in prs)})
         why = record.get("why") or ""
-        told = {"limit": ("wait", why), "failed": ("report", f"repair failed (#{issue}): {why}")}
+        told = {"limit": ("wait", why), runs.YIELDED: (LEAVE, why),
+                "failed": ("report", f"repair failed (#{issue}): {why}")}
         for pr in prs:
             if state in ACTIVE:
                 run_pass.record(pr, "red", "wait", f"repair running: #{issue}")
@@ -1321,6 +1322,8 @@ class Repairs:
             return self.verify(cause, record)
         if decision in runs.HANDED:
             return self.fail(cause, record, reason)
+        if decision == runs.YIELDED:
+            return self.gave_way(record, reason)
         if decision == "relaunch":
             return self._again(cause, record)
         if decision == "window":
@@ -1381,6 +1384,14 @@ class Repairs:
                             *self.tools.call("git-worktree-remove.sh", worktree, branch)):
             self._note(record, "git-branch-drop.sh", *self.tools.call("git-branch-drop.sh", branch))
         return "repaired"
+
+    def gave_way(self, record, reason) -> str:
+        """Send back a repair that yielded its seat, its row ready and its issue told nothing, since nothing failed. A
+        `/dispatch` run goes on with it: this night reads no other group's claims, so it cannot say when they clear."""
+        self._note(record, "tasks back", *self._tasks("back", record))
+        record.update(state=runs.YIELDED, why=f"the repair of #{record.get('issue')} gave its seat up, and the next "
+                                              f"/dispatch run goes on with it: {reason}")
+        return "waiting"
 
     def fail(self, cause, record, reason) -> str:
         """Send the group back and say why on its issue, which stays open and so holds the cause from a retry."""
@@ -1474,6 +1485,9 @@ class Repairs:
             self._limit(record, "week")
         elif verb == "relaunch":
             self._again(cause, record)
+        elif verb == "back" and words[2:3] == [runs.YIELDED]:
+            said = entry.get("reason") if isinstance(entry, dict) else None
+            self.gave_way(record, board.one_line(said) if isinstance(said, str) else line)
         elif verb in ("launch", "back"):
             # A half-launched repair is not forked again: its row goes back as a failed one's does.
             self.fail(cause, record, line.partition(": ")[2] or line)
@@ -1562,7 +1576,7 @@ def _repair_line(record):
         return "Repaired", f"repaired by #{issue}"
     if state == "given":
         return "Still waiting", GIVEN.format(run=record["to"], issue=issue)
-    if state in ("limit", "running", "waiting", "verify"):
+    if state in ("limit", "running", "waiting", "verify", runs.YIELDED):
         return "Still waiting", why or f"the repair of #{issue} had not ended"
     if state in ("unconfirmed", "stuck"):
         return "Needs a human", why

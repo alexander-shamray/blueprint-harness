@@ -29,18 +29,23 @@ STUB = (
     '  "pr view") echo "${STUB_VIEW-' + OID + '}" ;;\n'
     '  "repo view") [ -z "${STUB_REPO_FAIL:-}" ] || exit 1; echo "${STUB_DEFAULT-main}" ;;\n'
     '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
-    '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done ;;\n'
+    '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done\n'
+    '    take starts; [ "$line" != lost ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; } ;;\n'
     '  "run list") nonce=$(cat "$STUB_DIR/nonce"); take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
     '    [ "$line" != fail ] || exit 1\n'
     '    if [ "$line" = none ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
+    '      take drops; [ "${line:-${STUB_JOBS_DROP:-}}" != drop ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '      [ "$line" != refuse ] || { echo "HTTP 403: Forbidden" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
-    '      for a; do f=$a; done; printf "%s" "$STUB_JOBS" | jq -r "$f"; exit ;; esac\n'
+    '      src=jobs; [ ! -s "$STUB_DIR/later" ] || [ "$(grep -c "^workflow run" "$STUB_DIR/calls")" -lt 2 ] || src=later\n'
+    '      for a; do f=$a; done; read -r rows < "$STUB_DIR/$src"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
     '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
+    '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
     '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
@@ -55,9 +60,10 @@ ASKS = ("2026-12-14T10:05:21.6576554Z ##[error]main-red-guard: GitHub's merge is
         "the merge again")
 
 
-def jobs(*named: tuple[str, str]) -> str:
-    """`gh run view --json jobs` for these, the first holding the one id the stub has a log for."""
-    return json.dumps({"jobs": [{"databaseId": 21 + n, "name": name, "conclusion": conclusion}
+def jobs(*named: tuple[str, str], steps: tuple[tuple[str, str], ...] = (("Set up job", "success"),)) -> str:
+    """`gh run view --json jobs` for these, the first holding the one id the stub has a log for; `steps` are each's."""
+    ran = [{"name": name, "conclusion": conclusion} for name, conclusion in steps]
+    return json.dumps({"jobs": [{"databaseId": 21 + n, "name": name, "conclusion": conclusion, "steps": ran}
                                 for n, (name, conclusion) in enumerate(named)]})
 
 
@@ -69,11 +75,15 @@ class MainRedGuard(unittest.TestCase):
         stub.write_text(STUB, encoding="utf-8", newline="\n")
         stub.chmod(0o755)
 
-    def run_helper(self, *args: str, states: tuple[str, ...] = (), lists: tuple[str, ...] = (), **env_extra: str):
-        for name, answers in (("states", states), ("lists", lists)):
+    def run_helper(self, *args: str, states: tuple[str, ...] = (), lists: tuple[str, ...] = (),
+                   starts: tuple[str, ...] = (), drops: tuple[str, ...] = (), later: tuple[str, ...] = (),
+                   **env_extra: str):
+        held = env_extra.pop("STUB_JOBS", jobs(*REFUSED))
+        for name, answers in (("states", states), ("lists", lists), ("starts", starts), ("jobs", (held,)),
+                              ("drops", drops), ("later", later)):
             (self.dir / name).write_text("".join(f"{a}\n" for a in answers), encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
-               "MAIN_RED_GUARD_INTERVAL": "0", "STUB_JOBS": jobs(*REFUSED), "STUB_LOG": "", **env_extra}
+               "MAIN_RED_GUARD_INTERVAL": "0", "STUB_LOG": "", **env_extra}
         argv = [BASH, str(HELPER), *args]
         try:
             code, out, err = run_bounded(argv, self.dir, LIMIT, env=env)
@@ -158,8 +168,89 @@ class MainRedGuard(unittest.TestCase):
                 self.assertEqual(3, result.returncode)
                 self.assertIn("so it stays red", result.stderr)
 
+    def test_a_red_run_whose_jobs_the_network_dropped_is_unread_and_not_red(self) -> None:
+        result = self.run_helper("12", OID, states=RED, STUB_JOBS_DROP="drop")
+        self.assertEqual((2, 1), (result.returncode, len(self.dispatched())), result.stdout)
+        self.assertRegex(result.stderr, "(?m)^network: ")
+        self.assertNotIn("main-red-guard is", result.stdout)
+        self.assertNotIn("stays red", result.stderr)
+
+    def test_a_drop_the_guard_went_on_from_is_not_why_a_later_red_exits(self) -> None:
+        # The first read of the jobs drops, the next says the runner failed, and the second run is red by its own step.
+        result = self.run_helper("12", OID, states=RED * 2, drops=("drop",), later=(jobs(("ci", "failure")),),
+                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertNotRegex(result.stderr, "(?m)^network: ")
+
+    def test_a_drop_the_next_read_was_refused_after_still_leaves_the_red_unread(self) -> None:
+        for env in ({"drops": ("drop", "refuse")}, {"drops": ("", "refuse"), "STUB_LOG_DROP": "1"}):
+            with self.subTest(env=env):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, states=RED, GH_READ_PAUSES="", **env)
+                self.assertEqual((2, 2), (result.returncode, self.reads("run view 9 --json jobs")), result.stdout)
+                self.assertRegex(result.stderr, "(?m)^network: ")
+                self.assertNotIn("main-red-guard is", result.stdout)
+
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
+
+    CANCELLED = ("completed|cancelled|https://run/9",)
+
+    def test_a_run_whose_runner_failed_before_a_step_of_its_own_is_started_once_more(self) -> None:
+        # The run is `failure` where `verdict` is red over the cancelled job, and `cancelled` where the whole run was.
+        named = (("decide", "cancelled"), ("verdict", "failure"), ("ci", "skipped"))
+        for steps in ((("Set up job", "cancelled"),), (("Set up job", "failure"), ("Complete job", "success")),
+                      (("Set up job", "cancelled"), ("Decide", "cancelled")), ()):
+            for ended in (self.CANCELLED, RED):
+                with self.subTest(steps=steps, ended=ended):
+                    (self.dir / "calls").unlink(missing_ok=True)
+                    result = self.run_helper("12", OID, SINCE, states=ended, STUB_JOBS=jobs(*named, steps=steps))
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("the runner failed and not the change: decide", result.stdout)
+                    first, second = self.dispatched()
+                    self.assertNotEqual(first, second, "the second run is found by a name of its own")
+                    self.assertIn(f"-f since={SINCE}", second)
+
+    def test_it_is_started_no_third_time(self) -> None:
+        result = self.run_helper("12", OID, STUB_LAST=self.CANCELLED[0],
+                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=(("Set up job", "cancelled"),)))
+        self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
+
+    def test_both_runs_share_the_one_limit(self) -> None:
+        # The first run is over by the first read, and the search for the second takes longer than the limit leaves.
+        result = self.run_helper("12", OID, states=self.CANCELLED, STUB_LAST="in_progress||u", MAIN_RED_GUARD_LIMIT="2",
+                                 MAIN_RED_GUARD_INTERVAL="1", lists=("found", "none", "none"),
+                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        self.assertEqual((2, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual(2, sum("--json status" in call for call in self.calls()), "the second run got a limit of its own")
+
+    def test_a_run_red_or_cancelled_in_a_step_of_its_own_is_not_started_again(self) -> None:
+        for steps in ((("Set up job", "success"), ("Decide", "failure")), (("Set up job", "success"), ("Decide", "cancelled")),
+                      (("Set up job", "success"),)):
+            for ended in (self.CANCELLED, RED):
+                with self.subTest(steps=steps, ended=ended):
+                    (self.dir / "calls").unlink(missing_ok=True)
+                    result = self.run_helper("12", OID, states=ended, STUB_JOBS=jobs(("ci", "failure"), steps=steps))
+                    self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
+
+    def test_one_red_job_beside_a_failed_runner_is_red(self) -> None:
+        held = {"jobs": [{"databaseId": 21, "name": "ci / a", "conclusion": "cancelled", "steps": []},
+                         {"databaseId": 22, "name": "ci / b", "conclusion": "failure",
+                          "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "t", "conclusion": "failure"}]}]}
+        result = self.run_helper("12", OID, states=RED, STUB_JOBS=json.dumps(held))
+        self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
+
+    def test_a_start_whose_answer_was_lost_is_looked_for_before_it_is_made_again(self) -> None:
+        result = self.run_helper("12", OID, starts=("lost",))
+        self.assertEqual((0, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        (self.dir / "calls").unlink()
+        result = self.run_helper("12", OID, starts=("lost",), lists=("none",) * 2, MAIN_RED_GUARD_FIND="2")
+        self.assertEqual((0, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual(*self.dispatched())
+        (self.dir / "calls").unlink()
+        result = self.run_helper("12", OID, starts=("lost", "lost"), STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="2")
+        self.assertEqual((2, 2), (result.returncode, len(self.dispatched())))
+        self.assertRegex(result.stderr, "(?m)^network: ")
 
     def test_a_running_guard_is_waited_for(self) -> None:
         result = self.run_helper("12", OID, states=("queued||u", "in_progress||u", "completed|success|u"))

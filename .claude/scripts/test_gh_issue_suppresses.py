@@ -353,7 +353,7 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         for program in ("timeout", "no-such-timeout"):
             with self.subTest(timeout=program):
                 env = dict(os.environ, PATH=str(stub_dir) + os.pathsep + os.environ["PATH"],
-                           GH_READ_BOUND_SECONDS="1", GH_READ_TIMEOUT=program)
+                           GH_READ_BOUND_SECONDS="1", GH_READ_PAUSES="", GH_READ_TIMEOUT=program)
                 start = time.monotonic()
                 result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
                                         env=env)

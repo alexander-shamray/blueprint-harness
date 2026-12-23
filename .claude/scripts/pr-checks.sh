@@ -29,15 +29,26 @@ quiet_passes="${PR_CHECKS_QUIET_PASSES:-5}"
 # the watch did.
 held_reads="${PR_CHECKS_HELD_READS:-10}"
 failed_reads="${PR_CHECKS_FAILED_READS:-5}"
+# A watch's next pass is its reads' next try, so there gh-read-bound.sh makes each once.
+if [ "$watch" -eq 1 ]; then
+  GH_READ_PAUSES=""
+  GH_READ_DROPS=$(mktemp)
+  trap 'rm -f -- "$GH_READ_DROPS"' EXIT
+fi
 
 # `read_again <code>`: after a failed read, a watch's wait for its next pass, or the exit with that code, which a watch
 # takes only once a few in a row failed. One request timing out says nothing about the checks, so the failed pass
 # changes no count and no verdict, and one at the time limit ends the watch with the limit's own 8.
 started=$SECONDS
-missed=0
+answered() { missed=0; [ "$watch" -eq 0 ] || : > "$GH_READ_DROPS"; }
+answered
 read_again() {
   missed=$((missed + 1))
-  if [ "$watch" -eq 0 ] || [ "$missed" -ge "$failed_reads" ]; then exit "$1"; fi
+  if [ "$watch" -eq 0 ]; then exit "$1"; fi
+  if [ "$missed" -ge "$failed_reads" ]; then
+    [ ! -s "$GH_READ_DROPS" ] || echo "network: $missed reads in a row got no answer" >&2
+    exit "$1"
+  fi
   if [ $((SECONDS - started + interval)) -gt "$limit" ]; then
     echo "a read failed as the watch reached its limit of $limit s, with the checks not settled" >&2
     exit 8
@@ -50,7 +61,7 @@ until repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner); do
   echo "cannot resolve this checkout's repository" >&2
   read_again 2
 done
-missed=0
+answered
 repo="${repo%$'\r'}"
 [ -n "$repo" ] ||
   { echo "this checkout's repository resolved to nothing" >&2; exit 2; }
@@ -61,7 +72,7 @@ until oid=$(gh_read pr view "$pr" --repo "$repo" --json headRefOid --jq .headRef
   echo "cannot read the head of pull request #$pr" >&2
   read_again 3
 done
-missed=0
+answered
 oid="${oid%$'\r'}"
 [[ "$oid" =~ ^[0-9a-f]{40}$ ]] ||
   { echo "the head of pull request #$pr did not arrive as a commit" >&2; exit 3; }
@@ -119,7 +130,7 @@ while :; do
     others=$(app_checks "$repo" "$oid") || { read_again "$?"; continue; }
     checks=$(printf '%s\n%s\n' "$checks" "$others" | jq -s 'add | sort_by(.name)')
   fi
-  missed=0
+  answered
   checks=$(counted "$checks" "$last")
   last=$(stuck_reads_of "$checks")
   code=$(verdict "$checks")

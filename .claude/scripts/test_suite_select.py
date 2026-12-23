@@ -146,7 +146,7 @@ class WhatAChangeSelects(unittest.TestCase):
     def test_a_helper_selects_the_suites_that_name_it_and_those_of_its_callers(self):
         chosen, why = self.select([".claude/scripts/leaf.sh"])
         self.assertIsNone(why)
-        self.assertEqual({"test_leaf", "test_caller", "test_here_string_band",
+        self.assertEqual({"test_leaf", "test_caller", "test_here_string_band", "test_step6_reads.EveryHelperOfStep6",
                           "test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
                           "test_pr_helpers.NoHelperNeedsBash4", "test_pick_python.NoOtherCopy"} | ANYWHERE, chosen)
 

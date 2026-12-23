@@ -4,6 +4,7 @@
 # git-reword-pr.sh do not cover. It takes no argument. Its guards and its exit codes are
 # `docs/harness-boundaries.md`'s, *Grant inventory and push helpers*.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/git-push-url.sh"
 
 [ "$#" -eq 0 ] ||
@@ -27,7 +28,7 @@ origin_pushes_where_added || exit 7
 # Origin itself, not the tracking ref, which any earlier fetch or a branch that
 # was deleted on origin may have left behind. The match is exact, because
 # `ls-remote` matches a pattern by its tail.
-listed=$(git ls-remote origin "refs/heads/$branch") ||
+listed=$(git_read ls-remote origin "refs/heads/$branch") ||
   { echo "cannot ask origin where $branch is, so nothing is forced" >&2; exit 12; }
 on_origin=$(printf '%s\n' "$listed" | awk -v ref="refs/heads/$branch" '$2 == ref { print $1 }')
 [ -n "$on_origin" ] ||
@@ -37,7 +38,7 @@ on_origin=$(printf '%s\n' "$listed" | awk -v ref="refs/heads/$branch" '$2 == ref
 # is what origin held a moment ago and no `remote.origin.fetch` setting decides
 # where it lands. Forced, because the remote branch being rewritten is the case
 # this helper is for.
-git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
+git_read fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
   { echo "cannot fetch $branch from origin, so nothing is forced" >&2; exit 12; }
 lease=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")
 head=$(git rev-parse HEAD)
