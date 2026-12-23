@@ -104,7 +104,7 @@ def run(argv, github=None, environ=None):
         if "ps" in args:
             return "" if fake.container == "absent" else f'{{"State":"{fake.container}"}}\n'
         if args[0] == "run":
-            return "".join(f"{'missing' if pin in fake.missing else 'fetched'} {pin}\n" for pin in fake.pins)
+            return "".join(f"missing {pin} curl: (28) stalled\n" if pin in fake.missing else f"fetched {pin}\n" for pin in fake.pins)
         return ""
 
     out, err = io.StringIO(), io.StringIO()
@@ -275,7 +275,7 @@ class ArchiveTest(unittest.TestCase):
     def test_cache_that_misses_an_archive_names_it_and_fails(self):
         code, _, text = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, missing=(PYTHON,)))
         self.assertEqual(1, code)
-        self.assertIn(f"not fetched: {PYTHON}", text)
+        self.assertIn(f"not fetched: {PYTHON} curl: (28) stalled", text)
 
     def test_a_repository_that_pins_no_action_starts_no_container(self):
         code, log, _ = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, pins=()))
@@ -334,12 +334,12 @@ class ArchiveTest(unittest.TestCase):
             cache, asked = Path(root, "cache"), Path(root, "asked")
             with mock.patch.dict(os.environ, {"LOG": str(asked)}):
                 good = output('tar -czf "$2" -C / etc/hostname')
-                self.assertEqual([f"missing {CHECKOUT}"], fetch(str(cache), output('echo cut > "$2"'), CHECKOUT))
-                self.assertEqual([f"missing {CHECKOUT}", f"missing {PYTHON}"],
-                                 fetch(str(cache), output("return 22"), CHECKOUT, PYTHON))
+                self.assertRegex(fetch(str(cache), output('echo cut > "$2"'), CHECKOUT)[0], f"^missing {CHECKOUT} .*tar")
+                self.assertEqual([f"missing {CHECKOUT} no such", f"missing {PYTHON} no such"],
+                                 fetch(str(cache), output("echo no such >&2; return 22"), CHECKOUT, PYTHON))
                 asked.unlink()
-                self.assertEqual([f"missing {CHECKOUT}", f"missing {PYTHON}"],
-                                 fetch(str(cache), output("return 28"), CHECKOUT, PYTHON))
+                self.assertEqual([f"missing {CHECKOUT} stalled", f"missing {PYTHON} not tried after the host failed"],
+                                 fetch(str(cache), output("echo stalled >&2; return 28"), CHECKOUT, PYTHON))
                 self.assertEqual(1, len(asked.read_text().splitlines()))
                 self.assertEqual([], [path for path in cache.rglob("*") if path.is_file()])
                 self.assertEqual([f"fetched {CHECKOUT}"], fetch(str(cache), good, CHECKOUT))
