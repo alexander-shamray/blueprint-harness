@@ -738,8 +738,8 @@ target*)
      `docs/harness-local.md` *Ship checks* names and `mergeable` reads
      `MERGEABLE`; a list missing one fails it, whatever the exit, as does a
      *Ship checks* naming none. Its exit 7, a stuck check, is the CI-not-green
-     stop, its line the `reason` after `checks: `. One with no list or reason was
-     ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
+     stop, its line the `reason` after `checks: `. One with no list or reason
+     was ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
