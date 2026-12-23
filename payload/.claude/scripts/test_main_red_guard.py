@@ -205,6 +205,14 @@ class MainRedGuard(unittest.TestCase):
                                  STUB_JOBS=jobs(("decide", "cancelled"), steps=(("Set up job", "cancelled"),)))
         self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
 
+    def test_both_runs_share_the_one_limit(self) -> None:
+        # The first run is over by the first read, and the search for the second takes longer than the limit leaves.
+        result = self.run_helper("12", OID, states=self.CANCELLED, STUB_LAST="in_progress||u", MAIN_RED_GUARD_LIMIT="2",
+                                 MAIN_RED_GUARD_INTERVAL="1", lists=("found", "none", "none"),
+                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        self.assertEqual((2, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual(2, sum("--json status" in call for call in self.calls()), "the second run got a limit of its own")
+
     def test_a_run_red_or_cancelled_in_a_step_of_its_own_is_not_started_again(self) -> None:
         for steps in ((("Set up job", "success"), ("Decide", "failure")), (("Set up job", "success"), ("Decide", "cancelled")),
                       (("Set up job", "success"),)):
