@@ -3975,7 +3975,7 @@ def _last_night(repo, number):
 
 def _not_a_part(repo, pr, number, head):
     """Why `pr`, which closes no issue, is no reviewed part of issue `number` the setting may answer for, or None: the
-    night's own result names it with its review ended clean at `head`, its body says `Refs` of the issue, and the
+    night's own result names it with its review ended clean at `head`, its body says `Refs` or `Part of` the issue, and the
     repository's owner opened it from a branch of the repository."""
     night = _last_night(repo, number) or {}
     ended = night.get("closed_from") if night.get("status") in dispatch_run.CLOSED else night.get("status")
@@ -4001,9 +4001,9 @@ def _not_a_part(repo, pr, number, head):
         return f"it moved from {head} while it was read"
     if fork is not False or author.casefold() != repo.slug.split("/")[0].casefold():
         return "it is not the repository owner's, from a branch of the repository"
-    # One `Refs` may name several, and `owner/repo#<n>` is another repository's.
-    if not re.search(rf"\brefs:?\s+(?:#\d+(?:\s*,\s*|\s+and\s+))*#{number}\b", body, re.IGNORECASE):
-        return f"its description does not say Refs #{number}"
+    # One may name several, and `owner/repo#<n>` is another repository's.
+    if not re.search(rf"\b(?:refs|part of):?\s+(?:#\d+(?:\s*,\s*|\s+and\s+))*#{number}\b", body, re.IGNORECASE):
+        return f"its description says neither Refs #{number} nor Part of #{number}"
     return None
 
 

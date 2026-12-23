@@ -1302,7 +1302,7 @@ passes on every test above and these:
 - that result's `decisions` hold `reviewed <oid>`, and it is the head judged: a
   green head nobody read is not enough, and a night from before that line has
   none;
-- the description says `Refs #<n>`; and
+- the description says `Refs #<n>` or `Part of #<n>`; and
 - the repository's owner opened it, from a branch of the repository and no fork.
 
 The merge leaves the issue open. The night that makes it says what landed and
