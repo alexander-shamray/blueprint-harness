@@ -411,6 +411,15 @@ class Retake(Bound):
         (state_dir(self.EARLIER) / "state.json").write_text("{", encoding="utf-8")
         self.assertIn("is not JSON", self.sync_launch())
 
+    def test_a_sync_the_network_ended_is_taken_again_with_no_issue_to_wait_for(self):
+        self.assertEqual("", self.sync_launch())
+        self.assertEqual("", self.run_group())
+        self.write_result({**SYNC_HANDED, "filed": [], "decisions": [], "reason": "network: pr-state.sh got no answer"})
+        self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
+        self.assertEqual("", run_cli(["sync-close", RUN, GID]))
+        self.assertEqual("waits on the network, and a night takes it again", dr._waits(group_state(RUN, GID), set()))
+        self.assertEqual("", self.sync_launch())
+
     def test_what_a_hand_back_says_holds_it(self):
         for decisions, until, issues in (
                 (["kept a note", "taken again once closed: #847, #848"], "closed", ["#847", "#848"]),

@@ -132,6 +132,9 @@ PART_SHOWN = 600
 # How /ship writes there that its session yields: whom `held` named, and the paths it asked for.
 _HOLDER = r"(?:[A-Z]\d+|#[1-9]\d*)"
 WAITS_FOR = re.compile(rf"waits for ({_HOLDER}(?:, {_HOLDER})*): (\S.*)")
+# How /ship opens the `reason` of a hand-back it made because GitHub's reads went unanswered for its whole wait: nobody
+# is asked anything, so the group goes on as one that yielded does, waiting on the network and not on a group.
+NETWORK = "network:"
 # One such path and how many: the next session's prompt carries them, so nothing in them may read as words, as a clause
 # only the dispatcher writes would.
 WAITED_PATH = re.compile(r"[\w.@+\[\]-][\w./@+\[\]-]{0,199}")
@@ -809,7 +812,11 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
                    "saying the owner applied them from that script, and carry on to the merge")
         left = f" (resumed: {did}){left}"
     waited = _waits_of(entry.get("goes_on"))
-    if waited:
+    if waited == ON_NETWORK:
+        left = (" (yielded: the previous session ended because GitHub's reads went unanswered, and nothing else stopped "
+                "it; its work is on this branch. Read the pull request, run what is still owed and carry on to the "
+                f"merge){left}")
+    elif waited:
         left = (f" (yielded: the previous session ended because {', '.join(waited['holders'])} held "
                 f"{', '.join(waited['paths'])}, which this group now holds; its work is on this branch. Commit anything "
                 "left uncommitted, run git push -u origin <branch> and step 6's rebase helper with start, then make the "
@@ -1721,10 +1728,10 @@ def restored(found):
 
 @dataclass(frozen=True)
 class Yielded:
-    """A group whose last session gave its seat up over a claim, and whose worktree still holds its branch."""
+    """A group whose last session gave its seat up, over a claim or the network, and whose worktree holds its branch."""
     worktree: str
     branch: str
-    # {"holders": [group], "paths": [path]}, as that session named them.
+    # {"holders": [group], "paths": [path]}, as that session named them, or ON_NETWORK.
     waits: dict
     count: int
     # What it claims while it waits beside what its texts name: those paths, and what its branch has made its own.
@@ -1744,12 +1751,20 @@ def yield_waits(decisions):
     return None
 
 
+# The wait of a session the network ended: no group holds anything it needs.
+ON_NETWORK = {"holders": [], "paths": [], "network": True}
+
+
+def _on_network(result):
+    return isinstance(result, Result) and (result.reason or "").startswith(NETWORK)
+
+
 def _waits_of(value):
     """`value` where it is a wait whole in shape, each holder and path checked, else None."""
     holders, paths = (value.get(key) if isinstance(value, dict) else None for key in ("holders", "paths"))
     held = (_texts(holders) and holders and all(re.fullmatch(_HOLDER, holder) for holder in holders)
             and _texts(paths) and 0 < len(paths) <= WAITED_PATHS and all(map(WAITED_PATH.fullmatch, paths)))
-    return value if held else None
+    return value if held or value == ON_NETWORK else None
 
 
 def _waited_text(waits):
@@ -1757,6 +1772,8 @@ def _waited_text(waits):
 
 
 def waits_text(waits):
+    if waits == ON_NETWORK:
+        return "waits on the network"
     return f"waits for {', '.join(waits['holders'])}: {_plural(len(waits['paths']), 'path')}"
 
 
@@ -1915,9 +1932,10 @@ def read_approval(root, group, open_issues):
                     {row.key: _without_sent_back(_without_owner(row.cells[DEPENDS])) for row in group.rows})
 
 
-def approvals(root, run, candidates, open_issues, resumed):
+def approvals(root, run, candidates, open_issues, resumed, unread=None):
     """Each Remaining group the owner's label sends to its merge, by id, and an `approval held` line for every other
-    labelled issue; a group in `resumed` is already on its way. `run` is None for a dry run."""
+    labelled issue; a group in `resumed` is already on its way. `run` is None for a dry run. `unread`, a dict, gets the
+    line of each issue whose approval GitHub left unread, which says nothing about the approval."""
     found, holds = {}, []
     labelled = _labelled(open_issues, open_issues)
     entries = load_state(run_dir(root, run)).get("groups", {}) if run and labelled else {}
@@ -1935,6 +1953,8 @@ def approvals(root, run, candidates, open_issues, resumed):
             found[group.id] = read_approval(root, group, open_issues)
         except Refusal as why:
             holds.append(f"approval held #{number}: {why}")
+            if unread is not None and isinstance(why, GitHubDown):
+                unread[number] = holds[-1]
     return found, holds
 
 
@@ -3395,7 +3415,7 @@ def absorb(root, run, gid, run_refused=None):
     if (decision == "handed-back" and isinstance(result, Result) and entry.get("kind") != "sync"
             and not entry.get("approved") and _stop_mark(directory, gid) is None
             and _yields_from(Path(root) / worktree, entry.get("branch"))):
-        waits = yield_waits(result.decisions)
+        waits = ON_NETWORK if _on_network(result) else yield_waits(result.decisions)
     earlier_yields = entry["yields"] if _count(entry.get("yields")) else 0
     if waits and earlier_yields >= YIELDS_IN_A_ROW:
         waits, reason = None, f"it yielded its seat {earlier_yields} times in a row and is held again: {reason}"
@@ -3439,6 +3459,9 @@ def absorb(root, run, gid, run_refused=None):
                      filed=list(dict.fromkeys([*(entry.get("filed") or []), *result.filed])),
                      review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions))
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
+        if entry.get("kind") == "sync" and decision == "handed-back" and not hold and _on_network(result):
+            # Held over no issue, so the next look at it takes it again.
+            hold = {"until": "closed", "issues": []}
         if hold:
             entry["held"] = {**hold, "at": raw.get("ended")}
     if isinstance(raw.get("lingered"), str):
@@ -3993,9 +4016,6 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # The list first: its `updatedAt` says which bodies were edited since the run read them.
     open_set = OpenIssues.of(open_source())
     out += _unplaced_line(tasks, open_set)
-    with state_lock(directory):
-        # What this wake judges, so a watch ends on a later approval and never again on one held here.
-        save_state(directory, {**load_state(directory), "woke_approved": list(_labelled(open_set, open_set))})
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
@@ -4008,7 +4028,14 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # A script the owner ran mid-night counts at the next wake, as one run before the night counted at `board`.
     resumed = resumes(root, candidates)[0]
     # An approval given mid-night counts then too.
-    resumed.update(approvals(root, run, candidates, open_set, resumed)[0])
+    unread = {}
+    resumed.update(approvals(root, run, candidates, open_set, resumed, unread)[0])
+    out += unread.values()
+    with state_lock(directory):
+        # What this wake judged, so a watch ends on a later approval and never again on one held here. One whose read
+        # GitHub dropped was not judged, so the watch ends on it again.
+        save_state(directory, {**load_state(directory),
+                               "woke_approved": [n for n in _labelled(open_set, open_set) if n not in unread]})
     # A group that yielded its seat goes on where it stopped, once nothing its branch or its wait names is held.
     resumed = {**yields(root, candidates, branch_source)[0], **resumed}
     kept_claims = yielded_claims(resumed)
@@ -4264,7 +4291,8 @@ def _waits(entry, unfixable):
         return None
     named = ", ".join(hold.get("issues") or [])
     if hold.get("until") == "closed":
-        return f"waits on {named}, and a night takes it again once closed"
+        return (f"waits on {named}, and a night takes it again once closed" if named
+                else "waits on the network, and a night takes it again")
     return "waits for a newer sync" + (f", which the fix of {named} brings" if named else "")
 
 

@@ -394,6 +394,21 @@ A `/deps` night sends a repair that yields back the same way and leaves it to
 the next `/dispatch` (`docs/commands/deps.md`, *One cause, one
 repair*).
 
+## A session the network ended
+
+`/ship` step 6 waits up to an hour while GitHub's reads go unanswered, and past
+it hands back with a `reason` opening `network:` (`docs/commands/ship.md`, *Step
+6: the network*). As a plain hand-back it asked the owner about a pull request
+that nothing was wrong with, and no night took it up until they answered
+(blueprint-harness#1307). So `result` reads it as a yield that waits on the
+network and on no group: `yielded`, `waits on the network`, its row back ready
+with nothing added to its *Task* cell, and the next `wake` that can read GitHub
+launches it on its own branch. Every condition and bound of a yield holds, the
+three in a row included, and an approved launch's hand-back stays the owner's,
+its one yes being spent. A sync holds no row, so its hand-back is recorded as
+waiting on no issue: the next look takes it again, within the two retakes a
+night allows.
+
 ## A group merged in two pull requests
 
 A task cell may ask for a follow-up pull request once the first is green, and
@@ -1599,12 +1614,18 @@ recorded a decision per issue to free them, and even then the two groups stayed
 
 So `dispatch_board.py` tells GitHub's failure from anyone's answer. A helper
 that only reads GitHub, and `main-red-open.sh`, is read again after 5 and then
-15 seconds while GitHub answers 5xx; a read past its bound, which has waited
-already, is not. A read still failing on GitHub's side is *waiting on GitHub*:
-`launch` says so in its refusal and keeps it on the moved group, and the `tasks
-back` the dispatcher owes it returns the rows as the move took them, adds no
+15 seconds while GitHub answers 5xx or the connection drops; a read past its
+bound, which has waited already, is not. The helper itself then makes one try
+(`GH_READ_PAUSES`, empty for every child held to two minutes or less), since its
+own pauses would outlast that limit. A read still failing on GitHub's side is
+*waiting on GitHub*: `launch` says so in its refusal and keeps it on the moved
+group, and the `tasks back` the dispatcher owes it returns the rows as the move
+took them, adds no
 `OWNER` and no `sent back under --berserk`, keeps any hand-back record, and
 leaves the group `pending`, which the next `wake` launches as any ready group.
+An approval whose read failed so is said by the `wake`, as `approval held`, and
+is not recorded as seen, so the watch ends on it again: one passed by in silence
+left an approved, green pull request standing (blueprint-harness#1307).
 A refusal a person answers still returns its rows marked, and every back of a
 group no executor ran keeps the refusal as the group's `reason`, which the
 report and the viewer show. A pending group holds no row, so it keeps no run
