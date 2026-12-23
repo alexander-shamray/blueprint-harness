@@ -2634,9 +2634,9 @@ class EventTests(unittest.TestCase):
         self.assertNotIn("#9,", out)
         self.assertNotIn("own/gone", out)
         # What closed blocks nothing, so neither side naming it alone is said.
-        self.issues.update({n: issue(n, state="CLOSED") for n in (1686, 1440)})
+        self.issues.update({n: issue(n, state="CLOSED") for n in (1682, 1686, 1440)})
         out = self.cli("reconcile")[1]
-        self.assertNotIn("a session wrote it", out)
+        self.assertNotIn("a session", out)
         self.assertNotIn("which its row does not name", out)
 
     def test_a_strangers_section_is_neither_read_nor_printed(self):
