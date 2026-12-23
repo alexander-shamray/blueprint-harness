@@ -629,6 +629,8 @@ def read_repo(repo, today):
         cells = {}
     judged = {number: _class(rows.get(number), issue, owned, open_set, today, cells)
               for number, issue in current.items()}
+    hints = {str(number): said for number, row in rows.items() if judged.get(number, ("",))[0] == "blocked"
+             and row.section == "Remaining" and (said := _hint(repo, row, open_set.foreign))}
     issues = []
     for number, issue in current.items():
         kind, why = judged[number]
@@ -636,7 +638,38 @@ def read_repo(repo, today):
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
     return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
-            "issues": issues, "lifted": sorted(lifted), "listed": at_listed}
+            "issues": issues, "lifted": sorted(lifted), "listed": at_listed, "hints": hints}
+
+
+def _answered_question(repo, slug, number):
+    """The day of the newest owner's decision another repository's open `question` issue holds, recorded no earlier
+    than the day the issue was filed, or None: also where it does not read, since a hint holds and frees nothing, and
+    where that repository's owner did not open it, since its author could have written the decision."""
+    gh = path_which("gh")
+    if gh is None:
+        return None
+    try:
+        code, out, _ = _child([gh, "issue", "view", str(number), "--repo", slug, "--json", "author,labels,createdAt,body"],
+                              repo.path)
+        read = json.loads(out) if code == 0 else {}
+        if read["author"]["login"].casefold() != slug.split("/")[0].casefold() \
+                or "question" not in {label["name"].casefold() for label in read["labels"]}:
+            return None
+        days = [line[2:12] for line in issue_decisions.entries(read["body"])]
+        return max((day for day in days if day >= read["createdAt"][:10]), default=None)
+    except (Refusal, ValueError, LookupError, TypeError, AttributeError):
+        return None
+
+
+def _hint(repo, row, foreign):
+    """What a blocked row's *Depends on* may no longer wait for: each open `question` issue of another repository it
+    names whose own text holds an owner's decision, or None. An issue that lists several decisions stays open for the
+    rest, and no helper can tell which one the row needs."""
+    named = sorted({(slug, int(number)) for slug, number in FOREIGN_REF.findall(row.cells[DEPENDS])})
+    found = [(slug, number, _answered_question(repo, slug, number)) for slug, number in named
+             if foreign and foreign(slug, number) == "OPEN"]
+    return "; ".join(f"{slug}#{number} is a question whose text holds an owner's decision of {day}"
+                     for slug, number, day in found if day) or None
 
 
 def listed_at(repo):
@@ -707,7 +740,8 @@ def survey_lines(name, found):
         return [f"{name} no-harness {found['held']}"] if found["held"] else []
     # Only a run's survey moves a lifted row, so a dry run's names none.
     return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]] + [
-        f"{name}#{number} unmoved: {why}" for number, why in found.get("unmoved", {}).items()]
+        f"{name}#{number} unmoved: {why}" for number, why in found.get("unmoved", {}).items()] + [
+        f"{name}#{number} hint: {why}; where it settles this wait, record that as an answer here" for number, why in found.get("hints", {}).items()]
 
 
 def read_each(repos, read):

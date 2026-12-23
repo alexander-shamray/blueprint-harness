@@ -55,10 +55,10 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    step 2 in the reply, and stop: nothing is opened, locked or written, and a
    missing channel is no obstacle. (why: docs/commands/conduct.md, *Resume*)
 
-1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` for each open
-   issue. Where an issue's text decides an order, read it with
-   `conduct_board.py issue <repo>#<n>`. (why: docs/commands/conduct.md, *The
-   survey*) Then `scope look`, for the listed repositories outside the scope:
+1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` per open issue.
+   Where an issue's text decides order, or a `hint:` line names one, read it
+   with `issue <repo>#<n>`. (why: docs/commands/conduct.md, *The survey*)
+   Then `scope look`, for listed repositories outside the scope:
 
    | Line | Do |
    |---|---|
