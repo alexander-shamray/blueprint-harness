@@ -354,7 +354,7 @@ stays reserved for work that is not there:
   now holds *In progress*, which a night moves without GitHub knowing. A night
   whose run has placed or moved no group yet keeps what it was launched with:
   it runs none only because its interview has not reached a board. An overload
-  is the exception to each of these (*The machine's load*).
+  lowers either to one (*The machine's load*).
 - A running night that could start more than it was left, as when a group
   that held others lands, takes it back before a night that waits to start,
   where its rows weigh more than those of every such night.
