@@ -991,7 +991,9 @@ def owe(directory):
                     news_of(about[0], "handed back", None, why)
                     # Its rows are marked a moment after: the same news.
                     handed[key] = about
-        handed = {key: about for key, about in handed.items() if key in live or key.split(" ", 1)[0] in unread}
+        # A night relaunched after a limit goes on in the same run, so what was told of it stays told; the rows one that
+        # is not running has yet to mark are another night's to mark.
+        handed = {key: about if key in live or key.split(" ", 1)[0] in unread else [] for key, about in handed.items()}
         # A repository no survey has read has nothing told to compare with.
         for name in (each for each in repos if each in read and not repos[each].held):
             try:
