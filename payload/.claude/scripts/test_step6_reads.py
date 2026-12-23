@@ -11,6 +11,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import dispatch_board as db
 from review_helpers import BASH, COMMANDS, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 
 SHARED = "gh-read-bound.sh"
@@ -127,6 +128,10 @@ class TheSharedTries(Stubbed):
                 run, count = self.tried("gh_write api x", said)
                 self.assertEqual((1, 1), (run.returncode, count))
                 self.assertIn(f"dropped={dropped}", run.stdout)
+
+    def test_the_dispatcher_calls_the_same_words_dropped(self):
+        run = self.bash("-c", '. "$SHARED"; printf %s "$DROPPED"', SHARED=(SCRIPTS / SHARED).as_posix())
+        self.assertEqual(run.stdout, db.GITHUB_DROPPED.pattern)
 
     def test_the_tries_reach_over_minutes_by_default(self):
         text = (SCRIPTS / SHARED).read_text(encoding="utf-8")
