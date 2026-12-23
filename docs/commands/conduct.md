@@ -337,7 +337,7 @@ that, with the next change adding its own.
 ## Budget
 
 `--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
-the owner's choice. It is the most that run at once and no promise that the
+the owner's choice, or a range the run moves it in (*A range*). It is the most that run at once and no promise that the
 machine carries them (*The machine's load*); the report says how many were
 reserved at once. A checkout holds one night at a time.
 
@@ -490,7 +490,71 @@ does not: one near 60 was seen on both sides. It has its limit all the same,
 past every reading of a machine working well, for threads that pile up before
 starts slow. The limits are this machine's. Only Windows is read; elsewhere, or
 where a read fails, `status` says `machine: no reading, so no limit holds a
-start: <why>`, and the pool goes on by `--pairs` alone.
+start: <why>`, and the pool goes on by the run's number alone, which in a range
+is its lower end.
+
+**A range.** On 2026-12-23 the owner changed the number by hand from 6 to 7, to
+8 and back to 6; eight overloaded the machine, and hours later three executors
+left it near 15 % with nothing to use the room (#1306). So `--pairs
+<min>-<max>` gives the run two ends, and it moves its number between them by
+the readings above. A new run starts at the lower end, and a number the owner's
+new range leaves outside goes to the nearer one. Both ends are the owner's
+alone, 1 to 12; a single number is a range of one, which nothing moves.
+
+- **One up** where every executor is at work, a further one has work it could
+  take, and the machine has had room for a spell: 5 minutes in `speed`, 10 in
+  `economy`. Such work is a night that could start or a group a running night
+  could start beside what it runs, four to a night, and what overlaps is judged
+  by the mode's own rule (*The mode*). A trial of the owner's counted only the
+  nights, and saw no use for a seat while running nights held ready groups for
+  want of one.
+- **One down** after 4 minutes of overload, and none after it until no more
+  executors run than the number it left, since nothing is stopped: a fall means
+  only that nothing new starts until fewer run.
+- **Between room and overload it stays.** Room is each value under its own
+  limit in the table below, well under the overload's.
+- **A spell is three readings of four**, not an unbroken run: the same trial
+  asked for ten unbroken minutes, and one slow process start began the wait
+  again. It counts only readings since the last move, so each move waits a
+  spell of its own, and a load that hovers at either limit moves nothing. A
+  climb takes three readings at the least, and a fall two. One seat may stand
+  empty at a reading, as between two executors, and none as the run climbs.
+- **With no reading for 4 minutes the number goes to the lower end**, and
+  `status` says that it is kept there.
+
+`readings.json` keeps the readings a move is judged by, about one in two
+minutes. Each move is a `pairs <k> to <m>: <why>` line in `journal.md` with its
+reading; `status` gives how many there were and the last, the report all.
+
+The limits of room are measured on the same laptop. The processor's use was
+logged each half minute through the night to 2026-12-23, and set beside the
+sessions then at work in the worktrees, by their transcripts:
+
+| Sessions at work | Lines | Use, median | Use, ninth decile | Under 60 % | Over 92 % |
+|---|---|---|---|---|---|
+| 4 | 124 | 37 % | 57 % | 91 % | none |
+| 5 | 266 | 38 % | 67 % | 83 % | 2 % |
+| 6 | 79 | 44 % | 87 % | 71 % | 6 % |
+| 7 | 103 | 53 % | 91 % | 56 % | 10 % |
+| 8 | 46 | 61 % | 97 % | 50 % | 11 % |
+
+From five to eight each session adds some eight points at the median, so under
+60 % leaves room for one more and a rest. The sessions are counted from their
+first line to their last, waits included, and the log kept no queue and no
+process start. Those limits come from the readings above and from 31 more that
+evening with five or six executors at work and this change's suites beside them
+for part of it: use 97 % at the median, 35 % to 100 %, threads waiting 12 at the
+median, 0 to 248, a process start 0.05 s at the median, 0.03 s to 0.13 s.
+
+| | Room, under | Overload, over |
+|---|---|---|
+| Processor's use | 60 % | none |
+| Threads waiting for it | 20 | 100 |
+| A process start | 0.15 s | 0.3 s |
+
+The machine's temperature is no part of a reading: Windows gives it through a
+counter that not every machine has, and on this one the owner's own guard of
+the clock acts on it.
 
 **The weight.** Each open row of the scope's task lists weighs the open rows
 that wait on it, by *Depends on*, directly or through others: a row of
@@ -533,14 +597,14 @@ span with no count, the session down, is counted at what was idle when it
 began, and a stopped run's idle executors, which the owner chose, are not
 counted past its last count.
 
-The owner may change the number while the run is open, in the terminal or in
-Telegram, and `start`, which names the open run, never does. `pairs <n> --by
-terminal|telegram` takes 1 to 12 under the run's lock, and `state.json` keeps
-each change: when, from what to what, and where the owner asked; `status` and
-the report list them. `wake` reads the number on every call, so the next one
-shares by it. A lower number stops no night and takes from none what it runs:
-nothing more is started or raised until the nights running hold fewer
-executors than it.
+The owner may change the number, or the range, while the run is open, in the
+terminal or in Telegram, and `start`, which names the open run, never does.
+`pairs <n> --by terminal|telegram`, or `pairs <min>-<max>`, takes 1 to 12 under
+the run's lock, and `state.json` keeps each change: when, from what to what, and
+where the owner asked; `status` and the report list them. `wake` reads the
+number on every call, so the next one shares by it. A lower number stops no
+night and takes from none what it runs: nothing more is started or raised until
+the nights running hold fewer executors than it.
 
 ## The mode
 
@@ -560,6 +624,7 @@ follows it.
 | Groups that overlap | Start together, but for a sure clash (`docs/commands/dispatch.md`, *The mode*) | Wait |
 | A small `Low findings batch` | Starts where a pair is free | Waits while other work is ready |
 | A night for one group of lows that nothing waits on | Starts | Waits while another night runs or could start |
+| The number of executors in its range (*Budget*, *A range*) | Climbs after 5 minutes of room | Climbs after 10, and only for work that overlaps nothing |
 
 In `speed` the counts of what a night can start (*Budget*) go by the same
 rule, where the night's checkout and this one both hold it, which a harness
@@ -595,9 +660,10 @@ not the conductor, so the listener, between its reads of GitHub, reads each
 running night's `state.json` and the survey and moves the nights' numbers as
 `wake` would (*Budget*), each move a line in `journal.md`. Where a night could
 start, which only the session can do, it ends with `start: <steps>`, and the
-session runs `wake`. A move costs no wake of the session. The read follows
-each five-minute pause, and the settle and survey a change on GitHub brings,
-so a freed executor is seen some minutes after it is freed.
+session runs `wake`. A move costs no wake of the session. It looks once a
+minute between its five-minute reads of GitHub, at this machine's files alone,
+so a freed executor is seen a minute or two after it is freed, and later only
+while a change on GitHub is settled and surveyed.
 
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
@@ -1244,10 +1310,11 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs, the mode and each change of either, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
+| `state.json` | Pairs, their range, the mode and each change of any, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
+| `readings.json` | The machine's readings since the last move of the pairs (*Budget*) |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
