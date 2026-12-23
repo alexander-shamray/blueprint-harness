@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Runs the guard hooks of one event, `run-guard.sh <guard>.py...`, with whichever Python 3.12 or newer this host has,
-# each exactly once and all in one interpreter, and leaves with 2 on every way it can fail, since 2 is the only status
-# a PreToolUse hook blocks with. A raw `py -3.12 <guard>` that cannot start exits 127 and the tool runs unguarded. Why
+# each exactly once and all in one interpreter, and leaves with 2 on every way it can fail, since 2 is the status
+# a PreToolUse hook blocks with. Where this file never ran, the wiring's `onFailure` refuses instead. Why
 # each part is here: docs/harness-boundaries.md (*The guard launcher*).
 set -eu
 
