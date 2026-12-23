@@ -101,7 +101,10 @@ All of it is the target's own: no sync writes or deletes any of these.
   `harness_sync/config.py` owns the schema: `repo` and `task_list` are
   required; `settings` holds `env`, `allow`, `deny` and `hooks`; `local` and
   `exclude` are lists of relative POSIX globs; `deps_hold` names the
-  dependencies the `/deps` night leaves to the owner; `own_words`, in a
+  dependencies the `/deps` night leaves to the owner; `shared_documents`
+  names, each by its whole path, the documents many changes amend by
+  addition, an ADR index first, which no dispatched group claims;
+  `own_words`, in a
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may
   name, each made by `py -3.12 .claude/scripts/private_names.py hash
