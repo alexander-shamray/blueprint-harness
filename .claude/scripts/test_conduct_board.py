@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -749,8 +750,10 @@ class ThePool(Workspace):
         return self.main("status", "--run", self.run_name)[1].splitlines()[1]
 
     def surveyed(self, repo, *numbers):
+        """`numbers` open in `repo`, each a ready group of its own beside those there already."""
         for number in numbers:
             self.issue(repo, number)
+        self.tasks(repo, *(task_row(number) for number in sorted(self.issues[repo])))
         self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
 
     def test_a_night_keeps_what_it_runs_and_what_is_ready_there_and_gives_back_the_rest(self):
@@ -881,19 +884,20 @@ class ThePool(Workspace):
         self.start(pairs=4)
         self.issue(HARNESS, 3)
         self.issue(BACKEND, 7)
+        self.tasks(HARNESS, task_row(3))
         self.tasks(BACKEND, task_row(7, f"o/{HARNESS}#3"))
         self.planned(step("s1", HARNESS), step("s2", after=["s1"], trigger="s1: the harness fixes what it waits on"))
         self.assertEqual([f"launch s1 {HARNESS} --pairs 4"], self.wake())
         self.main("survey", "--run", self.run_name)
         self.dispatched("s1", HARNESS, 4, running=1)
-        # It keeps one for its own ready issue, and the backend's waits on that one.
-        self.assertEqual([f"pool s1 {HARNESS}: 4 to 2", "none: s1 running"], self.wake())
+        # Its ready issue is what the backend's waits on, the critical path, so it keeps the four no other night wants.
+        self.assertEqual(["none: s1 running"], self.wake())
         # The harness closes what it waits on, and only the harness is read again.
         self.issue(HARNESS, 3, is_open=False)
         self.main("survey", "--run", self.run_name, "--repos", HARNESS)
         self.assertEqual("pending", self.steps()["s2"]["status"])
         # It is given no more than its one ready issue.
-        self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {BACKEND} --pairs 1"], self.wake())
+        self.assertEqual([f"pool s1 {HARNESS}: 4 to 1", f"launch s2 {BACKEND} --pairs 1"], self.wake())
 
     def chained(self):
         """Three task lists: the harness's two ready rows, which nothing waits on, and the frontend's one, which a
@@ -946,6 +950,220 @@ class ThePool(Workspace):
         self.assertEqual(4, self.ceiling(frontend))
         self.assertIn(f"3 held by s2 {FRONTEND} on the critical path, for the rows its merges free",
                       self.main("status", "--run", self.run_name)[1].splitlines()[2])
+
+
+class WhatANightCanStart(Workspace):
+    """A night holds what it runs and the ready groups that overlap neither that nor one another, no more."""
+
+    surveyed, ceiling, idle_line = ThePool.surveyed, ThePool.ceiling, lambda self: TheIdle.idle_line(self)
+
+    def night(self, sid, repo, pairs, running=(), landed=(), **state):
+        """The night `sid`, its board run, with the groups `running` and `landed` and what its last wake recorded."""
+        groups = {**{gid: {"status": "merged", "rows": []} for gid in landed},
+                  **{gid: {"status": "running", "rows": []} for gid in running}}
+        name = "20261209-100000"
+        path = self.put(self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
+                        json.dumps({"run": name, "conducted": True, "pairs": pairs, "groups": groups, **state}))
+        entries = cb.load(self.run_dir, "children.json")
+        entries[sid]["run"] = name
+        cb.save(self.run_dir, "children.json", entries)
+        return path
+
+    def rows(self, repo, groups, **sections):
+        """`groups`, {group: its issue}, ready in `repo`, by a new survey."""
+        for number in groups.values():
+            self.issue(repo, number)
+        self.tasks(repo, *(task_row(number, group=gid) for gid, number in groups.items()), **sections)
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+
+    def texts(self, night, **texts):
+        """The issue texts the night's last wake read, `i<number>` each."""
+        for name, text in texts.items():
+            self.put(night.parent / "bodies" / f"{name[1:]}.txt", text)
+
+    HELD = {"C1": "overlaps X3, B7", "F11": "overlaps X3", "P2": "overlaps X3", "T1": "overlaps X3",
+            "L14": "a low findings batch of 1 open item, held while other work is ready"}
+    READY = {"C1": 1, "F11": 2, "P2": 3, "T1": 4, "L14": 5}
+
+    def held_night(self):
+        """The case the rule was made for: six executors, a backend night running two of its four while its five ready
+        groups wait on those two, and a harness night running its one beside ready work."""
+        self.start(pairs=6)
+        self.planned(step("s1"), step("s2", HARNESS), step("s3", FRONTEND))
+        self.wake()
+        self.rows(BACKEND, self.READY)
+        backend = self.night("s1", BACKEND, 4, running=("X3", "B7"), held_back=self.HELD)
+        harness = self.night("s2", HARNESS, 1, running=("G1",))
+        self.night("s3", FRONTEND, 1, running=("H1",))
+        return backend, harness
+
+    def test_what_a_nights_overlaps_hold_goes_to_the_other_repositories_within_one_pass(self):
+        backend, harness = self.held_night()
+        self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 3", "none: s1, s2, s3 running"],
+                         self.wake())
+        # A night waiting to start is served too, and the listener's pass moves as a wake does.
+        self.night("s1", BACKEND, 4, running=("X3", "B7"), held_back=self.HELD)
+        self.night("s2", HARNESS, 1, running=("G1",))
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, 3), (self.ceiling(backend), self.ceiling(harness)))
+        self.night("s1", BACKEND, 4, running=("X3", "B7"), held_back=self.HELD)
+        self.night("s2", HARNESS, 1, running=("G1",))
+        self.rows(ADMIN, {"A1": 21})
+        self.planned(*self.steps().values(), step("s4", ADMIN))
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 2", f"launch s4 {ADMIN} --pairs 1"],
+                         self.wake())
+
+    def test_the_idle_line_says_what_the_running_groups_hold(self):
+        self.held_night()
+        self.wake()
+        self.assertEqual(f"idle 2: 2 free: s1 {BACKEND} can start 5 of its ready issues only once what it runs lands "
+                         "or it has placed them, its last wake holding C1 (overlaps X3, B7), F11 (overlaps X3), "
+                         f"L14 ({self.HELD['L14']}), P2 (overlaps X3), T1 (overlaps X3)", self.idle_line())
+        # Every landing changes that, and the session can do nothing about it, so the listener wakes on none of it.
+        self.assertIsNone(cb.free_change(self.run_dir))
+        self.rows(BACKEND, {"C1": 1})
+        self.assertIsNone(cb.free_change(self.run_dir))
+        self.assertEqual((2, 0), tuple(cb.load(self.run_dir, "state.json")["idle"][key] for key in ("idle", "usable")))
+
+    def test_a_night_takes_back_what_its_overlaps_held_once_they_clear(self):
+        backend, _ = self.held_night()
+        self.wake()
+        self.assertEqual(2, self.ceiling(backend))
+        # X3 lands before the night's next wake: three groups waited on it alone, and C1 on B7 too.
+        self.night("s1", BACKEND, 2, running=("B7",), landed=("X3",), held_back=self.HELD)
+        self.assertEqual([f"pool s1 {BACKEND}: 2 to 4", "none: s1, s2, s3 running"], self.wake())
+
+    def test_what_a_heavier_night_can_start_again_goes_before_a_night_that_waits(self):
+        self.held_night()
+        self.wake()
+        self.night("s1", BACKEND, 2, running=("B7",), landed=("X3",), held_back=self.HELD)
+        self.issue(ADMIN, 21)
+        self.issue(ADMIN, 22)
+        self.tasks(ADMIN, task_row(21), task_row(22, f"o/{BACKEND}#2"))
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.planned(*self.steps().values(), step("s4", ADMIN))
+        # Two are free, and the backend can start three. An admin row waits on its F11, so both go to it.
+        self.assertEqual([f"pool s1 {BACKEND}: 2 to 4", "none: s1, s2, s3 running"], self.wake())
+        self.assertEqual("pending", self.steps()["s4"]["status"])
+
+    def starts(self, repo=BACKEND):
+        night = next(each for each in cb.holding(self.run_dir, cb.plan(self.run_dir),
+                                                 cb.load(self.run_dir, "children.json")) if each.repo == repo)
+        found = cb.startable(self.run_dir, night)
+        return found.count, set(found.issues)
+
+    def test_ready_groups_that_overlap_one_another_take_one_executor(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3})
+        waiting = {gid: "no slot left" for gid in ("A1", "B1", "C1")}
+        night = self.night("s1", BACKEND, 1, running=("X1",), held_back=waiting)
+        self.texts(night, i1="Fix `src/a.py`", i2="Fix `src/a.py` and `src/b.py`", i3="Fix `src/c.py`")
+        self.assertEqual((2, {1, 3}), self.starts())
+        # The night's `pick` takes the heaviest first, and so does the count.
+        self.issue(ADMIN, 21)
+        self.tasks(ADMIN, task_row(21, f"o/{BACKEND}#2"))
+        self.assertEqual((2, {2, 3}), self.starts())
+        # A group whose text no wake has read is judged by the wake its raise brings, and holds none meanwhile.
+        (night.parent / "bodies" / "2.txt").unlink()
+        self.assertEqual((3, {1, 2, 3}), self.starts())
+
+    def test_a_group_of_two_issues_takes_one_executor_and_an_unplaced_issue_none(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        for number in (1, 2, 3, 4):
+            self.issue(BACKEND, number)
+        # The third waits to be placed, and the fourth has no row at all.
+        self.tasks(BACKEND, task_row(1, group="A1"), task_row(2, group="A1"), task_row(3, db.UNPLACED, group="U1"))
+        self.main("survey", "--run", self.run_name)
+        self.night("s1", BACKEND, 1, running=("X1",))
+        self.assertEqual((1, {1, 2}), self.starts())
+
+    def test_what_holds_a_group_is_judged_by_what_still_stands(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1})
+        cases = (({"A1": "overlaps X1"}, ("X1",), 0), ({"A1": "overlaps X1"}, ("Y1",), 1),
+                 ({"A1": "overlaps X1, Y1"}, ("Y1",), 0), ({"A1": "no slot left"}, ("X1",), 1), ({}, ("X1",), 1),
+                 ({"A1": "its paths are unknown, so it runs beside nothing"}, ("X1",), 0),
+                 ({"A1": "main is red, and only its fix launches"}, ("X1",), 0),
+                 ({"A1": "overlaps an In progress row"}, ("X1",), 0))
+        for held, running, count in cases:
+            with self.subTest(held=held, running=running):
+                self.night("s1", BACKEND, 1, running=running, landed={"X1", "Y1"} - {*running}, held_back=held)
+                self.assertEqual(count, self.starts()[0])
+        # Another session's group is in the task list and not in the night's run.
+        self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "overlaps Z1"})
+        self.assertEqual(1, self.starts()[0])
+        self.tasks(BACKEND, task_row(1, group="A1"), in_progress=["| Z1 | 9 | Fix it | `fix/it` | started |"])
+        self.assertEqual(0, self.starts()[0])
+        self.tasks(BACKEND, task_row(1, group="A1"))
+        # A later part holds other files than the wake read; one that wake saw is as it recorded.
+        self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "overlaps X1"}, woke_parts={"X1": "b" * 40})
+        for head, count in (("c" * 40, 1), ("b" * 40, 0)):
+            with mock.patch.object(dr, "_parts_started", lambda root, entries, head=head: {"X1": head}):
+                self.assertEqual(count, self.starts()[0])
+
+    def test_a_night_starts_nothing_beside_its_sync(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1, "B1": 2})
+        sync = {"kind": "sync", "status": "running"}
+        self.night("s1", BACKEND, 4, groups={"sync-9": sync})
+        self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
+        self.night("s1", BACKEND, 1, groups={"sync-9": {**sync, "status": "closed"}})
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
+
+    def test_no_move_passes_the_runs_pairs_or_stops_an_executor(self):
+        self.start(pairs=6)
+        self.planned(step("s1"), step("s2", HARNESS), step("s3", FRONTEND))
+        self.wake()
+        dice, repos = random.Random(1290), {"s1": BACKEND, "s2": HARNESS, "s3": FRONTEND}
+        ready = {gid: at for at, gid in enumerate(("A1", "B1", "C1", "D1", "E1"), 1)}
+        for repo in repos.values():
+            self.rows(repo, ready)
+        ceilings, live, moved = {"s1": 2, "s2": 2, "s3": 2}, dict.fromkeys(repos, 0), 0
+        for _ in range(12):
+            nights = {}
+            for sid, repo in repos.items():
+                # Executors land and start, never past the ceiling the night's own wake reads.
+                live[sid] = dice.randint(0, ceilings[sid])
+                running = [f"X{at}" for at in range(live[sid])]
+                held = {gid: dice.choice(["no slot left", *["overlaps X0"] * 5, "overlaps X1"]) for gid in ready}
+                nights[sid] = self.night(sid, repo, ceilings[sid], running=running, landed=("L1",), held_back=held)
+            self.assertEqual([], cb.rebalance(self.run_dir))
+            now = {sid: self.ceiling(path) for sid, path in nights.items()}
+            moved += now != ceilings
+            ceilings = now
+            self.assertLessEqual(sum(ceilings.values()), 6)
+            self.assertTrue(all(ceilings[sid] >= live[sid] for sid in repos), (ceilings, live))
+        self.assertGreater(moved, 2)
+
+    def test_two_passes_at_once_move_nothing_twice(self):
+        backend, harness = self.held_night()
+        self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
+        code = ("import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import conduct_board as cb; "
+                "cb.ROOT = pathlib.Path(sys.argv[2]); print('ready', flush=True); sys.stdin.readline(); "
+                "cb.rebalance(sys.argv[3])")
+        passes = [subprocess.Popen([sys.executable, "-c", code, str(SCRIPTS), str(self.root), str(self.run_dir)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                  for _ in range(2)]
+        for each in passes:
+            self.assertEqual("ready", each.stdout.readline().strip())
+        for each in passes:
+            each.stdin.write("go\n")
+            each.stdin.flush()
+        for each in passes:
+            self.assertEqual("", each.communicate(timeout=60)[1])
+            self.assertEqual(0, each.returncode)
+        journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
+        self.assertEqual((1, 1), (journal.count(f"pool s1 {BACKEND}: "), journal.count(f"pool s2 {HARNESS}: ")))
+        self.assertEqual((2, 3), (self.ceiling(backend), self.ceiling(harness)))
 
 
 class TheIdle(Workspace):
@@ -1055,7 +1273,8 @@ class TheIdle(Workspace):
         self.main("stop", "--run", self.run_name)
         self.ended("s1")
         code, path = self.main("report", "--run", self.run_name)
-        self.assertIn("- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all",
+        self.assertIn("- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all "
+                      "and 2.0 at work",
                       Path(path).read_text(encoding="utf-8").splitlines())
 
     def test_with_nothing_ready_the_idle_line_names_the_heaviest_rows_held_on_the_owner(self):
@@ -1072,8 +1291,8 @@ class TheIdle(Workspace):
             self.assertEqual("idle 4: 4 free: nothing in scope is ready", self.idle_line())
 
     def test_hours_add_up_from_no_count_or_a_broken_one_as_none(self):
-        self.assertEqual((0.0, 0.0), cb.idle_hours(None, cb.stamp()))
-        self.assertEqual((1.0, 0.5), cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
+        self.assertEqual((0.0, 0.0, 0.0), cb.idle_hours(None, cb.stamp()))
+        self.assertEqual((1.0, 0.5, 0.0), cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
 
 
 class TheScope(Workspace):

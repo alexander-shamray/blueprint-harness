@@ -604,10 +604,10 @@ class AListener(Runs):
         # nobody either, and freed under another they do.
         with mock.patch.object(cb, "_free_why", return_value=held):
             self.assertIsNone(cb.free_change(self.run_dir))
-            with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {})):
+            with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {}, {})):
                 self.assertIsNone(cb.free_change(self.run_dir))
             self.assertIsNone(cb.free_change(self.run_dir))
-        with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {})):
+        with mock.patch.object(cb, "idle_counts", return_value=(0, 0, {}, {})):
             self.assertIsNone(cb.free_change(self.run_dir))
         with mock.patch.object(cb, "_free_why", return_value="b has 1 ready and no step planned"):
             self.assertEqual("free 5: b has 1 ready and no step planned", cb.free_change(self.run_dir))
