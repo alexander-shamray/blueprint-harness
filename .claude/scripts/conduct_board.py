@@ -980,8 +980,11 @@ def owe(directory):
         for name in sorted(running.keys() - unread):
             try:
                 night = night_run(repos[name], entries.get(running[name], {}))
-                found = _handed(repos[name].path / "artifacts" / "dispatch" / night) if night else {}
+                found = _handed(repos[name].path / "artifacts" / "dispatch" / night) if night else None
             except (Refusal, OSError):
+                found = None
+            if found is None:
+                # Its run is not on record until its launch notes it, and may be the one it goes on in.
                 unread.add(name)
                 continue
             live |= found.keys()
