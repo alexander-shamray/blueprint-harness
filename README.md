@@ -259,7 +259,10 @@ open run's conductor say how long their session, its subagents included, has
 written nothing. An executor quiet for 15 minutes is marked as one that may
 hang, as dispatch's hang watch counts silence; a CI wait is as silent, and
 only that watch, which sees the commands, judges a hang. The conductor waits
-on its steps and on the owner in silence, so its time is never marked. The
+on its steps and on the owner in silence, so its time is never marked. A task
+that gave its seat up until another group lets its files go says whom it waits
+for and over how many files, runs nothing to mark, and is not counted among what
+waits for the owner. The
 list's edge is dragged to set its width, which the browser keeps.
 
 *Граф задач* in the header opens the second view: every open task of the same

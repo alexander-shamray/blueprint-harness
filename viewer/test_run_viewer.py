@@ -121,6 +121,14 @@ class OverviewTests(Case):
             self.state(status=status, closed_from=closed_from)
             self.assertEqual(shown, self.group()["status"])
 
+    def test_a_group_that_gave_its_seat_up_says_whom_it_waits_for_and_over_how_many_files(self):
+        for paths, waits in ((["a"], "X3: 1 файл"), (["a", "b"], "X3: 2 файла"), (list("abcde"), "X3: 5 файлов"),
+                             (["a"] * 12, "X3: 12 файлов"), (["a"] * 21, "X3: 21 файл"), ([], None), (None, None)):
+            for status, ended in (("yielded", None), ("returned", "yielded")):
+                self.state(status=status, closed_from=ended, waits={"holders": ["X3"], "paths": paths})
+                group = self.group()
+                self.assertEqual(("yielded", waits, None), tuple(group[k] for k in ("status", "waits", "activity")))
+
     def test_a_sync_handed_back_says_which_issue_it_waits_for(self):
         for reason, waits in (
                 ("PR #36 is left open: run 2 raised a finding (owner/blueprint-harness#958). Fix #958", "blueprint-harness#958"),
@@ -1287,6 +1295,17 @@ class LayoutTests(ScriptCase):
         self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertIn("↷T1заменена следующей синхронизацией", shown["folded"])
         self.assertIn("ждут вас 1", shown["sum"])
+
+    def test_a_wait_for_a_claim_is_told_from_a_silence_and_asks_nothing_of_the_owner(self):
+        silent = datetime.now(timezone.utc).timestamp() - 49 * 60
+        night = {"repo": "shop", "run": RUN, "open": True, "groups": [
+            {"id": "B7", "title": "B7", "status": "yielded", "waits": "X3: 5 файлов", "activity": None},
+            {"id": "X3", "title": "X3", "status": "running", "alive": True, "activity": silent}]}
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
+        self.assertIn("⏳B7ждёт X3: 5 файлов", shown["open"])
+        self.assertEqual(1, shown["open"].count("⚠"))
+        self.assertIn("X3⚠ ответ 49 мин назад", shown["open"])
+        self.assertIn("ждут вас 0", shown["sum"])
 
     def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
