@@ -38,9 +38,8 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
 
 ## Steps
 
-0. **Start or resume.** Read `--pairs` (default 6; `<min>-<max>` is a
-   range the run moves in by the machine's load), `--mode` (default
-   `economy`), `--lang` (default `ru`), `--repos`,
+0. **Start or resume.** Read `--pairs` (default 6, or `<min>-<max>`),
+   `--mode` (default `economy`), `--lang` (default `ru`), `--repos`,
    `--fixed-scope`, which keeps the run in the repositories it starts with,
    `--sleep` and `--dry-run` from the arguments, and from nowhere else.
    Without the tool `mcp__plugin_telegram_telegram__reply`, stop before
@@ -123,7 +122,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | An approval, a merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing; if the last nights merged none, tell Telegram |
-   | `pool <step> <repo>: <k> to <m>`, `pairs <k> to <m>: …`, `stop <step> <repo>: …`, `mode <step> <repo>: …` | Executors moved, the run's number moved within its range, an idle night ended, or a night was told the run's mode: nothing |
+   | `pool <step> <repo>: <k> to <m>`, `pairs <k> to <m>: …`, `stop <step> <repo>: …`, `mode <step> <repo>: …` | Nothing |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
@@ -144,23 +143,15 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
 
    - **A task was stopped before it printed `ended <step>`**: start the same
      task again.
-   - **The listener ended on `start: <steps>`**: those nights can start now,
-     on an executor the pool has free; step 4. (why: docs/commands/conduct.md,
-     *Waking*)
+   - **The listener ended on `start: <steps>`**: those nights can start; step 4.
    - **The listener ended on `sync: …`**: in each target with no night
      ahead, a `sync-pr-open` wait, its `number` the pull request the line
-     names there, and a `run` after it naming it; then step 4. (why:
-     docs/commands/conduct.md, *Waking*)
+     names there, and a `run` after it naming it; then step 4.
    - **The listener ended on `free <k>: <why>`**: ready rows with no night
      ahead are a night, as below; a give-back waiting on nothing of the
-     owner's is answered as a `held` line is; then step 4. (why:
-     docs/commands/conduct.md, *Waking*)
-   - **The listener ended on `stands: …`**: what it names has stood past its
-     bound, and it says so once. For an executor that `has written nothing`,
-     read that night's `state.json` and its group's result: one whose end the
-     night has still to read is that night's, and one that hangs goes to
-     Telegram, never ended here. For idle executors, what `status` says they
-     wait for; for a machine overloaded, one Telegram line. Then step 4. (why:
+     owner's is answered as a `held` line is; then step 4.
+   - **The listener ended on `stands: …`**: look into it, tell Telegram of an
+     overload or a hung executor, never ending one, then step 4. (why:
      docs/commands/conduct.md, *Waking*)
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
@@ -183,13 +174,12 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      a night, `survey --repos <repo>` reads what it changed, the harness's
      `filed` issues included; then `scope look`, as step 1.
    - **The owner asks for another number of executors**, 1 to 12, in the
-     terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`, then
-     step 4. A range is `pairs <min>-<max>`, its ends the owner's alone: never
-     widen it unasked. A lower number stops no night. (why:
-     docs/commands/conduct.md, *Budget*, *A range*) So too `sleep on|off`,
-     `automerge on|off` and `autofile on|off`.
+     terminal or in Telegram: `pairs <n> --by terminal|telegram`, then step 4.
+     `pairs <min>-<max>` is a range, never widened unasked. A lower one
+     stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
+     on|off`, `automerge on|off` and `autofile on|off`.
    - **The owner asks for speed or for economy**, there or in Telegram: `mode
-     speed --by …` or `mode economy --by …`, then step 4. It stops nothing.
+     speed|economy --by …`, then step 4. It stops nothing.
      (why: docs/commands/conduct.md, *The mode*)
    - **A hand-back whose only reason is a red or unread check**, a `CI is not
      green` stop among them, is not the owner's until this has been tried:
