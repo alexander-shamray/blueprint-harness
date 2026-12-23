@@ -746,7 +746,7 @@ class TheWake(Workspace):
         key = os.path.normcase(os.path.abspath(self.run_dir))
         with mock.patch.object(cb, "save", lambda *args: (held.append((args[1], key in dr._STATE_HELD)), save(*args))):
             self.assertEqual((0, "pairs 12, free 12"), self.pairs(12))
-        self.assertEqual([("state.json", True)], held)
+        self.assertEqual([("state.json", True), ("readings.json", True)], held)
         self.table[20] = 2000.0
         with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
             self.assertIn("does not hold the run", self.pairs(6)[1])
@@ -1606,6 +1606,192 @@ class TheMachine(Workspace):
             slow = subprocess.TimeoutExpired("dash", 5)
             with mock.patch.object(cb, "run_bounded", side_effect=slow):
                 self.assertNotIn("why", MACHINE())
+
+
+class Later(Workspace):
+    """A clock a case moves on by minutes."""
+
+    def setUp(self):
+        super().setUp()
+        self.skew, clock = 0, cb.now
+        patch = mock.patch.object(cb, "now", lambda: clock() + timedelta(minutes=self.skew))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class TheRange(Later):
+    """Between the owner's two ends the run moves its own number, by the readings since its last move."""
+
+    dispatched, surveyed, ceiling = ThePool.dispatched, ThePool.surveyed, ThePool.ceiling
+    ROOMY, FULL = {"use": 40, "queue": 3, "start": 0.06}, {"use": 95, "queue": 40, "start": 0.09}
+    OVER = {"use": 100, "queue": 137, "start": 0.4}
+    NIGHTS = {"s1": BACKEND, "s2": ADMIN}
+
+    def opened(self, pairs="2-4", mode="speed", ready=6):
+        """Two nights running, each with ready rows of its own beside what it runs."""
+        self.start(4, "--mode", mode)
+        self.planned(*(step(sid, repo) for sid, repo in self.NIGHTS.items()))
+        self.wake()
+        low = int(pairs.split("-")[0])
+        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "pairs": low})
+        self.main("pairs", pairs, "--by", "terminal", "--run", self.run_name)
+        for repo in self.NIGHTS.values():
+            if ready:
+                self.surveyed(repo, *range(1, ready + 1))
+        self.live = {"s1": 1, "s2": 1}
+        self.nights = {sid: self.dispatched(sid, repo, 1, running=1) for sid, repo in self.NIGHTS.items()}
+
+    def number(self):
+        return cb.load(self.run_dir, "state.json")["pairs"]
+
+    def moves(self):
+        return [(each["from"], each["to"]) for each in cb.load(self.run_dir, "state.json").get("pairs_moved", [])]
+
+    def passes(self, *loads, fill=True):
+        """A pass of the listener every two minutes on each reading; with `fill`, each night then runs all it may."""
+        for load in loads:
+            self.skew += 2
+            self.load = load
+            cb.rebalance(self.run_dir)
+            if fill and "why" not in load and not cb.overload(load):
+                self.live = {sid: max(self.live[sid], self.ceiling(path)) for sid, path in self.nights.items()}
+            for sid, repo in self.NIGHTS.items():
+                self.dispatched(sid, repo, self.ceiling(self.nights[sid]), running=self.live[sid])
+
+    def test_with_room_it_climbs_to_the_upper_end_one_at_a_time_and_no_further(self):
+        self.opened()
+        # Long enough for a third move, with ready rows left for it.
+        self.passes(*[self.ROOMY] * 16)
+        self.assertEqual(([(2, 3), (3, 4)], 4), (self.moves(), self.number()))
+        self.assertEqual(4, sum(self.live.values()))
+
+    def test_a_machine_at_work_with_no_room_or_a_seat_short_of_full_climbs_nowhere(self):
+        self.opened()
+        self.passes(*[self.FULL] * 8)
+        self.assertEqual([], self.moves())
+        # Two of four at work: what it reads says nothing of the machine under all four.
+        self.main("pairs", "4-6", "--by", "terminal", "--run", self.run_name)
+        self.passes(*[self.ROOMY] * 8, fill=False)
+        self.assertEqual([], self.moves())
+
+    def test_with_nothing_ready_that_could_start_no_seat_is_added(self):
+        self.opened(ready=0)
+        self.passes(*[self.ROOMY] * 10)
+        self.assertEqual([], self.moves())
+
+    def test_groups_a_running_night_holds_for_want_of_a_seat_are_work_for_one(self):
+        self.opened()
+        entries, steps = cb.load(self.run_dir, "children.json"), cb.plan(self.run_dir)
+        self.assertEqual([], cb.candidates(self.run_dir, steps, entries, {}))
+        self.assertEqual(6, cb.takers(self.run_dir, steps, entries, []))
+
+    def test_one_slow_process_start_does_not_begin_the_wait_again(self):
+        self.opened()
+        self.passes(self.ROOMY, self.ROOMY, {**self.ROOMY, "start": 0.25}, self.ROOMY)
+        self.assertEqual([(2, 3)], self.moves())
+
+    def test_speed_climbs_sooner_than_economy(self):
+        took = {}
+        self.opened(mode="economy")
+        for mode in ("economy", "speed"):
+            self.main("mode", mode, "--by", "terminal", "--run", self.run_name)
+            cb.save(self.run_dir, "readings.json", [])
+            began, moved = self.skew, len(self.moves())
+            while len(self.moves()) == moved and self.skew < began + 60:
+                self.passes(self.ROOMY)
+            took[mode] = self.skew - began
+        self.assertEqual({"economy": 12, "speed": 8}, took)
+
+    def test_an_overload_takes_one_seat_sooner_than_room_gives_one_and_stops_no_executor(self):
+        self.opened("1-4")
+        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "pairs": 4})
+        self.live = {"s1": 2, "s2": 2}
+        self.passes(self.FULL, self.OVER, fill=False)
+        self.assertEqual([], self.moves())
+        self.passes(self.OVER, self.OVER)
+        self.assertEqual([(4, 3)], self.moves())
+        self.assertLess(cb.FALL, min(cb.CLIMB.values()))
+        # Four still run, so the fall has not taken hold, and none follows it.
+        self.passes(*[self.OVER] * 6)
+        self.assertEqual([(4, 3)], self.moves())
+        self.assertEqual(4, sum(cb._live(cb.load_state(path.parent)) for path in self.nights.values()))
+        self.assertFalse(any((path.parent / "STOP").exists() for path in self.nights.values()))
+        self.live["s1"] = 1
+        self.passes(self.OVER, self.OVER)
+        self.assertEqual([(4, 3), (3, 2)], self.moves())
+
+    def test_the_fall_ends_at_the_lower_end(self):
+        self.opened("2-4")
+        self.passes(*[self.OVER] * 8)
+        self.assertEqual(([], 2), (self.moves(), self.number()))
+
+    def test_a_reading_that_hovers_at_a_limit_swings_nothing(self):
+        past = {"over": {**self.ROOMY, "start": 0.31}, "under": {**self.ROOMY, "start": 0.29}}
+        room = {"over": {**self.ROOMY, "use": 61}, "under": {**self.ROOMY, "use": 59}}
+        self.opened("1-4")
+        for name, sides in (("the overload's", past), ("the room's", room)):
+            with self.subTest(limit=name):
+                cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "pairs": 2})
+                cb.save(self.run_dir, "readings.json", [])
+                self.passes(*[sides["over"], sides["under"]] * 8, fill=False)
+                self.assertEqual([], self.moves())
+
+    def test_a_machine_that_gives_no_reading_keeps_the_lower_end_and_says_so(self):
+        self.opened()
+        self.passes(*[self.ROOMY] * 11)
+        # One read that fails is no machine without readings.
+        self.passes({"why": "no Git bash"}, self.FULL)
+        self.assertEqual(4, self.number())
+        self.passes(*[{"why": "no Git bash"}] * 4)
+        self.assertEqual((2, (4, 2)), (self.number(), self.moves()[-1]))
+        self.passes(*[{"why": "no Git bash"}] * 10)
+        self.assertEqual(2, self.number())
+        said = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertTrue(said[1].startswith("pairs 2 of 2-4, "), said[1])
+        self.assertTrue(said[1].endswith("kept at the lower end while the machine gives no reading"), said[1])
+
+    def test_a_range_of_one_is_never_moved(self):
+        self.opened("2")
+        self.passes(*[self.ROOMY] * 10, *[self.OVER] * 10, *[{"why": "none"}] * 5)
+        self.assertEqual(([], 2), (self.moves(), self.number()))
+
+    def test_status_and_the_report_show_each_move_with_its_reading(self):
+        self.opened()
+        self.passes(*[self.ROOMY] * 11)
+        moved = [f"{a['from']} to {a['to']} at {a['at']} by {a['by']}"
+                 for a in cb.load(self.run_dir, "state.json")["pairs_moved"]]
+        self.assertIn("by the run: every executor at work and room for 5 min, now processor 40 %, 3 threads waiting, a "
+                      "process start 0.06 s", moved[0])
+        said = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertIn(f"pairs moved: 2 times, last {moved[1]}", said)
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([f"- pairs moved {line}" for line in moved], [l for l in report if "pairs moved" in l])
+        journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
+        self.assertIn(" pairs 2 to 3: every executor at work", journal)
+
+    def test_both_ends_are_the_owners_and_a_number_outside_them_goes_to_the_nearer(self):
+        self.start("6")
+        ranged = lambda text: self.main("pairs", text, "--by", "telegram", "--run", self.run_name)  # noqa: E731
+        self.assertEqual((0, "pairs 6 of 4-8, free 6"), ranged("4-8"))
+        self.assertEqual((0, "pairs 6 of 1-7, free 6"), ranged("1-7"))
+        self.assertEqual((0, "pairs 3 of 2-3, free 3"), ranged("2-3"))
+        self.assertEqual((0, "pairs 5, free 5"), ranged("5"))
+        self.assertEqual([(6, "4-8"), ("4-8", "1-7"), ("1-7", "2-3"), ("2-3", 5)],
+                         [(a["from"], a["to"]) for a in cb.load(self.run_dir, "state.json")["pairs_changed"]])
+        for text, said in (("8-4", "has its lower end above its upper one"), ("4-13", "is outside 1 to 12"),
+                           ("0-4", "is outside 1 to 12"), ("many", "is neither a number nor <min>-<max>"),
+                           ("4-", "is neither a number nor <min>-<max>")):
+            with self.subTest(text=text):
+                self.assertEqual((2, f"refused: pairs {text} {said}"), ranged(text))
+
+    def test_a_run_opened_before_there_were_ranges_takes_one(self):
+        self.start("6")
+        state = cb.load(self.run_dir, "state.json")
+        del state["range"]
+        cb.save(self.run_dir, "state.json", state)
+        cb.rebalance(self.run_dir)
+        self.assertEqual((0, "pairs 6 of 4-8, free 6"),
+                         self.main("pairs", "4-8", "--by", "telegram", "--run", self.run_name))
 
 
 class TheIdle(Workspace):
