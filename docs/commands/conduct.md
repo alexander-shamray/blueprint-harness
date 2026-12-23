@@ -462,21 +462,22 @@ line in `journal.md`.
 A reading is the processor's use over its span and the medians of five samples
 of its queue and of a start of Git's `dash`, which hooks and helpers start all
 day. Measured on the owner's laptop, 24 logical processors held to 3 GHz, on
-2026-12-23 with five of six executors at work, in 37 readings over five
-minutes, the median and the range:
+2026-12-23 with six executors reserved and this change's own test suites beside
+them for part of it, in 59 readings over ten minutes, 7 of them past a limit:
 
-| | Working well | Overloaded, eight held | Limit |
-|---|---|---|---|
-| Processor's use | 93 %, 67 to 100 | not kept | none |
-| Threads waiting for it | 21, 1 to 88 | 90 to 137 | over 100 |
-| A process start | 0.07 s, 0.06 to 0.14 | 0.5 to 4 s | over 0.3 s |
+| | 52 within, median and range | 7 past, range | Eight held (#1290, #1306) | Limit |
+|---|---|---|---|---|
+| Processor's use | 91 %, 67 to 100 | 99 to 100 % | not kept | none |
+| Threads waiting for it | 18, 1 to 88 | 37 to 105 | 90 to 137 | over 100 |
+| A process start | 0.07 s, 0.06 to 0.22 | 0.35 to 0.64 s | 0.5 to 4 s | over 0.3 s |
 
 The use has no limit, since at 100 % a start still took a tenth of a second.
-The queue alone is not enough: one near 90 was seen on both sides, and a start
-tells those apart. It has its limit all the same, past every reading of a
-machine working well, for threads that pile up before starts slow. The limits are this machine's. Only Windows is read;
-elsewhere, or where a read fails, `status` says `machine: no reading, so no
-limit holds a start: <why>`, and the pool goes on by `--pairs` alone.
+The start tells a working machine from an overloaded one, and the queue alone
+does not: one near 60 was seen on both sides. It has its limit all the same,
+past every reading of a machine working well, for threads that pile up before
+starts slow. The limits are this machine's. Only Windows is read; elsewhere, or
+where a read fails, `status` says `machine: no reading, so no limit holds a
+start: <why>`, and the pool goes on by `--pairs` alone.
 
 **The weight.** Each open row of the scope's task lists weighs the open rows
 that wait on it, by *Depends on*, directly or through others: a row of
