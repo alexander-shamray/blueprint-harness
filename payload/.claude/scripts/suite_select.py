@@ -52,7 +52,7 @@ PAYLOAD_TREE_READERS = (
     (".claude/agents/*.md", ("test_command_grants",)),
     ("docs/commands/*.md", ("test_command_runbooks.EachSplitCommandHasBothHalves",)),
     (".claude/scripts/*.sh", ("test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
-                              "test_here_string_band")),
+                              "test_here_string_band", "test_step6_reads.EveryHelperOfStep6")),
     (".claude/scripts/pr-*.sh", ("test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
                                  "test_pr_helpers.AStalledGhReadEndsAtTheBound")),
     (".claude/hooks/*.sh", ("test_here_string_band",)),
