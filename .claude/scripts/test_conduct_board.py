@@ -2599,6 +2599,13 @@ class TheAutomerge(Workspace):
         with mock.patch.object(cb, "BARREN", 1):
             self.issue(BACKEND, 7)
             self.assertIn("answered yes by automerge", self.merge_asked()[1])
+            # Behind a wait, it is the wait that holds it, and no word of the owner's.
+            planned = cb.plan(self.run_dir)
+            held = [*planned[:1], wait("s9", ADMIN, status="running"), {**planned[1], "after": ["s9"]}]
+            cb.save(self.run_dir, "plan.json", held)
+            cb.survey(self.run_dir)
+            self.assertIn(f"s2 {BACKEND} waits on s9", self.main("status", "--run", self.run_name)[1])
+            cb.save(self.run_dir, "plan.json", planned)
             self.assertTrue(self.wake()[0].startswith(f"launch s2 {BACKEND} "))
             # The answer pays for that one night, and for none after it.
             self.ended("s2")
