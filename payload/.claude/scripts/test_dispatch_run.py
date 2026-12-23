@@ -6084,8 +6084,7 @@ class GreenTests(TwoAtWork):
                 self.assertEqual(self.GREEN, self.board()[-1])
                 spoil()
                 # The night's copy of a text is read again once GitHub dates it later, which this list gives no date for.
-                for copy in (state_dir(NEXT) / "bodies").glob("*.txt"):
-                    copy.unlink()
+                (state_dir(NEXT) / "bodies" / "1712.txt").unlink(missing_ok=True)
                 self.assertTrue(self.board()[-1].startswith(f"green held {self.TREE}: "), self.board()[-1])
                 self.assertIn(why, self.board()[-1])
                 self.assertNotIn("B1", self.woke()[-1])
