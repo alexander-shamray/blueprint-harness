@@ -318,6 +318,12 @@ class Cli(StubGh):
             calls[2], ["issue", "close", "9", "--repo", "acme/widgets", "--reason", "not planned"]
         )
 
+    def test_an_issue_whose_work_landed_closes_as_completed(self):
+        comment = self.write("interview/9-close.txt", "Every part landed.\n")
+        self.assertEqual(self.run_main(["close", "9", "--done", "--comment-file", comment, "--run", RUN]), (0, ""))
+        self.assertEqual("completed", self.calls()[2][-1])
+        self.assertEqual(2, self.run_main(["comment", "9", "--done", "--comment-file", comment, "--run", RUN])[0])
+
     def test_unblock_and_close_move_the_row_and_record_and_comment_do_not(self):
         self.assertEqual(0, self.run_main(["unblock", "1677", "paused"])[0])
         comment = self.write("interview/9-close.txt", "No work.\n")
