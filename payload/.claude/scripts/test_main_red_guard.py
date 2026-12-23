@@ -37,9 +37,10 @@ STUB = (
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
-    '      [ -z "${STUB_JOBS_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '      take drops; [ "${line:-${STUB_JOBS_DROP:-}}" != drop ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
-    '      for a; do f=$a; done; read -r rows < "$STUB_DIR/jobs"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
+    '      src=jobs; [ ! -s "$STUB_DIR/later" ] || [ "$(grep -c "^workflow run" "$STUB_DIR/calls")" -lt 2 ] || src=later\n'
+    '      for a; do f=$a; done; read -r rows < "$STUB_DIR/$src"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
     '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
@@ -73,9 +74,11 @@ class MainRedGuard(unittest.TestCase):
         stub.chmod(0o755)
 
     def run_helper(self, *args: str, states: tuple[str, ...] = (), lists: tuple[str, ...] = (),
-                   starts: tuple[str, ...] = (), **env_extra: str):
+                   starts: tuple[str, ...] = (), drops: tuple[str, ...] = (), later: tuple[str, ...] = (),
+                   **env_extra: str):
         held = env_extra.pop("STUB_JOBS", jobs(*REFUSED))
-        for name, answers in (("states", states), ("lists", lists), ("starts", starts), ("jobs", (held,))):
+        for name, answers in (("states", states), ("lists", lists), ("starts", starts), ("jobs", (held,)),
+                              ("drops", drops), ("later", later)):
             (self.dir / name).write_text("".join(f"{a}\n" for a in answers), encoding="utf-8", newline="\n")
         env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
                "MAIN_RED_GUARD_INTERVAL": "0", "STUB_LOG": "", **env_extra}
@@ -164,10 +167,18 @@ class MainRedGuard(unittest.TestCase):
                 self.assertIn("so it stays red", result.stderr)
 
     def test_a_red_run_whose_jobs_the_network_dropped_is_unread_and_not_red(self) -> None:
-        result = self.run_helper("12", OID, states=RED, STUB_JOBS_DROP="1")
+        result = self.run_helper("12", OID, states=RED, STUB_JOBS_DROP="drop")
         self.assertEqual((2, 1), (result.returncode, len(self.dispatched())), result.stdout)
         self.assertRegex(result.stderr, "(?m)^network: ")
         self.assertNotIn("main-red-guard is", result.stdout)
+        self.assertNotIn("stays red", result.stderr)
+
+    def test_a_drop_the_guard_went_on_from_is_not_why_a_later_red_exits(self) -> None:
+        # The first read of the jobs drops, the next says the runner failed, and the second run is red by its own step.
+        result = self.run_helper("12", OID, states=RED * 2, drops=("drop",), later=(jobs(("ci", "failure")),),
+                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertNotRegex(result.stderr, "(?m)^network: ")
 
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
