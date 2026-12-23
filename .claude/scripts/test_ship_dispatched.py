@@ -448,6 +448,33 @@ class LandedInParts(unittest.TestCase):
                 self.assertIn(kept, rule)
 
 
+class HeldGroupYields(unittest.TestCase):
+    """A session that waits for a claim keeps its seat for nothing, so /ship ends it on a line the dispatcher reads."""
+
+    def rule(self):
+        return between(flat(ship()), "a path outside the group's claim asks held", "(why:")
+
+    def test_the_line_ship_writes_is_the_one_the_dispatcher_reads(self):
+        written = re.search(r"waits for <holder>\[, <holder>\]: <path>\[, <path>\]", self.rule())[0]
+        for optional in ("[, <holder>]", "[, <path>]"):
+            written = written.replace(optional, "")
+        self.assertEqual({"holders": ["X3"], "paths": ["src/a.cs"]},
+                         dispatch_run.yield_waits([written.replace("<holder>", "X3").replace("<path>", "src/a.cs")]))
+        for kept in ("commits all that needs no held path", "ends handed-back", "first, on this branch"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, self.rule())
+
+    def test_a_loop_that_polls_held_is_refused(self):
+        self.assertIn("no loop, background task or later check asks held again for a path to come free",
+                      self.rule())
+
+    def test_the_dispatcher_sends_it_back_and_launches_it_with_no_fork_and_no_flag(self):
+        dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
+        self.assertIn(f"{dispatch_run.YIELDED}: tasks back as above, which marks nothing", dispatch)
+        self.assertIn("A resumed, approved or yielded group skips the fork", dispatch)
+        self.assertIn("a yielded one neither", dispatch)
+
+
 class SharedDocuments(unittest.TestCase):
     """No claim keeps two branches off a shared document, so the order /ship edits it in is what does."""
 

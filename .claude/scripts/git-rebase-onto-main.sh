@@ -14,6 +14,7 @@
 # commit a caller could skip holds content, and the chain is unattended.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/git-push-url.sh"
 
 [ "$#" -eq 2 ] ||
@@ -106,7 +107,7 @@ fi
 # retry and `abort` keeps a record it cannot finish, each naming the other.
 remote_tip() {
   local listed
-  listed=$(git ls-remote origin "refs/heads/$branch") ||
+  listed=$(git_read ls-remote origin "refs/heads/$branch") ||
     { echo "cannot ask origin where $branch is, so whether the replay can still be published is unknown" >&2
       exit 12; }
   printf '%s\n' "$listed" | awk -v ref="refs/heads/$branch" '$2 == ref { print $1 }'
@@ -371,13 +372,13 @@ case "$mode" in
     # under a narrowed remote.origin.fetch a bare fetch leaves both where they
     # were, and the base and the lease would be stale. Origin is asked first,
     # since a refspec naming a ref it lacks fails the fetch without saying which.
-    on_origin=$(git ls-remote origin refs/heads/main "refs/heads/$branch") ||
+    on_origin=$(git_read ls-remote origin refs/heads/main "refs/heads/$branch") ||
       { echo "cannot ask origin for main and $branch, so nothing is replayed" >&2; exit 12; }
     printf '%s\n' "$on_origin" | awk '$2 == "refs/heads/main" { found = 1 } END { exit !found }' ||
       { echo "origin has no main, so no refs/remotes/origin/main to rebase onto" >&2; exit 6; }
     printf '%s\n' "$on_origin" | awk -v ref="refs/heads/$branch" '$2 == ref { found = 1 } END { exit !found }' ||
       { echo "origin has no $branch: push it normally first, since there is nothing to force" >&2; exit 6; }
-    git fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/$branch:refs/remotes/origin/$branch" ||
+    git_read fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/$branch:refs/remotes/origin/$branch" ||
       { echo "cannot fetch main and $branch from origin, so nothing is replayed" >&2; exit 12; }
     git show-ref --verify --quiet refs/remotes/origin/main ||
       { echo "no refs/remotes/origin/main to rebase onto" >&2; exit 6; }

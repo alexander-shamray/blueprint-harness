@@ -171,9 +171,17 @@ class MainRedOpen(unittest.TestCase):
     def test_a_stalled_listing_exits_2_at_the_bound(self):
         stub = self.bin / "gh"
         stub.write_text("#!/usr/bin/env bash\nexec sleep 30\n", encoding="utf-8", newline="\n")
-        result = self.run_helper(GH_READ_BOUND_SECONDS="1")
+        result = self.run_helper(GH_READ_BOUND_SECONDS="1", GH_READ_PAUSES="")
         self.assertEqual(2, result.returncode)
         self.assertIn("did not answer within 1 s", result.stderr)
+
+    def test_a_listing_that_drops_and_then_answers_is_read(self):
+        # One TLS handshake timeout on this read once stopped a chain whose every check was green.
+        (self.bin / "gh").write_text(STUB.replace('[ -z "${STUB_FAIL:-}" ] || exit 1\n', (
+            '[ -e "$STUB_LOG.dropped" ] || { : > "$STUB_LOG.dropped"; '
+            'echo "net/http: TLS handshake timeout" >&2; exit 1; }\n')), encoding="utf-8", newline="\n")
+        result = self.run_helper(rows("main is red"), GH_READ_PAUSES="0")
+        self.assertEqual((3, "main is red: #1 u1\n"), (result.returncode, result.stdout), result.stderr)
 
     def test_an_argument_is_refused_before_gh_runs(self):
         # An argument is how a field set widens, and the grant is bare so that none reaches the helper.
