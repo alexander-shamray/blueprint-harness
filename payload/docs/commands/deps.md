@@ -237,6 +237,7 @@ word of the decision it prints, as `/dispatch` step 2 does:
 |---|---|
 | `merged-claimed` | `verify`; then `git pull --ff-only`, the containment read, `tasks done`, the worktree's removal and the branch's drop |
 | `handed-back`, `stopped`, `crash-hand-back`, `crashed-before-launch` | `tasks back`, and once the row is back a comment on the issue giving the reason; the worktree stays |
+| `yielded` | `tasks back`, which leaves the row ready, and no comment: nothing failed. The next `/dispatch` run goes on with it on its branch (`docs/commands/dispatch.md`, *When a held group yields*), since this night reads no other group's claims |
 | `relaunch` | `run` again |
 | `window` | `wait`, then `run` |
 | `week`, `account` | Nothing: the row stays *In progress* and the night ends |
