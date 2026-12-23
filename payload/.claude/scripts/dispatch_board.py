@@ -437,6 +437,7 @@ def _numbers(text):
 
 # A name in backticks that only code has: called, or spelled with an underscore or a capital inside.
 CODE_NAME = re.compile(r"(?:\w+\.)*([A-Za-z_]\w*)(\(\))?")
+ARGUMENTS = re.compile(r"\([^()]*\)")
 MIGRATION = re.compile(r"\bmigrations?\b|\bchange(?:log|set)s?\b", re.IGNORECASE)
 
 
@@ -445,11 +446,13 @@ def code_names(text):
     text about a migration gives each plain word in backticks too, as a table's name is one."""
     found, migrates = set(), MIGRATION.search(text)
     for block in BLOCK_BREAK.split(FENCE_LINE.sub("", text)):
-        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in span.split()):
+        # A call's arguments go first, since a space between two would part its name from its brackets.
+        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in ARGUMENTS.sub("()", span).split()):
             match = CODE_NAME.fullmatch(piece.strip(".,;:"))
             if match is None or KNOWN_FILE.search(match[0]):
                 continue
-            if match[2] or "_" in match[1].strip("_") or re.search(r"[a-z][A-Z]", match[1]):
+            if match[2] or "_" in match[1].strip("_") or (
+                    re.search(r"[A-Z]", match[1][1:]) and re.search(r"[a-z]", match[1])):
                 found.add(match[1])
             elif migrates:
                 found.add(f"migrated {match[1].casefold()}")
