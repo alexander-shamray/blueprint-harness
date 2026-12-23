@@ -1204,20 +1204,29 @@ def fresh_groups(tasks, letter, count, taken):
 def split_rows(text, number, parts, taken):
     """(the list with issue `number`'s row split, a line saying how): a row in a group of its own for each of `parts`,
     (issue, title, labels), in the row's wave, on its model and with its conflicts, and the row itself behind them,
-    waiting for them all. A part that has a row already, from a split cut short, keeps it."""
+    waiting for them all. A part that has a row already, from a split cut short, keeps it. Every group that named the
+    row for more than a file, in the list or among `taken`, a run's groups, is named by each part, whose own group and
+    number that group's cell does not know."""
     tasks, key = parse_tasks(text), f"#{number}"
     row = next((r for r in tasks.remaining if r.key == key), None)
     if row is None:
         raise Refusal(f"{key} is not in Remaining")
     gids = fresh_groups(tasks, row.group[0], len(parts), taken)
     placed = {r.key: r.group for r in _rows(tasks) if r not in unplaced(tasks)}
+    others = [(r.group, r) for r in tasks.remaining if r is not row]
+    others += [(gid, _row("Remaining", line)) for gid, entry in taken.items() if isinstance(entry, dict)
+               and entry.get("status") not in ("done", "returned", "closed") for line in entry.get("rows") or []]
+    firm = sorted({gid for gid, other in others if gid != row.group
+                   and _firm(other.cells[CONFLICTS]) & {row.group, number}} - _firm(row.cells[CONFLICTS]))
+    apart = "; ".join(([] if row.cells[CONFLICTS].casefold() == "none" else [row.cells[CONFLICTS]])
+                      + ([f"conflicts with {', '.join(firm)}"] if firm else [])) or "none"
     lines = _lines(text)
     _remove(lines, "Remaining", {key})
     result, said = "\n".join(lines), []
     for (issue, title, labels), gid in zip(parts, gids):
         if f"#{issue}" not in placed:
             result = place(result, row.wave, gid, issue, title.strip(), labels, "none", row.cells[MODEL],
-                           row.cells[CONFLICTS])
+                           apart)
         said.append(f"#{issue} as {placed.get(f'#{issue}', gid)}")
     cells = list(row.cells)
     cells[TASK] += "; split into parts, so once they are closed check that nothing is left, and close it"
@@ -2196,7 +2205,8 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
                               _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
-                              record_handback, record_stop, rest_held, reused, run_dir, split_issue, still_blocked)
+                              record_handback, record_stop, rest_held, reused, run_dir, split_issue, split_placed,
+                              still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2208,7 +2218,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
     def update(text):
         if args.action == "split":
             result, said = split_rows(text, _issue(args.issue), parts, state.get("groups", {}))
-            after.append(lambda: print(said))
+            after.extend((lambda: split_placed(directory, _issue(args.issue)), lambda: print(said)))
             return result
         if args.action == "rewrite":
             copy = directory / READ_COPY
