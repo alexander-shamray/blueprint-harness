@@ -598,7 +598,7 @@ It reads texts and not code, so a rewrite whose issue names no function is
 seen as another part of the file. That costs a conflict at the rebase, which the
 later group resolves and has rechecked, and loses nothing silently. On
 2026-12-23, over every pair of the last 40 to 120 issues each of the six
-repositories' nights had kept, 3883 pairs overlapped by path and 182 of them
+repositories' nights had kept, 3883 pairs overlapped by path and 184 of them
 named a common function or type.
 
 `speed` launches a small `Low findings batch` beside other work too, since a
