@@ -87,6 +87,10 @@ STOOD, SILENT = 10, 30
 # For how many minutes a night may hold an executor it does not run before the pool lends it to a night that waits.
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
+# How an executor's session names an issue it filed: the address `gh` prints, or its number in a text.
+FILED_AS = re.compile(rb"(?:issues/|#)([1-9][0-9]*)")
+# How many seconds after an issue changed a running executor's session is sure to hold what it printed of it.
+PRINTED = 120
 # How many samples a reading takes, how many seconds apart, and after how many a process start is given up.
 SAMPLES, SAMPLE_PAUSE, START_TIMEOUT = 5, 0.4, 5
 # For how many seconds a reading is used again: a `wake` goes by the one on which the listener woke the session.
@@ -467,12 +471,16 @@ def move_pairs(directory, read, steps, entries, nights):
 
 # What stands
 
+def _sessions(repo, entry):
+    """What a group's sessions write in: its worktree is its own, so every file there is one of theirs, a subagent's
+    included, which a relaunch goes on with."""
+    return (PROJECTS / project_slug(os.path.abspath(repo.path / str(entry.get("worktree"))))).rglob("*")
+
+
 def _wrote(repo, entry):
-    """When a running executor last wrote its transcript or a subagent's, or else its launch. Its worktree is its own,
-    so every session file there is one of its sessions, which a relaunch goes on with."""
+    """When a running executor last wrote its transcript or a subagent's, or else its launch."""
     at = moment(entry.get("launched"))
-    folder = PROJECTS / project_slug(os.path.abspath(repo.path / str(entry.get("worktree"))))
-    for path in folder.rglob("*"):
+    for path in _sessions(repo, entry):
         with contextlib.suppress(OSError):
             wrote = datetime.fromtimestamp(path.stat().st_mtime).astimezone() if path.is_file() else None
             at = max(filter(None, (at, wrote)), default=None)
@@ -2329,6 +2337,59 @@ def rebalance(directory):
     if lines:
         _journal(directory, lines)
     return _by_number(share)
+
+
+def _filed_by_none(directory, night, repo, numbers):
+    """Those of `numbers`, issues with no row, that no executor of the night may have filed. The night holds a filing
+    until its executor exits, since it may build on what that one is to merge, and holds every issue changed since the
+    launch, whoever filed it; here an executor's own sessions tell, which show the address of each issue it files."""
+    state = load_state(night.path)
+    updated = load(directory, "survey.json").get(night.repo, {}).get("updated", {})
+    listed = dispatch_board.OpenIssues(numbers, updated={n: updated[str(n)] for n in numbers if str(n) in updated})
+    holds, named = dispatch_run.filing_holds(state, listed), {}
+
+    def names(gid):
+        """What the group's sessions name, or None where they cannot be read, which rules nothing out."""
+        if gid not in named:
+            try:
+                texts = [path.read_bytes() for path in _sessions(repo, state["groups"][gid]) if path.is_file()]
+            except OSError:
+                texts = []
+            named[gid] = {int(number) for text in texts for number in FILED_AS.findall(text)} if texts else None
+        return named[gid]
+
+    def printed(number):
+        at = moment(listed.updated.get(number))
+        return at is not None and (now() - at).total_seconds() >= PRINTED
+    return sorted(number for number in numbers if number not in holds or printed(number) and all(
+        names(gid) is not None and number not in names(gid) for gid in holds[number]))
+
+
+def place_new(directory):
+    """Add a row, unplaced, for each ready issue that has none in the repository of a night at work, while an executor
+    is free: the night's watch ends on the row and its session places it, where it otherwise read the issue at the
+    next exit of an executor, hours away. An issue is given a row once, so it wakes its night once."""
+    with state_lock(directory):
+        if stopped(directory) or overload(load(directory, "state.json").get("machine")):
+            return
+        steps, entries = plan(directory), load(directory, "children.json")
+        held = holding(directory, steps, entries)
+        if load(directory, "state.json")["pairs"] <= sum(night.live for night in held):
+            return
+    # Outside the lock, since each `tasks sync` reads GitHub.
+    failed = None
+    for night in (night for night in held if night.path and night.live and not night.ending):
+        repo = scope(directory).get(night.repo) or repository(night.repo)
+        try:
+            tasks = parse_tasks(_read(repo.tasks))
+            bare = ready_now(directory, night.repo) - {row.number for row in dispatch_board._rows(tasks)}
+            for number in _filed_by_none(directory, night, repo, bare) if bare else ():
+                sync_row(repo, number)
+                _journal(directory, [f"unplaced {night.repo}#{number}: a row for {night.sid} to place"])
+        except (OSError, TypeError, ValueError, Refusal) as error:
+            failed = failed or error
+    if failed:
+        raise failed if isinstance(failed, Refusal) else Refusal(f"a row was not added: {one_line(failed, 200)}")
 
 
 def idle_counts(directory, held):

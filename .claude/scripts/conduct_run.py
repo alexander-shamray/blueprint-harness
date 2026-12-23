@@ -18,8 +18,8 @@ from pathlib import Path
 import conduct_board
 import conduct_watch
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, hang_lines, held_here, later,
-                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, owe, plan,
-                           reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stands, stopped,
+                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, owe, place_new,
+                           plan, reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stands, stopped,
                            survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
@@ -471,6 +471,11 @@ def listen(directory):
             failed, dispatched = error, None
         if dispatched:
             return dispatched
+        # After the survey, which is what finds an issue filed beside a night; the night then has its row to end on.
+        try:
+            place_new(directory)
+        except (Refusal, OSError) as error:
+            failed = error
         # Apart from GitHub's read, since it reads only this machine: an executor a night freed is seen here, and
         # an issue the survey found ready. A night's ceiling is moved here; a night to start wakes the session, and
         # so does a free executor whose reason for idling changed.
