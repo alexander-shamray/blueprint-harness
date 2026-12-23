@@ -571,6 +571,8 @@ check, merge gate or model.
 A night has its fixed cost, a dispatcher's session and its interview with the
 board, whatever it lands. That one low is not worth it is a choice and not a
 measurement; with nothing else running such a night starts, so the run ends.
+A night planned behind a wait, as a sync's is, or for what a question's answer
+approved is never held so: it has work that no ready row shows.
 
 The report gives, for each mode the run was in, its hours, and of the groups
 launched under it how many there were, the rebases onto `main` they began, how
