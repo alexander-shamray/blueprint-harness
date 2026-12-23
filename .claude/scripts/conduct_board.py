@@ -1865,7 +1865,7 @@ def _free_why(directory, steps, entries, questions, held, ready, starts, overlap
             if overlapped and stuck:
                 why.append(f"{night.sid} {name} can start {stuck} of its ready issues only once what it runs lands or "
                            f"it has placed them{_held_back(night)}")
-        elif name in spent and not asked:
+        elif name in spent and not asked and (not pending or barred(pending[0], spent, entries, questions)):
             why.append(f"{name} has {len(ready[name])} ready, and {spent_line(spent[name])}")
         elif not pending:
             why.append(f"{name} has {len(ready[name])} ready and no step planned")
