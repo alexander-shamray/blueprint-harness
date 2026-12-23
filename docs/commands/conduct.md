@@ -650,6 +650,7 @@ follows it.
 | | `speed` | `economy` |
 |---|---|---|
 | Groups that overlap | Start together, but for a sure clash (`docs/commands/dispatch.md`, *The mode*) | Wait |
+| A long issue | Split into parts that run side by side where its text allows (that document, *A long issue split*) | One group |
 | A small `Low findings batch` | Starts where a pair is free | Waits while other work is ready |
 | A night for one group of lows that nothing waits on | Starts | Waits while another night runs or could start |
 | The number of executors in its range (*Budget*, *A range*) | Climbs after 5 minutes of room | Climbs after 10, and only for work that overlaps nothing |

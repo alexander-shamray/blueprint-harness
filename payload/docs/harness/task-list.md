@@ -107,6 +107,10 @@ own call, such as `tasks done --run`, read from its `state.json`.
   cell ends on its open items, `(3 open items)`, as the last `tasks
   reconcile`, `sync` or run-less `place` counted them
   (`docs/commands/dispatch.md`, *The low findings batch*).
+- **A split issue** (`docs/commands/dispatch.md`, *A long issue split*) keeps
+  its row, whose *Depends on* names its parts. `tasks split --run` gives each
+  part, an issue of its own, a row in a new group of the same wave and model,
+  above it.
 - **`Depends on`** is `none`, issue references (`#n`, `after n`, `waits
   on n`), another repository's issue as `<owner>/<repo>#n`, ISO dates,
   or `OWNER` for an owner's decision. An issue labelled `question`
