@@ -450,6 +450,13 @@ class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
     def drop(self, read, times):
         (self.bin / f"FAIL.{read}").write_text(f"{times}\n", encoding="utf-8", newline="\n")
 
+    def drop_jobs_on(self, passes):
+        """Drop the jobs read of each pass a shell pattern names."""
+        stub = self.bin / "gh"
+        stub.write_text(stub.read_text(encoding="utf-8").replace(
+            "    dropped jobs\n", f'    case "$(< "$STUB_DIR/passes")" in {passes}) echo 1 > "$STUB_DIR/FAIL.jobs" ;; esac\n'
+                                 "    dropped jobs\n"), encoding="utf-8", newline="\n")
+
     def test_a_read_that_fails_once_and_then_answers_costs_the_watch_one_pass(self):
         for read in self.READS:
             with self.subTest(read=read):
@@ -481,17 +488,15 @@ class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
         pending = page("jobs", [job(status="in_progress", conclusion=None)])
         self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
         self.put("JOBS.1.pass2", pending)
-        stub = self.bin / "gh"
-        stub.write_text(stub.read_text(encoding="utf-8").replace(
-            "    dropped jobs\n", '    case "$(< "$STUB_DIR/passes")" in 1 | 3) echo 1 > "$STUB_DIR/FAIL.jobs" ;; esac\n'
-                                 "    dropped jobs\n"), encoding="utf-8", newline="\n")
+        self.drop_jobs_on("1 | 3")
         r = self.checks("--watch", PR_CHECKS_FAILED_READS="2")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(4, self.passes())
         self.assertEqual(2, r.stderr.count("1 in a row"))
 
     def test_a_failed_read_neither_counts_a_stuck_check_nor_starts_its_count_over(self):
-        self.drop("jobs", 1)
+        # Pass one finds it stuck once, so a count begun again after pass two would take a fifth.
+        self.drop_jobs_on("2")
         r = self.checks("--watch", runs=[RECORDED_RUN], jobs={RECORDED_RUN["id"]: [RECORDED_JOB]})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("changes is counted as success", r.stderr)
