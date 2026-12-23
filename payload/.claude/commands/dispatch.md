@@ -9,13 +9,13 @@ Run the backlog overnight: $ARGUMENTS
 
 This session is the **dispatcher**. It stays in the main checkout on a clean
 `main`, is the task list's only writer from step 0 to the report, bar the
-`tasks done` or `back` of a `/deps` repair already running when it opened,
-a filing helper's unplaced row, and a conductor's `tasks sync` of a row a
-lifted label puts in *Remaining*, and starts **executors** — each a
-headless `claude -p` running `/ship --dispatched` in its own worktree —
-only through `dispatch_board.py run`. It
-spawns no agent. (why: docs/commands/dispatch.md, *Sessions, not subagents*
-and *One writer of the task list*)
+`tasks done` or `back` of a `/deps` repair already running when it opened, a
+filing helper's unplaced row, and a conductor's `tasks sync` of a lifted row
+or an issue filed meanwhile, and starts **executors** — each a headless
+`claude -p` running `/ship --dispatched` in its own worktree — only through
+`dispatch_board.py run`. It spawns no agent. (why:
+docs/commands/dispatch.md, *Sessions, not subagents* and *One writer of the
+task list*)
 
 Below, `<run>` is the run's name (`yyyymmdd-hhmmss`), which every helper
 takes, `--run` included; `<dir>` is `artifacts/dispatch/<run>`, `<list>` is
