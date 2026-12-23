@@ -965,7 +965,7 @@ def rewrite(directory, text):
         # One planned before its repository's nights came to nothing is skipped once it is due, and refuses no plan.
         spent, waiting = barren(directory, steps, entries, questions), set(_open(questions))
         for step in steps:
-            if (step["kind"] == "run" and step["repo"] in spent and step["id"] not in current
+            if (step["kind"] == "run" and step["id"] not in current and barred(step, spent, entries, questions)
                     and not any(ref in step["trigger"] for ref in waiting & set(step["blocked_by"]))):
                 raise Refusal(f"{step['id']} is a night in {step['repo']}, and {spent_line(spent[step['repo']])}")
         save(directory, "plan.json", steps)
@@ -1015,6 +1015,17 @@ def barren(directory, steps, entries, questions):
         if len(row) >= BARREN:
             found[name] = row
     return found
+
+
+def barred(step, spent, entries, questions):
+    """Whether a night is one its repository, where it is in `spent`, starts no more of. One planned for a merge the
+    automerge setting approved since the last there began still starts: that merge is what was missing, and each answer
+    pays for one night."""
+    if step["repo"] not in spent:
+        return False
+    last = entries[spent[step["repo"]][-1]]["launched"]
+    return not any(asked.get("by") == "automerge" and later(asked.get("approved"), last) for asked in (
+        questions.get(ref, {}) for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")))
 
 
 def spent_line(nights):
@@ -1484,7 +1495,7 @@ def candidates(directory, steps, entries, questions):
     """The nights that may start now, one to a checkout, the repository whose ready rows weigh most first, then by
     the owner's order and then the plan's: those due, and those released early."""
     waiting, known, read = set(_open(questions)), facts(directory, steps, entries, questions), {}
-    weight, spent = heft(directory), barren(directory, steps, entries, questions).keys()
+    weight, spent = heft(directory), barren(directory, steps, entries, questions)
 
     def ready(name):
         if name not in read:
@@ -1494,7 +1505,8 @@ def candidates(directory, steps, entries, questions):
     busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
     for step in sorted(due, key=lambda each: (weight(each["repo"])[0], _rank(each["repo"]), steps.index(each))):
         # One night at a time in one checkout, and none where the last came to nothing: `skip_idle` ends it once due.
-        if step["repo"] not in busy | spent and not waiting & set(step["blocked_by"]):
+        if (step["repo"] not in busy and not waiting & set(step["blocked_by"])
+                and not barred(step, spent, entries, questions)):
             busy.add(step["repo"])
             nights.append(step)
     return nights
@@ -1932,7 +1944,7 @@ def skip_idle(directory, steps, entries, questions):
         busy = {s["repo"] for s in steps if s["kind"] == "run" and s["status"] == "running"}
         idle = [s for s in _due(steps) if s["kind"] == "run" and s["repo"] not in busy
                 and not waiting & set(s["blocked_by"])
-                and (s["repo"] in spent or _trigger_fault(s, known, launching=True))]
+                and (barred(s, spent, entries, questions) or _trigger_fault(s, known, launching=True))]
         if not idle:
             return lines
         for step in idle:
@@ -1940,7 +1952,7 @@ def skip_idle(directory, steps, entries, questions):
             entries[step["id"]] = {**entries.get(step["id"], {}), "repo": step["repo"], "ended": stamp(),
                                    "skipped": True}
             lines.append(f"skip {step['id']} {step['repo']}: " + (
-                spent_line(spent[step["repo"]]) if step["repo"] in spent else "nothing its trigger names changed"))
+                spent_line(spent[step["repo"]]) if barred(step, spent, entries, questions) else "nothing its trigger names changed"))
 
 
 def wake(directory):
@@ -2015,9 +2027,10 @@ def _idle(directory, steps, questions):
     survey(directory, told=False)
     read, answered = load(directory, "survey.json"), unread_answers(directory, steps)
     # What is ready where the last nights came to nothing is no step's to move, but the owner's.
-    for name in _spent(directory, steps):
-        read.pop(name, None)
+    spent = {name: read.pop(name) for name in _spent(directory, steps) if name in read}
     left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, answered)
+    # But for one answered since, a merge the automerge setting approved among them.
+    left += [key for key in by_key(spent) if key in answered]
     lines = [f"plan: no step moves {one_line(', '.join(left))}"] if left else []
     lines += look_lines(directory)
     # Those reads print nothing, so what they found that waits on the owner would otherwise end the run unasked.

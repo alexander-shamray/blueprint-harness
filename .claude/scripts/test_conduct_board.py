@@ -2586,6 +2586,19 @@ class TheAutomerge(Workspace):
     def labelled(self):
         return [call for call in self.calls if call[:2] == ["issue", "edit"]]
 
+    def test_the_night_an_automerged_answer_plans_starts_where_the_last_merged_nothing(self):
+        self.automerge()
+        with mock.patch.object(cb, "BARREN", 1):
+            self.issue(BACKEND, 7)
+            self.assertIn("answered yes by automerge", self.merge_asked()[1])
+            self.assertTrue(self.wake()[0].startswith(f"launch s2 {BACKEND} "))
+            # The answer pays for that one night, and for none after it.
+            self.ended("s2")
+            self.issue(BACKEND, 7, updated="2099-01-01T00:00:00Z")
+            cb.survey(self.run_dir)
+            self.assertIn("a further one needs the owner's word", self.plan(
+                *self.steps().values(), step("s3", trigger=f"Q1, {BACKEND}#7"))[1])
+
     def test_the_owner_turns_it_on_or_off_and_the_run_keeps_each_change(self):
         self.assertIn("automerge off", self.main("status", "--run", self.run_name)[1].splitlines()[0])
         self.assertEqual((0, "automerge on"), self.automerge())
