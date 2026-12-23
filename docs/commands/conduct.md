@@ -689,6 +689,10 @@ still there on 2026-12-23, launched since 2026-12-15, the longest silence was
 30. A silence is no hang: a hung command is `run`'s to end
 (`docs/commands/dispatch.md`, *A hung command*), and the session only looks.
 
+Of a silent executor it reads the night's `state.json` and the group's result:
+one that has ended, and whose end its night has still to read, is that night's.
+Idle executors wait for what `status` names.
+
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
 marked an issue `OWNER` at 18:28, and both waited until the owner asked at
