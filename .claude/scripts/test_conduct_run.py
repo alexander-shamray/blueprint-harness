@@ -708,6 +708,13 @@ class AListener(Runs):
         cb.owe(self.run_dir)
         self.assertEqual([f"{BACKEND}#3"], [record["issue"] for record in cb.untold(self.run_dir)])
 
+    def test_a_closed_issues_row_left_marked_is_no_news(self):
+        self.issue(BACKEND, 4, is_open=False)
+        cb.survey(self.run_dir)
+        self.tasks(BACKEND, task_row(4, "OWNER"))
+        cb.owe(self.run_dir)
+        self.assertEqual([], cb.untold(self.run_dir))
+
     def test_a_task_list_or_a_state_that_does_not_read_hides_no_other(self):
         self.running_night()
         self.put(self.parent / ".todo" / f"{BACKEND}.md", "not a list")

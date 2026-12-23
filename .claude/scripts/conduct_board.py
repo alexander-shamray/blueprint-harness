@@ -996,11 +996,13 @@ def owe(directory):
         handed = {key: about if key in live or key.split(" ", 1)[0] in unread else [] for key, about in handed.items()}
         # A repository no survey has read has nothing told to compare with.
         for name in (each for each in repos if each in read and not repos[each].held):
+            listed = {f"{name}#{issue['number']}": issue for issue in read[name]["issues"]}
             try:
-                marked = {f"{name}#{number}": task for number, task in _marked(repos[name]).items()}
+                # A closed issue's row can stand marked until a reconcile, and asks nobody anything.
+                marked = {key: task for number, task in _marked(repos[name]).items()
+                          if (key := f"{name}#{number}") in listed or str(number) not in read[name].get("updated", {})}
             except (OSError, TypeError, ValueError, Refusal):
                 continue
-            listed = {f"{name}#{issue['number']}": issue for issue in read[name]["issues"]}
             announced = set().union(*handed.values())
             for key, task in marked.items():
                 issue = listed.get(key)
