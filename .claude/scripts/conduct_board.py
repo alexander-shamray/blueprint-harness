@@ -81,6 +81,9 @@ CLIMB, FALL = {"speed": 5, "economy": 10}, 4
 # How large a part of a spell's readings `most` is, so one slow process start does not begin it again; how many it
 # needs to climb and to fall; and by how many minutes a spell's first reading may be older than the spell.
 MOST, CLIMB_READINGS, FALL_READINGS, SPELL_SLACK = 0.75, 3, 2, 3
+# For how many minutes a thing stands before the listener wakes the session for it: executors idle over work that could
+# start or a machine overloaded, and an executor that writes nothing.
+STOOD, SILENT = 10, 30
 # How many samples a reading takes, how many seconds apart, and after how many a process start is given up.
 SAMPLES, SAMPLE_PAUSE, START_TIMEOUT = 5, 0.4, 5
 # For how many seconds a reading is used again: a `wake` goes by the one on which the listener woke the session.
@@ -457,6 +460,67 @@ def move_pairs(directory, read, steps, entries, nights):
     state.setdefault("pairs_moved", []).append({"at": stamp(), "from": pairs, "to": to, "by": f"the run: {why}"})
     save(directory, "state.json", {**state, "pairs": to})
     return [f"pairs {pairs} to {to}: {why}"]
+
+
+# What stands
+
+def _wrote(repo, entry):
+    """When a running executor last wrote its transcript or a subagent's, or else its launch. Its worktree is its own,
+    so every session file there is one of its sessions, which a relaunch goes on with."""
+    at = moment(entry.get("launched"))
+    folder = PROJECTS / project_slug(os.path.abspath(repo.path / str(entry.get("worktree"))))
+    for path in folder.rglob("*"):
+        with contextlib.suppress(OSError):
+            wrote = datetime.fromtimestamp(path.stat().st_mtime).astimezone() if path.is_file() else None
+            at = max(filter(None, (at, wrote)), default=None)
+    return at
+
+
+def _standing(directory, steps, entries, questions):
+    """{what stands now: (since when where that is known, for how many minutes it may, what to say of it)}"""
+    state, held, found = load(directory, "state.json"), holding(directory, steps, entries), {}
+    over = overload(state.get("machine"))
+    idle = state["pairs"] - sum(night.live for night in held)
+    if over:
+        found["load"] = None, STOOD, over
+    elif idle > 0 and takers(directory, steps, entries, candidates(directory, steps, entries, questions)):
+        found["idle"] = None, STOOD, idle_line(directory, steps, entries, questions)
+    for night in (night for night in held if night.path):
+        repo = scope(directory).get(night.repo) or repository(night.repo)
+        with contextlib.suppress(Refusal, OSError):
+            for gid, entry in load_state(night.path).get("groups", {}).items():
+                since = _wrote(repo, entry) if isinstance(entry, dict) and entry.get("status") == "running" else None
+                if since:
+                    found[f"{night.sid} {gid}"] = (since.isoformat(timespec="milliseconds"), SILENT,
+                                                   f"{night.sid} {night.repo} {gid} has written nothing")
+    return found
+
+
+def stands(directory):
+    """`stands: …` naming what has stood past its bound and was not told of since it began, else None. stands.json
+    keeps since when each thing stands and whether it was told; one that passes is forgotten. A span no pass looked at
+    counts for nothing."""
+    with state_lock(directory):
+        if stopped(directory):
+            return None
+        steps, entries = plan(directory), load(directory, "children.json")
+        kept, at, told, stay = load(directory, "stands.json"), stamp(), [], {}
+
+        def minutes(since):
+            return (moment(at) - moment(since)).total_seconds() / 60
+        found = _standing(directory, steps, entries, load(directory, "questions.json"))
+        for key, (since, bound, said) in found.items():
+            was = kept.get(key)
+            if was and (since not in (None, was["since"]) or since is None and minutes(was["seen"]) >= bound):
+                was = None
+            stay[key] = {"since": since or (was["since"] if was else at), "seen": at, "told": bool(was and was["told"])}
+            if minutes(stay[key]["since"]) >= bound and not stay[key]["told"]:
+                stay[key]["told"] = True
+                told.append(f"{said}, for {minutes(stay[key]['since']):.0f} min")
+        save(directory, "stands.json", stay)
+        if told:
+            _journal(directory, told)
+    return one_line(f"stands: {'; '.join(told)}") if told else None
 
 
 # The mode

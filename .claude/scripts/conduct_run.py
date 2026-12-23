@@ -19,8 +19,8 @@ import conduct_board
 import conduct_watch
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, hang_lines, held_here, later,
                            listed_at, load, moment, new_step, night_run, night_text, open_night, opened, owe, plan,
-                           reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stopped, survey,
-                           untold)
+                           reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stands, stopped,
+                           survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -31,6 +31,8 @@ from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _re
 BACKGROUND_MS = 12 * 60 * 60 * 1000
 LOOK = 15
 POLL = 300
+# How often the listener looks at this machine's own files between two of its reads of GitHub.
+GLANCE = 60
 # About an hour of reads that fail is a condition nobody can see, not one that has not come yet.
 MISSES = 12
 # The issues GitHub changed last in a repository, read in one request each poll; a survey lists every one.
@@ -411,10 +413,32 @@ def _stale(directory):
     return stale
 
 
+def _glance(directory):
+    """What this machine's files alone say the session is to be woken for, or None."""
+    owe(directory)
+    if untold(directory):
+        return "news"
+    startable = rebalance(directory)
+    return f"start: {', '.join(startable)}" if startable else None
+
+
+def _pause(directory):
+    """Wait `POLL` seconds, looking each `GLANCE` of them, and return what ends the listener meanwhile, or None. A look
+    that fails is made again a glance later; the pass after the wait is what counts a failure."""
+    for at in range(POLL // GLANCE):
+        with contextlib.suppress(Refusal, OSError):
+            # The pass has just looked at all but what stands.
+            woke = (_glance(directory) if at else None) or stands(directory)
+            if woke:
+                return woke
+        SLEEP(GLANCE)
+    return None
+
+
 def listen(directory):
-    """Wait until GitHub changes an issue of the scope, a running night hands a group back or a task list marks a row
-    `OWNER`, in a way the session has not been told of, and end then, so its exit wakes the session: idle waiting costs
-    no tokens, and what changed together is one wake."""
+    """Wait until GitHub changes an issue of the scope, a running night hands a group back, a task list marks a row
+    `OWNER` or something has stood too long, in a way the session has not been told of, and end then, so its exit wakes
+    the session: idle waiting costs no tokens, and what changed together is one wake."""
     me = _process(os.getpid())
     with state_lock(directory):
         held = load(directory, "listener.json")
@@ -464,8 +488,9 @@ def listen(directory):
             return freed
         if misses >= MISSES:
             return f"ended listen: could not read: {one_line(failed, 200)}"
-        if not untold(directory):
-            SLEEP(POLL)
+        woke = None if untold(directory) else _pause(directory)
+        if woke:
+            return woke
 
 
 def run(directory, sid):

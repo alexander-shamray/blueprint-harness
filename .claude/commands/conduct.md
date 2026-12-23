@@ -155,6 +155,13 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      ahead are a night, as below; a give-back waiting on nothing of the
      owner's is answered as a `held` line is; then step 4. (why:
      docs/commands/conduct.md, *Waking*)
+   - **The listener ended on `stands: …`**: what it names has stood past its
+     bound, and it says so once. For an executor that `has written nothing`,
+     read that night's `state.json` and its group's result: one whose end the
+     night has still to read is that night's, and one that hangs goes to
+     Telegram, never ended here. For idle executors, what `status` says they
+     wait for; for a machine overloaded, one Telegram line. Then step 4. (why:
+     docs/commands/conduct.md, *Waking*)
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
      class, and one per hand-back of a running night, `handed back`, with its
@@ -176,11 +183,11 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      a night, `survey --repos <repo>` reads what it changed, the harness's
      `filed` issues included; then `scope look`, as step 1.
    - **The owner asks for another number of executors**, 1 to 12, in the
-     terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`,
-     then step 4. A range is `pairs <min>-<max>`, its ends the owner's alone:
-     never widen it unasked. A lower number
-     stops no night. (why: docs/commands/conduct.md, *Budget*, *A range*) So too `sleep
-     on|off`, `automerge on|off` and `autofile on|off`.
+     terminal or in Telegram: `pairs <n> --by terminal` or `--by telegram`, then
+     step 4. A range is `pairs <min>-<max>`, its ends the owner's alone: never
+     widen it unasked. A lower number stops no night. (why:
+     docs/commands/conduct.md, *Budget*, *A range*) So too `sleep on|off`,
+     `automerge on|off` and `autofile on|off`.
    - **The owner asks for speed or for economy**, there or in Telegram: `mode
      speed --by …` or `mode economy --by …`, then step 4. It stops nothing.
      (why: docs/commands/conduct.md, *The mode*)

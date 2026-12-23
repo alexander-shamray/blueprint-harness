@@ -337,9 +337,10 @@ that, with the next change adding its own.
 ## Budget
 
 `--pairs` is the number of executors across all repositories, 1 to 12 and 6 by
-the owner's choice, or a range the run moves it in (*A range*). It is the most that run at once and no promise that the
-machine carries them (*The machine's load*); the report says how many were
-reserved at once. A checkout holds one night at a time.
+the owner's choice, or a range the run moves it in (*A range*). It is the most
+that run at once and no promise that the machine carries them (*The machine's
+load*); the report says how many were reserved at once. A checkout holds one
+night at a time.
 
 **One pool, counted by what each night may run.** A night starts with a share:
 the free executors over the nights ready now, rounded down, at least one and at
@@ -664,6 +665,27 @@ session runs `wake`. A move costs no wake of the session. It looks once a
 minute between its five-minute reads of GitHub, at this machine's files alone,
 so a freed executor is seen a minute or two after it is freed, and later only
 while a change on GitHub is settled and surveyed.
+
+**What has stood too long wakes the session once** (#1306). Idle seats, and a
+night asleep on them, were found when the owner asked why so few agents ran,
+and a wake on a bare timer would re-send the whole conversation mostly to find
+nothing. So each minute's look ends with `stands`, which names what has stood
+past its bound, and the listener ends with `stands: …`:
+
+- executors idle for 10 minutes over work that could start (*A range* says what
+  counts), but not under an overload;
+- the machine overloaded for 10 minutes;
+- an executor at work that has written nothing for 30 minutes, neither its
+  transcript nor a subagent's.
+
+`stands.json` keeps since when each stands and whether it was told: it is told
+once, and again only after it has passed and come back, an executor's silence
+once it has written since. One that passes before its bound wakes nobody. The 30
+minutes are measured: of 164 executors whose transcripts were still there on
+2026-12-23, launched since 2026-12-15, the longest silence was 9.9 minutes at
+the median and 24 at the nineteenth twentieth, and four passed 30. A silence is
+no hang: a hung command is `run`'s to end (`docs/commands/dispatch.md`, *A hung
+command*), and the session only looks.
 
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
@@ -1314,7 +1336,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
-| `readings.json` | The machine's readings since the last move of the pairs (*Budget*) |
+| `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
