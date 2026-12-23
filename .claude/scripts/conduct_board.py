@@ -1513,9 +1513,10 @@ def paths_of(root):
 
 def startable(directory, night):
     """The `Starts` of a running night: its ready groups that overlap neither a group it runs nor one another. What
-    holds a group is what the night's last wake found, until the group that held it ends or starts a later part; a
-    group that wake did not judge counts, since the raise it brings is what has it judged. An issue in no group yet
-    does not: the night places it before it can start. Before the first board every ready issue counts."""
+    holds a group is what the night's last wake found, until the group that held it starts a later part, or ends and
+    its row leaves In progress; a group that wake did not judge counts, since the raise it brings is what has it
+    judged. An issue in no group yet does not: the night places it before it can start. Before the first board every
+    ready issue counts."""
     ready = ready_now(directory, night.repo)
     repo = scope(directory).get(night.repo) or repository(night.repo)
     try:
