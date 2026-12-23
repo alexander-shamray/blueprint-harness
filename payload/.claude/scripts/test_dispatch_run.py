@@ -5336,6 +5336,21 @@ class ApprovedTests(InRoot):
         self.assertTrue(lines[0].startswith("Z1 | wave 1 | approved | free"), lines)
         self.assertEqual(self.LINE, lines[-1])
 
+    def test_an_approval_github_left_unread_is_said_and_not_taken_as_seen(self):
+        self.returned()
+        self.night()
+        child = self.child
+        self.child = lambda argv, cwd: (2, "", "net/http: TLS handshake timeout") if "pr-checks.sh" in argv[1] \
+            else child(argv, cwd)
+        with mock.patch.object(dr, "_child", self.child), mock.patch.object(db, "RETRY_SLEEP", lambda seconds: None):
+            woke = self.wake()
+        self.assertTrue([said for said in woke if said.startswith("approval held #1700: PR #1750's checks are not")], woke)
+        self.assertEqual([], dr.load_state(state_dir(NEXT))["woke_approved"])
+        # Red checks are an answer: judged, so no later watch ends on them.
+        self.checks = 1
+        self.wake()
+        self.assertEqual([1700], dr.load_state(state_dir(NEXT))["woke_approved"])
+
     def test_one_label_approves_the_pull_request_of_the_whole_group(self):
         self.returned(rows=[line(), line(number=1701)])
         self.night()
@@ -5757,6 +5772,35 @@ class YieldTests(InRoot):
             self.begin("B1")
         self.assertEqual("B1: handed-back - it yielded its seat 3 times in a row and is held again: A1 holds a file",
                          self.ends(self.LINE))
+
+    NETWORK = "network: main-red-open.sh got no answer for an hour"
+
+    def test_a_session_the_network_ended_goes_on_in_a_later_night_with_nothing_asked(self):
+        # A green, reviewed pull request waited on the owner over one read GitHub did not answer.
+        self.commit("src/c/one.cs")
+        self.assertEqual(f"B1: yielded - waits on the network; {self.NETWORK}", self.ends(reason=self.NETWORK))
+        self.assertEqual("", self.tasks("back", "B1"))
+        cells = self.row().cells
+        self.assertEqual(("Fix `src/b/one.cs`", "none"), (cells[db.TASK], cells[db.DEPENDS]))
+        dr.save_state(state_dir(NEXT), {"run": NEXT, "pairs": 2, "lang": "en", "groups": {}})
+        self.frees()
+        woke = self.wake(NEXT)
+        self.assertIn("yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited on the network", woke)
+        self.assertIn("B1", woke[-1])
+        self.begin("B1", run=NEXT)
+        (state_dir(NEXT) / "B1.task.txt").write_text("Fix b\n", encoding="utf-8")
+        told = dr._prompt_for(state_dir(NEXT), "B1", group_state(NEXT, "B1"), NEXT)
+        self.assertIn("(yielded: the previous session ended because GitHub's reads went unanswered", told)
+
+    def test_the_network_ends_a_group_over_and_over_no_more_often_than_a_claim(self):
+        for _ in range(dr.YIELDS_IN_A_ROW):
+            self.assertIn("B1: yielded", self.ends(reason=self.NETWORK))
+            self.assertEqual("", self.tasks("back", "B1"))
+            self.begin("B1")
+        self.assertIn("B1: handed-back - it yielded its seat 3 times", self.ends(reason=self.NETWORK))
+
+    def test_only_a_reason_that_opens_on_the_network_waits_on_it(self):
+        self.assertEqual("B1: handed-back - the network: is down", self.ends(reason="the network: is down"))
 
     def test_only_a_line_whole_from_a_group_on_its_branch_that_nobody_stopped_yields(self):
         def again(*decisions):

@@ -3186,6 +3186,12 @@ class BoardTests(unittest.TestCase):
                     read()
                 self.assertEqual([5, 15], pauses)
             pauses.clear()
+            stub(root, "gh-issue-list.sh", 'echo "net/http: TLS handshake timeout; pauses=${GH_READ_PAUSES-unset}." >&2\nexit 1\n')
+            # The board makes the tries itself: the helper's own would outlast the limit its child is held to.
+            with self.assertRaisesRegex(db.GitHubDown, r"TLS handshake timeout; pauses=\.$"):
+                db.open_issues(str(root))
+            self.assertEqual([5, 15], pauses)
+            pauses.clear()
             # GitHub's own answer that is no outage, a bound already waited out, and a helper that writes.
             with self.assertRaises(db.Refusal) as refused:
                 db.issue_body(str(root), 1682)
