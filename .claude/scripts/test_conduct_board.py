@@ -1424,6 +1424,14 @@ class TheMachine(Workspace):
         with mock.patch.object(cb.os, "name", "posix"):
             self.assertEqual("only Windows is read", MACHINE()["why"])
 
+    def test_a_read_that_fails_under_an_overload_is_no_recovery_in_the_journal(self):
+        self.start()
+        for self.load in (self.QUEUED, {"why": "no Git bash"}):
+            cb.rebalance(self.run_dir)
+        journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
+        self.assertIn("machine: no reading, so no limit holds a start: no Git bash", journal)
+        self.assertNotIn("within its limits again", journal)
+
     def test_a_fresh_reading_is_used_again_so_a_wake_agrees_with_the_listener_that_brought_it(self):
         self.start()
         self.planned(step("s1"))
