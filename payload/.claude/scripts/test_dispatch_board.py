@@ -2626,6 +2626,13 @@ class EventTests(unittest.TestCase):
             before = self.read()
             self.assertNotIn("dropped", self.cli("reconcile")[1])
             self.assertEqual(before, self.read())
+        # A number no issue holds, a pull request's, and a reference that does not read are not called open.
+        self.sections[1681][0] = section_of("#1440", "#9", "own/gone#4")
+        with mock.patch.object(db, "foreign_state", return_value="gh-issue-state.sh own/gone 4 exited 3"):
+            out = self.cli("reconcile")[1]
+        self.assertIn("depends on open #1440", out)
+        self.assertNotIn("#9,", out)
+        self.assertNotIn("own/gone", out)
         # What closed blocks nothing, so neither side naming it alone is said.
         self.issues.update({n: issue(n, state="CLOSED") for n in (1686, 1440)})
         out = self.cli("reconcile")[1]
