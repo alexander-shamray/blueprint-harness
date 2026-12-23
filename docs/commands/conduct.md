@@ -226,13 +226,27 @@ that, two repositories could each be started because the other's night ended,
 for ever. The price is a change that came before its wait was started, which
 the wait did not see: name the step or the issue behind it beside the wait.
 
-Issues alone can loop as well: a night files an issue in another repository,
-whose night, started for it, files one back, and each is a change the rule
-lets through. So past a repository's first night, `plan rewrite` gives it at
-most three that its trigger's issues alone justify, a step or question it names
-counting only where it passes the rule above by itself; a fourth names the
-owner's answer to a question, one message that says whether the run goes on
-there. The open run's plan when this was added had no such night.
+**Ready work is a reason enough** (#1290). Work a night left ready changes
+nothing on GitHub, and a plan for it was refused. So where the repository's
+last night merged something and none runs or is planned there, a trigger that
+names an issue of its own that is ready now passes, at the rewrite and at the
+launch.
+
+**Nights that merge nothing end.** Issues alone can loop: a night files an
+issue in another repository, whose night, started for it, files one back, and
+each is a change the rule lets through. Two counts of nights once ended that,
+three on issues alone and two to an added repository, and each needed a word of
+the owner's while the nights were merging: eight in the run `20261208-202554`,
+none of which would have been asked under the rule here. What tells work from a
+loop is what it merges, so the last three nights of a repository to have merged
+nothing, each started since the owner's last word there, are its last.
+`plan rewrite` refuses a further one, `wake` skips one already planned once it
+is due, and `status`, the free reason and the report name the three. The
+owner's word begins the count again: `scope add --owner`, or an answer, but a
+`no`, one that holds its issue or one `automerge` gave, to a question about the
+repository or one a night's trigger there names. Three, since in that run's 94
+nights no repository had more in a row, and the one that had three merged four
+pull requests the night after.
 
 ## Adding a repository
 
@@ -257,7 +271,7 @@ since that night ended, for which `look` surveys the scope again where it must.
 So a tie is rather missed than invented, and a missed one is named to the owner
 like an issue with no tie. One can still be invented for a number filed in a
 repository not conducted yet, whose changes no survey reads: it costs the owner
-a `drop`, or two nights in a repository they listed.
+a `drop`, or nights in a repository they listed.
 
 The helper judges the tie and not the session, reading GitHub again when it
 adds. `--owner` is the owner's word instead, which is the session's to report
@@ -275,21 +289,17 @@ order holds nobody back, and it takes its share from the run's own executors
 follow a harness night is the session's to plan, as for one planned at the
 start.
 
-**It ends.** A harness night's syncs start nights, what those file is a change
-in the harness, and so *No idle relaunch* alone would let them follow one
-another for as long as each files something. An addition is therefore good for
-two nights, the one it was made for and one for what came of it, and the run
-adds a repository by itself once. `plan rewrite` refuses a third, an issue left
-there no longer holds the run open, and it is named to the owner, whose `add`
-is good for two more, the first of which still needs something that changed.
-Where nothing did, their `add` records the two nights and plans none, and says
-so (#1287): the work left may be a sync the last night gave back, which no
-issue shows. The session then plans a `sync-pr-open` wait and a `run` after it,
-and a sync the wait finds open counts as a change even where it was open before
-that last night, for the one night the owner's word sends to it. A night the
-owner's answer starts, an approved merge's among them, is the owner's own: each
-answer pays for one, and holds the run open until it has had it. A repository
-the run started with has no such number.
+**It ends.** A harness night's syncs start nights, and what those file is a
+change in the harness. The rule on nights that merge nothing ends that (*No
+idle relaunch*), in an added repository as in one the run started with; an
+issue left there then holds the run open no longer, and is named to the owner.
+The run adds a repository by itself once. The owner's `add` counts again once a
+night there has ended and none is ahead. Where nothing there changed, it is
+kept and no night planned, and the helper says so (#1287): the work left may be
+a sync the last night gave back, which no issue shows. The session then plans a
+`sync-pr-open` wait and a `run` after it, and a sync the wait finds open counts
+as a change even where it was open before that last night, for the one night the
+owner's word sends to it.
 
 Naming an issue holds no run open. One named with `end` is for the next run's
 `--repos`, since the report closes this one.
@@ -318,8 +328,8 @@ time.
 
 **One pool, counted by what each night may run.** A night starts with a share:
 the free executors over the nights ready now, rounded down, at least one and at
-most four, which is `/dispatch`'s own ceiling, and no more than the issues the
-last survey found ready in its repository, where it read that repository; given
+most four, which is `/dispatch`'s own ceiling, and no more than it could run at
+once (*What a night can start*), where a survey read its repository; given
 first to the repository whose ready rows weigh most (*The weight*), then by the
 owner's order, the harness, then the backends, then the frontends, and by the
 plan's within it. One that does not fit waits. A conducted night left
@@ -348,8 +358,9 @@ stays reserved for work that is not there:
 - A night left waiting for an executor takes what a night below it in the
   owner's order holds and does not run, and only where that starts it. No
   running executor is stopped, and no lower night takes from a higher one.
-- What is left raises a running night with work it could start, the one whose
-  such rows weigh most first, then in the owner's order.
+- What is left raises a night with more work it could start, a running one or
+  one that starts now, the one whose such rows weigh most first, then in the
+  owner's order.
 - What no ready work wants then raises a night of which a row it runs or could
   start heads the critical path to four, so the chain's next rows launch the
   moment its merges free them, rather than at the next pool move. A night that
@@ -391,6 +402,33 @@ counts the ready groups that overlap neither a running group nor one another:
 A night therefore often holds exactly what it runs, and gets the rest back one
 pool move after a landing rather than keeping it through the hours before.
 
+A night yet to start, or whose board has not run, has judged nothing.
+`unstarted` counts its ready groups that overlap not one another, on the issue
+texts the repository's newest night kept, and each ready issue in no group,
+which its first board places. An issue edited since, or an *In progress* row of
+another session's, can make that one too many until the first pool move. It
+counted ready issues before: of the 86 nights of the run `20261208-202554` with
+a share on record, 14 were given more than they launched in their first ten
+minutes.
+
+**An order that holds less.** Of groups of one weight and one wave, a night's
+`pick` takes the one that overlaps the fewest others free to launch
+(`docs/commands/dispatch.md`, *Ready and free*), and the counts here take them
+in the same order. `status` names each group the last wake held with what holds
+it and how long it has waited, from the night's own `waiting`.
+
+**An empty night ends.** A night that runs nothing and can start nothing holds
+one executor. It ends at its own next wake: over 76 nights of that run it took
+2.4 minutes from the last executor's end at the median and 11.3 at the most,
+and a next night's first executor came 3.3 minutes after its launch, 8.3 at the
+ninth decile. So ending one sooner would gain minutes and cost as many, and the
+run steps in only where a dispatcher stands still: a night seen so for twenty
+minutes, with no merge to verify and no ready issue to place, gets its run's
+stop file, `wake` or the listener journals `stop <step> <repo>: …`, and its
+executor is free at once, since a night with a stop file launches nothing. No
+executor runs there to be stopped. Its next night is planned from what frees
+its work, as after any other. A span no pass looked at counts for nothing.
+
 **The weight.** Each open row of the scope's task lists weighs the open rows
 that wait on it, by *Depends on*, directly or through others: a row of
 another repository counts above any number of its own, and the longest chain
@@ -414,7 +452,8 @@ critical path, for the rows its merges free; or free, with why no night takes
 them: the run stopped, a night that may start at the next wake, nothing in
 scope ready, what is ready held already, a night holding four, one raised at
 the next move, one whose ready issues wait on what it runs, with the overlaps
-its last wake found, or a pending step waiting on the owner or on the steps
+its last wake found, one that is ending, a repository whose last nights merged
+nothing, or a pending step waiting on the owner or on the steps
 before it. With nothing ready, the line names in place of that the three
 heaviest rows held on `OWNER` that other rows wait on, by *The weight*, as `6
 free: blueprint-backend#2485 (43 waiting) is held on OWNER`: what idles the
@@ -422,7 +461,7 @@ pool then is the owner's mark on the row the most work is behind, and "nothing
 in scope is ready" hid it for three hours on 2026-12-10 (#1083).
 `wake` and the listener's pass each count the idle executors, and how many of
 them ready work could take, as the pool counts it: what a running night could
-start, an issue to an executor where no night runs, and four to a repository.
+start, what the next one could where none runs, and four to a repository.
 They add the time since the count before, at what that one found, to
 `state.json`'s `idle`, with the executors at work beside it; the report gives
 all three in executor-hours. A
@@ -1076,7 +1115,7 @@ alive, it sends one message per stop (`README.md`, *The conduct watchdog*).
 
 `wake` prints `end` when nothing runs, nothing is asked and every open issue
 in scope is paused, tracking, dated, waiting on the owner, in a repository not
-conducted or in an added one whose nights are used, or is blocked only by such
+conducted or in one whose last nights merged nothing, or is blocked only by such
 issues or by one outside the scope, and no repository is to be added (*Adding a
 repository*). It reads them from GitHub then, not from an earlier survey. An
 issue that is none of those, or that the owner answered since its repository's
