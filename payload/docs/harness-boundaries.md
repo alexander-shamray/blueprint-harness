@@ -1218,23 +1218,22 @@ and nothing else.
   probed path takes the same route for several guards, on `run-guard.py`'s
   91, since a shell cannot hand one standard input to three children; one
   guard alone is still run bare there.
-- **A guard that gave no verdict refuses the call.** The launcher's 2 is its
-  own to leave only once it runs, and Claude Code's shell can fail to start,
-  be ended at the hook's limit, or find no launcher; each admitted the call
-  (#1297). So the three guard hooks carry `"onFailure": "block"`, which the
+- **A guard that gave no verdict refuses the call.** The launcher's 2 is its own
+  to leave only once it runs, and Claude Code's shell can fail to start, be
+  ended at the hook's limit, or, being bash, find no launcher; each admitted the
+  call (#1297). So the three guard hooks carry `"onFailure": "block"`, which the
   hooks reference gives from Claude Code 2.1.295: a hook that cannot start,
   times out, or exits other than 0 or 2 then does what 2 does. No other hook
-  here carries it, since a block under `UserPromptSubmit` erases the prompt.
-  The reference does not say what an older version does with the field, and
-  none was tried.
-  Measured on 2.1.356, Windows 11, 2026-12-23: a guard past its limit, and one
-  whose launcher was deleted while `settings.json` stayed, each let the call
-  through without the field and refused it with it.
-  **A worktree removed under its session is not locked by this.** Claude Code
-  watches `settings.json`, and once that file goes with the rest of `.claude`
-  it drops the project's hooks, so the session's next calls run, unguarded, as
-  they did before (measured the same day). The guards come back with a session
-  started in a checkout that has them.
+  here carries it, since a block under `UserPromptSubmit` erases the prompt. The
+  reference does not say what an older version does with the field, and none was
+  tried. Measured on 2.1.356, Windows 11, 2026-12-23: a guard past its limit,
+  and one whose launcher was deleted while `settings.json` stayed, each let the
+  call through without the field and refused it with it. **A worktree removed
+  under its session is not locked by this.** Claude Code watches
+  `settings.json`, and once that file goes with the rest of `.claude` it drops
+  the project's hooks, so the session's next calls run, unguarded, as they did
+  before (measured the same day). The guards come back with a session started in
+  a checkout that has them.
 - **The launcher starts no program to find itself.** Sourced, its `$0` is the
   shell's name, so it takes its path from `CLAUDE_PROJECT_DIR`, and refuses
   with 2 where that is not set; run as a script, it takes `$0`.
