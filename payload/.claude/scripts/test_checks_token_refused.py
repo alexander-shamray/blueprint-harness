@@ -87,7 +87,7 @@ class APrivateRepository(unittest.TestCase):
     def helper(self, name, *args, **more):
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
                "STUB_CALLS": self.calls.as_posix(), "STUB_LOG": self.log.as_posix(), "STUB_SHA": SHA,
-               "STUB_REFUSAL": REFUSAL, "PR_CHECKS_REREAD_SECONDS": "0", **more}
+               "STUB_REFUSAL": REFUSAL, "PR_CHECKS_REREAD_SECONDS": "0", "GH_READ_PAUSES": "", **more}
         return subprocess.run([BASH, str(SCRIPTS / name), *args], capture_output=True, text=True, encoding="utf-8",
                               env=env)
 
