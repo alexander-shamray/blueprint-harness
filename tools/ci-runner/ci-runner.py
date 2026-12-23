@@ -57,11 +57,14 @@ for pin; do
   if [ -e "$file" ]; then echo "kept $pin"; continue; fi
   if [ -n "$down" ]; then
     why="not tried after the host failed"
-  elif why=$(mkdir -p "$dir" 2>&1) && part=$(mktemp "$dir/.part.XXXXXX"); then
+  elif why=$(mkdir -p "$dir" 2>&1 && mktemp "$dir/.part.XXXXXX" 2>&1); then
+    part=$why
     why=$(curl --silent --show-error --fail --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-time 120 \
       --output "$part" "https://codeload.github.com/$repo/tar.gz/$commit" 2>&1)
     code=$?
-    if [ $code = 0 ] && why=$(tar -tzf "$part" 2>&1 > /dev/null && mv "$part" "$file" 2>&1); then echo "fetched $pin"; continue; fi
+    if [ $code = 0 ] && why=$(tar -tzf "$part" 2>&1 > /dev/null && mv "$part" "$file" 2>&1); then
+      echo "fetched $pin"; continue
+    fi
     rm -f "$part"
     case $code in 0|22) ;; *) down=1 ;; esac
   fi
