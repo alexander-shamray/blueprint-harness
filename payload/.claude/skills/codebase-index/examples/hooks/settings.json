@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" PostToolUse refresh-index.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" && set -- PostToolUse refresh-index.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\"",
             "timeout": 15,
             "statusMessage": "refreshing the code index"
           }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" SessionStart refresh-index.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" && set -- SessionStart refresh-index.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\"",
             "timeout": 15,
             "statusMessage": "refreshing the code index"
           }

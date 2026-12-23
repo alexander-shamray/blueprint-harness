@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import dispatch_run as dr
-from review_helpers import SETTINGS, setUpModule  # noqa: F401 - unittest calls setUpModule
+from review_helpers import SETTINGS, hook_command, setUpModule  # noqa: F401 - unittest calls setUpModule
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "result-owed.sh"
 LIMIT = int(re.search(r"^LIMIT=(\d+)$", HOOK.read_text(encoding="utf-8"), re.MULTILINE).group(1))
@@ -36,7 +36,7 @@ class WiringTests(unittest.TestCase):
         hooks = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]
         wired = [(event, entry.get("matcher"), hook["command"]) for event, entries in hooks.items()
                  for entry in entries for hook in entry["hooks"] if HOOK.name in hook["command"]]
-        self.assertEqual([("Stop", None, f'sh "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{HOOK.name}"')], wired)
+        self.assertEqual([("Stop", None, hook_command(HOOK.name))], wired)
 
 
 @unittest.skipUnless(shutil.which("sh"), "no sh to run the hook under")

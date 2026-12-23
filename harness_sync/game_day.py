@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PAYLOAD = ROOT / "payload"
 GUARD_COMMAND = re.compile(
-    r'^sh "\$\{CLAUDE_PROJECT_DIR\}/\.claude/hooks/run-guard\.sh" (?P<guards>[\w.-]+\.py(?: [\w.-]+\.py)*)$')
+    r'^set -- (?P<guards>[\w.-]+\.py(?: [\w.-]+\.py)*) && '
+    r'\. "\$\{CLAUDE_PROJECT_DIR\}/\.claude/hooks/run-guard\.sh"$')
 
 # (tool, guard) -> [(the command or edit that must be refused, a fragment the refusal must carry)]. The fragment
 # is the guard's documented reason, so a refusal for some other cause, a crash's included, is a finding too. Nothing

@@ -8,7 +8,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -18,11 +17,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import BASH, SCRIPTS, SETTINGS, setUpModule  # noqa: F401 - unittest calls setUpModule
+from review_helpers import (  # noqa: F401 - unittest calls setUpModule
+    BASH, SCRIPTS, SETTINGS, hook_arguments, hook_command, setUpModule)
 
 # The guards, and the rescue hook the launcher runs as it runs them, though it never judges a command.
 GUARD = re.compile(r"(?:guard-[A-Za-z0-9-]+|rescue-snapshot)\.py")
-LAUNCHER_PATH = "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"
 # What the guards load from beside themselves: the git guard's body and the path grammar.
 BODIES = ("git_argv_guard.py", "path_grammar.py")
 
@@ -265,6 +264,32 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                 self.assertIn("permissionDecision", out.stdout)
                 self.assertNotIn("Traceback", out.stderr)
 
+    def test_the_wired_line_finds_the_guards_by_the_project_and_refuses_without_one(self):
+        # Sourced, the launcher's `$0` is the shell's own name, so only the environment says where the guards are.
+        parent = Path(tempfile.mkdtemp(prefix="launcher-sourced-"))
+        self.addCleanup(shutil.rmtree, str(parent), ignore_errors=True)
+        hooks = parent / "O'Brien" / ".claude" / "hooks"
+        hooks.mkdir(parents=True)
+        for name in ("run-guard.sh", "run-guard.py", "guard-git-argv.py", *BODIES):
+            shutil.copy2(self.LAUNCHER.parent / name, hooks / name)
+        env = {name: value for name, value in os.environ.items() if name != "CLAUDE_PROJECT_DIR"}
+        project = str(parent / "O'Brien")
+        line = hook_command("run-guard.sh", "guard-git-argv.py")
+        for shell in self.shells():
+            # Twice: the probed call, then the remembered one.
+            for call in ("probed", "remembered"):
+                with self.subTest(shell=shell, call=call):
+                    out = subprocess.run([shell, "-c", line], input=json.dumps(REFUSES[0][1]), capture_output=True,
+                                         encoding="utf-8", errors="replace", env={**env, "CLAUDE_PROJECT_DIR": project})
+                    self.assertEqual(0, out.returncode, out.stderr)
+                    self.assertIn("permissionDecision", out.stdout)
+            with self.subTest(shell=shell, call="no project"):
+                out = subprocess.run([shell, "-c", 'set -- guard-git-argv.py && . "$LAUNCHER"'], input="{}",
+                                     capture_output=True, encoding="utf-8", errors="replace",
+                                     env={**env, "LAUNCHER": (hooks / "run-guard.sh").as_posix()})
+                self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
+                self.assertIn("no CLAUDE_PROJECT_DIR", out.stderr)
+
     def test_no_hook_command_names_a_windows_only_interpreter(self):
         # Every hook, not the guards alone: an index hook wired as a raw `py -3.12` exited 127 on every call where
         # `py` is absent, and each one's launcher picks the interpreter instead.
@@ -282,11 +307,10 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             with self.subTest(command=command):
                 self.assertIn("run-guard.sh", command)
                 self.assertIn("${CLAUDE_PROJECT_DIR}", command)
-                words = shlex.split(command)
-                self.assertEqual(["sh", LAUNCHER_PATH], words[:2])
                 # One guard or the guards of one event, and nothing else: a name alone, never a path or an option.
-                self.assertTrue(words[2:], words)
-                for word in words[2:]:
+                words = hook_arguments(command, "run-guard.sh")
+                self.assertTrue(words, command)
+                for word in words:
                     self.assertRegex(word, rf"\A{GUARD.pattern}\Z")
 
     def test_the_launcher_probes_py_before_python3(self):
@@ -1207,7 +1231,7 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
         commands = [hook["command"] for entry in settings["hooks"]["PreToolUse"] if entry.get("matcher") == "Bash"
                     for hook in entry["hooks"] if "run-guard.sh" in hook["command"]]
         self.assertEqual(1, len(commands), commands)
-        self.assertEqual(sorted(self.NAMES), sorted(shlex.split(commands[0])[2:]))
+        self.assertEqual(sorted(self.NAMES), sorted(hook_arguments(commands[0], "run-guard.sh")))
 
     def test_each_guard_reads_the_whole_event_once_and_the_call_is_admitted(self):
         box = self.box_of()

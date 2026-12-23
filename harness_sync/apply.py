@@ -39,6 +39,8 @@ _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
 )
+# The base's own shape, `set -- a.py && . "x.sh"`, which hands `x.sh` its arguments ahead of sourcing it.
+_SOURCED = re.compile(r'(?<!\S)set\s+--(?P<arguments>(?:\s+[\w.-]+)+)\s*&&\s*\.\s+(?P<script>"[^"]*"|\S+)')
 
 
 class ApplyError(Exception):
@@ -91,6 +93,7 @@ def _command_paths(command: str) -> set[str]:
     index-search-hint.py` loads it from `hint-bound.sh`'s own directory. A command is split at `&`, `|`, `;` and a
     newline, but not at a redirection's `&`. A module a hook loads by path itself, or a hook a target adds through
     its config, is not derived."""
+    command = _SOURCED.sub(r". \g<script>\g<arguments>", command)
     found: set[str] = set()
     for part in re.split(r"[;|\n]|(?<![<>&])&(?!>)", command):
         receiver: str | None = None
