@@ -30,8 +30,8 @@ import dispatch_board
 import dispatch_run
 import issue_decisions
 import issue_filing
-from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, UNPLACED, Refusal,
-                            _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
+from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, TASK, UNPLACED,
+                            Refusal, _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
                             issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded,
                             where)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
@@ -894,12 +894,29 @@ def _changes(old, found):
             yield "new", {"number": int(number), "class": "closed", "title": ""}, None
 
 
+def _owed(directory):
+    """What `owe` keeps: `rows`, those waiting on the owner the session was told of, and `handed`, the rows each
+    hand-back it was told of is still to mark. A run opened before there was such a file has told what its last survey
+    shows."""
+    kept = load(directory, "owed.json")
+    if "rows" not in kept:
+        kept["rows"] = [key for key, issue in by_key(load(directory, "survey.json")).items()
+                        if issue["class"] == "owner"]
+    return {"rows": set(kept["rows"]), "handed": kept.get("handed", {})}
+
+
+def _keep_owed(directory, rows, handed):
+    save(directory, "owed.json", {"rows": sorted(rows), "handed": handed})
+
+
 def _record_news(directory, before, read, told):
     """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
     and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
-    is a row the night moved to the owner."""
+    is a row the night moved to the owner, but one `owe` told of already."""
     records, at = load(directory, "news.json", list), stamp()
+    owed = _owed(directory)
+    owned = owed["rows"].union(*owed["handed"].values())
     running = running_nights(plan(directory))
     for name, found in read.items():
         old = before.get(name)
@@ -910,10 +927,91 @@ def _record_news(directory, before, read, told):
             during = running.get(name)
             # A row the night moved to the owner is a give-back the session may answer while the night still runs.
             asks = issue["class"] in ASKED if kind == "new" else (kind, issue["class"]) == ("changed", "owner")
-            quiet = told or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
+            seen = issue["class"] == "owner" and f"{name}#{issue['number']}" in owned
+            quiet = told or seen or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
             records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
                             "title": issue["title"], "at": at, "during": during, "told": at if quiet else None})
     save(directory, "news.json", records)
+    # What these lines told of a row waiting on the owner, `owe` tells no second time.
+    told_now = {f"{name}#{issue['number']}" for name, found in read.items() for issue in found["issues"]
+                if issue["class"] == "owner"}
+    _keep_owed(directory, owed["rows"] | told_now, owed["handed"])
+
+
+def _marked(repo):
+    """{number: task} of each row in *Remaining* the repository's task list marks `OWNER` now."""
+    return {row.number: row.cells[TASK] for row in parse_tasks(_read(repo.tasks)).remaining
+            if row.number and OWNER.search(row.cells[DEPENDS])}
+
+
+def _handed(path):
+    """{key: (issues, pull request or None, why)} of each hand-back in a night's state. The key names the session that
+    ended so, since a group taken again and handed back again is another hand-back."""
+    found = {}
+    for gid, entry in load_state(path).get("groups", {}).items():
+        if not isinstance(entry, dict):
+            continue
+        ended = entry.get("closed_from") if entry.get("status") in dispatch_run.CLOSED else entry.get("status")
+        why = dispatch_run.reason_text(entry)
+        # One stopped by `stop-group` is this session's own act.
+        if ended in dispatch_run.HANDED and not why.startswith("stopped mid-run: "):
+            at, pr = entry.get("absorbed") or entry.get("launched"), entry["pr"] if _number(entry.get("pr")) else None
+            found[f"{path.parents[2].name} {path.name} {gid} {at}"] = (
+                dispatch_run._entry_issues(entry), pr, f"{gid}{f', PR #{pr}' if pr else ''}: {why}")
+    return found
+
+
+def owe(directory):
+    """Make news of each hand-back a running night's state holds and each row a task list of the scope marks `OWNER`
+    that the session has not been told of, once for each, from this machine's files alone: a read GitHub does not
+    answer holds back neither. `owed.json` keeps which were told, a row until its mark goes; a row its hand-back
+    announced is no second news. A file that does not read is left for the next pass, with what it told kept."""
+    with state_lock(directory):
+        kept, read, records = _owed(directory), load(directory, "survey.json"), []
+        rows, handed = kept["rows"], dict(kept["handed"])
+        steps, repos = plan(directory), scope(directory)
+        running = running_nights(steps)
+
+        def news_of(key, kind, was, title):
+            records.append({"issue": key, "kind": kind, "class": "owner", "was": was, "title": one_line(title, 300),
+                            "at": stamp(), "during": running.get(key.rsplit("#", 1)[0]), "told": None})
+        live, unread = set(), {name for name in running if name not in repos or repos[name].held}
+        entries = load(directory, "children.json")
+        for name in sorted(running.keys() - unread):
+            try:
+                night = night_run(repos[name], entries.get(running[name], {}))
+                found = _handed(repos[name].path / "artifacts" / "dispatch" / night) if night else {}
+            except (Refusal, OSError):
+                unread.add(name)
+                continue
+            live |= found.keys()
+            for key, (issues, pr, why) in found.items():
+                about = [f"{name}#{number}" for number in issues or ([pr] if pr else [])]
+                if key not in handed and about:
+                    news_of(about[0], "handed back", None, why)
+                    # Its rows are marked a moment after: the same news.
+                    handed[key] = about
+        handed = {key: about for key, about in handed.items() if key in live or key.split(" ", 1)[0] in unread}
+        # A repository no survey has read has nothing told to compare with.
+        for name in (each for each in repos if each in read and not repos[each].held):
+            try:
+                marked = {f"{name}#{number}": task for number, task in _marked(repos[name]).items()}
+            except (OSError, TypeError, ValueError, Refusal):
+                continue
+            listed = {f"{name}#{issue['number']}": issue for issue in read[name]["issues"]}
+            announced = set().union(*handed.values())
+            for key, task in marked.items():
+                issue = listed.get(key)
+                if key not in rows | announced:
+                    news_of(key, "changed" if issue else "new", issue and issue["class"],
+                            issue["title"] if issue else task)
+            # Once its mark is seen a row is told by itself, so one freed and marked again is news again.
+            handed = {key: [each for each in about if each not in marked] for key, about in handed.items()}
+            rows = {key for key in rows if key.rsplit("#", 1)[0] != name} | marked.keys()
+        # The news first: a stop between the two writes tells a thing twice, never not at all.
+        if records:
+            save(directory, "news.json", load(directory, "news.json", list) + records)
+        _keep_owed(directory, rows, handed)
 
 
 def untold(directory):
@@ -2295,6 +2393,11 @@ def wake(directory):
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
+    if ask:
+        with state_lock(directory):
+            # What it says here of a row is no news to the session again.
+            owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
+            _keep_owed(directory, owed["rows"] | said, owed["handed"])
     lines = [*merges, *idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
     return lines
@@ -2395,10 +2498,9 @@ def marked_now(directory, steps):
     for name in running_nights(steps):
         repo = repos.get(name)
         try:
-            rows = [] if repo is None or repo.held else parse_tasks(_read(repo.tasks)).remaining
+            found |= set() if repo is None or repo.held else {(name, number) for number in _marked(repo)}
         except (OSError, TypeError, ValueError, Refusal):
             continue
-        found |= {(name, row.number) for row in rows if row.number and OWNER.search(row.cells[DEPENDS])}
     return found
 
 
