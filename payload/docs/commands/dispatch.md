@@ -1084,8 +1084,8 @@ same way, at most until those groups end, unless a conductor gives it a row
 first. The hold cannot tell who filed an issue, and a conductor can, by the
 sessions of the running executors: a ready issue none of them names gets an
 unplaced row while the conductor has an executor free, the `watch` ends on
-that row, and the run places it
-(`blueprint-harness/docs/commands/conduct.md`, *Waking*, owns the rule).
+that row, and the run places it (blueprint-harness#1305). The rule is the
+conductor's own, and its document in `blueprint-harness` owns it.
 
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
