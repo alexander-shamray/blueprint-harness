@@ -1048,7 +1048,7 @@ class Repairs:
         state, issue = record.get("state"), record.get("issue")
         record["prs"] = sorted({*record.get("prs", []), *(pr["number"] for pr in prs)})
         why = record.get("why") or ""
-        told = {"limit": ("wait", why), runs.YIELDED: ("wait", why),
+        told = {"limit": ("wait", why), runs.YIELDED: (LEAVE, why),
                 "failed": ("report", f"repair failed (#{issue}): {why}")}
         for pr in prs:
             if state in ACTIVE:
