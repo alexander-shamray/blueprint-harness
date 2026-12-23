@@ -390,6 +390,9 @@ clears for it, or a line naming a holder that holds nothing, would otherwise go
 round all night. The number is a choice and not a measurement.
 
 What a yield costs is a new session's reading, which the section above measures.
+A `/deps` night sends a repair that yields back the same way and leaves it to
+the next `/dispatch` (`docs/commands/deps.md`, *One cause, one
+repair*).
 
 ## A group merged in two pull requests
 
