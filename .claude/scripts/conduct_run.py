@@ -18,8 +18,9 @@ from pathlib import Path
 import conduct_board
 import conduct_watch
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, hang_lines, held_here, later,
-                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, plan, reached,
-                           read_repo, rebalance, repository, run_dir, save, scope, stamp, stopped, survey, untold)
+                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, owe, plan,
+                           reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stopped, survey,
+                           untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -411,8 +412,9 @@ def _stale(directory):
 
 
 def listen(directory):
-    """Wait until GitHub changes an issue of the scope in a way the session has not been told of, and end then, so its
-    exit wakes the session: idle waiting costs no tokens, and what changed together is one wake."""
+    """Wait until GitHub changes an issue of the scope, a running night hands a group back or a task list marks a row
+    `OWNER`, in a way the session has not been told of, and end then, so its exit wakes the session: idle waiting costs
+    no tokens, and what changed together is one wake."""
     me = _process(os.getpid())
     with state_lock(directory):
         held = load(directory, "listener.json")
@@ -423,6 +425,9 @@ def listen(directory):
     while True:
         if stopped(directory) or opened() != directory.name:
             return "ended listen: the run is stopped or closed"
+        # From this machine's files alone, so a read GitHub does not answer holds back no hand-back.
+        with contextlib.suppress(Refusal, OSError):
+            owe(directory)
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
         if untold(directory):
             return "news"
