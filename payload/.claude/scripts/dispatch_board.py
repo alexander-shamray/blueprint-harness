@@ -839,9 +839,9 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
          rests=None, waited=None):
     """Up to `slots` group ids to launch, of `candidates`, running ones included: one in `first`, which the owner's
     script or approval resumed; then one in `urgent`, whose cause turns `main` red and so holds every launch; then the
-    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` after the rest, so
-    a limit ends the night on the riskier work, then what overlaps fewest of the free ones, then table order. `rests`
-    (`_rests`) and `waited`, {group id: since when}, order as docs/commands/dispatch.md, *When a session goes on …*."""
+    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` last, so a limit
+    ends the night on the riskier work, then what overlaps fewest of the free ones, then table order. `rests` and
+    `waited`, {group id: since when}, as docs/commands/dispatch.md, *When a session goes on to another part*."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
