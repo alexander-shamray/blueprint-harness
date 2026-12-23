@@ -345,6 +345,55 @@ million read from cache and 14 thousand written. That is paid once for each
 yielded part, against the hour or more a part takes with a ready group behind
 it.
 
+## When a held group yields
+
+An executor that needs a path another group holds used to wait for it. On
+2026-12-23 a backend group with its code finished looped on `held` once a minute
+for up to 115 minutes, kept its seat for all of it, and read as a hung executor
+(blueprint-harness#1292).
+
+**So it ends its session.** It commits what needs no held path on its branch and
+writes `handed-back` with a `waits for <holder>: <path>, …` line in `decisions`,
+a line and not an outcome of its own for the reason a part is one: a dispatcher
+from before this rule reads a plain hand-back. `result` prints `yielded`, a
+status that holds no seat, so the `wake` that follows its exit gives the seat to
+other work. The line is taken only from a group whose worktree is on its
+recorded branch and that nobody stopped; any other stays a hand-back. So does a
+session that left the owner a script, and one launched on an approved pull
+request, whose one yes was for that launch (*An approved pull request*). Each
+path has to read as a path, since the next session's prompt carries it.
+
+**Its row goes back ready, with nothing asked of anyone.** `tasks back` adds
+`; needs <paths>` to the *Task* cell of the group's first row, which claims them
+in *Remaining* and again in *In progress*, where another executor's `held` reads
+them before the group has touched one. The holder is not in the row: a group a
+row names keeps the two apart for as long as it runs, and the claim may clear
+sooner, on its next part. It is in `state.json`, as `waits`.
+
+**The next `wake` that finds the claim clear launches it first**, on the same
+branch and worktree, printing `yielded <g>: goes on in <worktree> on <branch>`.
+Until then it claims, beside its texts, the paths it waits for and what its
+branch has changed, and keeps what overlaps it from launching round it, as a
+rest that is due does (*When a session goes on to another part*): it is behind
+this run's groups alone, so it holds nothing open past them. It keeps no *In
+progress* row, so `held` never names it and two groups cannot wait on each
+other. `launch` reads the yield from the runs' `state.json` itself and refuses
+another worktree, since a fresh fork would leave the work behind. The prompt
+says what was waited for and has the session rebase first, onto the commits it
+waited for. The last launch of the issues is what counts, so any launch spends
+the yield, a later night takes one up as the same night does, and a worktree
+somebody removed leaves a group that launches as a new one. One whose group was
+cut otherwise prints `yield held <worktree>: <why>`.
+
+**Three in a row are the most.** A fourth is a hand-back: a claim that never
+clears for it, or a line naming a holder that holds nothing, would otherwise go
+round all night. The number is a choice and not a measurement.
+
+What a yield costs is a new session's reading, which the section above measures.
+A `/deps` night sends a repair that yields back the same way and leaves it to
+the next `/dispatch` (`docs/commands/deps.md`, *One cause, one
+repair*).
+
 ## A group merged in two pull requests
 
 A task cell may ask for a follow-up pull request once the first is green, and
@@ -517,14 +566,14 @@ earlier one when it is ready and free, since the wave is an order and the
 dependency is the rule (spec §6.1). A part-landed issue keeps its weight for
 its next part, since the rows behind it still name it. A dry run's list of what
 would launch first leaves the weight out, since `board` prints none; `wake`'s
-is the one that launches. A group the
-owner's script resumed (*Resume*), or whose pull request the owner approved
-(*An approved pull request*), goes before every other, whatever its
-wave: its work is all but done, and its worktree holds that work, with the
-script's uncommitted edit where it made one there, which only its own
-executor can carry to a merge. After it, and before the heaviest, goes a
-group holding a cause that has turned `main` red again (*A recurring cause*),
-and then a rest passed over twice.
+is the one that launches. A group the owner's script resumed (*Resume*), or
+whose pull request the owner
+approved (*An approved pull request*), or that yielded its seat (*When a held
+group yields*), goes before every other, whatever its wave: its work is all but
+done, and its worktree holds that work, with the script's uncommitted edit
+where it made one there, which only its own executor can carry to a merge.
+After it, and before the heaviest, goes a group holding a cause that has turned
+`main` red again (*A recurring cause*), and then a rest passed over twice.
 
 ## Shared documents
 

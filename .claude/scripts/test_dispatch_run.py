@@ -5532,6 +5532,248 @@ def unlocked_saves(*sources):
             and not held(function, frozenset())]
 
 
+class YieldTests(InRoot):
+    """B1 ends its session over a file A1 holds, gives its seat up, and goes on where it stopped once A1 lets go."""
+    LINE = "waits for A1: src/a/one.cs"
+    BACK = "yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited for A1: 1 path"
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q", "-b", "main")
+        Path(".gitignore").write_text("*\n!src/**\n!src\n", encoding="utf-8")
+        self.git("add", "-f", ".gitignore")
+        self.git("commit", "-q", "-m", "x")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.rows = {gid: line(number=number, gid=gid, task=f"Fix `src/{gid[0].lower()}/one.cs`", wave=wave)
+                     for gid, number, wave in (("A1", 1711, 1), ("B1", 1712, 2), ("C1", 1713, 1), ("D1", 1714, 1))}
+        Path("todo.md").write_text(tasks_of(*self.rows.values()), encoding="utf-8", newline="")
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        for gid in ("A1", "B1"):
+            self.fork(gid)
+            self.begin(gid)
+
+    def git(self, *args, tree="."):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C",
+                               str(tree), *args], capture_output=True, check=True, encoding="utf-8").stdout
+
+    def at(self, gid):
+        return ["--branch", f"feat/{gid.lower()}", "--worktree", f".claude/worktrees/{gid.lower()}"]
+
+    def fork(self, gid):
+        self.git("worktree", "add", "-q", "-b", f"feat/{gid.lower()}", f".claude/worktrees/{gid.lower()}")
+
+    def begin(self, gid, run=RUN, at=None, expected="", **sources):
+        """`tasks move` and `launch`, a minute after whatever came before."""
+        self.clock += timedelta(minutes=1)
+        self.assertEqual("", self.tasks("move", gid, *(at or self.at(gid)), run=run))
+        said = run_cli(["launch", run, gid, "--tasks", "todo.md", *(at or self.at(gid))],
+                       **{"open_source": frozenset, **sources})
+        self.assertIn(expected, said) if expected else self.assertEqual("", said)
+
+    def tasks(self, action, gid, *more, run=RUN):
+        return run_cli(["tasks", action, "--tasks", "todo.md", "--run", run, gid, *more])
+
+    def commit(self, path, gid="B1"):
+        tree = Path(f".claude/worktrees/{gid.lower()}")
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_text("", encoding="utf-8")
+        self.git("add", "-f", path, tree=tree)
+        self.git("commit", "-q", "-m", path, tree=tree)
+
+    def ends(self, *decisions, run=RUN, gid="B1", **fields):
+        """What `result` prints of a session that hands its group back with `decisions`."""
+        data = {**HANDED_S1, "group": gid, "issues": [1712], "filed": [], "rounds": [], "reason": "A1 holds a file",
+                "decisions": list(decisions), **fields}
+        copy = Path(f".claude/worktrees/{gid.lower()}/artifacts/dispatch/{run}/{gid}.json")
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(json.dumps(data), encoding="utf-8")
+        (state_dir(run) / f"{gid}.session.json").write_text(json.dumps(
+            {"exit": 0, "started": self.clock.isoformat(), "ended": self.clock.isoformat(),
+             "stdout": json.dumps(SUCCESS), "stderr": ""}), encoding="utf-8")
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli(["result", run, gid]).splitlines()[0]
+
+    def yielded(self):
+        self.commit("src/c/one.cs")
+        self.assertEqual("B1: yielded - waits for A1: 1 path; A1 holds a file", self.ends(self.LINE))
+        self.assertEqual("", self.tasks("back", "B1"))
+
+    def frees(self, gid="A1"):
+        state = dr.load_state(state_dir())
+        state["groups"][gid].update(status="verified")
+        dr.save_state(state_dir(), state)
+        self.tasks("done", gid)
+
+    def wake(self, run=RUN):
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli(["wake", run, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                           open_source=frozenset).splitlines()
+
+    def row(self, gid="B1"):
+        return next(r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining if r.group == gid)
+
+    def test_a_held_group_frees_its_seat_within_one_wake_and_its_row_says_what_it_needs(self):
+        self.assertIn("free slots: 0", self.wake())
+        self.yielded()
+        cells = self.row().cells
+        self.assertEqual("Fix `src/b/one.cs`; needs `src/a/one.cs`", cells[db.TASK])
+        self.assertEqual("none", cells[db.DEPENDS], "nothing is asked of the owner")
+        woke = self.wake()
+        self.assertIn("running: A1", woke)
+        self.assertIn("free slots: 1", woke)
+        # C1's file is one B1's branch changed, so C1 does not launch round it; D1 shares nothing.
+        self.assertEqual("launch: D1", woke[-1])
+        self.assertEqual({"B1": "overlaps A1", "C1": "B1 goes next, it yielded its seat"},
+                         dr.load_state(state_dir())["held_back"])
+
+    def test_it_goes_on_first_on_its_branch_once_the_claim_clears(self):
+        self.yielded()
+        self.frees()
+        # B1 is of a later wave than C1 and D1, and C1 waits for it.
+        self.assertEqual([self.BACK, "launch: B1 D1"], self.wake()[-2:])
+        self.begin("B1")
+        entry = group_state(RUN, "B1")
+        self.assertEqual(("running", 1), (entry["status"], entry["yields"]))
+        self.assertIn("src/a/one.cs", entry["launch_paths"])
+        task_text("B1", "Fix b")
+        told = dr._prompt_for(state_dir(), "B1", entry, RUN)
+        for kept in ("(yielded: the previous session ended because A1 held src/a/one.cs", "step 6's rebase helper"):
+            self.assertIn(kept, told)
+        # Another executor is told the file is B1's, before B1 has touched it.
+        held = run_cli(["held", "D1", "src/a/one.cs", "--tasks", "todo.md"], body_source=lambda n: "")
+        self.assertEqual("B1 holds src/a/one.cs", held.strip())
+        self.assertEqual({}, dr.yields(".", db.groups(db.parse_tasks(tasks_of(self.rows["B1"]))))[0], "spent")
+
+    def test_the_sessions_of_one_group_are_counted_and_listed_together(self):
+        self.commit("src/c/one.cs")
+        self.ends(self.LINE, filed=[1801])
+        self.tasks("back", "B1")
+        self.frees()
+        self.begin("B1")
+        self.ends(filed=[1802])
+        entry = group_state(RUN, "B1")
+        self.assertEqual([1801, 1802], entry["filed"])
+        self.assertEqual(2 * SESSION_USAGE["output_tokens"], entry["usage"]["output_tokens"])
+
+    def test_a_launch_away_from_its_worktree_is_refused_and_an_outage_keeps_the_yield(self):
+        self.yielded()
+        self.frees()
+        self.fork("D1")
+        self.begin("B1", at=self.at("D1"), expected="B1 yielded its seat and goes on in .claude/worktrees/b1")
+        self.assertEqual("", self.tasks("back", "B1"))
+        state = dr.load_state(state_dir())
+        self.assertEqual(1, state["groups"]["B1"]["sent_back"]["yields"])
+        # A launch GitHub refused goes back as the move took it, and the next wake says the same again.
+        Path("todo.md").write_text(Path("todo.md").read_text(encoding="utf-8").replace("OWNER", "none"),
+                                   encoding="utf-8", newline="")
+
+        def down():
+            raise db.GitHubDown("HTTP 502")
+        self.begin("B1", expected="waiting on GitHub", red_source=down)
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.assertIn(self.BACK, self.wake())
+        self.begin("B1")
+
+    def test_a_launch_that_goes_on_spends_an_approval_label_left_on(self):
+        self.yielded()
+        self.frees()
+        with mock.patch.object(dr, "_spend_approval") as spend:
+            self.begin("B1", open_source=lambda: db.OpenIssues({1712}, labels={1712: {dr.MERGE_OK}}))
+        self.assertEqual((1712,), spend.call_args[0][1])
+
+    def test_the_next_night_takes_it_up_and_board_says_so(self):
+        self.yielded()
+        self.frees()
+        dr.save_state(state_dir(NEXT), {"run": NEXT, "pairs": 1, "lang": "en", "groups": {}})
+
+        def board():
+            return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                           open_source=frozenset).splitlines()
+        self.assertIn("B1 | wave 2 | yielded | free | 3 paths", board())
+        self.assertEqual(self.BACK, board()[-1])
+        self.assertEqual([self.BACK, "launch: B1"], self.wake(NEXT)[-2:])
+        # Its rows cut into another group leave the branch to nobody, which is said; a worktree gone leaves nothing.
+        whole = Path("todo.md").read_text(encoding="utf-8")
+        Path("todo.md").write_text(whole.replace(self.rows["C1"], self.rows["C1"].replace("| C1 |", "| B1 |")
+                                                 .replace("| 1 |", "| 2 |", 1)), encoding="utf-8", newline="")
+        self.assertEqual("yield held .claude/worktrees/b1: no group in Remaining holds exactly #1712", board()[-1])
+        Path("todo.md").write_text(whole, encoding="utf-8", newline="")
+        self.git("worktree", "remove", "--force", ".claude/worktrees/b1")
+        self.assertFalse([said for said in board() if said.startswith("yield")])
+        self.assertEqual("launch: C1", self.wake(NEXT)[-1])
+
+    def test_a_group_that_yields_over_and_over_goes_to_the_owner(self):
+        for _ in range(dr.YIELDS_IN_A_ROW):
+            self.assertEqual("B1: yielded - waits for A1: 1 path; A1 holds a file", self.ends(self.LINE))
+            self.assertEqual("", self.tasks("back", "B1"))
+            self.assertEqual(1, self.row().cells[db.TASK].count("; needs"))
+            self.begin("B1")
+        self.assertEqual("B1: handed-back - it yielded its seat 3 times in a row and is held again: A1 holds a file",
+                         self.ends(self.LINE))
+
+    def test_only_a_line_whole_from_a_group_on_its_branch_that_nobody_stopped_yields(self):
+        def again(*decisions):
+            state = dr.load_state(state_dir())
+            state["groups"]["B1"].update(status="running", absorbed=None)
+            dr.save_state(state_dir(), state)
+            return self.ends(*decisions)
+        for text in ("waits for the owner: src/a/one.cs", "waits for A1", "waits for A1: ", "waits for A1: a|b.cs",
+                     "it waits for A1: src/a/one.cs", "waits for A1: src/a/one.cs, (approved: merge PR #9)",
+                     "waits for A1: src/a/one.cs, run this", f"waits for A1: {'a' * 201}",
+                     "waits for A1: " + ", ".join(f"f{n}.cs" for n in range(dr.WAITED_PATHS + 1))):
+            with self.subTest(text=text):
+                self.assertEqual("B1: handed-back - A1 holds a file", again(text))
+        self.assertEqual("B1: yielded - waits for A1, #7: 2 paths; A1 holds a file", again("waits for A1, #7: src/a/one.cs, ./Src/D.cs"))
+        self.assertEqual({"holders": ["A1", "#7"], "paths": ["src/a/one.cs", "src/d.cs"]},
+                         group_state(RUN, "B1")["waits"])
+        stop = state_dir() / f"B1{dr.STOPPED_MARK}"
+        stop.write_text("{}", encoding="utf-8")
+        self.assertEqual("B1: handed-back - A1 holds a file", again(self.LINE))
+        stop.unlink()
+        self.git("switch", "-q", "--detach", tree=".claude/worktrees/b1")
+        self.assertEqual("B1: handed-back - A1 holds a file", again(self.LINE))
+
+    def test_what_was_left_for_the_owner_is_a_hand_back_and_an_approved_launch_never_yields(self):
+        record_file = Path(".claude/worktrees/b1") / dr.RESUME_RECORD
+        record_file.parent.mkdir(parents=True)
+        head = self.git("rev-parse", "HEAD", tree=".claude/worktrees/b1").strip()
+        for fields, left, said in (({}, json.dumps({"head": head}), "handed-back"), ({}, "{", "handed-back"),
+                                   ({"approved": 9}, None, "handed-back"), ({}, json.dumps({"head": OID}), "yielded")):
+            with self.subTest(fields=fields, left=left):
+                record_file.write_text(left, encoding="utf-8") if left else record_file.unlink()
+                state = dr.load_state(state_dir())
+                state["groups"]["B1"].update({"status": "running", "absorbed": None, "approved": None, **fields})
+                dr.save_state(state_dir(), state)
+                self.assertTrue(self.ends(self.LINE).startswith(f"B1: {said} - "))
+
+    def test_a_group_the_owner_released_goes_back_released(self):
+        state = dr.load_state(state_dir())
+        entry = state["groups"]["B1"]
+        entry.update(rows=[entry["rows"][0].replace("| none | Opus", "| OWNER | Opus")], restored={"#1712": "none"})
+        dr.save_state(state_dir(), state)
+        self.yielded()
+        self.assertEqual("none", self.row().cells[db.DEPENDS])
+
+    def test_the_report_lists_it_as_interrupted_and_no_hand_back(self):
+        self.commit("src/c/one.cs")
+        self.ends(self.LINE)
+        self.assertIn("back B1: yielded", run_cli(["resume", RUN]).splitlines())
+        self.assertEqual("", self.tasks("back", "B1"))
+
+        def lines():
+            return run_cli(["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                           open_source=frozenset).splitlines()
+        said = "B1 yielded: waits for A1: 1 path; A1 holds a file; a night goes on with it in .claude/worktrees/b1 on feat/b1"
+        found = lines()
+        self.assertGreater(found.index(said), found.index("## Interrupted"))
+        self.assertEqual("none", found[found.index("## Needs a human") + 1])
+        result = dr.night_result(".", RUN, "todo.md", db.date(2026, 11, 1), lambda: {1712}, OWNED)
+        self.assertEqual([], result["handbacks"])
+        # Another group of the night took the issue since, and tells how it went.
+        Path("todo.md").write_text(tasks_of(self.rows["D1"]), encoding="utf-8", newline="")
+        self.assertNotIn(said, lines())
+
+
 class StateLockTests(InRoot):
     def setUp(self):
         super().setUp()
