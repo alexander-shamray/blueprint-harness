@@ -956,7 +956,7 @@ $("view").onclick = () => turnTo(!showing());
 $("home").onclick = () => { cam = null; redraw(); };
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
 const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид"; };
-$("flat").onclick = () => { level = !level; localStorage.setItem("flat", level ? "1" : "0"); cam = null; lie(); card(); redraw(); };
+$("flat").onclick = () => { level = !level; localStorage.setItem("flat", level ? "1" : "0"); if (cam) fit(); lie(); card(); redraw(); };
 lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
 $("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };

@@ -1168,7 +1168,7 @@ process.stdout.write(JSON.stringify(seen));
 SEATS_DRIVER = CANVAS + r"""
 const seen = {}, note = name => { const all = outline([...plan.isles.keys()].flatMap(corners)); seen[name] = [JSON.stringify([...rooms.get("shop").at]), cam.still && all.every(p => p.y >= 0 && p.y <= size[1])]; };
 take(given[0]); look(1580, 880); take(given[1]); look(1580, 880); note("refreshed");
-look(1580, 500); note("lower");
+look(1580, 500); note("lower"); $("flat").onclick(); look(1580, 500); note("flat"); $("flat").onclick();
 innerHeight = 600; look(1580, 500); note("resized");
 process.stdout.write(JSON.stringify(seen));
 """
@@ -1540,13 +1540,13 @@ class GraphPageTests(ScriptCase):
                     return True
         return False
 
-    def test_a_scene_that_grows_or_shrinks_within_its_window_moves_no_task(self):
+    def test_neither_a_scene_of_another_height_nor_the_flat_view_moves_a_task(self):
         full, less = (self.graph({f"shop#{n}": [] for n in range(first, 9)}) for first in (1, 2))
         seen = self.drive(SEATS_DRIVER, [full, less])
-        self.assertEqual(seen["refreshed"], seen["lower"])
+        self.assertEqual([seen["refreshed"]] * 2, [seen["lower"], seen["flat"]])
         # A task has closed, so a new window lays the rest out where they would not stand yet.
         self.assertNotEqual(seen["refreshed"][0], seen["resized"][0])
-        self.assertEqual([True] * 3, [fitted for _, fitted in seen.values()])
+        self.assertEqual([True] * 4, [fitted for _, fitted in seen.values()])
 
     def test_a_state_has_one_colour_and_one_sign_everywhere(self):
         for shown in self.drive(COLOUR_DRIVER, crowd()):
