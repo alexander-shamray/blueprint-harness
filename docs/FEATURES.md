@@ -62,6 +62,11 @@ A command with much to argue keeps its runbook in
   run again, twice at most, with no question
   ([`conduct.md`](commands/conduct.md); [`README.md`](../README.md), *The
   conductor*).
+- **The number of executors follows the machine's load**: between two ends the
+  owner gives, the run adds one while there is room and work for it and gives
+  one up under an overload, stopping none that runs. What stands still past a
+  bound, such as an idle seat or a silent executor, wakes the conductor once
+  ([`conduct.md`](commands/conduct.md), *Budget*, *Waking*).
 
 ## Security model
 
