@@ -63,7 +63,7 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    | Line | Do |
    |---|---|
    | `add <repo>: <why>` | `scope add <repo>` with no question, and one Telegram line: what was added and why. Its night is in the plan; a harness night takes its syncs as step 2 says |
-   | `name <repo>, …` | Name them to the owner in one message. On their word, `scope add <repo> --owner`; where it says `none planned`, plan the wait and the `run` its line names |
+   | `name <repo>, …` | Name them to the owner in one message. On their word, `scope add <repo> --owner` |
    | `unread <repo>: …` | Say it once |
 
    Until its night has started, the owner can have an added repository out
