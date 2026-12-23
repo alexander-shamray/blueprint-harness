@@ -2632,6 +2632,16 @@ class EventTests(unittest.TestCase):
         self.assertNotIn("a session wrote it", out)
         self.assertNotIn("which its row does not name", out)
 
+    def test_a_strangers_section_is_neither_read_nor_printed(self):
+        self.issues, self.owned = every_fixture_issue(), {1682}
+        self.depends(1681, "#1682")
+        self.sections = {1681: ["## Depends on\n\nevil/words#1, evil/words#2\n", "## Depends on\n\n#1682\n"]}
+        before = self.read()
+        with mock.patch.object(db, "foreign_state", side_effect=AssertionError("read")):
+            code, out = self.cli("reconcile")
+        self.assertEqual((0, before), (code, self.read()), out)
+        self.assertNotIn("evil", out)
+
     def test_an_issue_that_never_had_the_section_says_nothing_of_its_row(self):
         self.issues = every_fixture_issue()
         self.depends(1681, "#1682")

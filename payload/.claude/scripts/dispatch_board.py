@@ -1749,7 +1749,9 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
         return
     # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import row_end
-    issues, owned, sections, notes = issues_source(), owned_source(), sections_source(), []
+    issues, owned, notes = issues_source(), owned_source(), []
+    # A stranger's section may name any number of repositories, each a read here and a line the dispatcher reads.
+    sections = {number: texts for number, texts in sections_source().items() if number in owned}
     try:
         slug = _own_slug(main_checkout("."))
     except (OSError, ValueError, LookupError, TypeError, AttributeError):
