@@ -1300,7 +1300,7 @@ def _sums_in_group(command, start):
     # As bash decides a `((`: quotes are read, and a heredoc only where a `$(…)`
     # or a backtick runs commands. A sum closes on `))`: `((a) | b)` is two
     # subshells. One pass over a stack, because `_closing_paren` per sum is
-    # quadratic and a timeout fails open.
+    # quadratic and a timeout refuses an honest command.
     verdicts, stack, previous, end = {}, [], None, len(command)
     substitutions, doubled, ticked, unsettled = [], [], False, False
     bodies, pending, hunting = [], 0, True
@@ -4863,8 +4863,8 @@ def _offence(command, depth, judged, reading, starts):
     return write_offence(performed, starts)
 
 
-# A hook that times out is non-blocking, so a command past `LENGTH_BUDGET` is
-# refused before any scan runs: the scanners grow faster than linearly
+# A command past `LENGTH_BUDGET` is refused before any scan runs, at once and
+# with a reason, for a timeout gives none: the scanners grow faster than linearly
 # (`docs/harness-boundaries.md`, *Git argv guard hook*, on cost).
 LENGTH_BUDGET = 100_000
 
@@ -4875,9 +4875,8 @@ def scan_budget(command):
         return None
     return (
         f"this command's {len(command)} characters are more than this guard "
-        "can judge inside its time limit, and a guard that times out admits "
-        "the command, so it is refused instead. Shorten it or split it into "
-        "separate commands."
+        "can judge inside its time limit, so it is refused unjudged. Shorten "
+        "it or split it into separate commands."
     )
 
 

@@ -140,14 +140,20 @@ class TheShellsAHookStarts(unittest.TestCase):
                 self.assertEqual((0, 2), (done.returncode, shells), done.stderr)
 
     def test_a_project_whose_hooks_are_gone_erases_no_prompt(self):
-        # A worktree emptied under a running session: `dash` leaves a missing file with 2, sourced as run, which
-        # erases a prompt. A guard keeps that refusal, and is not blocking under bash, which leaves 1.
+        # A checkout whose hooks went and whose settings stayed: `dash` leaves a missing file with 2, sourced as run,
+        # which erases a prompt. A guard refuses either way, by that 2 or by `onFailure` on the 1 bash leaves.
         shutil.rmtree(self.project / ".claude")
         missing = subprocess.run([SHELL, "-c", ". ./gone.sh"], capture_output=True, cwd=self.project).returncode
         for key, hook in wired():
             with self.subTest(hook=key):
                 done, _ = self.fire(hook["command"], EVENTS[key][0])
                 self.assertEqual((missing if key[0] == "run-guard.sh" else 1, ""), (done.returncode, done.stdout))
+
+    def test_a_hook_that_fails_blocks_only_where_it_is_a_guard(self):
+        # Under UserPromptSubmit a block erases the prompt, and under SessionStart or PostToolUse it guards nothing.
+        for key, hook in wired():
+            with self.subTest(hook=key):
+                self.assertEqual("block" if key[0] == "run-guard.sh" else None, hook.get("onFailure"))
 
     def test_one_slow_host_name_leaves_each_hook_inside_its_limit(self):
         bound = int(re.search(r"HINT_BOUND_SECONDS:-(\d+)", (HOOKS / "hint-bound.sh").read_text(encoding="utf-8"))[1])

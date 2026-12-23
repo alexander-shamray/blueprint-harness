@@ -1306,8 +1306,8 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
         self.assertEqual(([], {}), (box.ran(), self.saw(box)))
 
     def test_guards_that_overrun_their_shared_budget_refuse_rather_than_time_out(self):
-        # The harness ends a hook at its timeout and admits the call, so a verdict the first guard held would be
-        # lost while a later one ran on. The copy's budget is cut to a second; the shipped one is held below.
+        # The harness ends a hook at its timeout and drops what it held, so the first guard's verdict would be lost
+        # while a later one ran on. The copy's budget is cut to a second; the shipped one is held below.
         box = self.box_of(guard_git_argv=self.DENY % "held", rescue_snapshot="import time\ntime.sleep(60)\n")
         prover = box.hooks / "run-guard.py"
         shipped = prover.read_text(encoding="utf-8")
@@ -1323,7 +1323,8 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
         self.assertEqual(["run-guard.python3"], box.marks())
 
     def test_the_shared_budget_is_below_the_timeout_the_guards_run_under(self):
-        # No guard command sets a timeout, so each runs under the harness's default of sixty seconds.
+        # No guard command sets a timeout, so each runs under the harness's default: ten minutes by its reference,
+        # sixty seconds once, and the budget stays below either.
         settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
         guards = [hook for entries in settings["hooks"].values() for entry in entries for hook in entry["hooks"]
                   if "run-guard.sh" in hook["command"]]
@@ -1331,6 +1332,18 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
         for hook in guards:
             self.assertNotIn("timeout", hook)
         self.assertLess(self.prover().BUDGET, 60)
+
+    def test_a_guard_the_harness_gets_no_verdict_from_refuses_the_call(self):
+        # A guard ended at its limit, or whose shell or launcher never started, never reaches the launcher's exit 2.
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        guards = [(event, hook) for event, entries in settings["hooks"].items() for entry in entries
+                  for hook in entry["hooks"] if "run-guard.sh" in hook["command"]]
+        self.assertEqual(["PreToolUse"] * 3, [event for event, _ in guards], guards)
+        for _, hook in guards:
+            with self.subTest(command=hook["command"]):
+                self.assertEqual("block", hook.get("onFailure"))
+                # The field does nothing on a background hook.
+                self.assertFalse(hook.get("async") or hook.get("asyncRewake"))
 
     def test_a_verdict_that_cannot_be_written_refuses(self):
         box = self.box_of(guard_sed_crlf=self.DENY % "unwritten")
