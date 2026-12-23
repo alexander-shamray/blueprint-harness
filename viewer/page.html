@@ -560,7 +560,7 @@ function shift(cam, right, up) {
 
 const space = $("space"), off = new Set(["tracking"]), gone = new Set(), rooms = new Map();
 let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = null, chain = null, only = false, over = null;
-let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], level = localStorage.getItem("flat") === "1";
+let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], frame = "", level = localStorage.getItem("flat") === "1";
 const showing = () => !$("graph").hidden;
 // A point of the plan, so far right and down, on a terrace so deep: laid out in the plane of the screen, or stood up in depth.
 const solid = (x, v, deep = 0) => level ? [x, -v - deep * STEP, 0] : [x, -deep * DROP, -v / Math.sin(TILT)];
@@ -704,7 +704,10 @@ function draw() {
   if (!size[0] || !size[1]) return;
   if (space.width !== Math.round(size[0] * ratio) || space.height !== Math.round(size[1] * ratio))
     [space.width, space.height] = size.map(n => Math.round(n * ratio));
-  if (!cam || cam.still && was.join() !== size.join()) home();
+  // A new window is laid out anew. A row or the card that has grown only leaves the scene less room, so the tasks keep
+  // their places and an unmoved view is fitted again.
+  const old = frame; frame = `${innerWidth}x${innerHeight}`;
+  if (!cam || cam.still && old !== frame) home(); else if (cam.still && was.join() !== size.join()) fit();
   const g = space.getContext("2d");
   // A view of nothing is no view: what comes later is fitted, however the pointer has moved until then.
   if (!plan.isles.size) cam = null;
