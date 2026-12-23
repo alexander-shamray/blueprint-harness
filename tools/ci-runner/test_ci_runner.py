@@ -351,6 +351,8 @@ class ArchiveTest(unittest.TestCase):
                                  fetch(str(cache), output("echo stalled >&2; return 28"), CHECKOUT, PYTHON))
                 self.assertEqual(1, len(asked.read_text().splitlines()))
                 self.assertEqual([], [path for path in cache.rglob("*") if path.is_file()])
+                self.assertEqual([f"missing {CHECKOUT} disk full"],
+                                 fetch(str(cache), "mktemp() { echo disk full >&2; return 1; }\n", CHECKOUT))
                 self.assertEqual([f"fetched {CHECKOUT}"], fetch(str(cache), good, CHECKOUT))
                 self.assertEqual([f"kept {CHECKOUT}", f"fetched {PYTHON}"], fetch(str(cache), good, CHECKOUT, PYTHON))
             self.assertEqual([f"actions_checkout/{'a' * 40}.tar.gz", f"actions_setup-python/{'b' * 40}.tar.gz"],
