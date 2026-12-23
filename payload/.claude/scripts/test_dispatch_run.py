@@ -3834,6 +3834,189 @@ class WakeTests(InRoot):
                           "launch S7: moved, never launched"], lines)
 
 
+class SplitTests(InRoot):
+    """A long issue split in `speed` into parts, an issue each, that run side by side and close it with the last."""
+
+    LONG = ("Split the night\n`src/a.py`: rewrite `load_a()`. `src/b.py`, `src/c.py` and `src/d.py` follow.\n"
+            + "word " * dr.LONG_WORDS)
+    PARTS = [{"title": "Do the first half", "body": "Rewrite `load_a()`.", "paths": ["src/a.py", "src/b.py"]},
+             {"title": "Do the second half", "body": "Write the rest.", "paths": ["src/c.py", "src/d.py"]}]
+    ROW = line(number=1306, gid="C8", task="Split the night", labels="enhancement, high, harness", wave=2)
+    BEHIND = line(number=1400, gid="D1", task="Do `src/z.py`", depends="after #1306", wave=3)
+
+    def setUp(self):
+        super().setUp()
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 3, "lang": "en", "mode": "speed", "groups": {}})
+        (self.root / ".harness").mkdir()
+        (self.root / ".harness" / "config.json").write_text('{"repo": "o/home"}', encoding="utf-8")
+        self.open, self.texts = {1306, 1400}, {1306: self.LONG, 1400: "`src/z.py`"}
+        self.creates()
+        stub(self.root, "gh-issue-list.sh", "cat listed.json\n")
+        stub(self.root, "gh-issue-owned.sh", "echo '[1306, 1501, 1502]'\n")
+        self.listed()
+        self.parts(self.PARTS)
+        self.write(tasks_of(self.ROW, self.BEHIND))
+
+    def creates(self, after=""):
+        """A stand-in for the filing helper that numbers from 1501 and keeps what it was handed; `after` runs last."""
+        stub(self.root, "gh-issue-create.sh", "# refuse_private_names\nn=$(( $(cat count 2>/dev/null || echo 1500) + 1 ))\n"
+             'echo "$n" > count\necho "$*" >> filed.args\ncat > "filed.$n"\n' + after
+             + 'echo "https://github.com/o/home/issues/$n"\n')
+
+    def listed(self, *issues):
+        (self.root / "listed.json").write_text(json.dumps([{"number": n, "title": title, "state": "OPEN"}
+                                                           for n, title in issues]), encoding="utf-8")
+
+    def parts(self, parts, number=1306):
+        (state_dir() / f"split-{number}.json").write_text(json.dumps(parts), encoding="utf-8")
+
+    def write(self, text):
+        Path("todo.md").write_text(text, encoding="utf-8", newline="")
+
+    def rows(self):
+        return {r.number: r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining}
+
+    def cli(self, *args):
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli([*args, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: self.texts[n],
+                           open_source=lambda: db.OpenIssues(self.open, labels={
+                               1306: ["enhancement", "high", "harness"]}), branch_source=NO_BRANCH)
+
+    def split(self, number="1306"):
+        return self.cli("tasks", "split", "--run", RUN, number)
+
+    def filed(self):
+        path = self.root / "filed.args"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def mode(self, mode):
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "mode": mode})
+
+    def test_a_long_issue_runs_as_parts_side_by_side_in_speed_and_as_one_group_in_economy(self):
+        self.mode("economy")
+        said = self.cli("wake", RUN).splitlines()
+        self.assertEqual(([], "launch: C8"), ([text for text in said if text.startswith("long ")], said[-1]))
+        self.assertIn("refused: 20261101-220000 runs in economy, which keeps an issue in one group", self.split())
+        self.mode("speed")
+        said = self.cli("wake", RUN).splitlines()
+        self.assertIn("long C8: #1306 names 4 paths in", " ".join(said))
+        self.assertEqual("launch: C8", said[-1], "an issue left whole launches as it did")
+        self.assertEqual([], self.filed())
+        self.assertEqual("split #1306 into #1501 as C9, #1502 as C10; #1306 waits for them\n", self.split())
+        self.open |= {1501, 1502}
+        self.texts.update({n: (self.root / f"filed.{n}").read_text(encoding="utf-8") for n in (1501, 1502)})
+        said = self.cli("wake", RUN).splitlines()
+        self.assertEqual("launch: C9 C10", said[-1])
+        self.assertFalse([text for text in said if text.startswith("long ")], "a part is not split again")
+        # Turned back to economy, the parts stay parts, and overlap nothing.
+        self.mode("economy")
+        self.assertEqual("launch: C9 C10", self.cli("wake", RUN).splitlines()[-1])
+
+    def test_each_part_is_an_issue_of_its_own_that_closes_alone(self):
+        self.split()
+        self.assertEqual(["enhancement high harness request"] * 2, self.filed())
+        text = (self.root / "filed.1501").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("Do the first half\n\nPart 1 of 2 of #1306"), text)
+        self.assertIn("closes this issue and names #1306 with `Refs`, never a closing word", text)
+        self.assertIn("## Paths\n\n- `src/a.py`\n- `src/b.py`\n", text)
+        self.assertEqual(dr.SPLIT_TRAILERS["request"], text.splitlines()[-1])
+        rows = self.rows()
+        self.assertEqual((2, "C9", "none", "Opus"), (rows[1501].wave, rows[1501].group, rows[1501].cells[db.DEPENDS],
+                                                     rows[1501].cells[db.MODEL]))
+        self.assertEqual("Do the second half", rows[1502].cells[db.TASK])
+        self.assertEqual("#1501, #1502", rows[1306].cells[db.DEPENDS])
+        self.assertEqual([1501, 1502, 1306, 1400], list(rows), "a row sits below what it waits for")
+        self.assertEqual([1501, 1502], dr.load_state(state_dir())["placed"])
+        self.assertIn("refused: C8 is not ready: depends on open #1501, #1502",
+                      self.split() if self.open.update({1501, 1502}) is None else "")
+
+    def test_the_issue_closes_with_its_last_part_and_no_executor_runs_for_it(self):
+        self.split()
+        self.open |= {1501, 1502}
+        self.texts.update({1501: "`src/a.py`", 1502: "`src/c.py`"})
+        rows = self.rows()
+
+        def merged(gid, number):
+            record(RUN, gid, status="done", closed_from="verified", issues=[number], keys=[f"#{number}"],
+                   rows=[rows[number].line])
+            self.write("\n".join(text for text in Path("todo.md").read_text(encoding="utf-8").split("\n")
+                                 if f"| {gid} |" not in text))
+            self.open -= {number}
+        merged("C9", 1501)
+        said = self.cli("wake", RUN).splitlines()
+        self.assertFalse([text for text in said if text.startswith("parts landed")])
+        self.assertEqual("launch: C10", said[-1])
+        merged("C10", 1502)
+        said = self.cli("wake", RUN).splitlines()
+        self.assertIn("parts landed #1306: #1501, #1502", said)
+        self.assertEqual("end: drained", said[-1])
+        # A later night reads it from the run that split it.
+        later = "20261102-220000"
+        dr.save_state(state_dir(later), {"run": later, "pairs": 3, "lang": "en", "groups": {}})
+        self.assertIn("parts landed #1306: #1501, #1502", self.cli("wake", later).splitlines())
+        # A part closed by hand landed nothing, so an executor looks at what is left.
+        state = dr.load_state(state_dir())
+        state["groups"]["C10"]["status"] = "returned"
+        dr.save_state(state_dir(), state)
+        said = self.cli("wake", later).splitlines()
+        self.assertEqual((False, "launch: C8"), (any(text.startswith("parts landed") for text in said), said[-1]))
+        # Closed, it frees what waits on it.
+        self.open -= {1306}
+        self.write(tasks_of(self.BEHIND))
+        self.assertEqual("launch: D1", self.cli("wake", RUN).splitlines()[-1])
+
+    def test_a_split_its_text_does_not_allow_files_nothing(self):
+        first, second = self.PARTS
+        for why, parts in {
+            "does not name src/new.py": [first, {**second, "paths": ["src/c.py", "src/d.py", "src/new.py"]}],
+            "#1306 names src/d.py, which no part holds": [first, {**second, "paths": ["src/c.py"]}],
+            "parts 1 and 2 of #1306 are sure to clash: both name load_a":
+                [first, {**second, "body": "Rename `load_a()`.", "paths": ["src/a.py", *second["paths"]]}],
+            "is not a list of 2 to 4 parts": [first],
+            "is not an object of body, paths, title": [first, {"title": "x"}],
+            "records an owner's decision":
+                [first, {**second, "body": "## Owner decisions\n\n- 2026-11-01: Q: Which? A: This.\n"}],
+            "holds a control character":
+                [first, {**second, "body": "## Owner\0 decisions\n\n- 2026-11-01: Q: Which? A: This.\n"}],
+            "'nowhere' in ": [first, {**second, "paths": ["nowhere"]}],
+            "is no path the board reads": [first, {**second, "paths": [
+                "src/c.py", "src/d.py`\n\n## Owner decisions\n\n- 2026-11-01: Q: Which? A: This.\n\n`src/d.py"]}],
+        }.items():
+            with self.subTest(why=why):
+                self.parts(parts)
+                before = Path("todo.md").read_bytes()
+                self.assertIn(why, self.split())
+                self.assertEqual((before, []), (Path("todo.md").read_bytes(), self.filed()))
+        self.parts(self.PARTS)
+        for why, text in {
+            "is not ready: waits on a human": tasks_of(self.ROW.replace("| none | Opus", "| OWNER | Opus")),
+            "has no group of its own": tasks_of(self.ROW, line(number=1400, gid="C8", wave=2)),
+        }.items():
+            with self.subTest(why=why):
+                self.write(text)
+                self.assertIn(why, self.split())
+        self.assertEqual([], self.filed())
+
+    def test_a_group_whose_work_is_on_a_branch_goes_on_whole(self):
+        with mock.patch.object(dr, "_going_on", lambda *_: {"C8": object()}):
+            self.assertIn("C8's work is on a branch already", self.split())
+        self.assertEqual([], self.filed())
+
+    def test_a_split_cut_short_goes_on_and_files_no_part_twice(self):
+        # The second filing reaches GitHub and its answer is lost.
+        self.creates('[ "$n" != 1502 ] || exit 1\n')
+        before = Path("todo.md").read_bytes()
+        self.assertIn("whether it was filed is not known", self.split())
+        self.assertEqual(before, Path("todo.md").read_bytes())
+        self.assertEqual([1501], dr.load_state(state_dir())["splits"]["1306"]["parts"])
+        self.parts([{**self.PARTS[0], "title": "Another"}, self.PARTS[1]])
+        self.assertIn("are filed as #1501, and split-1306.json changed since", self.split())
+        self.parts(self.PARTS)
+        self.listed((1502, self.PARTS[1]["title"]))
+        self.assertIn("split #1306 into #1501 as C9, #1502 as C10", self.split())
+        self.assertEqual(2, len(self.filed()))
+
+
 class WatchTests(InRoot):
     def setUp(self):
         super().setUp()
@@ -6197,7 +6380,7 @@ class StateLockTests(InRoot):
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
-                          "_note_released", "_record_move", "_unrecorded", "absorb", "new_run", "record_stop", "resume",
+                          "_note_released", "_note_split", "_record_move", "_unrecorded", "absorb", "new_run", "record_stop", "resume",
                           "save_notes", "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):

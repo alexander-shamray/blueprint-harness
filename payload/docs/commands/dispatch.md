@@ -287,6 +287,51 @@ another decision is cut at 200 characters, up to 600 for each. An issue at the
 limit is under *Needs a human* with that reason, which its entry in
 `result.json`'s `questions` opens with.
 
+## A long issue split
+
+*An issue landed in parts* lands them one after another, in one group. In
+`speed` (*The mode*) the wall clock is what counts, so a long issue is split
+before it launches into parts that run side by side, where its text allows
+(blueprint-harness#1306). In `economy` it stays one group: each part costs a
+session, a review and a CI run of its own.
+
+**Each part is an issue of its own**, filed by `tasks split`, with a row and a
+group, and says which issue it is part of. The list, a hand-back, a yield, an
+approval and a merge's check all know work by its issue's number, so several
+groups on one number would each be taken for another. The parts' pull requests
+close their own issues and name the split one with `Refs`; its row waits for
+them all in *Depends on*, so what waited on it still does, and its weight is
+theirs.
+
+**It closes with the last part.** Once a run merged every part and GitHub shows
+each closed, `wake` prints `parts landed #<n>` and launches nothing for it, and
+the dispatcher closes it as completed. A part that itself left a rest is still
+open, so the issue is too. Where a part was closed any other way, by hand or as
+not planned, nothing says the work was done: the row is ready and an executor
+looks at what is left.
+
+**`wake` names the issue and the dispatcher splits it.** Where the parts lie is
+a reading of the text, which no helper makes. A `long <g>:` line names a group
+about to launch that is one issue of four paths or more and 400 words or more, a
+fifth of the 322 issues this repository's nights had read by 2026-12-24; both
+are choices. A group whose work is on a branch already, a `Low findings batch`,
+a part, and an issue split before are never named. A group left whole launches
+in the same wake, so it is asked about once.
+
+**`tasks split` holds the parts to the text.** It refuses, with nothing filed, a
+part whose path the issue does not name, a path of the issue no part holds, and
+two parts `clashes` calls a sure clash, which would run one after the other. An
+issue that names no path cannot be split. It also refuses in `economy`, on a row
+that is not ready without `--berserk`, on one that shares its group and on a
+part's text that records an owner's decision, which would free a row no owner
+answered for. What is filed is kept in `state.json`'s `splits` as it is filed,
+so a split GitHub cut short goes on where it stopped: the part whose filing got
+no answer is looked for by its title first.
+
+Nothing running is stopped, and a turn back to `economy` leaves the parts as
+they are, held apart by that mode's rule. Each part takes the review, the checks
+and the merge gates of any group, and the split issue's model.
+
 ## When a session goes on to another part
 
 A session that has merged a part may start the next one itself, which saves
@@ -666,7 +711,8 @@ repositories' nights had kept, 3883 pairs overlapped by path and 184 of them
 named a common function or type.
 
 `speed` launches a small `Low findings batch` beside other work too, since a
-free pair is what it spends. `held` answers as in `economy`: a group that
+free pair is what it spends, and splits a long issue into parts that run side by
+side (*A long issue split*). `held` answers as in `economy`: a group that
 reaches past what its issue named still asks, and a session that asks for a
 next part's paths ends where another group now holds one.
 
