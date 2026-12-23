@@ -53,9 +53,11 @@ From step 0 to the report the dispatcher is the list's only writer (spec
 whose `tasks done` or `back` the night still writes
 (`docs/commands/deps.md`, *Beside /dispatch*), for the unplaced row a
 filing helper adds for an issue another session files, which the run places
-(*Waking*), and for the row a conductor's `tasks sync` moves to, or adds in,
+(*Waking*), for the row a conductor's `tasks sync` moves to, or adds in,
 *Remaining* once a `paused`, `tracking` or `question` label is lifted, which
-the run launches (*Waking*). A night beside the run
+the run launches (*Waking*), and for the unplaced row a conductor's `tasks
+sync` adds for a ready issue filed beside the run, which the run places
+(*Waking*). A night beside the run
 files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
@@ -1040,7 +1042,8 @@ minutes, under the two hours a background task gets unless something raises
 the maximum. It reads nothing into the session until then, so it costs no
 tokens while nothing changes; `wake` names a live one,
 and a second is refused, so exits never stack watches up. An issue with no row
-is left to the placement after the next exit: that is how an executor's filing
+is left to the placement after the next exit, unless a conductor gives it one
+first (the hold, below): that is how an executor's filing
 reaches the list, and placing it while its group runs could launch it ahead of
 the merge it builds on.
 
@@ -1076,7 +1079,12 @@ would end it with no row and in no report. Without the hold, an exit while an
 executor's filing waited for its parent's merge placed it in a group of its
 own, from a `main` that lacked the change it builds on
 (blueprint-harness#984). An issue someone else filed in the night waits the
-same way, at most until those groups end.
+same way, at most until those groups end, unless a conductor gives it a row
+first. The hold cannot tell who filed an issue, and a conductor can, by the
+sessions of the running executors: a ready issue none of them names gets an
+unplaced row while the conductor has an executor free, the `watch` ends on
+that row, and the run places it
+(`blueprint-harness/docs/commands/conduct.md`, *Waking*, owns the rule).
 
 A crash that merged is not one. An executor that wrote no result, or none
 valid, and whose worktree meets `/ship` step 0's finished predicate — clean,
