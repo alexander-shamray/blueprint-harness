@@ -1604,9 +1604,9 @@ a 2, since the run goes on without it: several in a row are (#1216).
 request was stopped by a run cancelled in `Set up job`, the runner unable to
 download `actions/checkout` (#1307). So where no job that kept the run from
 passing, `verdict` aside, got past its set-up, the helper says that the runner
-failed and not the change, and starts a second run. A job that reached a step of
-its own is red whatever its neighbours did, and the second run's verdict stands
-whatever it is.
+failed and not the change, and starts a second run, within the bound the first
+began. A job that reached a step of its own is red whatever its neighbours did,
+and the second run's verdict stands whatever it is.
 
 **A guard that refuses a merge built on an older `main` is answered by a
 rebase, not a stop.** GitHub builds a pull request's merge again on a push, on
