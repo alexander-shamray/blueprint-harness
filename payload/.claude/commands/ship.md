@@ -55,7 +55,8 @@ checkout and removes the worktree, however the review ended.
   `--dispatched` it is the `stopped` ending, with the line in `reason`. (why:
   docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
 - **Under the standalone token `--dispatched <run-dir>`**, two more
-  things, beyond the sync section's own, hand the change back unmerged: it
+  things, beyond the sync section's own, a yield and step 6's `network:`
+  hour, hand the change back unmerged: it
   needs a resource only the owner has; or the issue's own text says the
   decision is the owner's and no `## Owner decisions` entry settles it. The
   launcher's `(approved: …)` clause settles both for the PR it names. An
@@ -975,7 +976,7 @@ rest:
 |---|---|---|---|
 | Step 6 merged | `merged` | how the review ended | `null` |
 | Step 0 found the PR merged, the predicate holding | `merged`, with `rounds: []` | `null`: the review never ran in this session | `null` |
-| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too |
+| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too; a yield's names the holder, and one the network ended opens `network: ` |
 | Step 0 found the PR merged, the predicate failing | `handed-back` | `null` | what the workspace holds |
 | One of the six stops | `stopped` | how the review ended, or `null` if it had not | what a human must do; a closed PR's is `closed unmerged` |
 
