@@ -158,7 +158,8 @@ while :; do
       echo "the runner failed and not the change: $jobs ended before a step of its own, so the guard is started" \
         "once more: $url"
       start_run
-      misses=0 start=$SECONDS status=unread url="run $id"
+      # `start` stands, so both runs share the one limit.
+      misses=0 status=unread url="run $id"
       continue
     fi
     # Unread, it could be a red, a runner's failure or a rebase owed, so it is called none of them.
