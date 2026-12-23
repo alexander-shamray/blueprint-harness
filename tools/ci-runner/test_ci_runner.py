@@ -277,6 +277,15 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn(f"not fetched: {PYTHON} curl: (28) stalled", text)
 
+    def test_a_container_that_does_not_start_is_named_by_its_cause_without_the_script(self):
+        done = mock.Mock(returncode=125, stdout="", stderr="Unable to find image 'ci-runner:local' locally")
+        with mock.patch.object(ci_runner.subprocess, "run", return_value=done):
+            with self.assertRaises(ci_runner.Failed) as raised:
+                ci_runner.fill_archives(FakeGitHub([]), BACKEND, NAME, ci_runner.docker)
+        self.assertIn(NAME, str(raised.exception))
+        self.assertIn("Unable to find image", str(raised.exception))
+        self.assertNotIn("curl", str(raised.exception))
+
     def test_a_repository_that_pins_no_action_starts_no_container(self):
         code, log, _ = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, pins=()))
         self.assertEqual((0, ["action_pins"]), (code, kinds(log)))
