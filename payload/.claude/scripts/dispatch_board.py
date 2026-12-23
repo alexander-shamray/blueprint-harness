@@ -145,6 +145,11 @@ class Claim:
     unknown: bool
     # The group letter a running group's In progress row still carries, so a conflicts cell naming it holds.
     ident: str = ""
+    # What `clashes` alone reads: the group ids and issues it is kept apart from for more than a file they share, the
+    # code names its texts give, and whether anything it overlaps waits, as beside another session's half-done files.
+    firm: frozenset = frozenset()
+    names: frozenset = frozenset()
+    alone: bool = False
 
 
 # Parsing
@@ -430,26 +435,59 @@ def _numbers(text):
     return {int("".join(groups)) for groups in NUMBER.findall(DATE.sub(" ", text))}
 
 
+# A name in backticks that only code has: called, or spelled with an underscore or a capital inside.
+CODE_NAME = re.compile(r"(?:\w+\.)*([A-Za-z_]\w*)(\(\))?")
+MIGRATION = re.compile(r"\bmigrations?\b|\bchange(?:log|set)s?\b", re.IGNORECASE)
+
+
+def code_names(text):
+    """The functions, types and columns `text` names in backticks, by their last part, so `Refunds.Add()` is `Add`. A
+    text about a migration gives each plain word in backticks too, as a table's name is one."""
+    found, migrates = set(), MIGRATION.search(text)
+    for block in BLOCK_BREAK.split(FENCE_LINE.sub("", text)):
+        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in span.split()):
+            match = CODE_NAME.fullmatch(piece.strip(".,;:"))
+            if match is None or KNOWN_FILE.search(match[0]):
+                continue
+            if match[2] or "_" in match[1].strip("_") or re.search(r"[a-z][A-Z]", match[1]):
+                found.add(match[1])
+            elif migrates:
+                found.add(f"migrated {match[1].casefold()}")
+    return frozenset(found)
+
+
+def _firm(cell):
+    """The group ids and issue numbers a conflicts cell names for more than a file: one said to conflict `on` or over a
+    path the same clause names shares that file, and nothing else is said of it."""
+    clauses = [text for text in re.split(r";|\band with\b|\bconflicts with\b", cell) if not extract_paths(text)]
+    return {name for text in clauses for name in (*ROW_GROUP.findall(text), *_numbers(text))}
+
+
 class Part(frozenset):
     """The paths a group's later part holds. Its issues' texts name the merged parts' files too, so a claim made of
     these reads no text."""
 
 
-def group_claim(group, bodies, own=frozenset()):
+def group_claim(group, bodies, own=frozenset(), alone=False):
     """What a group may touch: what its rows and their issues' `bodies` name, and `own`, what a running group's executor
     has made its own (`dispatch_run.executor_paths`), or that alone where it is a `Part`. A conflicts cell declares a
-    directory it names, so it claims. One that names shared documents alone is known and holds no path."""
+    directory it names, so it claims. One that names shared documents alone is known and holds no path. `alone` is one
+    that waits for a path another group holds, so no mode launches it beside that group."""
     paths, named, issues, unknown, later = set(own), set(), set(), False, isinstance(own, Part)
+    firm, names = set(), set()
     own = {r.number for r in group.rows}
     for row in group.rows:
         named |= set(ROW_GROUP.findall(row.cells[CONFLICTS])) - {group.id}
         issues |= _numbers(row.cells[CONFLICTS]) - own
+        firm |= _firm(row.cells[CONFLICTS]) - own - {group.id}
+        names |= code_names(f"{row.cells[TASK]}\n\n{bodies.get(row.number, '')}")
         if later:
             continue
         paths |= extract_paths(row.cells[CONFLICTS])
         unknown = unknown or (row.number is not None and row.number not in bodies)
         paths |= issue_paths(row.cells[TASK], bodies.get(row.number, ""))
-    return Claim(unshared(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
+    return Claim(unshared(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths,
+                 firm=frozenset(firm), names=frozenset(names), alone=alone)
 
 
 def row_branch(row):
@@ -473,7 +511,8 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     unknown = unknown or not (paths if dispatched else left) or EVERYWHERE in paths
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
-    return Claim(left, frozenset({ident} - {""}), issues, unknown, ident)
+    return Claim(left, frozenset({ident} - {""}), issues, unknown, ident, firm=issues | ({ident} - {""}),
+                 names=code_names(f"{task}\n\n{body}"), alone=not dispatched)
 
 
 # The pull request body `/pr` writes in a checkout before it opens or edits the pull request.
@@ -542,6 +581,26 @@ def overlaps(a, a_id, a_issues, b, b_id, b_issues):
     if a_id in b.groups or b_id in a.groups or a.issues & b_issues or b.issues & a_issues:
         return True
     return any(_touch(p, q) for p in a.paths for q in b.paths)
+
+
+def clashes(a, a_id, a_issues, b, b_id, b_issues):
+    """Whether two claims that overlap are sure to lose work, which is what `speed` still keeps apart: one names a
+    function, a type or a migrated table the other names too, or names the other for more than a file, or what one of
+    them touches is not known. Other parts of one file rebase, and the later to land is rechecked."""
+    if not overlaps(a, a_id, a_issues, b, b_id, b_issues):
+        return False
+    return (a.unknown or b.unknown or a.alone or b.alone or bool(a.names & b.names)
+            or bool(a.firm & {b_id, *b_issues}) or bool(b.firm & {a_id, *a_issues}))
+
+
+# What a run of each mode keeps apart; one that names no mode is `economy`.
+MODES = {"speed": clashes, "economy": overlaps}
+
+
+def mode_of(state):
+    """The run's mode, `economy` where its state names none or one this file does not know."""
+    mode = state.get("mode")
+    return mode if isinstance(mode, str) and mode in MODES else "economy"
 
 
 # Readiness and choice
@@ -685,11 +744,13 @@ def _items(count):
     return f"{count} open item{'' if count == 1 else 's'}"
 
 
-def ready_groups(candidates, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None, first=()):
+def ready_groups(candidates, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None, first=(),
+                 mode="economy"):
     """{group id: (whether it may launch, why not)}: `runnable` of each, and then a small `Low findings batch` held
-    while any other group is ready. One in `first`, which the owner's script or approval resumed, is never held so."""
+    while any other group is ready. One in `first`, which the owner's script or approval resumed, is never held so, nor
+    is any in `speed`, where a free pair goes to whatever can start."""
     found = {g.id: runnable(g, owned, open_issues, today, berserk, kept, restored) for g in candidates}
-    small = {g.id: why for g in candidates if found[g.id][0] and g.id not in first
+    small = {g.id: why for g in candidates if mode != "speed" and found[g.id][0] and g.id not in first
              and (why := _small_batch(g, open_issues, today))}
     if any(ok for gid, (ok, _) in found.items() if gid not in small):
         found.update({gid: (False, why) for gid, why in small.items()})
@@ -843,12 +904,13 @@ YIELD_DUE = float("inf")
 
 
 def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=(),
-         rests=None, waited=None):
+         rests=None, waited=None, mode="economy"):
     """Up to `slots` group ids to launch, of `candidates`, running ones included: one in `first`, which the owner's
     script or approval resumed; then one in `urgent`, whose cause turns `main` red and so holds every launch; then the
     heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` last, so a limit
     ends the night on the riskier work, then what overlaps fewest of the free ones, then table order. `rests` and
-    `waited`, {group id: since when}, as docs/commands/dispatch.md, *When a session goes on to another part*."""
+    `waited` are docs/commands/dispatch.md's, *When a session goes on to another part*, and `mode`, *The mode*."""
+    meets = MODES[mode]
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
@@ -861,13 +923,13 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
 
     def meet(i, j):
         a, b = candidates[i], candidates[j]
-        return overlaps(claims.get(a.id, unknown), a.id, _own_issues(a),
-                        claims.get(b.id, unknown), b.id, _own_issues(b))
+        return meets(claims.get(a.id, unknown), a.id, _own_issues(a),
+                     claims.get(b.id, unknown), b.id, _own_issues(b))
 
     waiting = {i for i, g in enumerate(candidates) if g.id not in running and ready_map.get(g.id, (False, ""))[0]}
     # What a running group or an In progress row holds waits whichever of the others launches, so it counts for none.
-    free = [i for i in waiting if not any(overlaps(claims.get(candidates[i].id, unknown), candidates[i].id,
-                                                   _own_issues(candidates[i]), *other) for other in held)]
+    free = [i for i in waiting if not any(meets(claims.get(candidates[i].id, unknown), candidates[i].id,
+                                                _own_issues(candidates[i]), *other) for other in held)]
     holds = {i: sum(meet(i, j) for j in free if j != i) for i in free}
     order = sorted(range(len(candidates)),
                    key=lambda i: (*rank(i), candidates[i].wave, candidates[i].id in lifted, holds.get(i, 0), i))
@@ -886,7 +948,7 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
         if group.id in running or not ready_map.get(group.id, (False, ""))[0]:
             continue
         claim, issues = claims.get(group.id, unknown), _own_issues(group)
-        by = [oid for other, oid, oissues in held if overlaps(claim, group.id, issues, other, oid, oissues)]
+        by = [oid for other, oid, oissues in held if meets(claim, group.id, issues, other, oid, oissues)]
         if by:
             if _reserves(group, claim, by, {*running, *chosen}, rests):
                 held.append((claim, group.id, issues))
@@ -902,17 +964,18 @@ def _reserves(group, claim, by, ours, rests):
     return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
 
 
-def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None):
+def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None, mode="economy"):
     """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
     In progress row or chosen group whose claim its own overlaps, its own paths unknown, a rest in `rests` it overlaps
     that goes next, or no slot left."""
+    meets = MODES[mode]
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
             if (g.id in running or g.id in chosen) and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     waiting = [(g, claims.get(g.id, unknown), _own_issues(g)) for g in candidates
                if g.id not in running and g.id not in chosen and ready_map.get(g.id, (False, ""))[0]]
-    holders = {g.id: [oid for other, oid, oissues in held if overlaps(claim, g.id, issues, other, oid, oissues)]
+    holders = {g.id: [oid for other, oid, oissues in held if meets(claim, g.id, issues, other, oid, oissues)]
                for g, claim, issues in waiting}
     due = [(claim, g.id, issues) for g, claim, issues in waiting
            if _reserves(g, claim, holders[g.id], {*running, *chosen}, rests or {})]
@@ -920,7 +983,7 @@ def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None)
     for group, claim, issues in waiting:
         by = [oid or "an In progress row" for oid in holders[group.id]]
         after = [oid for other, oid, oissues in due
-                 if oid != group.id and overlaps(claim, group.id, issues, other, oid, oissues)]
+                 if oid != group.id and meets(claim, group.id, issues, other, oid, oissues)]
         yielded = after and rests[after[0]] == YIELD_DUE
         turn = "it yielded its seat" if yielded else f"a rest passed over {REST_PASSES} times"
         out[group.id] = (f"{after[0]} goes next, {turn}" if after and not by
@@ -1988,26 +2051,26 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None,
-          yielded=None):
+          yielded=None, mode="economy"):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
     `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
     that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
-    is `_held`'s and `running` `dispatch_run.running_holds`', so a running group holds here what `wake` holds it to."""
+    is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake` holds it to by `mode`."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
-    ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed)
+    ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode)
     for group in groups(tasks):
         # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
-        claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()))
+        claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()), group.id in (yielded or {}))
         ok, why = ready_map[group.id]
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         own = _own_issues(group)
         # A running group's recorded rows hold first, as `wake` reads them, then each In progress row.
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
-        by = next((who for c, who, issues in holders if overlaps(claim, group.id, own, c, who, issues)), None)
+        by = next((who for c, who, issues in holders if MODES[mode](claim, group.id, own, c, who, issues)), None)
         # The line opens on which of the three it is, `resumed`, `approved` or `yielded`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
@@ -2695,7 +2758,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                        if directory is not None else None)
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
-                        narrow=narrow, running=running, yielded=dispatch_run.yielded_claims(found)) + holds
+                        narrow=narrow, running=running, yielded=dispatch_run.yielded_claims(found),
+                        mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:

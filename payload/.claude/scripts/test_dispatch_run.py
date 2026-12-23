@@ -2736,6 +2736,27 @@ class WakeTests(InRoot):
         runbook = (Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(encoding="utf-8")
         self.assertIn("a `Low findings batch` issue in a group of its own", " ".join(runbook.split()))
 
+    def test_a_night_told_to_speed_up_starts_what_economy_held_and_stops_nothing(self):
+        a1 = line(number=1685, gid="A1", task="Do `src/run.py`")
+        b1 = line(number=1686, gid="B1", task="Do `src/run.py` too")
+        low = line(number=1440, gid="L1", task="Low findings batch", labels="bug, low")
+        listed = {"open_source": lambda: db.OpenIssues({1440, 1685, 1686}, batches={1440},
+                                                       items=lambda n: [db.date(2026, 11, 1)])}
+        self.assertEqual("launch: A1", self.wake(tasks_of(a1, b1, low), pairs=3, **listed)[-1])
+        self.assertEqual("economy", dr.load_state(state_dir())["woke_mode"])
+        record(RUN, "A1", status="running", issues=[1685], keys=["#1685"], rows=[a1])
+        moved = db.move_to_in_progress(tasks_of(a1, b1, low), db.groups(db.parse_tasks(tasks_of(a1)))[0],
+                                       "fix/a", ".claude/worktrees/a", db.date(2026, 11, 1))
+        self.assertEqual("launch: none", self.wake(moved, **listed)[-1])
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "mode": "speed"})
+        said = self.wake(moved, **listed)
+        self.assertEqual(("running: A1", "launch: B1 L1"), (said[1], said[-1]))
+        self.assertEqual("running", dr.load_state(state_dir())["groups"]["A1"]["status"])
+        # Back in economy the next wake holds them again, and A1 still runs.
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "mode": "economy"})
+        said = self.wake(moved, **listed)
+        self.assertEqual(("running: A1", "launch: none"), (said[1], said[-1]))
+
     def test_a_recurring_red_mains_cause_launches_ahead_of_the_nights_other_work(self):
         # A cause that turns `main` red again is removed before the rest of the night.
         a1 = line(number=1685, gid="A1", task="Do `a.cs`")
@@ -4050,6 +4071,24 @@ class WatchTests(InRoot):
         self.assertEqual("pairs: 2 to 3", self.watch(raised))
         self.assertEqual(1, len(self.slept))
 
+    def test_the_rebases_counted_are_those_onto_main_and_not_a_rewrite_of_messages(self):
+        log = ("rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout refs/remotes/origin/main\n"
+               "rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout 30ad8adf\ncommit: x\n")
+        with mock.patch.object(dr, "git", lambda tree, *args: log):
+            self.assertEqual(1, dr._rebases("."))
+        with mock.patch.object(dr, "git", side_effect=dr.Refusal("no tree")):
+            self.assertIsNone(dr._rebases("."))
+
+    def test_a_turn_to_speed_ends_it_once_and_only_beside_a_free_pair(self):
+        speed = {**dr.load_state(state_dir()), "mode": "speed", "woke_mode": "economy"}
+        listed = lambda: db.OpenIssues(set())  # noqa: E731
+        dr.save_state(state_dir(), {**speed, "pairs": 2})
+        self.assertEqual("mode: economy to speed", self.watch(listed=listed))
+        for quiet in ({"pairs": 1}, {"pairs": 2, "woke_mode": "speed"}, {"pairs": 2, "mode": "economy"}):
+            with self.subTest(quiet=quiet), mock.patch.object(dr, "WATCH_LIMIT", 0.0):
+                dr.save_state(state_dir(), {**speed, **quiet})
+                self.assertEqual("watched 0 s: nothing new to place", self.watch(listed=listed))
+
     def test_a_raise_made_before_it_starts_counts_from_the_number_the_wake_read(self):
         # The conductor raised the night while it launched what its wake named, before the watch's first read.
         record(RUN, "S8", status="running")
@@ -4661,7 +4700,7 @@ class ResumeTests(InRoot):
         dr.save_state(state_dir(), state)
         hang = {"command": "dotnet test", "seconds": 9180, "followed": "the executor was told and went on"}
         record(RUN, "S1", status="done", closed_from="verified", pr=1690, merge_oid=OID, filed=[1701], cost_usd=1.25,
-               usage=SESSION_USAGE, hangs=[hang])
+               usage=SESSION_USAGE, hangs=[hang], launched="2026-11-01T01:00:00+00:00", mode="speed", rebases=2)
         later = line(number=1711, gid="Z2", depends="2026-11-09")
         text = self.listed().replace("\n\n## Tracking", f"\n{later}\n\n## Tracking", 1)
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
@@ -4681,6 +4720,9 @@ class ResumeTests(InRoot):
                        "followed": "the executor was told and went on"}],
             "questions": [{"issue": 1700, "text": "a deny refused the workflow edit"}],
             "left": [{"issue": 1711, "why": "waits until 2026-11-09"}],
+            "modes": {"economy": {"groups": 1, "rebases": 0, "unmerged": 1, "input": 6, "output": 4, "cost_usd": 0.5},
+                      "speed": {"groups": 1, "rebases": 2, "unmerged": 0, "input": 58 + 108512 + 1544936,
+                                "output": 8774, "cost_usd": 1.25}},
             "tokens": {"input": 6 + 58 + 108512 + 1544936, "output": 4 + 8774, "cost_usd": 1.75}}, data)
 
     def test_an_applied_receipt_lifts_the_hold_on_either_night(self):
@@ -5910,7 +5952,7 @@ class VerdictLineTests(InRoot):
             return f"{BRANCH}\n"
         if args[0] == "rev-parse":
             return f"{HEAD}\n"
-        if args[0] == "status":
+        if args[0] in ("status", "reflog"):
             return ""
         raise AssertionError(f"an unexpected git read: {args}")
 

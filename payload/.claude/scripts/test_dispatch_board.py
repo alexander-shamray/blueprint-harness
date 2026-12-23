@@ -899,6 +899,52 @@ class PathTests(unittest.TestCase):
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 2))
 
+    def test_speed_starts_more_of_an_overlapping_board_than_economy_and_a_sure_clash_waits_in_both(self):
+        def rows(*pairs):
+            return db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}", task="Do it", conflicts=cell)
+                                                       for n, (_, cell) in enumerate(pairs, 1)))))
+
+        def chosen(mode, *pairs):
+            groups, bodies = rows(*pairs), {n: text for n, (text, _) in enumerate(pairs, 1)}
+            claims = {g.id: db.group_claim(g, bodies) for g in groups}
+            ok = {g.id: (True, "") for g in groups}
+            picked = db.pick(groups, ok, claims, [], [], 9, mode=mode)
+            held = db.held_back(groups, ok, claims, [], [], picked, mode=mode)
+            self.assertEqual({g.id for g in groups} - set(picked), set(held))
+            return sorted(picked)
+        # Four parts of one file, the last a rewrite of the function the first rewrites.
+        board = [("`src/run.py`: rewrite `load_state()`", "none"), ("`src/run.py`: the docstring", "none"),
+                 ("`src/run.py`: add `save_all`", "none"), ("`src/run.py`: `load_state` drops a key", "none")]
+        self.assertEqual(["A1"], chosen("economy", *board))
+        self.assertEqual(["A1", "A2", "A3"], chosen("speed", *board))
+        for why, pairs in {
+            "two migrations of one table": [("a migration in `db/schema.sql` adds a column to `orders`", "none"),
+                                            ("another migration in `db/schema.sql` drops one of `orders`", "none")],
+            "a path nobody can name": [("Do it", "none"), ("`src/run.py`", "none")],
+            "kept apart for more than a file": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with A1")],
+            "an issue it is kept apart from": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with #1: one fix")],
+        }.items():
+            for mode in db.MODES:
+                with self.subTest(why=why, mode=mode):
+                    self.assertEqual(["A1"], chosen(mode, *pairs))
+        for why, pairs in {
+            "migrations of two tables": [("a migration in `db/schema.sql` for `orders`", "none"),
+                                         ("a migration in `db/schema.sql` for `refunds`", "none")],
+            "kept apart over a file alone": [("`src/a.py`", "none"), ("`src/a.py`", "conflicts with A1 on `src/a.py`")],
+        }.items():
+            with self.subTest(why=why):
+                self.assertEqual(["A1"], chosen("economy", *pairs))
+                self.assertEqual(["A1", "A2"], chosen("speed", *pairs))
+
+    def test_speed_keeps_off_another_sessions_files_and_shares_a_dispatched_groups(self):
+        group = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1", task="Do `src/run.py`"))))[0]
+        for state, waits in (("in progress", True), ("dispatched 2026-12-23", False)):
+            with self.subTest(state=state):
+                row = db.Row("In progress", None, "B1", 2, "#2", ("B1", "2", "Do `src/run.py`", "`fix/b`", state), "")
+                taken = db.in_progress_claim(row, {2: ""})
+                self.assertEqual([] if waits else ["A1"], db.pick(
+                    [group], {"A1": (True, "")}, {"A1": db.group_claim(group, {1: ""})}, [], [taken], 1, mode="speed"))
+
     def test_a_running_groups_issue_named_by_a_candidate_holds_it_back(self):
         groups = db.groups(db.parse_tasks(tasks_of(
             line(number=1, gid="A1"), line(number=2, gid="A2"))))

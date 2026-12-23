@@ -575,6 +575,45 @@ where it made one there, which only its own executor can carry to a merge.
 After it, and before the heaviest, goes a group holding a cause that has turned
 `main` red again (*A recurring cause*), and then a rest passed over twice.
 
+## The mode
+
+A conducted night runs in `speed` or in `economy`, the conductor's `mode` in
+the run's `state.json`, which it may change while the night runs; a night with
+none is in `economy`, as is every night the owner starts. In `economy` an
+overlap waits, as *Ready and free* says. In `speed` groups that overlap start
+together, the later to land rebases and is rechecked, and only a clash sure to
+lose work waits (blueprint-harness#1306). `clashes` calls an overlap one where:
+
+- both groups' texts name the same function, type or column in backticks, called
+  or spelled with an underscore or a capital inside; or, where both are about
+  a migration, the same plain word in backticks, a table's name;
+- a conflicts cell keeps the two apart for more than a file: one that says
+  they conflict `on` a path it names says no more than the overlap does;
+- either claim is unknown, since nobody can say what it touches;
+- either is another session's *In progress* row, whose half-finished files
+  nothing goes over, or a group that yielded its seat, which waits for a path
+  and would only yield it again.
+
+It reads texts and not code, so a rewrite whose issue names no function is
+seen as another part of the file. That costs a conflict at the rebase, which the
+later group resolves and has rechecked, and loses nothing silently. On
+2026-12-23, over every pair of the last 40 to 120 issues each of the six
+repositories' nights had kept, 3880 pairs overlapped by path and 161 of them
+named a common function or type.
+
+`speed` launches a small `Low findings batch` beside other work too, since a
+free pair is what it spends. `held` answers as in `economy`: a group that
+reaches past what its issue named still asks, and a session that asks for a
+next part's paths ends where another group now holds one.
+
+A `wake` records the mode it chose by as `woke_mode`. Turned to `speed` since,
+a `watch` beside a free pair ends on `mode: economy to speed`, so what was held
+launches then and not at the next exit; the other way needs no wake. Nothing
+running is stopped by either. `result.json`'s `modes` gives, for the groups last
+launched under each, their number, the rebases onto `main` they began, read
+from the worktree's own log, how many ended with nothing merged, and their
+tokens.
+
 ## Shared documents
 
 An index that nearly every change adds a row to is no claim. On 2026-12-23 one
@@ -833,6 +872,7 @@ holds:
 | `hangs` | Each command `run` ended as hung, or as a wait that outlived its runs, by group, with how long it stood and what followed (*A hung command*) |
 | `questions` | Each open issue in *Remaining* that waits on a human or is not the owner's, with its hand-back's reason or else its task, after the night's limit where that holds it (*An issue landed in parts*) |
 | `left` | Every other open issue the list holds, with what holds it |
+| `modes` | The executors' groups, rebases and tokens by mode (*The mode*) |
 | `tokens` | The executors' sum; `input` counts cache writes and reads too |
 
 `--limit` is for Token Weather's pause notice (*When the night ends*), which

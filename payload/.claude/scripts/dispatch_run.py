@@ -28,11 +28,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
+                            MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
                             OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
                             _failed, _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
-                            one_line, open_issues, overlaps, parse_tasks, path_which, pick, pr_merged, _read_github,
+                            mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
                             task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
 import hang_watch
@@ -1108,7 +1109,8 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
     resumed.update(approvals(main, run, candidates, listed, resumed)[0])
     resumed = {**yields(main, candidates, branch_source)[0], **resumed}
     kept_claims = yielded_claims(resumed)
-    ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed)
+    mode = mode_of(state)
+    ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed, mode)
     ready = [g for g in candidates if ready_map[g.id][0]]
 
     def copy(number):
@@ -1122,10 +1124,11 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
                for claim, row in _held(tasks, wide, branch_source, narrow, bodies) if row.group != group]
     own = _entry_group(group, entry)
     mine = group_claim(own, bodies, wanted), group, _own_issues(own)
-    waiting = []
+    waiting, meets = [], MODES[mode]
     for each in ready:
-        theirs = group_claim(each, bodies, kept_claims.get(each.id, frozenset())), each.id, _own_issues(each)
-        if overlaps(*theirs, *mine) and not any(overlaps(*theirs, *other) for other in others):
+        theirs = (group_claim(each, bodies, kept_claims.get(each.id, frozenset()), each.id in kept_claims), each.id,
+                  _own_issues(each))
+        if meets(*theirs, *mine) and not any(meets(*theirs, *other) for other in others):
             waiting.append(each.id)
     if waiting:
         return [f"yield: {', '.join(waiting)}"]
@@ -2074,7 +2077,8 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
     _remove_stale(*(directory / f"{gid}{suffix}" for suffix in LAUNCH_FILES))
     # What the issues named as the executor launches stays claimed, as the text it read, whatever a later edit drops.
     entry.update(status="running", model=group.model, issues=[r.number for r in group.rows], branch=branch,
-                 worktree=worktree, launched=now().isoformat(), crashes=0, launch_paths=launch_paths(directory, group))
+                 worktree=worktree, launched=now().isoformat(), crashes=0, launch_paths=launch_paths(directory, group),
+                 mode=mode_of(state))
     # Before the hand-back's record, so a label that stays on refuses the launch with that record still there. A resumed
     # or yielded launch spends it too: left on, it would approve what this executor pushes next, which the owner has
     # not seen.
@@ -3420,6 +3424,7 @@ def absorb(root, run, gid, run_refused=None):
                  verdict_relaunch=decision == "relaunch" and bool(end.verdict), verdict_sha256=written)
     if decision in ("relaunch", "crash-hand-back"):
         entry["crashes"] = crashes + 1
+    entry["rebases"] = _rebases(Path(root) / worktree)
     if end.resets_at is not None:
         entry["resets_at"] = end.resets_at.isoformat()
     if isinstance(result, Result):
@@ -3449,6 +3454,15 @@ def absorb(root, run, gid, run_refused=None):
     if end.denials:
         parts.append(f"[denials: {len(end.denials)}]")
     return [" ".join(parts), f"transcript: {shown}"]
+
+
+def _rebases(tree):
+    """How many times git-rebase-onto-main.sh began a rebase in the worktree `tree`, by its own HEAD's log, or None where
+    git cannot say. A rewrite of the branch's messages replays onto a commit of its own, not onto that name."""
+    try:
+        return git(tree, "reflog", "show", "--format=%gs", "HEAD").count("(start): checkout refs/remotes/origin/main")
+    except (Refusal, OSError):
+        return None
 
 
 def _yields_from(tree, branch):
@@ -3851,8 +3865,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
     and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
-    step, on a row whose last open issue closed and on what the owner answered or approved, or a claim a later part
-    narrowed, since the last wake; on the stop file, with no executor active, and at its limit; `wake` names a live one."""
+    step, on a row whose last open issue closed and on what the owner answered or approved, a claim a later part
+    narrowed or a turn to `speed` since the last wake; on the stop file, with no executor active, and at its limit."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -3889,6 +3903,9 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             parked |= _parked(tasks)
             # A row made ready by a close changes nothing the task list says, so it would wait for the next exit.
             free_pair = open_source is not None and _number(pairs) and pairs > running
+            # What the last wake held by the other mode's rule may start now. A wake that kept no mode read none.
+            if free_pair and mode_of(state) == "speed" and state.get("woke_mode", "economy") != "speed":
+                return "mode: economy to speed"
             started = _parts_started(root, state.get("groups", {})) if free_pair else {}
             woke = state.get("woke_parts") if isinstance(state.get("woke_parts"), dict) else {}
             narrowed_now = [gid for gid, head in started.items() if woke.get(gid) != head]
@@ -3944,7 +3961,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
         save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {},
-                               "woke_parts": _parts_started(root, entries)})
+                               "woke_mode": mode_of(state), "woke_parts": _parts_started(root, entries)})
     if _watching(directory):
         out.append("watch: running")
     if stop:
@@ -3991,9 +4008,10 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     resumed = {**yields(root, candidates, branch_source)[0], **resumed}
     kept_claims = yielded_claims(resumed)
     before = restored(resumed)
-    ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed)
+    mode = mode_of(state)
+    ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode)
     lifted = released(candidates, ready_map, open_set, today, before)
-    claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset())) for g in candidates}
+    claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset()), g.id in kept_claims) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
     running, held_claims, narrow, wide = running_claims(root, directory, tasks, bodies, branch_source)
     claims.update(held_claims)
@@ -4011,21 +4029,21 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     # One that yielded is due at once: a group launched round it meanwhile would take the files it waits for.
     due = {**rests, **dict.fromkeys(kept_claims, YIELD_DUE)}
     chosen = pick(candidates + running, ready_map, claims, [g.id for g in running], taken, slots, lifted, resumed,
-                  weights, urgent, due, waited)
+                  weights, urgent, due, waited, mode)
     # An executor launched now would spend its session and stop at `/ship` step 6 on that issue, but for a group
     # whose only issue it is, which is then the one thing this wake may launch.
     red = red_source() if chosen else []
     fixes = {g.id for g in candidates if answers_red(g, red)} if red else set()
     if red:
         chosen = pick([g for g in candidates if g.id in fixes] + running, ready_map, claims, [g.id for g in running],
-                      taken, slots, lifted, resumed, weights, urgent) if fixes else []
+                      taken, slots, lifted, resumed, weights, urgent, mode=mode) if fixes else []
     # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
-    held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen, due)
+    held = held_back(candidates + running, ready_map, claims, [g.id for g in running], taken, chosen, due, mode)
     stamp = current.astimezone(timezone.utc).isoformat(timespec="seconds")
     waited = {gid: waited.get(gid, stamp) for gid in held}
     # Passed over: another group launched where this rest alone could have. One a running group holds only waits.
     passed = {g.id for g in candidates if g.id in rests and chosen and not red and g.id not in chosen
-              and pick([g, *running], ready_map, claims, [r.id for r in running], taken, 1)}
+              and pick([g, *running], ready_map, claims, [r.id for r in running], taken, 1, mode=mode)}
     counts = {str(n): rests[g.id] + (g.id in passed) for g in candidates if g.id in rests and g.id not in chosen
               for n in _own_issues(g)}
     held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith(BATCH_HELD)})
@@ -4423,7 +4441,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     spent_parts = {n: f", {why}" for n in unclosed if (why := parts_spent(left_open(entries, n), n))}
     left = []
     owned = owned_source()
-    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted)
+    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted, mode=mode_of(state))
     for group in groups(tasks):
         ok, why = ready_map[group.id]
         left.append(f"{group.id} wave {group.wave}: {'ready, not launched before the night ended' if ok else why}")
@@ -4489,6 +4507,26 @@ def _handed_back(root, run, gid, entry, store, waits=None):
             "why": (f"{waits}: " if waits else "") + reason_text(entry)}
 
 
+def _by_mode(entries):
+    """{mode: what the groups last launched under it came to}: how many there were, the rebases they made, how many
+    ended with nothing merged, and their tokens. A group no launch recorded a mode for ran as `economy` runs."""
+    found = {}
+    for entry in entries.values():
+        if entry.get("kind") == "sync" or not entry.get("launched"):
+            continue
+        each = found.setdefault(mode_of(entry), {"groups": 0, "rebases": 0, "unmerged": 0, "input": 0, "output": 0,
+                                                 "cost_usd": 0.0})
+        spent = dict(entry["usage"]) if isinstance(entry.get("usage"), dict) else {}
+        ended = entry.get("closed_from") if entry.get("status") in CLOSED else entry.get("status")
+        each["groups"] += 1
+        each["rebases"] += entry["rebases"] if _count(entry.get("rebases")) else 0
+        each["unmerged"] += ended != YIELDED and (ended in HANDED or entry.get("status") == "returned")
+        each["output"] += spent.pop("output_tokens", 0)
+        each["input"] += sum(spent.values())
+        each["cost_usd"] = round(each["cost_usd"] + (_cost(entry.get("cost_usd")) or 0.0), 4)
+    return found
+
+
 def night_result(root, run, tasks_path, today, open_source, owned_source, limit=False):
     """The night's outcome as data. Each open issue the list holds is in one of `questions` and `left`."""
     directory = run_dir(root, run)
@@ -4510,7 +4548,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     reasons = {number: item["why"] for item in handbacks for number in item["issues"]}
     flag, unlifted = berserk(state)
     questions, left = [], [(row, f"in progress: {row.cells[-1]}") for row in tasks.in_progress]
-    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted)
+    ready_map = ready_groups(groups(tasks), owned, open_set, today, flag, unlifted, mode=mode_of(state))
     for group in groups(tasks):
         ok, held = ready_map[group.id]
         away = strangers(group, owned)
@@ -4536,6 +4574,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
             "questions": [{"issue": row.number, "text": one_line(text)} for row, text in questions
                           if row.number in open_set],
             "left": [{"issue": row.number, "why": one_line(why)} for row, why in left if row.number in open_set],
+            "modes": _by_mode(entries),
             "tokens": {"input": sum(spent.values()), "output": output,
                        "cost_usd": round(sum(_cost(entry.get("cost_usd")) or 0.0 for entry in entries.values()), 4)}}
 
