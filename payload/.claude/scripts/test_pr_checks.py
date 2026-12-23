@@ -483,6 +483,15 @@ class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
                 self.assertEqual(3, r.stderr.count("TLS handshake timeout"))
                 self.assertEqual("0", (self.bin / f"FAIL.{read}").read_text(encoding="utf-8").strip())
 
+    def test_a_failed_read_at_the_limit_ends_the_watch_as_pending(self):
+        # Past its limit the watch would outlive its caller's timeout; a 3 there is a stop, where 8 is waited on again.
+        self.drop("jobs", 1)
+        r = self.checks("--watch", PR_CHECKS_WATCH_SECONDS="-1")
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertIn("a read failed as the watch reached its limit of -1 s", r.stderr)
+        self.assertEqual("", r.stdout)
+        self.assertEqual(1, self.passes())
+
     def test_a_whole_pass_between_two_failed_reads_starts_the_count_over(self):
         # Pass one's jobs read is dropped, pass two is whole and pending, pass three's is dropped, and four settles.
         pending = page("jobs", [job(status="in_progress", conclusion=None)])
