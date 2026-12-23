@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
-                            MODES,
+                            FOREIGN_REF, MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
                             OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
                             CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
@@ -4247,17 +4247,19 @@ def _parked(tasks):
 
 
 def _on_issues(tasks_path):
-    """The Remaining rows whose *Depends on* names an issue of this repository's: the only rows a close can free."""
-    return [r for r in parse_tasks(_read(tasks_path)).remaining
-            if r.number is not None and ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS]))]
+    """The Remaining rows whose *Depends on* names an issue, this repository's or another's: the only rows a close can
+    free."""
+    return [r for r in parse_tasks(_read(tasks_path)).remaining if r.number is not None
+            and (FOREIGN_REF.search(r.cells[DEPENDS]) or ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS])))]
 
 
 def _freed(rows, listed, today):
-    """(the rows an open issue of this repository's holds, the rows nothing holds) by the issue list `listed`.
-    Another repository's issue is left unread, so a step costs that one read: a row it holds waits for the wake."""
-    local = OpenIssues(listed, known=getattr(listed, "known", None), labels=getattr(listed, "labels", None))
-    why = {r.number: _blocker(r, local, today) for r in rows}
-    return ({n for n, text in why.items() if text and text.startswith("depends on open #")},
+    """(the rows an open issue holds, the rows nothing holds) by the issue list `listed`, whose reader asks for another
+    repository's issue once, and only for a row nothing else holds. One it could not read counts as open: the last wake
+    may have been refused the same read, and its close would then be no news."""
+    why = {r.number: _blocker(r, listed, today) for r in rows}
+    return ({n for n, text in why.items() if text and (text.startswith("depends on open ")
+                                                       or "which could not be read" in text)},
             {n for n, text in why.items() if text is None})
 
 
@@ -4298,6 +4300,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
         seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
+        # A refused wake recorded what woke it and acted on none of it, so the watch wakes the night again.
+        refused_at = None
         parked = _parked(parse_tasks(_read(tasks_path)))
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
@@ -4307,7 +4311,10 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             state = load_state(directory)
             running = sum(1 for e in state.get("groups", {}).values()
                           if isinstance(e, dict) and e.get("status") in ACTIVE)
-            if not running:
+            refused_at = (waited if refused_at is None else refused_at) if state.get("woke_refused") is True else None
+            if refused_at is not None and waited - refused_at >= UNREAD_WAIT:
+                return f"watched {waited:.0f} s: the last wake was refused"
+            if not running and refused_at is None:
                 return "running: none"
             pairs = state.get("pairs")
             if _number(pairs):
@@ -4362,6 +4369,20 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
 
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
+    """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
+    try:
+        return _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
+                     owned_source, red_source)
+    except Refusal:
+        directory = run_dir(root, run)
+        # The wake's own refusal is the one to print, a state nobody can read included.
+        with contextlib.suppress(Refusal, OSError), state_lock(directory):
+            save_state(directory, {**load_state(directory), "woke_refused": True})
+        raise
+
+
+def _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
+          red_source):
     directory = run_dir(root, run)
     state = load_state(directory)
     entries = state.get("groups", {})
@@ -4384,7 +4405,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     out.append(f"free slots: {slots}")
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
-        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {},
+        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {}, "woke_refused": False,
                                "woke_mode": mode_of(state), "woke_parts": _parts_started(root, entries)})
     if _watching(directory):
         out.append("watch: running")

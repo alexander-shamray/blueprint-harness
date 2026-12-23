@@ -1148,11 +1148,14 @@ the merge it builds on.
 A close changes nothing the task list says, so a row whose one dependency
 closed would otherwise wait for the next exit beside a free pair
 (blueprint-harness#1099). While a pair is free and a *Remaining* row names an
-issue of this repository in *Depends on*, or may be freed by an answer or an
-approval (*The conducted token*), each step reads the issue list once. Nothing
-else is read from GitHub but the text of a row that waits on an answer, and
-that only once the list says its issue changed: another repository's issue is
-left to the wake, and a failed read is a step unread. The watch exits on
+issue in *Depends on*, or may be freed by an answer or an approval (*The
+conducted token*), each step reads the issue list once. Nothing else is read
+from GitHub but the text of a row that waits on an answer, and that only once
+the list says its issue changed, and another repository's issue, once a step,
+for a row nothing else holds. Left to the wake, a close there freed a row a
+night already holding the executor did not see until an exit
+(blueprint-harness#1305). A failed read of the list is a step unread; another
+repository's issue that could not be read counts as open. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
 that started it held that row for a reason of its own. A lift exits it too,
@@ -1166,6 +1169,17 @@ waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
 on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
+
+**A refused wake is woken from again.** A `wake` records what it was woken by,
+as `woke_pairs`, before its reads, so one GitHub refused used up a raise it
+had not acted on, and the seat stood unused until an executor's exit
+(blueprint-harness#1305). A refused `wake` leaves `woke_refused` in
+`state.json`, which the next one clears, and the watch exits ten minutes after
+the refusal on `watched <s> s: the last wake was refused`, an executor left
+running or not. That covers whatever else had ended the watch, a freed row or
+a turn to `speed`, and ten minutes keeps an outage from starting a wake a
+minute. Recording the raise only once the reads had passed was the other
+answer: it would have saved the raise alone, and needed the same wait.
 
 The exit of another group is no better a moment for it, so `to-place --run`
 holds it: an issue with no row that last changed after the launch of a group

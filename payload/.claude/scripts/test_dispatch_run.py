@@ -4113,6 +4113,30 @@ class WatchTests(InRoot):
         self.assertEqual([0, 1, 2], reads, "one read of the list a step")
         self.assertFalse((state_dir() / dr.WATCH_PID).exists())
 
+    def foreign(self, *states):
+        """An issue list whose reader of another repository's issue answers `states`, one a step, the last for good."""
+        def listed():
+            step = len(self.slept)
+            return db.OpenIssues({1701}, known={1701}, foreign=lambda *_: states[min(step, len(states) - 1)])
+        return listed
+
+    def test_a_row_another_repositorys_close_frees_ends_it_while_a_pair_is_free(self):
+        # The night held the executor already, so no raise of `pairs` told it, and the row waited for an exit.
+        self.list(line(number=1701, gid="A5", depends="after acme/shop#7"))
+        self.assertEqual("ready: #1701", self.watch(listed=self.foreign("OPEN", "OPEN", "CLOSED")))
+        self.assertEqual(2, len(self.slept))
+
+    def test_another_repositorys_issue_not_read_holds_its_row_until_it_reads_closed(self):
+        self.list(line(number=1701, gid="A5", depends="after acme/shop#7"))
+        self.assertEqual("ready: #1701", self.watch(listed=self.foreign("exited 1: timed out", "CLOSED")))
+        self.slept.clear()
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            for states in (("CLOSED",), ("OPEN", "exited 1: timed out")):
+                with self.subTest(states=states):
+                    self.slept.clear()
+                    self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place",
+                                     self.watch(listed=self.foreign(*states)))
+
     def test_a_failed_read_of_the_list_is_a_step_unread(self):
         # GitHub's hiccup must not end the watch with a refusal no exit of the runbook names.
         self.list(line(number=1701, gid="A5", depends="after #1440"))
@@ -4349,6 +4373,40 @@ class WatchTests(InRoot):
         dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_pairs": 2, "pairs": 3})
         self.assertEqual("pairs: 2 to 3", self.watch())
         self.assertEqual([], self.slept)
+
+    def wake(self, open_source):
+        with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
+            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], open_source=open_source,
+                           body_source=lambda n: "Title", branch_source=NO_BRANCH)
+
+    def test_a_wake_github_refuses_does_not_use_up_the_raise_that_woke_the_night(self):
+        # The raise was recorded as seen before the reads, so the seat stood unused until an executor's exit.
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_pairs": 1, "pairs": 2})
+        self.assertEqual("pairs: 1 to 2", self.watch(listed=set))
+
+        def down():
+            raise db.Refusal("gh-issue-list.sh exited 1: HTTP 502")
+        self.assertIn("HTTP 502", self.wake(down))
+        # Ended on at once, it would start a wake a minute while the outage lasts.
+        again = f"watched {dr.UNREAD_WAIT:.0f} s: the last wake was refused"
+        self.assertEqual(again, self.watch(listed=set))
+        self.assertEqual(dr.UNREAD_WAIT, sum(self.slept))
+        # A night with nothing left at work has no exit to wake it either.
+        record(RUN, "S9", status="handed-back")
+        self.slept.clear()
+        self.assertEqual(again, self.watch(listed=set))
+        record(RUN, "S9", status="running")
+        self.assertIn("launch: none", self.wake(set))
+        self.slept.clear()
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNREAD_WAIT):
+            self.assertEqual(f"watched {2 * dr.UNREAD_WAIT:.0f} s: nothing new to place", self.watch(listed=set))
+
+    def test_a_watch_a_refused_wake_ran_beside_counts_its_wait_from_the_refusal(self):
+        def refused(step):
+            if step == 20:
+                dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_refused": True})
+        self.assertEqual(f"watched {20 * dr.WATCH_STEP + dr.UNREAD_WAIT:.0f} s: the last wake was refused",
+                         self.watch(refused))
 
     def test_a_pairs_lowered_and_raised_counts_from_its_lowest_and_past_what_runs(self):
         record(RUN, "S8", status="running")
@@ -6438,7 +6496,7 @@ class StateLockTests(InRoot):
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
-                          "_note_released", "_note_split", "_record_move", "_unrecorded", "absorb", "new_run", "record_stop", "resume",
+                          "_note_released", "_note_split", "_record_move", "_unrecorded", "_wake", "absorb", "new_run", "record_stop", "resume",
                           "save_notes", "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
