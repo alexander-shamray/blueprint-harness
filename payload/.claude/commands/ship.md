@@ -44,8 +44,7 @@ checkout and removes the worktree, however the review ended.
 | `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **A refused push stops the chain before any PR exists**: it has no exit
-  code, only the harness's "has been denied" text; `/pr` reports it. (why:
-  docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
+  code, only the harness's "has been denied" text; `/pr` reports it.
 - **A refused merge is the same stop at step 6**: the auto-mode classifier can
   refuse `gh-pr-merge.sh` with no exit code after every gate passed. Report it,
   never retry it by another spelling or answer it with a branch update, and
@@ -55,24 +54,21 @@ checkout and removes the worktree, however the review ended.
   `--dispatched` it is the `stopped` ending, with the line in `reason`. (why:
   docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
 - **Under the standalone token `--dispatched <run-dir>`**, two more
-  things, beyond the sync section's own, a yield, `held`'s 2 and step 6's
-  `network:` hour, hand the change back unmerged: it
-  needs a resource only the owner has; or the issue's own text says the
-  decision is the owner's and no `## Owner decisions` entry settles it. The
-  launcher's `(approved: …)` clause settles both for the PR it names. An
-  edit under `.claude/` is neither: the session makes it, and only a
-  refusal of it hands back, as *a dispatched hand-back on a denied edit*
-  below says.
-  Every other judgement is the
-  recommended option, named in the result's `decisions`. The session
-  writes the task list nowhere, even when it files or closes an issue:
-  what it files goes only in the result's `filed`. It keeps its turn until
-  the result is written, the turn's one end: a step's status, the report
-  `/commit` or `/pr` closes on included, is not a reply, so no status
-  table and no apply line precedes the result, and the next step follows
-  in the same turn; and each shell read is one command its grants name,
-  since one they do not is the auto classifier's to refuse, and a refusal
-  hands the change back. (why:
+  things, beyond the sync section's own, hand the change back unmerged: it needs
+  a resource only the owner has; or the issue's own text says the decision is
+  the owner's and no `## Owner decisions` entry settles it. The launcher's
+  `(approved: …)` clause settles both for the PR it names. An edit under
+  `.claude/` is neither: the session makes it, and only a refusal of it hands
+  back, as *a dispatched hand-back on a denied edit* below says. A yield,
+  `held`'s 2 and step 6's `network:` hour hand back. Every other judgement is
+  the recommended option, named in the result's `decisions`. The session writes
+  the task list nowhere, even when it files or closes an issue: what it files
+  goes only in the result's `filed`. It keeps its turn until the result is
+  written, the turn's one end: a step's status, the report `/commit` or `/pr`
+  closes on included, is not a reply, so no status table and no apply line
+  precedes the result, and the next step follows in the same turn; and each
+  shell read is one command its grants name, since one they do not is the auto
+  classifier's to refuse, and a refusal hands the change back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
 - **A dispatched description that opens `low batch:`** leaves out, before
   the PR opens, each issue that would hand the change back: none of its edits
@@ -976,7 +972,7 @@ rest:
 |---|---|---|---|
 | Step 6 merged | `merged` | how the review ended | `null` |
 | Step 0 found the PR merged, the predicate holding | `merged`, with `rounds: []` | `null`: the review never ran in this session | `null` |
-| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too; a yield's names the holder, and one the network ended opens `network: ` |
+| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too; a yield's, the holder |
 | Step 0 found the PR merged, the predicate failing | `handed-back` | `null` | what the workspace holds |
 | One of the six stops | `stopped` | how the review ended, or `null` if it had not | what a human must do; a closed PR's is `closed unmerged` |
 

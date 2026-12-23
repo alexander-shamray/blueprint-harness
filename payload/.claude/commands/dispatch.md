@@ -127,10 +127,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    7. Under `--dry-run`, show the rebuild's differences, the `board` lines and
       the groups that would launch first — a verified `take`'s `sync-<n>`,
       alone, then those ready and free, earliest wave, `released:` after the
-      rest of it, table order, at most `--pairs`, with `wake`'s weight and
-      overlap order left out — and stop: nothing is written to the list or
-      GitHub, nothing launches, and a red `main` goes unread.
-      (why: docs/commands/dispatch.md, *Ready and free*)
+      rest of it, table order, weight and overlap aside, at most `--pairs` — and
+      stop: nothing is written to the list or GitHub, nothing launches, and a
+      red `main` goes unread. (why: docs/commands/dispatch.md, *Ready and free*)
 
 1. **The interview.** Under the run's `--conducted`, skip this step whole,
    its last paragraph too: append `interview held by the conductor` and
