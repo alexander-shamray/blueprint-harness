@@ -1761,8 +1761,9 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
     @functools.cache
     def is_open(ref):
         if ref[0] == slug:
-            return ref[1] not in issues or issues[ref[1]].open
-        return foreign_state(".", *ref) != "CLOSED"
+            # A number no issue holds is a pull request's or a typo, which a row naming it would wait on for good.
+            return ref[1] in issues and issues[ref[1]].open
+        return foreign_state(".", *ref) == "OPEN"
 
     def edit(text):
         result, done, kept = reconcile(text, issues, merged_source, owned,
