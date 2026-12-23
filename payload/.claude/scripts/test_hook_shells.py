@@ -1,4 +1,4 @@
-"""settings.json's hooks: how many shells each starts, the one Claude Code starts included.
+"""The harness's hooks: how many shells each starts, the one Claude Code starts included.
 
 Each bash Git Bash starts can wait seconds for the host name, so one past the first ends a hook at its limit. Why:
 docs/harness-boundaries.md (*Index hint hooks and hook wiring*). Each hook runs as Claude Code runs it.
@@ -14,8 +14,9 @@ import unittest
 import uuid
 from pathlib import Path
 
-from review_helpers import BASH, HOOKS, SCRIPTS, SETTINGS, hook_arguments, hook_command, setUpModule  # noqa: F401
+from review_helpers import BASH, HOOKS, SCRIPTS, hook_arguments, hook_command, setUpModule  # noqa: F401
 
+BASE = SCRIPTS.parents[1] / ".harness" / "settings.base.json"
 # The shell Claude Code starts for a hook's command: Git Bash on Windows and `sh` elsewhere.
 SHELL = BASH if os.name == "nt" else shutil.which("sh")
 # The wrappers written for bash, which bash runs where `sh` is another shell.
@@ -54,16 +55,15 @@ EVENTS = {
 
 
 def wired():
-    """Each hook settings.json holds, as (script, *arguments), with its entry."""
-    events = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]
+    """Each hook the harness's own settings hold, as (script, *arguments), with its entry. Not the rendered file's, which
+    holds a target's own hooks beside them; one wired in no shape `hook_command` spells reads as `unread`."""
+    events = json.loads(BASE.read_text(encoding="utf-8"))["hooks"]
     for entries in events.values():
         for entry in entries:
             for hook in entry["hooks"]:
                 script = re.search(r"/\.claude/hooks/([\w-]+\.sh)", hook["command"])
-                if script is None:
-                    continue  # a target's own hook, through no launcher of the harness's
-                arguments = hook_arguments(hook["command"], script.group(1))
-                yield (script.group(1), *(["unread"] if arguments is None else arguments)), hook
+                arguments = script and hook_arguments(hook["command"], script[1])
+                yield (hook["command"], "unread") if arguments is None else (script[1], *arguments), hook
 
 
 def allowed(script):
