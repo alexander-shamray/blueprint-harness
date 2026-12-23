@@ -82,6 +82,11 @@ def awaited(reason, repo, pr):
     return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] not in (f"#{pr}", f"{repo}#{pr}")), None)
 
 
+# How a night's record says that a group gave its seat up over a claim: the rendered dispatch_run.py this file imports
+# is a sync behind the payload's, so its `YIELDED` cannot be.
+YIELDED = "yielded"
+
+
 def modified(path):
     try:
         return path.stat().st_mtime
@@ -95,6 +100,16 @@ def last_write(transcript):
     folder = transcript.with_suffix("")
     files = [transcript, *(p for p in folder.rglob("*") if p.is_file())] if folder.is_dir() else [transcript]
     return max((at for at in map(modified, files) if at is not None), default=None)
+
+
+def awaited_paths(waits):
+    """`X3: 5 файлов` of what a group that gave its seat up waits for, None where its record does not say."""
+    holders, paths = (waits.get(key) if isinstance(waits, dict) else None for key in ("holders", "paths"))
+    if not (isinstance(holders, list) and holders and isinstance(paths, list) and paths):
+        return None
+    number = len(paths)
+    many = number % 10 not in (1, 2, 3, 4) or number % 100 in (11, 12, 13, 14)
+    return f"{', '.join(map(str, holders))}: {number} {'файлов' if many else 'файл' if number % 10 == 1 else 'файла'}"
 
 
 # A conductor's steps
@@ -278,7 +293,7 @@ class Runs:
     def _ended(entry):
         """A group's status, or how it ended: closing a group writes over that, and it is what the owner looks for. One
         closed while it waited for a limit had not ended."""
-        if entry.get("status") in ("returned", "closed") and entry.get("closed_from") in (*HANDED, "verified"):
+        if entry.get("status") in ("returned", "closed") and entry.get("closed_from") in (*HANDED, YIELDED, "verified"):
             return entry["closed_from"]
         return entry.get("status")
 
@@ -313,6 +328,8 @@ class Runs:
         if entry.get("kind") == "sync" and status == "handed-back":
             waits = self._holding(path, entry, str(result.get("reason") or entry.get("reason") or ""))
             status = "unmerged" if waits else status
+        elif status == YIELDED:
+            waits = awaited_paths(entry.get("waits"))
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),

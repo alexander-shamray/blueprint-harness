@@ -1824,7 +1824,8 @@ def _held_back(night):
         state = load_state(night.path) if night.path else {}
     except Refusal:
         state = {}
-    held, waited = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("held_back", "waiting"))
+    held, waited, groups = (state.get(key) if isinstance(state.get(key), dict) else {}
+                            for key in ("held_back", "waiting", "groups"))
     if not held:
         return ""
 
@@ -1832,7 +1833,17 @@ def _held_back(night):
         since = moment(waited.get(gid))
         passed = int((moment(stamp()) - since).total_seconds() // 60) if since else 0
         return f", waiting {passed // 60} h {passed % 60:02d} min" if passed > 0 else ""
-    return ", its last wake holding " + ", ".join(f"{gid} ({why}{waiting(gid)})" for gid, why in sorted(held.items()))
+
+    def said(gid, why):
+        # A group that gave its seat up is the one held group that had begun, and its record says over how much.
+        entry = groups.get(gid) if isinstance(groups.get(gid), dict) else {}
+        waits = entry.get("waits") if entry.get("closed_from") == "yielded" else None
+        paths = waits.get("paths") if isinstance(waits, dict) else None
+        if not isinstance(paths, list) or not str(why).startswith(OVERLAPS):
+            return why
+        return f"waits for {why.removeprefix(OVERLAPS)}: {len(paths)} path{'' if len(paths) == 1 else 's'}"
+    return ", its last wake holding " + ", ".join(f"{gid} ({said(gid, why)}{waiting(gid)})"
+                                                  for gid, why in sorted(held.items()))
 
 
 def _free_why(directory, steps, entries, questions, held, ready, starts, overlapped=False):
