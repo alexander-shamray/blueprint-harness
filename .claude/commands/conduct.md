@@ -155,7 +155,8 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
      docs/commands/conduct.md, *Waking*)
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
-     class.
+     class, and one per hand-back of a running night, `handed back`, with its
+     pull request and why.
      A `ready` one in a repository with no night ahead is a night: plan a
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends. A `closed` one may free what

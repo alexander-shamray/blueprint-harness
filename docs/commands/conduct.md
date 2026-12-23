@@ -599,6 +599,23 @@ session runs `wake`. A move costs no wake of the session. The read follows
 each five-minute pause, and the settle and survey a change on GitHub brings,
 so a freed executor is seen some minutes after it is freed.
 
+**A hand-back wakes the session from the night's own files** (#1319). On
+2026-12-23 a night handed back a reviewed pull request at 19:31, and another
+marked an issue `OWNER` at 18:28, and both waited until the owner asked at
+20:28, with the listener alive. A row moved in a task list was already news
+(*News*), but only through a survey, which reads GitHub: the listener's record
+shows none between 18:41 and 20:34, and one repository whose read fails ends
+the pass for all. So each pass begins with `owe`, which reads this machine's
+files alone: the task list of each repository in the scope, and the
+`state.json` of each running night, where a group's hand-back is written before
+its row is marked. A hand-back is news as `handed back`, with its pull request
+and its reason, and a row marked `OWNER` as `new` or `changed`, each once:
+`owed.json` keeps what was told. A row its hand-back announced, one `wake`
+printed and one a survey read as `owner` are told, and a survey that finds one
+of them later adds no second wake. A row whose mark goes and comes
+back is news again, as is a group taken again and handed back again. A group
+the conductor stopped itself, by `stop-group`, is none.
+
 **A free executor whose reason changes wakes the session** (#1128). On
 2026-12-11 `status` said `5 free: what is ready is held by the nights running`
 while a night's give-back that waited on nothing sat on `OWNER`, and nothing
@@ -706,7 +723,8 @@ first step places what is new, and what it changes there is its own work, so
 none of it wakes the session but a new issue waiting on the owner, which no
 night takes and is asked in Telegram then rather than after the night, and a
 row the night moved to the owner: a give-back the session may answer while
-the night runs, which waited for the owner's word on 2026-12-11 (#1128). An
+the night runs, which waited for the owner's word on 2026-12-11 (#1128). Those
+the listener finds first in the night's files, without GitHub (*Waking*). An
 issue opened and closed between two reads wakes nobody either.
 
 A `ready` issue in a repository with no night ahead is a night planned for

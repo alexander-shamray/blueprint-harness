@@ -587,9 +587,109 @@ class AListener(Runs):
         self.meanwhile = given_back
         with mock.patch.object(cr, "free_change", return_value=None):
             self.assertEqual((0, "news"), self.listen())
-        self.assertEqual([cr.POLL, cr.SETTLE], self.slept)
-        self.assertEqual((0, f"changed {BACKEND}#1 owner (was ready; s1 runs there) Title"),
-                         self.main("news", "--run", self.run_name))
+            self.assertEqual([cr.POLL], self.slept)
+            self.assertEqual((0, f"changed {BACKEND}#1 owner (was ready; s1 runs there) Title"),
+                             self.main("news", "--run", self.run_name))
+            # The survey the rewritten list brings next finds what was told, and wakes nobody with it.
+            self.quiet(4)
+            # Freed and marked again, it is another row to answer.
+            self.tasks(BACKEND, task_row(1))
+            cb.owe(self.run_dir)
+            self.tasks(BACKEND, task_row(1, "OWNER"))
+            self.assertEqual((0, "news"), self.listen())
+
+    def quiet(self, polls):
+        """The listener passes that many times and ends on the stop alone, with no news."""
+        self.slept.clear()
+
+        def stop():
+            if self.slept.count(cr.POLL) == polls:
+                self.put(self.run_dir / "stop", "x")
+        self.meanwhile = stop
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        self.assertEqual((0, "none"), self.main("news", "--run", self.run_name))
+        (self.run_dir / "stop").unlink()
+        self.meanwhile = lambda: None
+
+    def night_with(self, **groups):
+        """The running night's own state, with its groups as given."""
+        directory = self.parent / BACKEND / "artifacts" / "dispatch" / self.name
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+        self.put(directory / "state.json", json.dumps({**state, "groups": groups}))
+
+    def running_night(self):
+        self.tasks(BACKEND, task_row(1))
+        cb.survey(self.run_dir)
+        self.planned(step("s1"))
+        self.wake()
+        self.name = self.night(report=False)
+
+    def test_a_hand_back_in_a_running_nights_files_ends_the_listener_in_one_pass_and_not_twice(self):
+        self.running_night()
+        group = {"issues": [1], "pr": 7, "status": "handed-back", "absorbed": "2026-12-23T19:31:00+05:00",
+                 "launched": "2026-12-23T18:00:00+05:00", "reason": "CI is not green: tests"}
+
+        def handed():
+            if len(self.slept) == 1:
+                self.night_with(G1=group)
+        self.meanwhile = handed
+        # With GitHub answering nothing: the read that hid a hand-back for an hour.
+        with mock.patch.object(cr, "free_change", return_value=None), \
+                mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")):
+            self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([cr.POLL], self.slept)
+        told = f"handed back {BACKEND}#1 owner (s1 runs there) G1, PR #7: CI is not green: tests"
+        self.assertEqual((0, told), self.main("news", "--run", self.run_name))
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.quiet(2)
+            # The night closes the group and marks its row a moment later: the same hand-back.
+            self.night_with(G1={**group, "status": "returned", "closed_from": "handed-back"})
+            self.tasks(BACKEND, task_row(1, "OWNER"))
+            self.quiet(4)
+            # Taken again and handed back again, it is another.
+            self.night_with(G1={**group, "absorbed": "2026-12-23T21:00:00+05:00"})
+            self.assertEqual((0, "news"), self.listen())
+
+    def test_what_a_night_merged_runs_or_was_told_to_stop_is_no_hand_back(self):
+        self.running_night()
+        self.night_with(G1={"issues": [1], "status": "running"}, G2={"issues": [2], "status": "verified", "pr": 3},
+                        G3={"issues": [3], "status": "done", "closed_from": "verified"},
+                        G4={"issues": [4], "status": "stopped", "reason": "stopped mid-run: its issue was paused"})
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.quiet(2)
+
+    def test_a_row_filed_since_the_survey_and_marked_is_told_while_github_cannot_be_read(self):
+        self.tasks(ADMIN, task_row(1), task_row(8, "OWNER"))
+        with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")):
+            self.assertEqual((0, "news"), self.listen())
+        self.assertEqual([], self.slept)
+        self.assertEqual((0, f"new {ADMIN}#8 owner Fix it"), self.main("news", "--run", self.run_name))
+        self.issue(ADMIN, 8, updated="2026-12-02T00:00:00Z")
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.quiet(3)
+
+    def test_a_row_wake_named_is_not_told_again(self):
+        self.running_night()
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        self.assertIn(f"unasked {BACKEND}#1", self.wake())
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.quiet(3)
+
+    def test_a_run_opened_before_the_told_rows_were_kept_tells_none_of_its_survey_again(self):
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        cb.survey(self.run_dir)
+        (self.run_dir / "owed.json").unlink()
+        cb.survey(self.run_dir, [ADMIN])
+        with mock.patch.object(cr, "free_change", return_value=None):
+            self.quiet(2)
+
+    def test_a_task_list_or_a_state_that_does_not_read_hides_no_other(self):
+        self.running_night()
+        self.put(self.parent / ".todo" / f"{BACKEND}.md", "not a list")
+        self.put(self.parent / BACKEND / "artifacts" / "dispatch" / self.name / "state.json", "{")
+        self.tasks(ADMIN, task_row(1, "OWNER"))
+        self.assertEqual((0, "news"), self.listen())
+        self.assertEqual((0, f"changed {ADMIN}#1 owner (was ready) Title"), self.main("news", "--run", self.run_name))
 
     def test_a_free_executor_whose_reason_changes_wakes_the_session_once(self):
         self.planned(step("s1"))
