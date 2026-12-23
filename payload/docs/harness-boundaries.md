@@ -2224,7 +2224,9 @@ origin has no such branch, so push it normally; 7 origin carries commits this
 checkout never held, or would take the force at a second URL or a redirected
 one; 12 origin could not be asked where the branch is, or
 fetched from. A push origin refuses, a lease that no longer holds among them,
-exits with git's own status, as the rebase helper's does.
+exits with git's own status, as the rebase helper's does. One the network
+dropped does too, after a line opening `network:` (`docs/commands/ship.md`,
+*Step 6: the network*).
 
 **One more helper deletes rather than pushes.** `git branch -d`, `-D` and
 `--delete` are no longer denied, since the rescue hook saves the tip first

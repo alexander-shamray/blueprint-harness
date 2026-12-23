@@ -64,8 +64,18 @@ case $'\n'"$held"$'\n' in *$'\n'"$lease"$'\n'*) false ;; *) true ;; esac &&
 # The lease names the commit just fetched, not the tracking ref left bare, and
 # both sides of the refspec are spelled, so no `remote.origin.push` mapping can
 # send it to a ref the lease does not name.
-git push --force-with-lease="refs/heads/$branch:$lease" origin "HEAD:refs/heads/$branch" ||
-  { status=$?
-    echo "origin refused the push or could not be reached; nothing was forced over what git reports above" >&2
+printed=$(mktemp)
+status=0
+{ git push --force-with-lease="refs/heads/$branch:$lease" origin "HEAD:refs/heads/$branch" || status=$?; } 2> "$printed"
+said=$(< "$printed")
+rm -f -- "$printed"
+[ -z "$said" ] || printf '%s\n' "$said" >&2
+# Made once: a push whose answer was lost may have landed, which a second run reads from origin before it forces.
+if dropped "$status" "$said"; then
+  echo "network: git push got no answer, so whether $branch was forced is unknown: run this helper again" >&2
+  exit "$status"
+fi
+[ "$status" -eq 0 ] ||
+  { echo "origin refused the push or could not be reached; nothing was forced over what git reports above" >&2
     exit "$status"; }
 echo "published $branch at $head over $lease"
