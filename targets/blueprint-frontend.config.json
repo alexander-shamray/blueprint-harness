@@ -29,5 +29,9 @@
   ],
   "exclude": [
     ".github/output-gate/**"
+  ],
+  "shared_documents": [
+    "docs/client-architecture.md",
+    "docs/FEATURES.md"
   ]
 }
