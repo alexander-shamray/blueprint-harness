@@ -1972,12 +1972,14 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
-Four more hand it back and put no question to the owner, each stated by its own
+Three more hand it back and put no question to the owner, each stated by its own
 rule: a stop for a check alone, once that check has passed
 (`docs/commands/dispatch.md`, *A stop for a check alone*), a yield, whose
 `reason` names the holder (`docs/commands/dispatch.md`, *When a held group
-yields*), a session the network ended (*Step 6: the network*), and a `held`
-that could not say, its exit 2, where the change needs the path.
+yields*), and a session the network ended (*Step 6: the network*). A `held` that
+could not say, its exit 2, where the change needs the path, is a plain
+hand-back: it names no holder to wait for, so its row is marked `OWNER` like any
+other.
 
 **The owner's approval of the pull request answers both.** A group handed back
 with its pull request open can be launched again on the owner's
