@@ -960,7 +960,14 @@ an outage, is rerun twice, stays red, and goes to a night then.
 Each rerun is a comment on the repository's flaky tests tracker, with the run
 and the quoted line, and a line of `report.md`; a repository with no open
 tracker of its owner's has the report's alone. The wait is an ordinary
-`checks-green` step, one background task, and the green pull request then takes
+`checks-green` step, one background task.
+
+**A stop for a check alone is then a night's, with no question** (#1314). The
+repository's own `/dispatch` takes such a pull request up at its reviewed head
+(`docs/commands/dispatch.md`, *A stop for a check alone*), and `survey` asks the
+same read of it, so its issue reads `ready` where that night would take it. It
+does so only where this checkout and that one both hold the rule, which a sync
+brings; until then, and wherever the read refuses, the green pull request takes
 the merge question like any other (*Approvals*).
 
 ### The step after a night
@@ -1267,7 +1274,8 @@ Nothing is sent to the owner for it.
 It passes only a pull request that is open, reads `MERGEABLE` and `CLEAN`, and
 whose every check passed with none pending by `pr-checks.sh`. The label names
 the issue, and the night finishes the pull request sent back for it, so the one
-judged must be the only pull request GitHub lists as closing the issue. The head
+judged must be the only pull request GitHub lists as closing the issue, or a
+reviewed part of it, below. The head
 is read before the checks and again after the files, and one that moved between,
 or between two of the tries below, is not passed. GitHub must list the files
 whole, and no changed path, by its name before a rename or after, may be under
@@ -1283,6 +1291,23 @@ question too many is what the owner had before. Whatever it does not pass, and a
 label that fails, leaves the question open with the reason `question add`
 prints, and it goes to the owner as any other. A merge question asked before the
 setting was turned on stays theirs.
+
+**A part closes nothing, so the night's own result speaks for it.** The first of
+two pull requests of an issue says `Refs`, so the rule above left every part to
+the owner, however clean (#1314). Where no pull request closes the issue, one
+passes on every test above and these:
+
+- the newest night to take the issue records this pull request as the one it
+  handed back or stopped on, its review ended `clean` after a round at least;
+- that result's `decisions` hold `reviewed <oid>`, and it is the head judged: a
+  green head nobody read is not enough, and a night from before that line has
+  none;
+- the description says `Refs #<n>`; and
+- the repository's owner opened it, from a branch of the repository and no fork.
+
+The merge leaves the issue open. The night that makes it says what landed and
+what is left, and its dispatcher puts the row back with the rest, as after any
+part (`docs/commands/dispatch.md`, *An issue landed in parts*).
 
 **A read GitHub did not answer says nothing against the merge.** The same run
 left a pull request to the owner over one dropped connection, its checks green a

@@ -1,5 +1,6 @@
 """The payload's sync_pr.py cannot import harness_sync, so what it reads of pr.py's output is held equal here; so is
-the time limit this root's conduct_run.py looks for in the payload's runbook, which no rendered suite reads."""
+the time limit this root's conduct_run.py looks for in the payload's runbook, and what this root's conduct_board.py
+holds in common with the payload's dispatch_run.py, neither of which a rendered suite reads."""
 
 import importlib.util
 import re
@@ -55,6 +56,16 @@ class SyncPrConstants(unittest.TestCase):
     def test_the_branch_drop_takes_a_closed_pull_requests_branch_only_for_the_sync_head(self):
         text = (SCRIPTS / "git-branch-drop.sh").read_text(encoding="utf-8")
         self.assertEqual([pr.SYNC_HEAD.pattern], re.findall(r'\[\[ "\$branch" =~ \^(chore/\S+)\$ \]\]', text))
+
+    def test_the_conductor_and_a_night_guard_the_same_paths_and_read_one_reviewed_line(self):
+        def defined(path, name):
+            text = path.read_text(encoding="utf-8")
+            start = text.index(f"\n{name} = re.compile(")
+            return text[start:re.compile(r"\)\n(?! )").search(text, start).end()]
+        conductor = SCRIPTS.parents[2] / ".claude/scripts/conduct_board.py"
+        for name in ("GUARDED", "REVIEWED"):
+            with self.subTest(name=name):
+                self.assertEqual(defined(conductor, name), defined(SCRIPTS / "dispatch_run.py", name))
 
     def test_the_glob_matcher_is_apply_s(self):
         cases = [("a.md", "a.md"), ("*.md", "d/a.md"), ("**/*.md", "a.md"), ("d/**", "d/e/f"), ("d/**", "d"),

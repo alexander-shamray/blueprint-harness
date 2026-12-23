@@ -379,6 +379,16 @@ class TheSurvey(Workspace):
         with mock.patch.object(cb, "resumes", lambda _path, found: ({found[0].id: resumed}, [])):
             self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND))
 
+    def test_a_pull_request_green_since_a_check_alone_stopped_it_is_ready_where_its_night_takes_it_up(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, task_row(1, "OWNER"))
+        green = mock.Mock(cells={"#1": "none"})
+        with mock.patch.object(dr, "greens", lambda _path, found, _resumed: ({found[0].id: green}, []), create=True):
+            self.assertEqual([f"{BACKEND}#1 owner Title"], self.survey("--repos", BACKEND))
+            self.put(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py", "def greens(a):\n    pass\n")
+            self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND))
+
     def test_a_ready_row_is_held_by_its_group(self):
         self.start()
         for number in (1, 2, 3, 4):
@@ -3358,6 +3368,7 @@ class TheAutomerge(Workspace):
         self.checks, self.checked, self.label = 0, HEAD, 0
         self.files = [("src/app.ts", ""), ("docs/b.md", "docs/a.md")]
         self.closes = [f"https://github.com/o/{BACKEND}/pull/5"]
+        self.text = {"author": {"login": "O"}, "body": "Refs #7", "headRefOid": HEAD, "isCrossRepository": False}
         # What the next reads of the state and of the checks answer, before `read` and `checks` do.
         self.reads, self.checks_first, self.clock, self.silent, self.states = [], [], Clock(), "", 0
         for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
@@ -3383,6 +3394,8 @@ class TheAutomerge(Workspace):
         if argv[1:3] == ["api", "--paginate"]:
             self.assertEqual(f"repos/o/{BACKEND}/pulls/5/files", argv[3])
             return 0, "".join(f"{path}\t{before}\n" for path, before in self.files), ""
+        if argv[1:3] == ["pr", "view"] and "body" in argv[-1]:
+            return 0, json.dumps(self.text), ""
         if argv[1:3] == ["pr", "view"]:
             return 0, json.dumps({"changedFiles": getattr(self, "count", len(self.files)), "headRefOid": HEAD}), ""
         if argv[1:3] == ["issue", "view"]:
@@ -3633,13 +3646,79 @@ class TheAutomerge(Workspace):
         self.refused("lists 2 of its 101 files")
 
     def test_a_pull_request_that_is_not_the_one_closing_the_issue_is_the_owners(self):
-        for closes in ([], [f"https://github.com/o/{FRONTEND}/pull/5"],
+        for closes in ([f"https://github.com/o/{FRONTEND}/pull/5"],
                        [f"https://github.com/o/{BACKEND}/pull/5", f"https://github.com/o/{BACKEND}/pull/6"]):
             with self.subTest(closes=closes):
                 self.setUp()
                 self.automerge()
                 self.closes = closes
                 self.refused("pull request(s), not by PR #5 alone")
+
+    def part(self, run="20261209-200000", **fields):
+        """A pull request that closes nothing, and the night of its repository that sent it back."""
+        self.closes = []
+        entry = {"status": "returned", "closed_from": "stopped", "issues": [7], "keys": ["#7"], "pr": 5,
+                 "launched": "2026-12-09T20:05:00+00:00", "review_end": "clean",
+                 "rounds": [{"kind": "full", "raised": 0, "fixed": 0, "refused": 0}],
+                 "decisions": ["kept the name", f"reviewed {HEAD}"], **fields}
+        path = self.parent / BACKEND / "artifacts" / "dispatch" / run / "state.json"
+        self.put(path, json.dumps({"run": run, "groups": {"A7": entry}}))
+        return path
+
+    def test_a_reviewed_part_no_pull_request_closes_the_issue_of_is_answered(self):
+        for body in ("Refs #7", "First of two.\n\nrefs: #6, #7.", "Refs #6 and #7"):
+            for fields in ({}, {"status": "handed-back", "closed_from": None}):
+                with self.subTest(body=body, **fields):
+                    self.setUp()
+                    self.automerge()
+                    self.part(**fields)
+                    self.text["body"] = body
+                    self.answered(self.merge_asked())
+
+    def test_a_part_short_of_any_one_condition_is_the_owners(self):
+        other = "b" * 40
+        unnamed = "the last night's result for the issue does not name it"
+        cases = (
+            ("the night names another", {"pr": 6}, {}, unnamed), ("it names none", {"pr": None}, {}, unnamed),
+            ("the night is at it still", {"status": "running", "closed_from": None}, {}, unnamed),
+            ("another issue's night", {"issues": [8], "keys": ["#8"]}, {}, unnamed),
+            ("at its ceiling", {"review_end": "ceiling"}, {}, "its review did not end clean"),
+            ("a review of no round", {"rounds": []}, {}, "its review did not end clean"),
+            ("moved since the review", {"decisions": [f"reviewed {other}"]}, {}, f"having reviewed {HEAD}"),
+            ("no head recorded", {"decisions": ["kept the name"]}, {}, f"having reviewed {HEAD}"),
+            ("a fork", {}, {"isCrossRepository": True}, "not the repository owner's"),
+            ("a stranger", {}, {"author": {"login": "stranger"}}, "not the repository owner's"),
+            ("moved as it was read", {}, {"headRefOid": other}, f"it moved from {HEAD}"),
+            ("a body with no word of it", {}, {"body": "Part of #7, Refs #70, Refs o/other#7"}, "does not say Refs #7"),
+            ("no body", {}, {"body": None}, "does not say Refs #7"))
+        for name, night, text, why in cases:
+            with self.subTest(name):
+                self.setUp()
+                self.automerge()
+                self.part(**night)
+                self.text.update(text)
+                self.refused(why)
+
+    def test_a_part_on_a_guarded_path_is_the_owners(self):
+        self.automerge()
+        self.part()
+        self.files = [(".github/workflows/ci.yml", "")]
+        self.refused("changes .github/workflows/ci.yml, which only the owner approves")
+
+    def test_only_the_newest_night_of_the_issue_speaks_for_a_part(self):
+        self.automerge()
+        self.part()
+        # A run older than the answer is not read, so one that is broken holds nothing back.
+        self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261201-200000" / "state.json", "{")
+        self.assertEqual(5, cb._last_night(cb.reached(self.run_dir, BACKEND), 7)["pr"])
+        self.part("20261210-200000", decisions=[])
+        self.refused("no round is recorded")
+
+    def test_a_parts_text_github_does_not_give_is_tried_again(self):
+        self.automerge()
+        self.part()
+        self.silent = "isCrossRepository"
+        self.refused("to the owner, GitHub did not answer: PR #5's text did not read")
 
     def test_another_question_open_on_the_issue_holds_the_merge_for_the_owner(self):
         self.automerge()
