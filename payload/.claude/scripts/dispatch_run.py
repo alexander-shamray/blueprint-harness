@@ -3832,6 +3832,9 @@ def _unplaced_line(tasks, open_set=None):
 # gets unless something raises the maximum.
 WATCH_STEP = 60.0
 WATCH_LIMIT = 6600.0
+# How long a watch leaves alone an approval the last wake could not read: ended on at once, it would start a wake for
+# each step an outage lasts.
+UNREAD_WAIT = 600.0
 WATCH_PID = "watch.pid"
 
 
@@ -3950,7 +3953,9 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                     waiting = held if waiting is None else waiting | held
                 if sent:
                     # A wake records each approval it read, so one it holds ends no second watch.
-                    ready |= set(_labelled(sent, listed)) - set(state.get("woke_approved") or [])
+                    seen = set(state.get("woke_approved") or [])
+                    seen |= set(state.get("woke_unread") or []) if waited < UNREAD_WAIT else set()
+                    ready |= set(_labelled(sent, listed)) - seen
                 if asking and body_source is not None:
                     ready |= _answered_now(root, directory, state, tasks, listed, asking, body_source)
             if ready:
@@ -4033,8 +4038,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     out += unread.values()
     with state_lock(directory):
         # What this wake judged, so a watch ends on a later approval and never again on one held here. One whose read
-        # GitHub dropped was not judged, so the watch ends on it again.
-        save_state(directory, {**load_state(directory),
+        # GitHub dropped was not judged, so the watch ends on it again, once UNREAD_WAIT has passed.
+        save_state(directory, {**load_state(directory), "woke_unread": sorted(unread),
                                "woke_approved": [n for n in _labelled(open_set, open_set) if n not in unread]})
     # A group that yielded its seat goes on where it stopped, once nothing its branch or its wait names is held.
     resumed = {**yields(root, candidates, branch_source)[0], **resumed}
