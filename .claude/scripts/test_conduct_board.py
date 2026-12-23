@@ -1877,6 +1877,14 @@ class WhatStands(Later):
         self.wrote()
         self.assertEqual([f"stands: s1 {BACKEND} G0 has written nothing, for 30 min"], self.looks(40))
 
+    def test_a_break_in_the_looks_counts_for_nothing_and_tells_nothing_twice(self):
+        self.night()
+        self.assertEqual(1, len(self.looks(14, writes="a.jsonl")))
+        # The session was down for five hours, and nothing was looked at: no silence is known, and the idle was told.
+        self.skew += 300
+        self.assertEqual([], self.looks(28))
+        self.assertEqual([f"stands: s1 {BACKEND} G0 has written nothing, for 30 min"], self.looks(10))
+
     def test_an_overload_that_lasts_is_told_once_and_one_that_passes_is_not(self):
         self.night(live=4)
         self.load = TheRange.OVER
