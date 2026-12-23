@@ -295,7 +295,8 @@ change in the harness. The rule on nights that merge nothing ends that (*No
 idle relaunch*), in an added repository as in one the run started with; an
 issue left there then holds the run open no longer, and is named to the owner.
 The run adds a repository by itself once. The owner's `add` counts again once a
-night there has ended and none is ahead. Where nothing there changed, it is
+night there has ended and none is ahead, or once its last nights merged nothing
+and none runs. Where nothing there changed, it is
 kept and no night planned, and the helper says so (#1287): the work left may be
 a sync the last night gave back, which no issue shows. The session then plans a
 `sync-pr-open` wait and a `run` after it, and a sync the wait finds open counts

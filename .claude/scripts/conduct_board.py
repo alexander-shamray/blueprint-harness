@@ -1147,11 +1147,13 @@ def look_lines(directory):
 
 
 def _nights_over(directory, name):
-    """Whether a night ended in the repository since it was last added, and none runs or is planned there: only then
-    does the owner's word for it say something new."""
+    """Whether the owner's word for the repository says something new: its last nights merged nothing and none runs, or
+    one ended since it was last added and none runs or is planned there."""
     entries, nights = load(directory, "children.json"), [s for s in plan(directory)
                                                          if (s["kind"], s["repo"]) == ("run", name)]
     added = [record["at"] for record in additions(directory) if record["repo"] == name and not record["dropped"]]
+    if name in _spent(directory, plan(directory)):
+        return not any(s["status"] == "running" for s in nights)
     return (not any(s["status"] in ("pending", "running") for s in nights)
             and any(all(later(entries.get(s["id"], {}).get("ended"), at) for at in added) for s in nights))
 
