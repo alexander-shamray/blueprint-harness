@@ -4289,8 +4289,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
     and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
-    step, on a row whose last open issue closed and on what the owner answered or approved, a claim a later part
-    narrowed or a turn to `speed` since the last wake; on the stop file, with no executor active, and at its limit."""
+    step, on a row whose last open issue closed and on an answer, an approval, a claim narrowed or a turn to `speed`
+    since the last wake; on the stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -4306,14 +4306,16 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
         while True:
-            if (directory / "STOP").exists():
-                return "stop file: yes"
             state = load_state(directory)
+            stop = (directory / "STOP").exists()
             running = sum(1 for e in state.get("groups", {}).values()
                           if isinstance(e, dict) and e.get("status") in ACTIVE)
             refused_at = (waited if refused_at is None else refused_at) if state.get("woke_refused") is True else None
-            if refused_at is not None and waited - refused_at >= UNREAD_WAIT:
+            # With none at work no exit follows, so the stop file is for the next wake to read.
+            if refused_at is not None and (waited - refused_at >= UNREAD_WAIT or stop and not running):
                 return f"watched {waited:.0f} s: the last wake was refused"
+            if stop:
+                return "stop file: yes"
             if not running and refused_at is None:
                 return "running: none"
             pairs = state.get("pairs")
@@ -4343,7 +4345,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             rows, ready = _on_issues(tasks_path) if free_pair else [], set()
             # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
             with contextlib.suppress(Refusal, OSError):
-                asking, sent = _awaited(root, state, tasks) if free_pair else ([], set())
+                # A refused wake may have recorded no approval or answer, so each waits for the wake after it.
+                asking, sent = _awaited(root, state, tasks) if free_pair and refused_at is None else ([], set())
                 listed = OpenIssues.of(open_source()) if rows or asking or sent else None
                 if rows:
                     held, free = _freed(rows, listed, today or date.today())
