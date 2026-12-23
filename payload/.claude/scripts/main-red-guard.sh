@@ -27,11 +27,18 @@ MISSES=5
 GH_READ_DROPS=$(mktemp)
 trap 'rm -f -- "$GH_READ_DROPS"' EXIT
 
+# `cannot_say <what>`: exits 2, naming the network where it is what ended the reads.
+cannot_say() {
+  echo "$1" >&2
+  [ ! -s "$GH_READ_DROPS" ] || echo "network: main-red-guard.sh's reads got no answer" >&2
+  exit 2
+}
+
 # `workflow_dispatch` starts only a workflow the default branch holds, so a target without one has no guard yet.
 # A list as long as its limit may be cut, and a cut one would read as no guard, so it is refused.
 LIST_LIMIT=1000
 listed=$(gh_read workflow list --all --limit "$LIST_LIMIT" --json path,state --jq '.[] | .path + " " + .state' |
-           tr -d '\r') || { echo "cannot list the workflows, so whether a guard runs is unknown" >&2; exit 2; }
+           tr -d '\r') || cannot_say "cannot list the workflows, so whether a guard runs is unknown"
 [ "$(printf '%s\n' "$listed" | grep -c .)" -lt "$LIST_LIMIT" ] ||
   { echo "the workflow list reached its limit of $LIST_LIMIT and may be cut" >&2; exit 2; }
 state=$(printf '%s\n' "$listed" | awk -v p=".github/workflows/$WORKFLOW" '$1 == p { print $2 }')
@@ -45,13 +52,16 @@ if [ "$state" != active ]; then
 fi
 
 head=$(gh_read pr view "$pr" --json headRefOid --jq .headRefOid | tr -d '\r') ||
-  { echo "cannot read pull request #$pr" >&2; exit 2; }
+  cannot_say "cannot read pull request #$pr"
 [ "$head" = "$oid" ] || { echo "pull request #$pr's head is ${head:-unread}, not $oid" >&2; exit 4; }
 # Dispatched on the default branch, whose workflow files run: a branch forked before the guard landed holds none, and
 # one behind `main` holds an older CI than `main`'s push runs. The workflow checks out the merge ref itself.
 ref=$(gh_read repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr -d '\r') ||
-  { echo "cannot read the default branch" >&2; exit 2; }
+  cannot_say "cannot read the default branch"
 [ -n "$ref" ] || { echo "the default branch resolved to an empty name" >&2; exit 2; }
+
+# A red whose reason the network dropped is no red either, and `cannot_say` ends on it.
+stays_red() { [ -s "$GH_READ_DROPS" ] || echo "$1, so it stays red" >&2; }
 
 # `asks_rebase <run>`: prints the error by which a red run's `decide` job refused a merge GitHub built on an older
 # `main`, and fails for any other red. Every job that tests the change needs `decide`, so nothing but it and the
@@ -63,10 +73,10 @@ asks_rebase() {
           [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "verdict")]
           | if length == 1 and .[0].name == "decide" and .[0].conclusion == "failure" then .[0].databaseId
             else empty end' | tr -d '\r') ||
-    { echo "cannot read the jobs of run $1, so it stays red" >&2; return 1; }
+    { stays_red "cannot read the jobs of run $1"; return 1; }
   [ -n "$job" ] || return 1
   log=$(gh_read api "repos/{owner}/{repo}/actions/jobs/$job/logs" | tr -d '\r') ||
-    { echo "cannot read the log of job $job, so it stays red" >&2; return 1; }
+    { stays_red "cannot read the log of job $job"; return 1; }
   printf '%s\n' "$log" | sed -nE 's/^[0-9TZ:.-]+ ##\[error\](.*rebase the branch onto main.*)$/\1/p' | grep .
 }
 
@@ -79,13 +89,6 @@ runner_failed() {
                                                 else .conclusion != "success" and .conclusion != "failure"
                                                   or .name == "Complete job" end))
       then map(.name) | join(", ") else empty end' | tr -d '\r' | grep .
-}
-
-# `cannot_say <what>`: exits 2, naming the network where it is what ended the reads.
-cannot_say() {
-  echo "$1" >&2
-  [ ! -s "$GH_READ_DROPS" ] || echo "network: main-red-guard.sh's reads got no answer" >&2
-  exit 2
 }
 
 # `missed <what>`: counts a loop's failed read, and answers 2 at the MISSES-th in a row.

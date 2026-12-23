@@ -110,9 +110,10 @@ class TheSharedTries(Stubbed):
         run, count = self.tried("gh_read pr view", DROPPED)
         self.assertEqual((1, 3), (run.returncode, count))
         self.assertEqual("network: gh pr view got no answer", run.stderr.splitlines()[-1])
-        run, count = self.tried("gh_read pr view", DROPPED, pauses="")
+        run, count = self.tried("GH_READ_DROPS=$STUB_DIR/drops; gh_read pr view", DROPPED, pauses="")
         self.assertEqual((1, 1), (run.returncode, count))
-        self.assertNotIn("network:", run.stderr, "a caller that loops itself says what ended its loop")
+        self.assertNotIn("network:", run.stderr, "a caller that goes on after a drop says itself what it exits on")
+        self.assertEqual("gh pr view\n", (self.dir / "drops").read_text(encoding="utf-8"))
 
     def test_an_answer_is_never_asked_for_again(self):
         for said in ("HTTP 404: Not Found", "Resource not accessible by personal access token", "HTTP 401: Bad credentials",
@@ -261,7 +262,8 @@ class ShipWaitsOnTheNetwork(unittest.TestCase):
     def test_the_step_says_what_a_network_line_means(self):
         text = " ".join((COMMANDS / "ship.md").read_text(encoding="utf-8").split())
         step = text[text.index("6. **Merge, then tear"):text.index("7. **Sleep, only when asked.**")]
-        for part in ("`network:` line", "no stop", "up to an hour", "`reason` opening `network: `"):
+        for part in ("`network:` line", "no stop** until `MERGED` is read", "up to an hour", "`reason` opening `network: `",
+                     "run `git-push-force.sh` or `publish` again"):
             with self.subTest(part=part):
                 self.assertIn(part, step)
         stop = text[text.index("| A helper or a guarded git command exits non-zero"):text.index("| This branch's PR was closed")]

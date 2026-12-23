@@ -33,7 +33,7 @@ bounded() {
 
 # The seconds before each further try of a read the network dropped. A caller that holds its child to a shorter limit,
 # or loops over its reads itself, sets it empty, for one try. A caller that goes on after a failed read names a file in
-# GH_READ_DROPS to learn whether the network made it.
+# GH_READ_DROPS, which gets each read the network dropped in place of the `network:` line, and prints that line itself.
 GH_READ_PAUSES="${GH_READ_PAUSES-10 30 60 120}"
 
 # What gh and git print where the connection or GitHub's own side failed. Anything else is an answer, a refused token or
@@ -70,8 +70,8 @@ tried() {
   rm -f -- "$held"
   [ -z "$said" ] || printf '%s\n' "$said" >&2
   if dropped "$rc" "$said"; then
-    [ -z "$GH_READ_PAUSES" ] || echo "network: $name got no answer" >&2
-    [ -z "${GH_READ_DROPS:-}" ] || echo "$name" >> "$GH_READ_DROPS"
+    if [ -n "${GH_READ_DROPS:-}" ]; then echo "$name" >> "$GH_READ_DROPS"
+    else echo "network: $name got no answer" >&2; fi
   fi
   printf '%s' "${out%x}"
   return "$rc"
