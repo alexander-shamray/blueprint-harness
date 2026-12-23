@@ -498,8 +498,8 @@ def _standing(directory, steps, entries, questions):
 
 def stands(directory):
     """`stands: …` naming what has stood past its bound and was not told of since it began, else None. stands.json
-    keeps since when each thing stands and whether it was told; one that passes is forgotten. A span no pass looked at
-    counts for nothing."""
+    keeps since when each was looked at with no break, and whether it was told; one that passes is forgotten. A span no
+    pass looked at counts for nothing, and is no end of what stood before it."""
     with state_lock(directory):
         if stopped(directory):
             return None
@@ -510,13 +510,14 @@ def stands(directory):
             return (moment(at) - moment(since)).total_seconds() / 60
         found = _standing(directory, steps, entries, load(directory, "questions.json"))
         for key, (since, bound, said) in found.items():
-            was = kept.get(key)
-            if was and (since not in (None, was["since"]) or since is None and minutes(was["seen"]) >= bound):
-                was = None
-            stay[key] = {"since": since or (was["since"] if was else at), "seen": at, "told": bool(was and was["told"])}
-            if minutes(stay[key]["since"]) >= bound and not stay[key]["told"]:
+            was = kept.get(key, {})
+            looked = was["looked"] if was and minutes(was["seen"]) < STOOD else at
+            stay[key] = {"since": since, "looked": looked, "seen": at,
+                         "told": was.get("told", False) and since == was["since"]}
+            stood = min(minutes(looked), minutes(since or looked))
+            if stood >= bound and not stay[key]["told"]:
                 stay[key]["told"] = True
-                told.append(f"{said}, for {minutes(stay[key]['since']):.0f} min")
+                told.append(f"{said}, for {stood:.0f} min")
         save(directory, "stands.json", stay)
         if told:
             _journal(directory, told)

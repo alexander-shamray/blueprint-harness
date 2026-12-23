@@ -680,7 +680,8 @@ past its bound, and the listener ends with `stands: …`:
 
 `stands.json` keeps since when each stands and whether it was told: it is told
 once, and again only after it has passed and come back, an executor's silence
-once it has written since. One that passes before its bound wakes nobody. The 30
+once it has written since. One that passes before its bound wakes nobody, and
+time with no listener counts for nothing, an executor's silence included. The 30
 minutes are measured: of 164 executors whose transcripts were still there on
 2026-12-23, launched since 2026-12-15, the longest silence was 9.9 minutes at
 the median and 24 at the nineteenth twentieth, and four passed 30. A silence is
