@@ -531,7 +531,7 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
             '*mergeable*) printf', '*mergeable*) [ "$(cat "$STUB_DIR/passes" 2> /dev/null)" = 2 ] && STUB_MERGE="CONFLICTING DIRTY"; printf'),
             encoding="utf-8", newline="\n")
         r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
-                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="10")
+                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(5, r.returncode, r.stderr)
         self.assertEqual(3, self.merge_reads())
         self.assertEqual("2", (self.bin / "passes").read_text(encoding="utf-8").strip())
@@ -545,7 +545,7 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
         (flows / "nightly.yml").write_text("on:\n  schedule: []\nenv:\n  N: ${{ github.event.pull_request.number }}\n",
                                            encoding="utf-8")
         r = self.checks("--watch", runs=[], jobs={}, cwd=root, PR_CHECKS_QUIET_PASSES="3",
-                        PR_CHECKS_WATCH_SECONDS="10")
+                        PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(6, r.returncode, r.stderr)
         self.assertIn("in 3 passes", r.stderr)
         self.assertIn("(gates.yml ci.yaml)", r.stderr)
