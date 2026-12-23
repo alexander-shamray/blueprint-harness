@@ -471,14 +471,15 @@ SHARES = frozenset("conflict conflicts with on over in and both all change chang
 
 
 def _firm(cell):
-    """The group ids and issue numbers a conflicts cell names for more than a file: a clause that names a path, and
-    beside it nothing but ids and the words of `SHARES`, says only what the overlap of their paths does."""
-    def shared(clause):
-        words = [word for word in re.split(r"[\s,;:`.]+(?=\s|$)|[\s,;:`]+", clause) if word]
+    """The group ids and issue numbers a conflicts cell names for more than a file. A clause says only what the overlap
+    of their paths does where it holds nothing but ids, paths and the words of `SHARES`, each id beside a path in its
+    own part of it; a semicolon parts them, and a reason after one is about the ids before it."""
+    def shares(part):
+        words = [word for word in re.split(r"[\s,:`.]+(?=\s|$)|[\s,:`]+", part) if word]
         paths = [word for word in words if extract_paths(f"`{word}`")]
-        return bool(paths) and all(word in paths or word.casefold() in SHARES or ROW_GROUP.fullmatch(word)
-                                   or NUMBER.fullmatch(word) for word in words)
-    clauses = [text for text in re.split(r"\band with\b|\bconflicts with\b", cell) if not shared(text)]
+        ids = [word for word in words if ROW_GROUP.fullmatch(word) or NUMBER.fullmatch(word)]
+        return all(word in paths or word in ids or word.casefold() in SHARES for word in words) and bool(paths or not ids)
+    clauses = [text for text in re.split(r"\band with\b|\bconflicts with\b", cell) if not all(map(shares, text.split(";")))]
     return {name for text in clauses for name in (*ROW_GROUP.findall(text), *_numbers(text))}
 
 
