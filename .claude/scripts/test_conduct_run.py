@@ -688,9 +688,17 @@ class AListener(Runs):
         self.night_with(G1={"issues": [1], "status": "handed-back", "absorbed": "x", "reason": "CI is not green"})
         self.assertEqual((0, "news"), self.listen())
         self.main("news", "--run", self.run_name)
-        for status in ("pending", "running"):
-            self.ended("s1", status)
-            cb.owe(self.run_dir)
+        self.ended("s1", "pending")
+        cb.owe(self.run_dir)
+        # `wake` starts it with a record that names no run, which its launch then notes.
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        cb._started(steps[0], entries)
+        cb.save(self.run_dir, "plan.json", steps)
+        cb.save(self.run_dir, "children.json", entries)
+        self.assertIsNone(cb.night_run(cb.repositories([BACKEND])[0], self.entry()))
+        cb.owe(self.run_dir)
+        cr._note(self.run_dir, "s1", run=self.name)
+        cb.owe(self.run_dir)
         self.assertEqual({BACKEND: "s1"}, cb.running_nights(cb.plan(self.run_dir)))
         # It stopped before it marked the row, and marks it now.
         self.tasks(BACKEND, task_row(1, "OWNER"))
