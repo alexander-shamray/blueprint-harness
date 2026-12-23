@@ -35,7 +35,8 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
-                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
+                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_body,
+                            issue_paths)
 import hang_watch
 from issue_decisions import PART_LIMIT, entries, holds
 from sync_pr import SYNC_HEAD
@@ -135,6 +136,14 @@ WAITS_FOR = re.compile(rf"waits for ({_HOLDER}(?:, {_HOLDER})*): (\S.*)")
 # How /ship opens the `reason` of a hand-back it made because GitHub's reads went unanswered for its whole wait: nobody
 # is asked anything, so the group goes on as one that yielded does, waiting on the network and not on a group.
 NETWORK = "network:"
+# How it opens the `reason` of a stop that its checks wait alone made, and how it names in `decisions` the head its last
+# round reviewed: with both, a later launch lands the pull request once every check on that head has passed
+# (docs/commands/dispatch.md, *A stop for a check alone*).
+CHECKS = "checks:"
+REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
+# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name.
+GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
+                     r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
 # One such path and how many: the next session's prompt carries them, so nothing in them may read as words, as a clause
 # only the dispatcher writes would.
 WAITED_PATH = re.compile(r"[\w.@+\[\]-][\w./@+\[\]-]{0,199}")
@@ -285,6 +294,8 @@ def _record_move(directory, gid, moved):
             if _yield_of(old):
                 sent = {key: _yield_of(old).get(key) for key in (*SENT_FROM, *YIELD_KEYS)}
                 moved = {**moved, **{key: old[key] for key in (*SPENT_KEYS, "filed", "rebases") if key in old}}
+            elif _stopped_of(old):
+                sent = {key: _stopped_of(old).get(key) for key in (*SENT_FROM, "launched", "checks_stop")}
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
         state.setdefault("groups", {})[gid] = moved
@@ -797,11 +808,17 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
         return sync_prompt(_field(entry, gid, "pr", _number), run)
     task = _task_text(directory, gid)
     # The clause settles the hand-backs a task's text may not, as --berserk lifts one, so only this line writes it.
-    if APPROVED_CLAUSE in task.casefold():
-        raise Refusal(f"the description carries {APPROVED_CLAUSE}, which only the dispatcher writes")
+    for clause in (APPROVED_CLAUSE, GREEN_CLAUSE):
+        if clause in task.casefold():
+            raise Refusal(f"the description carries {clause}, which only the dispatcher writes")
     if _number(entry.get("approved")):
         left = (f" {APPROVED_CLAUSE} the owner approved the merge of PR #{entry['approved']}, open from this branch, "
-                f"with {MERGE_OK} on its issue; review it as it stands and carry on to the merge){left}")
+                f"with {MERGE_OK} on its issue; review it as it stands and carry on to the merge{A_PART}){left}")
+    green = entry.get("green")
+    if isinstance(green, dict) and _number(green.get("pr")) and _oid(green.get("head")):
+        left = (f" {GREEN_CLAUSE} the review of PR #{green['pr']}, open from this branch, ended clean at {green['head']}, "
+                "a red or unread check alone stopped it, and every check on that head has passed since; record that head "
+                f"as reviewed, run no round on it and carry on from step 6's gates to the merge{A_PART}){left}")
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
         if entry.get("resumed_outside") is True:
@@ -1114,6 +1131,7 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
     flag, kept = berserk(state)
     resumed = resumes(main, candidates)[0]
     resumed.update(approvals(main, run, candidates, listed, resumed)[0])
+    resumed.update(greens(main, candidates, resumed, body_source)[0])
     resumed = {**yields(main, candidates, branch_source)[0], **resumed}
     kept_claims = yielded_claims(resumed)
     mode = mode_of(state)
@@ -1527,6 +1545,29 @@ def _save_handbacks(root, store):
     _write(path, json.dumps(store, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
 
+def _returned_rows(entry, gid, text):
+    """{key: *Depends on* as `tasks back` marked it in `text`, and before} for each row it returned."""
+    # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
+    carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
+    before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
+              for r in (_row("Remaining", line) for line in _field(entry, gid, "rows", _texts))}
+    after = {r.key: r.cells[DEPENDS] for r in parse_tasks(text).remaining if r.key in before}
+    if set(after) != set(before):
+        raise Refusal("Remaining does not hold every row the back returned")
+    return {key: {"marked": after[key], "before": before[key]} for key in sorted(before)}
+
+
+def record_stop(directory, gid, text):
+    """Keep, with a stop for a check alone, its rows as `tasks back` wrote them in `text` and as they were before: a
+    later launch lifts that mark and no edit made since. A group that ended otherwise has nothing to keep."""
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = _entry(state, gid)
+        if isinstance(entry.get("checks_stop"), dict):
+            entry["checks_stop"]["rows"] = _returned_rows(entry, gid, text)
+            save_state(directory, state)
+
+
 def record_handback(root, run, gid, entry, text):
     """`tasks back`'s record of a hand-back the executor left a script for, as a line to print, or None.
 
@@ -1565,18 +1606,12 @@ def record_handback(root, run, gid, entry, text):
         if changed:
             raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}")
         _applied_early(tree, data)
-        # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
-        carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
-        before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
-                  for r in (_row("Remaining", line) for line in _field(entry, gid, "rows", _texts))}
-        after = {r.key: r.cells[DEPENDS] for r in parse_tasks(text).remaining if r.key in before}
-        if set(after) != set(before):
-            raise Refusal("Remaining does not hold every row the back returned")
+        rows = _returned_rows(entry, gid, text)
         store[_slash(worktree)] = {
             "run": run, "group": gid, "issues": issues, "branch": branch, "head": data["head"],
             "script": data["script"], "receipt": data["receipt"], "paths": sorted(set(data["paths"])),
             "sha256": _sha256(tree / data["script"]),
-            "rows": {key: {"marked": after[key], "before": before[key]} for key in sorted(before)}}
+            "rows": rows}
         _save_handbacks(root, store)
     except Refusal as why:
         return f"resume not recorded {gid}: {why}"
@@ -1798,6 +1833,19 @@ def _run_entries(root):
     return found
 
 
+def _last_sent(entries, own, sent_of):
+    """What `sent_of` finds in the entry of the last launch of any issue of `own`, or None: a later one spends it."""
+    last = None
+    for entry in entries:
+        sent = sent_of(entry)
+        if entry.get("kind") == "sync" or not own & set(_entry_issues(entry)):
+            continue
+        at = _parse_stamp((sent or entry).get("launched"))
+        if at is not None and (last is None or at >= last[0]):
+            last = at, sent
+    return last[1] if last else None
+
+
 def yields(root, candidates, branch_source=None):
     """(each of `candidates` that goes on where its yielded session stopped, by id, a `yield held` line for each other).
 
@@ -1806,15 +1854,8 @@ def yields(root, candidates, branch_source=None):
     the claim is left out, as `launch` needs none."""
     entries, found, holds = _run_entries(root), {}, []
     for group in candidates:
-        own, last = _own_issues(group), None
-        for entry in entries:
-            sent = _yield_of(entry)
-            if entry.get("kind") == "sync" or not own & set(_entry_issues(entry)):
-                continue
-            at = _parse_stamp((sent or entry).get("launched"))
-            if at is not None and (last is None or at >= last[0]):
-                last = at, sent
-        sent = last[1] if last else None
+        own = _own_issues(group)
+        sent = _last_sent(entries, own, _yield_of)
         if sent is None or _gone(Path(root) / sent["worktree"]):
             continue
         worktree, branch = _slash(sent["worktree"]), sent["branch"]
@@ -1844,6 +1885,9 @@ def yielded_claims(resumed):
 def resumed_line(gid, resumed):
     if isinstance(resumed, Yielded):
         return f"yielded {gid}: goes on in {resumed.worktree} on {resumed.branch}; it {_waited_text(resumed.waits)}"
+    if isinstance(resumed, Green):
+        return (f"green {gid}: PR #{resumed.pr}, stopped by a check alone, is green at its reviewed head in "
+                f"{resumed.worktree} on {resumed.branch}")
     if isinstance(resumed, Approved):
         return f"approved {gid}: PR #{resumed.pr} is open and green in {resumed.worktree} on {resumed.branch}"
     return f"resumed {gid}: owner applied {resumed.script} in {resumed.worktree} on {resumed.branch}"
@@ -1853,6 +1897,9 @@ def resumed_line(gid, resumed):
 # approved pull request*). No helper here adds it, or a night could approve its own.
 MERGE_OK = "agent-merge-ok"
 APPROVED_CLAUSE = "(approved:"
+GREEN_CLAUSE = "(checks green:"
+# The merge either clause asks for may land a part, whose rest `tasks place` holds for the owner where nothing names it.
+A_PART = "; where it leaves an issue open, say which part landed and what is left"
 
 
 @dataclass(frozen=True)
@@ -1956,6 +2003,120 @@ def approvals(root, run, candidates, open_issues, resumed, unread=None):
             if unread is not None and isinstance(why, GitHubDown):
                 unread[number] = holds[-1]
     return found, holds
+
+
+@dataclass(frozen=True)
+class Green:
+    """A pull request a check alone stopped, whose every check has passed since on the head its review ended clean at."""
+    worktree: str
+    branch: str
+    pr: int
+    head: str
+    # Each row's key, with *Depends on* less what `tasks back` marked.
+    cells: dict
+
+
+def _reviewed_head(decisions):
+    """The one head a result's `decisions` say its last round reviewed, or None."""
+    heads = {m[1] for m in (REVIEWED.fullmatch(d.strip()) for d in decisions if isinstance(d, str)) if m}
+    return heads.pop() if len(heads) == 1 else None
+
+
+def _checks_stop(entry, result):
+    """{"pr", "head"} where a red or unread check alone stopped a pull request whose review ended clean, or None. An
+    approved launch has none, its one yes being spent, nor has one that was green already: its red came back, or the
+    checks wait misses what `pr-checks.sh` does not see, and either would go round all night."""
+    if (not isinstance(result, Result) or result.outcome == "merged" or entry.get("kind") == "sync"
+            or entry.get("approved") or entry.get("green") or result.review_end != "clean" or not result.rounds
+            or not (result.reason or "").startswith(CHECKS) or not _number(result.pr)):
+        return None
+    head = _reviewed_head(result.decisions)
+    return {"pr": result.pr, "head": head} if head else None
+
+
+def _stopped_of(entry):
+    """The stop for a check alone a group's record holds: its own once it went back, or the one its move kept while no
+    launch has spent it; else None."""
+    sent = entry.get("sent_back") if not entry.get("launched") else entry if entry.get("status") == "returned" else None
+    stop = sent.get("checks_stop") if isinstance(sent, dict) else None
+    held = (isinstance(stop, dict) and _number(stop.get("pr")) and _oid(stop.get("head"))
+            and _rows_field(stop.get("rows")) and _path_text(sent.get("worktree"))
+            and isinstance(sent.get("branch"), str) and BRANCH_NAME.fullmatch(sent["branch"])
+            and _numbers_list(sent.get("issues")))
+    return sent if held else None
+
+
+def read_green(root, group, sent, body_source):
+    """The stopped pull request `group` goes on with at the merge gates; every miss is a Refusal naming it, which keeps
+    the group the owner's. What needs no GitHub is read first, since every wake asks this of a group still red."""
+    worktree, branch, stop = _slash(sent["worktree"]), sent["branch"], sent["checks_stop"]
+    pr, head = stop["pr"], stop["head"]
+    if set(sent["issues"]) != _own_issues(group):
+        raise Refusal(f"no group in Remaining holds exactly {_issues_text(sorted(sent['issues']))}")
+    _worktree_on(root, worktree, branch)
+    _bound_to(root, worktree, head, "the reviewed")
+    # Both ends of a rename: a guarded file moved away is a guarded file changed.
+    changed = git(Path(root) / worktree, "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD", "--")
+    guarded = [path for path in changed.split("\0") if GUARDED.search(path)]
+    if guarded:
+        raise Refusal(f"PR #{pr} changes {one_line(guarded[0], 100)}, which only the owner approves")
+    for number in sorted(_own_issues(group)):
+        decided = entries(body_source(number))
+        if decided and holds(decided[-1]):
+            raise Refusal(f"the owner's last decision on #{number} holds it")
+    if _open_pull(root, branch) != (pr, head):
+        raise Refusal(f"PR #{pr} is not open at its reviewed head {head}")
+    code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root, child=_child)
+    if code:
+        raise _failed(code, out, err, f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
+    return Green(worktree, branch, pr, head,
+                 {row.key: _lifted(stop["rows"].get(row.key, {}), row.cells[DEPENDS]) for row in group.rows})
+
+
+def greens(root, candidates, resumed=(), body_source=None):
+    """(each of `candidates` whose pull request a check alone stopped and is green since, by id, a `green held` line for
+    each other), but for a group in `resumed`, already on its way, and one whose worktree is gone."""
+    records, found, held = _run_entries(root), {}, []
+    for group in candidates:
+        sent = None if group.id in resumed else _last_sent(records, _own_issues(group), _stopped_of)
+        if sent is None or _gone(Path(root) / sent["worktree"]):
+            continue
+        try:
+            found[group.id] = read_green(root, group, sent, body_source or (lambda number: issue_body(root, number)))
+        except Refusal as why:
+            held.append(f"green held {_slash(sent['worktree'])}: {why}")
+    return found, held
+
+
+def _green_at(root, group, worktree):
+    """The stopped pull request a launch in `worktree` goes on with, or None where the group has none. Launched where
+    it was stopped, a group no longer green is refused; launched elsewhere, one that is, whose work would be left."""
+    sent = _last_sent(_run_entries(root), _own_issues(group), _stopped_of)
+    if sent is None or _gone(Path(root) / sent["worktree"]):
+        return None
+    here = _slash(sent["worktree"]) == _slash(worktree)
+    try:
+        green = read_green(root, group, sent, lambda number: issue_body(root, number))
+    except Refusal:
+        if here:
+            raise
+        return None
+    if not here:
+        raise Refusal(f"PR #{green.pr} is green in {green.worktree} on {green.branch}, not in {worktree}")
+    return green
+
+
+def _merged_as_reviewed(root, entry, result):
+    """Whether a merge with no round landed the very head an earlier session's review ended clean at, as GitHub shows
+    the pull request; a read that fails says no."""
+    green = entry.get("green")
+    if not isinstance(green, dict) or result.pr != green.get("pr"):
+        return False
+    try:
+        view = json.loads(helper(root, "pr-state.sh", str(result.pr)))
+        return view["state"] == "MERGED" and view["headRefOid"] == green.get("head")
+    except (Refusal, ValueError, LookupError, TypeError):
+        return False
 
 
 def _spend_approval(root, numbers):
@@ -2083,7 +2244,8 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
     # Read here and passed by no flag: a fresh fork beside its own worktree would leave the work it yielded behind.
     gone_on = None if resumed or approved else yields(root, [group])[0].get(gid)
-    listed = OpenIssues.of(open_source()) if resumed or approved or gone_on else OpenIssues()
+    green = None if resumed or approved or gone_on else _green_at(root, group, worktree)
+    listed = OpenIssues.of(open_source()) if resumed or approved or gone_on or green else OpenIssues()
     # Read again in code, whatever `wake` printed, as the resume is.
     pull = read_approval(root, group, listed) if approved else None
     if pull and (pull.worktree, pull.branch) != (_slash(worktree), branch):
@@ -2124,6 +2286,8 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
             entry.update(resumed_outside=True)
     if pull:
         entry.update(approved=pull.pr, restored=pull.cells)
+    if green:
+        entry.update(green={"pr": green.pr, "head": green.head}, restored=green.cells)
     if gone_on:
         # What it waited for is its own from the launch on, before it has touched it.
         start = entry["launch_paths"]
@@ -3422,7 +3586,7 @@ def absorb(root, run, gid, run_refused=None):
     elif waits:
         decision, reason = YIELDED, f"{waits_text(waits)}; {reason}"
         entry.update(waits=waits, yields=earlier_yields + 1)
-    flagged = _unreviewed(entry, result, crashes)
+    flagged = _unreviewed(entry, result, crashes) and not _merged_as_reviewed(root, entry, result)
     seen = flagged and reviewer_spawned(named)
     unreviewed = flagged and not seen
     if unreviewed:
@@ -3457,7 +3621,8 @@ def absorb(root, run, gid, run_refused=None):
         entry.update(pr=entry.get("pr") if entry.get("kind") == "sync" else result.pr, title=result.title,
                      merge_oid=result.merge_oid,
                      filed=list(dict.fromkeys([*(entry.get("filed") or []), *result.filed])),
-                     review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions))
+                     review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions),
+                     checks_stop=_checks_stop(entry, result) if _stop_mark(directory, gid) is None else None)
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if entry.get("kind") == "sync" and decision == "handed-back" and not hold and _on_network(result):
             # Held over no issue, so the next look at it takes it again.
@@ -4036,6 +4201,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     unread = {}
     resumed.update(approvals(root, run, candidates, open_set, resumed, unread)[0])
     out += unread.values()
+    # Nor does a pull request a check alone stopped wait on anyone once that check has passed.
+    resumed.update(greens(root, candidates, resumed, bodies.__getitem__)[0])
     with state_lock(directory):
         # What this wake judged, so a watch ends on a later approval and never again on one held here. One whose read
         # GitHub dropped was not judged, so the watch ends on it again, once UNREAD_WAIT has passed.

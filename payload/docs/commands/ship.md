@@ -128,7 +128,17 @@ diffs under `artifacts/review/`, neither of which a later session can trust
 as a verdict on the current head; a full pass over a clean branch finds
 nothing and costs one round, and a re-run is proof where an inference would
 be a guess. A plan PR is no exception, and *A plan is reviewed once, for
-contradiction* says what its re-run costs.
+contradiction* says what its re-run costs. One case is no inference: the
+launcher's `(checks green: …)` clause names a head the dispatcher recorded as
+reviewed, with the review ended clean and a check alone in the way
+(`docs/commands/dispatch.md`, *A stop for a check alone*).
+
+**A closed pull request stops the run because nothing later would.** The
+open-PR read does not see it, so the *clean and pushed* row would send the run
+to `/pr`, which refuses only an open one: the chain would open a replacement and
+merge it over somebody's decision, with no human in the loop. The merged row is
+read before any review, since a round on a merged pull request reads a branch
+nobody can change.
 
 **One call to `pr-for-branch.sh`, four outcomes, and it exits 0 for every one
 of them.** Empty means no PR into `main` other than earlier
@@ -1959,11 +1969,12 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
-Three more hand it back and put no question to the owner, each stated by its
-own rule: a yield, whose `reason` names the holder (`docs/commands/dispatch.md`,
-*When a held group yields*), a session the network ended (*Step 6: the
-network*), and a `held` that could not say, its exit 2, where the change needs
-the path.
+Four more hand it back and put no question to the owner, each stated by its own
+rule: a stop for a check alone, once that check has passed
+(`docs/commands/dispatch.md`, *A stop for a check alone*), a yield, whose
+`reason` names the holder (`docs/commands/dispatch.md`, *When a held group
+yields*), a session the network ended (*Step 6: the network*), and a `held`
+that could not say, its exit 2, where the change needs the path.
 
 **The owner's approval of the pull request answers both.** A group handed back
 with its pull request open can be launched again on the owner's

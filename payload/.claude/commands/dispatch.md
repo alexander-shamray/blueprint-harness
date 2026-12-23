@@ -79,7 +79,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       `approved <g>: PR #<p> …` is a group whose open, green pull request the
       owner approved with `agent-merge-ok`, kept and named the same way, as is
       each `approval held …`. (why: docs/commands/dispatch.md, *An approved
-      pull request*) So is a `yielded <g>: …` or `yield held …` line.
+      pull request*) So is a `yielded`, `green`, `yield held` or `green held`
+      line.
       Where the `take` verified, name `sync-<n>` beside its lines. A `spans`
       exit 2 is no stop: first re-cut those groups and `tasks rewrite` them
       as step 5 does, since its `reconcile` refuses that list.
@@ -222,8 +223,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
      above it is what `--berserk` lifted, a `resumed <g>:` or
-     `approved <g>:` line a group the owner's script or label resumed, and a
-     `yielded <g>:` line one that goes on where it yielded its seat.
+     `approved <g>:` line one the owner's script or label resumed, a
+     `yielded <g>:` line one that yielded, and a `green <g>:` line
+     one whose red check has passed.
    - `held: <g> …`, then `launch: none` — `verify` that sync now, as its
      bullet below says, and wake again; exit 2 is tried once more, and a
      second ends the night with it reported unverified.
@@ -260,16 +262,15 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    py -3.12 .claude/scripts/dispatch_board.py launch <run> <g> --tasks <list> --branch <branch> --worktree .claude/worktrees/<slug>
    ```
 
-   A resumed, approved or yielded group skips the fork: its worktree and
-   branch are the ones its line names, and `launch` takes `--resumed` or
-   `--approved`, a yielded one neither,
-   which checks the hand-back or the pull request again and spends the record
-   or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
-   of the three launches nothing: once `tasks move` has run, `tasks back` the
-   group, and name the refusal in the report; one refused `waiting on GitHub`
-   returns unmarked. A `pool:` refusal of `tasks move` marks nothing; a fork
-   refused on the unused worktree it left is made. Then start **one
-   background task** (`run_in_background`):
+   A resumed, approved, yielded or green group skips the fork: its worktree and
+   branch are its line's, and `launch` takes `--resumed` or `--approved`, the
+   last two neither, and checks again, spending the record or label. (why:
+   docs/commands/dispatch.md, *Resume*) A refusal at any of the three launches
+   nothing: once `tasks move` has run, `tasks back` the group, and name the
+   refusal in the report; one refused `waiting on GitHub` returns unmarked. A
+   `pool:` refusal of `tasks move` marks nothing; a fork refused on the unused
+   worktree it left is made. Then start **one background task**
+   (`run_in_background`):
 
    ```bash
    py -3.12 .claude/scripts/dispatch_board.py run <run> <g>
@@ -316,8 +317,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      (`run` started no executor): `tasks back --tasks <list> --run <run>
      <g>`; the worktree stays for the owner, and the `resume recorded` or
      `resume not recorded` line it may print goes in the report. Never
-     relaunched, but by the owner's script or label, or a sync above (why:
-     docs/commands/dispatch.md, *Resume*).
+     relaunched, but by the owner's script or label, a `green` line or a sync
+     (why: docs/commands/dispatch.md, *Resume*).
    - `yielded`: `tasks back` as above, which marks nothing and asks nobody;
      the worktree stays, for the `wake` that launches the group again. (why:
      docs/commands/dispatch.md, *When a held group yields*)
