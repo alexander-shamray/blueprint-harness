@@ -374,7 +374,8 @@ stays reserved for work that is not there:
   where its rows weigh more than those of every such night.
 - A night left waiting for an executor takes what a night below it in the
   owner's order holds and does not run, and only where that starts it. No
-  running executor is stopped, and no lower night takes from a higher one.
+  running executor is stopped, and no lower night takes from a higher one, but
+  for what that one leaves unused (*An unused executor is lent*).
 - What is left raises a night with more work it could start, a running one or
   one that starts now, the one whose such rows weigh most first, then in the
   owner's order.
@@ -396,6 +397,29 @@ allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
 repository with the harness sync that carries them. A night the owner
 started, without `--conducted`, is counted by the share it was given and
 never moved.
+
+**An unused executor is lent** (#1305). On 2026-12-23 the harness's night was
+given two executors at 15:39 and had run neither when the pool took them back
+at 15:52 and 15:54, while three nights waited for one. Its `watch` had ended on
+the raise within a minute, but GitHub did not answer the `wake` that followed,
+and that `wake` had already recorded the new number, so nothing told the night
+again. So `seats.json` keeps since when each executor a night holds has stood
+unused, and past 5 minutes a night that can start now and finds none free takes
+it, whatever the owner's order. No running executor is stopped, a night keeps
+the one it needs to stay open, and one whose board has not run keeps what it
+was launched with. The lender is raised again once an executor is free, which
+ends its `watch` anew. With no night waiting nothing is taken back.
+
+The 5 minutes are measured. Of the 25 raises in this run's journal up to
+2026-12-23 that a launch followed, 13 were taken within 4.2 minutes and none of
+the rest before 11.2; and of the 687 executors' ends in this month's nights on
+this machine that a launch followed, 511 had it within 5 minutes. A night still
+at that work when its executor is lent has its `tasks move` refused by the
+number, as after any lowering.
+
+A number is lowered before another is raised, and what a lowered night began to
+run meanwhile is taken off the raises and then off the nights to start, which
+wait for the next pass, so no move passes `--pairs`.
 
 **What a night can start.** A night's number counted its ready issues, and
 those may all wait on what it runs. On 2026-12-23 a backend night held two of
@@ -575,7 +599,8 @@ that row in the `why` of the step that runs it.
 or `idle: none`, for the executors no night runs: held by a night beyond what
 it runs, for the groups it could start until its next wake launches them, as
 what a night whose board has not run was launched with, as the one a night with
-none keeps until that wake ends it, or beyond the rows it could start on the
+none keeps until that wake ends it, each with the minutes each executor has
+stood unused, or beyond the rows it could start on the
 critical path, for the rows its merges free; or free, with why no night takes
 them: the run stopped, the machine overloaded, a night that may start at the
 next wake, nothing in scope ready, what is ready held already, a night holding

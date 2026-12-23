@@ -1901,6 +1901,134 @@ class WhatStands(Later):
         self.assertEqual([], self.looks(40))
 
 
+class ASleepingNight(Later):
+    """A night acts only when an executor or its watch ends: what it is given or could place wakes it, and an executor
+    it leaves unused goes to a night that waits."""
+
+    dispatched, surveyed, ceiling, idle_line = (ThePool.dispatched, ThePool.surveyed, ThePool.ceiling,
+                                                WhatANightCanStart.idle_line)
+
+    def night(self, repo=HARNESS, pairs=2, ready=(3,)):
+        """The run, of `pairs` executors, with one night of one long group, G0, given them all."""
+        self.start(pairs)
+        self.planned(step("s1", repo))
+        self.wake()
+        self.issues.setdefault(repo, {})
+        self.surveyed(repo, *ready)
+        self.path = self.dispatched("s1", repo, pairs, running=1)
+        self.wake()
+
+    def watched(self, repo, meanwhile):
+        """What the night's own watch ends on, where `meanwhile` happens during its first step."""
+        steps = []
+
+        def sleep(_):
+            steps.append(1)
+            self.assertLess(len(steps), 3, "the watch slept through it")
+            if len(steps) == 1:
+                meanwhile()
+        with mock.patch.object(dr, "SLEEP", sleep):
+            return dr.watch(self.parent / repo, self.path.parent.name, self.parent / ".todo" / f"{repo}.md")
+
+    def held(self):
+        """Every executor the run's nights may run at once."""
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        return sum(night.held for night in cb.holding(self.run_dir, steps, entries))
+
+    def test_a_night_with_one_long_group_wakes_within_one_pass_of_being_given_an_executor(self):
+        self.night(pairs=3, ready=())
+        self.assertEqual(1, self.ceiling(self.path))
+
+        def freed():
+            self.surveyed(HARNESS, 3)
+            self.assertEqual([], cb.rebalance(self.run_dir))
+            self.assertLessEqual(self.held(), 3)
+        self.assertEqual("pairs: 1 to 2", self.watched(HARNESS, freed))
+
+    def test_an_executor_left_unused_past_the_bound_goes_to_a_night_that_waits(self):
+        self.night()
+        self.planned(*self.steps().values(), step("s2", FRONTEND))
+        # A night that took what it was given on time took it within 4.2 minutes.
+        self.skew += 4.5
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.skew += 0.5
+        # The listener names the night that can start now, and moves no number under it.
+        self.assertEqual((["s2"], 2), (cb.rebalance(self.run_dir), self.ceiling(self.path)))
+        self.assertEqual([f"pool s1 {HARNESS}: 2 to 1", f"launch s2 {FRONTEND} --pairs 1"], self.wake())
+        self.assertEqual(2, self.held())
+        # Given again once one is free, it counts from then.
+        self.ended("s2")
+        self.assertEqual([f"pool s1 {HARNESS}: 1 to 2", "none: s1 running"], self.wake())
+        self.assertEqual([0], cb._unused_for(cb.load(self.run_dir, "seats.json")["s1"]))
+
+    def test_an_executor_a_night_took_or_that_no_night_waits_for_is_not_lent(self):
+        self.night(pairs=3, ready=(3, 4))
+        self.assertEqual(3, self.ceiling(self.path))
+        self.skew += 20
+        self.assertEqual(["none: s1 running"], self.wake())
+        # It takes one of the two, so one is left to lend, though more than one night waits.
+        self.path = self.dispatched("s1", HARNESS, 3, running=2)
+        self.planned(*self.steps().values(), step("s2", FRONTEND), step("s3", ADMIN))
+        self.assertEqual([f"pool s1 {HARNESS}: 3 to 2", f"launch s2 {FRONTEND} --pairs 1"], self.wake())
+        self.assertEqual(3, self.held())
+
+    def test_an_executor_a_night_was_given_since_is_not_lent_with_one_left_unused_before(self):
+        self.night(pairs=3, ready=(3, 4))
+        self.dispatched("s1", HARNESS, 3, running=2)
+        self.wake()
+        self.skew += cb.SEAT_FOR
+        # One of its two executors ends now, and the other place has stood unused for the bound.
+        self.dispatched("s1", HARNESS, 3, running=1)
+        self.wake()
+        # It could run two, and is lent the one.
+        self.surveyed(FRONTEND, 5, 6)
+        self.planned(*self.steps().values(), step("s2", FRONTEND))
+        self.assertEqual([f"pool s1 {HARNESS}: 3 to 2", f"launch s2 {FRONTEND} --pairs 1"], self.wake())
+
+    def test_what_a_night_begins_to_run_as_it_is_lent_starts_no_night_past_the_runs_number(self):
+        self.night()
+        self.planned(*self.steps().values(), step("s2", FRONTEND))
+        self.skew += cb.SEAT_FOR
+        shared = cb.pool
+
+        def launched(*args, **kwargs):
+            found = shared(*args, **kwargs)
+            self.path = self.dispatched("s1", HARNESS, 2, running=1, moved=1)
+            return found
+        with mock.patch.object(cb, "pool", launched):
+            self.assertEqual(["none: s1 running"], self.wake())
+        self.assertEqual((2, "pending"), (self.held(), self.steps()["s2"]["status"]))
+
+    def test_what_a_night_begins_to_run_as_it_is_lowered_raises_no_other_past_the_runs_number(self):
+        self.night(pairs=4, ready=())
+        self.planned(*self.steps().values(), step("s2", BACKEND))
+        self.wake()
+        self.dispatched("s1", HARNESS, 2, running=1)
+        self.dispatched("s2", BACKEND, 2, running=1)
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        # The raise is named first, and s1 runs its second by the time it is lowered.
+        moves = {"s2": 3, "s1": 1}
+        self.dispatched("s1", HARNESS, 2, running=1, moved=1)
+        self.assertEqual(([], 0), cb.move_ceilings(self.run_dir, steps, entries, moves))
+        self.assertEqual(4, self.held())
+
+    def test_status_names_how_long_each_executor_has_been_held_unused(self):
+        self.night(pairs=3, ready=(3, 4))
+        self.assertNotIn("unused", self.idle_line())
+        self.skew += 12
+        self.path = self.dispatched("s1", HARNESS, 3, running=2)
+        self.wake()
+        self.path = self.dispatched("s1", HARNESS, 3, running=1)
+        self.wake()
+        self.skew += 4
+        self.assertIn(f"2 held by s1 {HARNESS} for 2 ready there, launched at its next wake, an executor's exit or its "
+                      "watch's, unused for 16 and 4 min", self.idle_line())
+        # What it takes is the one that stood the longest.
+        self.path = self.dispatched("s1", HARNESS, 3, running=2)
+        self.assertIn("unused for 4 min", self.idle_line())
+
+
 class TheIdle(Workspace):
     """`status` says why each executor no night runs is idle, and the report adds up the hours they stood so."""
 
