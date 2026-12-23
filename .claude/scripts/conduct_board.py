@@ -72,6 +72,15 @@ EMPTY_FOR = 20
 # how many seconds a process takes to start, each the median of `SAMPLES`. docs/commands/conduct.md, *The machine's
 # load*, has what was measured.
 QUEUE_LIMIT, START_LIMIT = 100, 0.3
+# What leaves room for one more executor, each value under its own: below the limits by a gap, so a load that hovers at
+# either side moves nothing back and forth. *A range*, in docs/commands/conduct.md, has what was measured.
+ROOM = {"use": 60, "queue": 20, "start": 0.15}
+# For how many minutes, in most of the readings since the last move, the machine must have room before the run takes a
+# further executor, by its mode, and be overloaded before it gives one up.
+CLIMB, FALL = {"speed": 5, "economy": 10}, 4
+# How large a part of a spell's readings `most` is, so one slow process start does not begin it again; how many it
+# needs to climb and to fall; and by how many minutes a spell's first reading may be older than the spell.
+MOST, CLIMB_READINGS, FALL_READINGS, SPELL_SLACK = 0.75, 3, 2, 3
 # How many samples a reading takes, how many seconds apart, and after how many a process start is given up.
 SAMPLES, SAMPLE_PAUSE, START_TIMEOUT = 5, 0.4, 5
 # For how many seconds a reading is used again: a `wake` goes by the one on which the listener woke the session.
@@ -282,11 +291,23 @@ def _take(directory, me):
             save(directory, "state.json", state)
 
 
+def pairs_range(text, name="--pairs"):
+    """(the lower, the upper end) of `<n>` or `<min>-<max>`; a single number is a range of one."""
+    found = re.fullmatch(r"([0-9]{1,4})(?:-([0-9]{1,4}))?", str(text))
+    if not found:
+        raise Refusal(f"{name} {one_line(text, 40)} is neither a number nor <min>-<max>")
+    low, high = int(found[1]), int(found[2] or found[1])
+    if low not in PAIRS or high not in PAIRS:
+        raise Refusal(f"{name} {text} is outside {PAIRS[0]} to {PAIRS[-1]}")
+    if low > high:
+        raise Refusal(f"{name} {text} has its lower end above its upper one")
+    return low, high
+
+
 def start(pairs, lang, names=None, fixed=False, sleep=False, mode="economy"):
     """(the run's name, whether it was open already); the calling session holds it either way. An open run keeps what
     it was started with, but that `sleep` turns its --sleep on: the owner typed it in the terminal."""
-    if pairs not in PAIRS:
-        raise Refusal(f"--pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
+    low, high = pairs_range(pairs)
     if not LANG.fullmatch(lang):
         raise Refusal(f"--lang {lang!r} is not a language code")
     repos = [repo.name for repo in repositories(names)]
@@ -308,8 +329,8 @@ def start(pairs, lang, names=None, fixed=False, sleep=False, mode="economy"):
             directory.mkdir()
         except OSError as error:
             raise Refusal(f"could not create {directory}: {error}") from None
-        save(directory, "state.json", {"run": name, "pairs": pairs, "lang": lang, "repos": repos, "fixed": fixed,
-                                       "sleep": sleep, "mode": mode, "started": stamp()})
+        save(directory, "state.json", {"run": name, "pairs": low, "range": [low, high], "lang": lang, "repos": repos,
+                                       "fixed": fixed, "sleep": sleep, "mode": mode, "started": stamp()})
         save(directory, "plan.json", [])
         _take(directory, me)
         # Last, so no reader finds an open run that is not whole.
@@ -331,29 +352,111 @@ def stopped(directory):
 
 
 def set_pairs(directory, pairs, by):
-    """Change the open run's number of executors, on the owner's word `by` names; `wake` shares by it from its next call.
-    Lowering it stops no night: none is started until those running hold fewer than it."""
-    if pairs not in PAIRS:
-        raise Refusal(f"pairs {pairs} is outside {PAIRS[0]} to {PAIRS[-1]}")
+    """Change the open run's number of executors, or the range it moves in, on the owner's word `by` names; `wake`
+    shares by it from its next call. The number goes to the range's nearer end where it is outside. Lowering it stops no
+    night: none is started until those running hold fewer than it."""
+    low, high = pairs_range(pairs, "pairs")
     with state_lock(directory):
         state = load(directory, "state.json")
-        if state["pairs"] != pairs:
-            state.setdefault("pairs_changed", []).append({"at": stamp(), "from": state["pairs"], "to": pairs,
-                                                          "by": ASKED_IN[by]})
-            save(directory, "state.json", {**state, "pairs": pairs})
+        if ends(state) != (low, high):
+            state.setdefault("pairs_changed", []).append({"at": stamp(), "from": _asked(*ends(state)),
+                                                          "to": _asked(low, high), "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, "pairs": min(high, max(low, state["pairs"])),
+                                           "range": [low, high]})
+            save(directory, "readings.json", [])
     return pairs_line(directory)
+
+
+def ends(state):
+    """The two ends the run's number moves between. A run opened before there were two has the one number."""
+    low, high = state.get("range") or (state["pairs"], state["pairs"])
+    return low, high
+
+
+def _asked(low, high):
+    return low if low == high else f"{low}-{high}"
 
 
 def pairs_line(directory):
     free, _ = budget(directory, plan(directory), load(directory, "children.json"))
-    pairs = load(directory, "state.json")["pairs"]
-    return f"pairs {pairs}, free {max(0, free)}" + (f", {-free} over it until they end" if free < 0 else "")
+    state = load(directory, "state.json")
+    low, high = ends(state)
+    unread = low < high and "why" in (state.get("machine") or {})
+    return (f"pairs {state['pairs']}{f' of {low}-{high}' if low < high else ''}, free {max(0, free)}"
+            + (f", {-free} over it until they end" if free < 0 else "")
+            + (", kept at the lower end while the machine gives no reading" if unread else ""))
 
 
-def pairs_changes(directory):
-    """Each change of the run's number of executors since `start`. A run opened before there could be one has no key."""
+def pairs_changes(directory, key="pairs_changed"):
+    """Each change of the run's number of executors since `start`, the owner's, or with `pairs_moved` the run's own. A
+    run opened before there could be one has no key."""
     return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
-            for record in load(directory, "state.json").get("pairs_changed", [])]
+            for record in load(directory, "state.json").get(key, [])]
+
+
+# The range
+
+def _spell(kept, minutes):
+    """The readings of the last `minutes`, or none where they do not reach back that far."""
+    aged = [((now() - moment(read["at"])).total_seconds() / 60, read) for read in kept]
+    aged = [(age, read) for age, read in aged if age <= minutes + SPELL_SLACK]
+    return [read for _, read in aged] if aged and max(age for age, _ in aged) >= minutes else []
+
+
+def _most(reads, holds):
+    return sum(map(bool, map(holds, reads))) >= MOST * len(reads)
+
+
+def takers(directory, steps, entries, nights):
+    """How many more executors work could take now: the `nights` that could start, and what each running night could
+    start beside what it runs, four to a night, by the mode's own rule for what overlaps."""
+    return len(nights) + sum(min(startable(directory, night).count, max(0, SHARE - night.live))
+                             for night in holding(directory, steps, entries) if night.path)
+
+
+def _next_pairs(directory, state, kept, live, read, more):
+    """(the number of executors the readings since the last move ask for, why). `more` says how many work could take."""
+    (low, high), pairs, short = ends(state), state["pairs"], _spell(kept, FALL)
+    if len(short) >= FALL_READINGS:
+        if all("why" in each for each in short):
+            return low, f"the machine gives no reading: {read.get('why')}"
+        # A fall takes hold only as executors end, so none follows it until no more run than it left.
+        if live <= pairs > low and overload(read) and _most(short, overload):
+            return pairs - 1, overload(read)
+    spell = _spell(kept, CLIMB[mode_of(directory)])
+
+    def roomy(each):
+        # A seat stands empty for the minutes between two executors, so one may at any reading.
+        return "why" not in each and all(each[key] < most for key, most in ROOM.items()) and (
+            each["live"] >= max(1, pairs - 1))
+    if (pairs < high and live >= pairs and len(spell) >= CLIMB_READINGS and "why" not in read and not overload(read)
+            and _most(spell, roomy) and more()):
+        return pairs + 1, (f"every executor at work and room for {CLIMB[mode_of(directory)]} min, now processor "
+                           f"{read['use']} %, {read['queue']} threads waiting, a process start {read['start']:.2f} s")
+    return pairs, None
+
+
+def move_pairs(directory, read, steps, entries, nights):
+    """Keep the reading and move the run's number of executors within its range where the readings since the last move
+    ask for it, one up or one down, and a line for a move. Nothing that runs is stopped: `pool` shares by the number.
+    Under the run's lock."""
+    state = load(directory, "state.json")
+    low, high = ends(state)
+    if low == high:
+        return []
+    live = sum(night.live for night in holding(directory, steps, entries))
+    kept = [each for each in load(directory, "readings.json", list)
+            if (now() - moment(each["at"])).total_seconds() / 60 <= max(CLIMB.values()) + SPELL_SLACK]
+    if read["at"] not in [each["at"] for each in kept]:
+        kept.append({**read, "live": live})
+    pairs = state["pairs"]
+    to, why = _next_pairs(directory, state, kept, live, read, lambda: takers(directory, steps, entries, nights))
+    save(directory, "readings.json", kept if to == pairs else [])
+    if to == pairs:
+        return []
+    state.setdefault("pairs_moved", []).append({"at": stamp(), "from": pairs, "to": to, "by": f"the run: {why}"})
+    save(directory, "state.json", {**state, "pairs": to})
+    return [f"pairs {pairs} to {to}: {why}"]
 
 
 # The mode
@@ -2119,7 +2222,9 @@ def rebalance(directory):
         # Before `settle_asks`, whose ended steps are the next `wake`'s to write.
         save(directory, "children.json", entries)
         settle_asks(steps, entries, set(_open(questions)))
-        share, moves = pool(directory, steps, entries, candidates(directory, steps, entries, questions), over)
+        nights = candidates(directory, steps, entries, questions)
+        lines += move_pairs(directory, read, steps, entries, nights)
+        share, moves = pool(directory, steps, entries, nights, over)
         if not share:
             lines += move_ceilings(directory, steps, entries, moves, over)
         count_idle(directory, steps, entries)
@@ -2386,6 +2491,7 @@ def wake(directory):
                 _started(step, entries)
                 lines.append(f"wait {step['id']} {step['cond']['type']}")
             nights = candidates(directory, steps, entries, questions)
+            lines += move_pairs(directory, read, steps, entries, nights)
             share, moves = pool(directory, steps, entries, nights, over)
             lines += move_ceilings(directory, steps, entries, moves, over)
             if over and nights:
@@ -2401,7 +2507,7 @@ def wake(directory):
             for name, value in (("plan.json", steps), ("children.json", entries), ("questions.json", questions)):
                 save(directory, name, value)
     # A ceiling moved or a night ended is no start: what runs is said beside it.
-    started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode "))]
+    started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode ", "pairs "))]
     tail = [] if started else [held_up] if held_up else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
@@ -2567,6 +2673,10 @@ def status_lines(directory):
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine"))]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
+    # The report lists every move: a run makes many, and each wake reads this.
+    moved = pairs_changes(directory, "pairs_moved")
+    if moved:
+        lines.append(f"pairs moved: {len(moved)} times, last {moved[-1]}")
     if mode_changes(directory):
         lines.append(f"mode changed: {'; '.join(mode_changes(directory))}")
     for key in ("sleep", "automerge", "autofile"):
@@ -3968,7 +4078,8 @@ def report(directory):
     except FileNotFoundError:
         wakes = 0
     # The peak may have been reached under a number the owner changed since, so it is not set against the last one.
-    limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) else \
+    moved = pairs_changes(directory, "pairs_moved")
+    limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) or moved else \
         f"of {state['pairs']} executors at once"
     # Counted to now from the last count, but for a stopped run, whose idle executors the owner chose.
     until = state["idle"]["at"] if stopped(directory) and state.get("idle") else stamp()
@@ -3977,6 +4088,7 @@ def report(directory):
               f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
               f"idle in all and {used_hours:.1f} at work",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
+              *(f"- pairs moved {change}" for change in moved),
               f"- mode {mode_of(directory)} at the end",
               *(f"- mode changed {change}" for change in mode_changes(directory)), *mode_lines(directory, steps, until),
               f"- --sleep {_on(state.get('sleep'))} at the end",
@@ -4062,7 +4174,7 @@ def _parser():
     parser = argparse.ArgumentParser(prog="conduct_board.py")
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("start")
-    s.add_argument("--pairs", type=int, default=6)
+    s.add_argument("--pairs", default="6")
     s.add_argument("--lang", default="ru")
     s.add_argument("--repos")
     s.add_argument("--mode", choices=MODES, default="economy")
@@ -4081,7 +4193,7 @@ def _parser():
     s.add_argument("--reason", required=True)
     s.add_argument("--run", required=True)
     s = sub.add_parser("pairs")
-    s.add_argument("pairs", type=int)
+    s.add_argument("pairs")
     s.add_argument("--by", choices=tuple(ASKED_IN), required=True)
     s.add_argument("--run", required=True)
     s = sub.add_parser("mode")
