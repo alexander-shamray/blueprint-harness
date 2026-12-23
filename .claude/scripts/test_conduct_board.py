@@ -1377,6 +1377,113 @@ class WhatANightCanStart(Workspace):
         self.assertEqual((2, 3), (self.ceiling(backend), self.ceiling(harness)))
 
 
+class TheMode(Workspace):
+    """`speed` starts what only rebases, `economy` waits, and a change between the two stops nothing."""
+
+    night, rows, texts, ceiling = WhatANightCanStart.night, WhatANightCanStart.rows, WhatANightCanStart.texts, ThePool.ceiling
+    HELD = {"A1": "overlaps X1", "B1": "overlaps X1", "C1": "overlaps X1"}
+
+    def setUp(self):
+        super().setUp()
+        # A function both name is the clash, as the payload's own rule has it once a sync has brought it here.
+        both = lambda a, a_id, a_issues, b, b_id, b_issues: bool({"A1", "B1"} == {a_id, b_id})  # noqa: E731
+        patch = mock.patch.object(db, "clashes", both, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def mode(self, mode, by="telegram"):
+        code, said = self.main("mode", mode, "--by", by, "--run", self.run_name)
+        self.assertEqual(0, code, said)
+        return said.splitlines()
+
+    def brought(self, repo):
+        self.put(self.parent / repo / ".claude" / "scripts" / "dispatch_board.py", "def clashes(a):\n    pass\n")
+
+    def overlapping(self, **state):
+        """A night at one of four with three groups of one file behind the one it runs."""
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3})
+        night = self.night("s1", BACKEND, 1, running=("X1",), held_back=self.HELD, **state)
+        self.texts(night, i1="`a.py`", i2="`a.py`", i3="`a.py`")
+        return night
+
+    def test_speed_gives_a_night_what_economy_holds_and_stops_nothing(self):
+        self.start(pairs=6)
+        self.planned(step("s1"))
+        self.wake()
+        night = self.overlapping()
+        self.assertEqual(["none: s1 running"], self.wake())
+        # No sync has brought the rule to that checkout, whose own wake would hold them still.
+        self.assertEqual(["mode speed", f"mode s1 {BACKEND}: speed"], self.mode("speed"))
+        self.assertEqual(["none: s1 running"], self.wake())
+        self.brought(BACKEND)
+        before = json.loads(night.read_text(encoding="utf-8"))["groups"]
+        # A1 and B1 are a sure clash, so one of them waits in this mode too.
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 3", "none: s1 running"], self.wake())
+        self.overlapping(mode="speed", woke_mode="speed")
+        self.assertEqual(["none: s1 running"], self.wake(), "that night's own wake has judged them by this mode")
+        self.overlapping(mode="speed")
+        self.assertEqual(["mode economy", f"mode s1 {BACKEND}: economy"], self.mode("economy", "terminal"))
+        self.assertEqual(["none: s1 running"], self.wake())
+        state = json.loads(night.read_text(encoding="utf-8"))
+        self.assertEqual((before, "economy"), (state["groups"], state["mode"]))
+        self.assertFalse((night.parent / "STOP").exists())
+
+    def test_a_night_opened_since_is_told_by_the_listeners_pass(self):
+        self.start(2, "--mode", "speed")
+        self.planned(step("s1"))
+        self.wake()
+        night = self.overlapping()
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual("speed", json.loads(night.read_text(encoding="utf-8"))["mode"])
+        self.assertIn(f"mode s1 {BACKEND}: speed\n", (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+
+    def test_economy_starts_no_night_for_one_low_beside_another_and_speed_does(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        self.issue(ADMIN, 2, "low")
+        self.tasks(BACKEND, task_row(1))
+        self.tasks(ADMIN, task_row(2, labels="bug, low"))
+        self.main("survey", "--run", self.run_name)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 1"], self.wake())
+        self.assertIn(f"s2 {ADMIN} holds one low group, which in economy waits until no other night runs",
+                      self.main("status", "--run", self.run_name)[1])
+        self.mode("speed")
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
+
+    def test_a_night_for_one_low_starts_in_economy_once_nothing_else_runs_or_something_waits_on_it(self):
+        self.start()
+        self.issue(ADMIN, 2, "low")
+        self.tasks(ADMIN, task_row(2, labels="bug, low"))
+        self.main("survey", "--run", self.run_name)
+        self.planned(step("s2", ADMIN))
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
+        self.tasks(ADMIN, task_row(2, labels="bug, low"), task_row(3, "after #2"))
+        self.assertFalse(cb.light(self.run_dir, ADMIN))
+
+    def test_the_mode_is_the_open_runs_and_its_report_splits_by_it(self):
+        self.start(2, "--mode", "speed")
+        self.assertIn("mode speed", self.main("status", "--run", self.run_name)[1].splitlines()[0])
+        self.assertEqual(["mode speed"], self.mode("speed"))
+        self.assertNotIn("mode_changed", cb.load(self.run_dir, "state.json"))
+        self.planned(step("s1"))
+        self.wake()
+        split = {"groups": 3, "rebases": 2, "unmerged": 1, "input": 100, "output": 20, "cost_usd": 1.5}
+        cb.save(self.run_dir, "s1.result.json", {**NIGHT, "modes": {"speed": split, "economy": "torn"}})
+        self.mode("economy", "terminal")
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
+        self.assertIn("- mode economy at the end\n", report)
+        self.assertRegex(report, r"- mode changed speed to economy at \S+ by the owner in the terminal\n- speed: 0.0 h, "
+                                 r"3 groups, 2 rebases, 1 ended with nothing merged; executors' tokens 100 in, cache "
+                                 r"included, 20 out, \$1.50\n")
+
+    def test_the_hours_of_each_mode_add_up_to_the_runs(self):
+        at = "2026-12-23T{}:00:00.000+05:00".format
+        state = {"started": at("01"), "mode": "economy", "mode_changed": [
+            {"at": at("03"), "from": "economy", "to": "speed"}, {"at": at("08"), "from": "speed", "to": "economy"}]}
+        self.assertEqual({"economy": 3.0, "speed": 5.0}, dict(cb.mode_hours(state, at("09"))))
+
+
 class TheMachine(Workspace):
     """Past a limit of the machine's load nothing more is started, and nothing that runs is stopped."""
 
@@ -2095,7 +2202,7 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, --lang ru, --sleep off, automerge off, autofile off, {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(f"run {OLD_RUN}, mode economy, --lang ru, --sleep off, automerge off, autofile off, {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
@@ -2113,7 +2220,13 @@ class AnOlderRun(Workspace):
         state = cb.load(self.run_dir, "state.json")
         self.assertEqual({**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
                          {key: value for key, value in state.items() if key not in ("added", "idle", "machine")})
-        self.assertEqual(0, self.main("report", "--run", OLD_RUN)[0])
+        self.assertEqual((0, "mode speed"), self.main("mode", "speed", "--by", "telegram", "--run", OLD_RUN))
+        code, path = self.main("report", "--run", OLD_RUN)
+        self.assertEqual(0, code, path)
+        report = Path(path).read_text(encoding="utf-8")
+        self.assertRegex(report, r"- mode changed economy to speed at \S+ by the owner in Telegram\n")
+        self.assertRegex(report, r"- economy: [\d.]+ h, 1 groups, 0 rebases, 1 ended with nothing merged; executors' "
+                                 r"tokens 40 in, cache included, 38 out, \$2.30\n")
 
 
 # The repository's own script, as the conductor runs it: each call is kept, and `unblock` leaves its row unsynced.
