@@ -498,8 +498,8 @@ def _standing(directory, steps, entries, questions):
 
 def stands(directory):
     """`stands: …` naming what has stood past its bound and was not told of since it began, else None. stands.json
-    keeps since when each was looked at with no break, and whether it was told; one that passes is forgotten. A span no
-    pass looked at counts for nothing, and is no end of what stood before it."""
+    keeps since when each was looked at with no break, and whether it was told; one that passes is forgotten. A break of
+    `STOOD` minutes starts the count again, a shorter one is counted, and neither makes a thing told untold."""
     with state_lock(directory):
         if stopped(directory):
             return None

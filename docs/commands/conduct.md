@@ -680,13 +680,14 @@ past its bound, and the listener ends with `stands: …`:
 
 `stands.json` keeps since when each stands and whether it was told: it is told
 once, and again only after it has passed and come back, an executor's silence
-once it has written since. One that passes before its bound wakes nobody, and
-time with no listener counts for nothing, an executor's silence included. The 30
-minutes are measured: of 164 executors whose transcripts were still there on
-2026-12-23, launched since 2026-12-15, the longest silence was 9.9 minutes at
-the median and 24 at the nineteenth twentieth, and four passed 30. A silence is
-no hang: a hung command is `run`'s to end (`docs/commands/dispatch.md`, *A hung
-command*), and the session only looks.
+once it has written since. One that passes before its bound wakes nobody, and a
+break of 10 minutes or more in the looks starts the count again, an executor's
+silence included; a shorter one, as while the session restarts the listener, is
+counted. The 30 minutes are measured: of 164 executors whose transcripts were
+still there on 2026-12-23, launched since 2026-12-15, the longest silence was
+9.9 minutes at the median and 24 at the nineteenth twentieth, and four passed
+30. A silence is no hang: a hung command is `run`'s to end
+(`docs/commands/dispatch.md`, *A hung command*), and the session only looks.
 
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
