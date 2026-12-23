@@ -1948,9 +1948,9 @@ mode on or put the machine to sleep under a night run.
 
 **Nobody is there to ask, so the token's one new decision is when to hand
 back.** Two cases hand the change back unmerged beyond the six stops, the
-sync section's own and the two that ask nothing of a human, a yield
-(`docs/commands/dispatch.md`, *When a held group yields*) and a session the
-network ended (*Step 6: the network*),
+sync section's own, a `held` that could not say (its exit 2) and the two that
+ask nothing of a human, a yield (`docs/commands/dispatch.md`, *When a held
+group yields*) and a session the network ended (*Step 6: the network*),
 and they are the questions `/ship` has no recommended option for:
 
 - *A resource only the owner has* — a second machine, a provider key, a
