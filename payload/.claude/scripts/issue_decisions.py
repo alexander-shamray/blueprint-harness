@@ -1,7 +1,7 @@
 """The owner's answers to /dispatch's interview, written into an issue and acted on.
 
 `record` appends a dated answer under `## Owner decisions`, `--holds` one that frees no row, `unblock` drops `question`
-or `paused`, `close` comments and closes as not planned, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
+or `paused`, `close` comments and closes as not planned, or as completed under `--done`, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
 `tasks sync` left a row. The untrusted body is read by heading outside a fence; a retried `close` comments twice."""
 
 import argparse
