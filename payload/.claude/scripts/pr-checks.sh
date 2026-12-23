@@ -32,11 +32,16 @@ failed_reads="${PR_CHECKS_FAILED_READS:-5}"
 
 # `read_again <code>`: after a failed read, a watch's wait for its next pass, or the exit with that code, which a watch
 # takes only once a few in a row failed. One request timing out says nothing about the checks, so the failed pass
-# changes no count and no verdict, and the time limit is left to the next whole pass.
+# changes no count and no verdict, and one at the time limit ends the watch with the limit's own 8.
+started=$SECONDS
 missed=0
 read_again() {
   missed=$((missed + 1))
   if [ "$watch" -eq 0 ] || [ "$missed" -ge "$failed_reads" ]; then exit "$1"; fi
+  if [ $((SECONDS - started + interval)) -gt "$limit" ]; then
+    echo "a read failed as the watch reached its limit of $limit s, with the checks not settled" >&2
+    exit 8
+  fi
   echo "a read failed, $missed in a row: the watch reads again in $interval s, and gives up at $failed_reads" >&2
   sleep "$interval"
 }
@@ -95,7 +100,6 @@ pr_workflows() {
   printf '%s' "${names:-none under .github/workflows names it}"
 }
 
-started=$SECONDS
 last="{}"
 quiet=0
 blocked=0
