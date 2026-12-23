@@ -419,6 +419,21 @@ class LandedInParts(unittest.TestCase):
         self.assertIn("#<n> left open: <why> instead", rule)
         self.assertEqual({}, dispatch_run._parts([written.replace("<n>", "7"), "#7 left open: needs a key"]))
 
+    def test_another_part_starts_only_on_the_helpers_go_on(self):
+        rule = between(flat(ship()), "Before a dispatched session starts another part", "(why:")
+        for kept in ("dispatch_board.py held <group> <path>... --part <run-dir>", "go on, exit 0",
+                     "on a new branch from origin/main", "those paths are its whole claim",
+                     "yield: <groups> or an exit 2, ends the session on #<n> part landed"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
+        outside = between(flat(ship()), "a path outside the group's claim asks held", "(why:")
+        self.assertIn(f"once {dispatch_run.PART_RECORD.as_posix()} exists, its paths replace text and rows", outside)
+        args = dispatch_board._parser().parse_args(["held", "P1", "a.py", "b.py", "--part", "artifacts/dispatch/x"])
+        self.assertEqual((["a.py", "b.py"], "artifacts/dispatch/x"), (args.paths, args.part))
+        watch = between(flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8")),
+                        "A watch's exit", "running: none")
+        self.assertIn("narrowed: <g>, the loop", watch)
+
     def test_the_dispatcher_places_the_rest_and_lists_it_on_the_issue(self):
         dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
         rule = between(dispatch, "For a part landed #<n> line of tasks done", "(why:")
