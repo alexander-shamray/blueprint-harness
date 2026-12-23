@@ -1724,9 +1724,15 @@ def released(steps, known, ready):
             and ready(step["repo"]) and not _trigger_fault(step, known, launching=True)]
 
 
-def light(directory, name):
-    """Whether all a new night in the repository could do is one group of lows nothing waits on, which is not worth a
-    night's fixed cost beside other work."""
+def light(directory, step, steps):
+    """Whether all the night `step` could do is one group of lows nothing waits on, which is not worth a night's fixed
+    cost beside other work. One planned behind a wait, a sync's above all, or for what a question's answer approved
+    has work that no ready row shows."""
+    named = {*step["after"], *(match[0] for match in NAMED.finditer(step["trigger"] or ""))}
+    if any(QUESTION_ID.fullmatch(each) for each in named) or any(
+            other["id"] in named and other["kind"] != "run" for other in steps):
+        return False
+    name = step["repo"]
     ready, repo = ready_now(directory, name), scope(directory).get(name) or repository(name)
     try:
         _, waiting, fresh = _placed(repo, ready)
@@ -1762,7 +1768,7 @@ def candidates(directory, steps, entries, questions):
             nights.append(step)
     if mode_of(directory) == "economy":
         # With nothing running and nothing better to start it goes all the same, or the run would never end.
-        worth = [step for step in nights if not light(directory, step["repo"])]
+        worth = [step for step in nights if not light(directory, step, steps)]
         if worth or running_nights(steps):
             return worth
     return nights
@@ -2155,7 +2161,7 @@ def _free_why(directory, steps, entries, questions, held, ready, starts, overlap
             why.append(f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}")
         else:
             after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
-            trivial = not after and mode_of(directory) == "economy" and light(directory, name)
+            trivial = not after and mode_of(directory) == "economy" and light(directory, pending[0], steps)
             why.append(f"{pending[0]['id']} {name} holds one low group, which in economy waits until no other night "
                        "runs" if trivial else f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
     return "; ".join(why) or "what is ready is held by the nights running"

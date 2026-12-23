@@ -1459,7 +1459,21 @@ class TheMode(Workspace):
         self.planned(step("s2", ADMIN))
         self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
         self.tasks(ADMIN, task_row(2, labels="bug, low"), task_row(3, "after #2"))
-        self.assertFalse(cb.light(self.run_dir, ADMIN))
+        steps = cb.plan(self.run_dir)
+        self.assertFalse(cb.light(self.run_dir, steps[0], steps))
+
+    def test_a_night_for_a_sync_or_an_approval_starts_in_economy_beside_one_low(self):
+        self.start()
+        self.issue(ADMIN, 2, "low")
+        self.tasks(ADMIN, task_row(2, labels="bug, low"))
+        self.main("survey", "--run", self.run_name)
+        sync = wait("s1", ADMIN, status="done")
+        for why, night, light in (("first", step("s2", ADMIN), True), ("sync", step("s2", ADMIN, after=["s1"]), False),
+                                  ("named", step("s2", ADMIN, trigger="s1: the sync opened"), False),
+                                  ("approved", step("s2", ADMIN, trigger="agent-merge-ok on PR #5, Q3"), False),
+                                  ("night", step("s3", ADMIN, after=["s2"]), True)):
+            with self.subTest(why=why):
+                self.assertEqual(light, cb.light(self.run_dir, night, [sync, step("s2", ADMIN), night]))
 
     def test_the_mode_is_the_open_runs_and_its_report_splits_by_it(self):
         self.start(2, "--mode", "speed")
