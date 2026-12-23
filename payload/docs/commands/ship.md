@@ -1461,8 +1461,9 @@ the watch exits 7 and names each with its job and its run. So does a head all
 green here whose merge state stays `BLOCKED`, where a conclusion was counted:
 the server then holds the merge on that check. Ten and not three, since a run
 may list its next jobs late, and all it lists is over until it does. Exit 7 is
-the CI-not-green stop, and its line is the result's `reason`; what is left for
-a human is `gh run rerun --job <job>`, which gives the job a new record.
+the CI-not-green stop, and its line is the result's `reason`, after `checks: `
+(`docs/commands/dispatch.md`, *A stop for a check alone*); what is left for a
+human is `gh run rerun --job <job>`, which gives the job a new record.
 
 **A wait ended from outside is read once more, not started again.** A night's
 `run` ends a background wait that outlives every run of its pull request

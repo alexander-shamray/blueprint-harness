@@ -206,7 +206,7 @@ merge; the rows say what is owed *between* them:
 | On a branch, tree clean and pushed | `/pr`, then the review |
 | On a branch with an open PR | The review (step 5) — and, if the tree is dirty, checks, `/commit` **scoped to the implementation paths** and a push first, so the reviewer reads what the PR will actually carry |
 | On a branch whose PR was **closed unmerged** | **Stop.** Somebody decided this branch does not land, and `/pr`, which refuses only an **open** one, would open a replacement. Report its number |
-| On a branch whose PR is **already merged** | **Step 0 alone, and then the run is over.** `pr-for-branch.sh`'s newest row reading `MERGED` is what classifies this row — not step 0's finished predicate, which also asks for a clean tree, a base of `main` and a tip equal to a merged row's `headRefOid` — and before any review. Where the predicate holds, step 0's teardown is a complete one (switch, pull, remove, prune, drop); with a dirty tree or a tip that is not that `headRefOid` — commits made after the merge, or a checkout behind it — the branch is **not** finished, step 0 tears nothing down, and the run still ends. |
+| On a branch whose PR is **already merged** | **Step 0 alone, and then the run is over.** `pr-for-branch.sh`'s newest row reading `MERGED` is what classifies this row — not step 0's finished predicate, which also asks for a clean tree, a base of `main` and a tip equal to a merged row's `headRefOid` — and before any review. Where the predicate holds, step 0's teardown is a complete one (switch, pull, remove, prune, drop); with a dirty tree or a tip that is not that `headRefOid` the branch is **not** finished, step 0 tears nothing down, and the run still ends. |
 | On a branch named `chore/harness-sync-…` | *A sync pull request is reviewed once, for this target*: its proof first, which a run already in the worktree holds none of unless `--dispatched`, then step 2's local suites, one round and step 6, never steps 3 and 4; the closed and merged rows win over it, and it over the dirty and open-PR rows |
 
 - Step 0's teardown targets a worktree already finished; step 6's targets
@@ -738,8 +738,8 @@ target*)
      `docs/harness-local.md` *Ship checks* names and `mergeable` reads
      `MERGEABLE`; a list missing one fails it, whatever the exit, as does a
      *Ship checks* naming none. Its exit 7, a stuck check, is the CI-not-green
-     stop, its line the `reason`. One with no list or reason was ended from
-     outside: read `pr-checks.sh <n>` once, its 8 that stop.
+     stop, its line the `reason` after `checks: `. One with no list or reason was
+     ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
