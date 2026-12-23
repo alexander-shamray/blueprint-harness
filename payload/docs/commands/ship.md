@@ -1311,6 +1311,9 @@ git's own status, not one the helper assigns, which is why that row names no
 number. Exit 12 (origin could not be asked) and 14 (a replay stopped with
 nothing unmerged, or its marker unwritable) are stops that leave the replay or
 its record where it is: only 8 and a failed push have a recommended next move.
+A 12 with a `network:` line is no stop: a `start` it ended replayed nothing and
+is run again from the top of the step, and a `publish` it ended is run again as
+`publish`, since `start` refuses a finished replay not yet published.
 Exit 7 is the diverged remote, refused before the replay for the reason *Step
 5* gives for the pull.
 
@@ -1542,7 +1545,7 @@ top of the step reads the closure gate again.
 
 **Past the tries the helper prints a line opening `network:`**, only where that
 is why it exits, and the run goes on from the top of the step instead of
-stopping. Each round of tries takes minutes, so nothing sleeps between them. An
+stopping, whatever the step's rows say of that exit. Each round of tries takes minutes, so nothing sleeps between them. An
 hour is the most, a choice and not a measurement: an executor holds a seat other
 work could use. Past it the hand-back's `reason` opens `network: `, by which the
 dispatcher tells it from a human's decision (`docs/commands/dispatch.md`, *A
@@ -1614,8 +1617,9 @@ every testing job needs, and that job's log raises an error saying `rebase the
 branch onto main`, it exits 5, and step 6 takes the route a `CONFLICTING` read
 takes: the rebase, the recheck, the top of the step. A target's guard asks for
 one by those two job names and those words. Every other red stays 3, a
-`decide` that fails for another reason and a job or log that cannot be read
-included. The text of the refusal decides and not the age of the merge, since
+`decide` that fails for another reason and a job or log GitHub refuses
+included; one the network dropped is a 2 with a `network:` line, since the red
+is then unread. The text of the refusal decides and not the age of the merge, since
 a red test on an older merge is a red test. What is left of the stop is 5 again
 on a head that already holds the `origin/main` still current.
 
