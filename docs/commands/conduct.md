@@ -244,7 +244,8 @@ nothing, each started since the owner's last word there, are its last.
 is due, and `status`, the free reason and the report name the three. The
 owner's word begins the count again: `scope add --owner`, or an answer, but a
 `no`, one that holds its issue or one `automerge` gave, to a question about the
-repository or one a night's trigger there names. Three, since in that run's 94
+repository or one a night's trigger there names. A merge `automerge` approved
+starts the one night planned for it all the same. Three, since in that run's 94
 nights no repository had more in a row, and the one that had three merged four
 pull requests the night after.
 
