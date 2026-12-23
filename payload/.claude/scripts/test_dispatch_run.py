@@ -3989,6 +3989,13 @@ class WatchTests(InRoot):
             self.assertEqual("ready: #1708", self.answering(0, {dr.MERGE_OK}))
         self.assertEqual(2, len(self.slept))
 
+    def test_an_approval_read_leaves_a_row_unplaced_from_the_start_no_news(self):
+        self.conduct(conducted=False, woke_approved=[1708])
+        self.list(line(depends="OWNER", number=1708, gid="S8"),
+                  line(depends=f"none; {db.UNPLACED}", number=1709, gid="S9"))
+        with mock.patch.object(self, "ANSWER", ""):
+            self.assertEqual(self.NOTHING, self.answering(0, {dr.MERGE_OK}))
+
     def test_an_approval_of_a_row_no_run_gave_back_is_not_read(self):
         self.list(line(depends="OWNER", number=1708, gid="S8"))
         self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK}))

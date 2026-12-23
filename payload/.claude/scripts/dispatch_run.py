@@ -3953,9 +3953,9 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                     waiting = held if waiting is None else waiting | held
                 if sent:
                     # A wake records each approval it read, so one it holds ends no second watch.
-                    seen = set(state.get("woke_approved") or [])
-                    seen |= set(state.get("woke_unread") or []) if waited < UNREAD_WAIT else set()
-                    ready |= set(_labelled(sent, listed)) - seen
+                    judged = set(state.get("woke_approved") or [])
+                    judged |= set(state.get("woke_unread") or []) if waited < UNREAD_WAIT else set()
+                    ready |= set(_labelled(sent, listed)) - judged
                 if asking and body_source is not None:
                     ready |= _answered_now(root, directory, state, tasks, listed, asking, body_source)
             if ready:
