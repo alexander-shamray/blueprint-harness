@@ -505,7 +505,7 @@ class LaunchTests(InRoot):
         with mock.patch.object(dr, "git", lambda root, *args: calls.append(args) or listed):
             out = run_cli(["launch", RUN, "S1", "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE])
         self.assertEqual("", out)
-        self.assertEqual([("worktree", "list", "--porcelain")], calls)
+        self.assertEqual([("worktree", "list", "--porcelain"), ("reflog", "show", "--format=%gs", "HEAD")], calls)
         self.assertFalse(earlier.exists(), "a relaunch kept the refusal of the run before it")
         entry = group_state(RUN, "S1")
         self.assertEqual(("running", "Opus", [1682, 1683], BRANCH, WORKTREE, 0),
@@ -4620,6 +4620,8 @@ class ResumeTests(InRoot):
         if args[0] == "status":
             self.assertEqual(("status", "--porcelain", "-z", "--untracked-files=all"), args)
             return self.status
+        if args[0] == "reflog":
+            return ""
         raise AssertionError(f"an unexpected git read: {args}")
 
     def run_handoff(self, script=SCRIPT, paths=(EDITED,)):
@@ -5317,6 +5319,8 @@ class ApprovedTests(InRoot):
                            for tree, branch in self.trees.items())
         if args[0] == "rev-parse":
             return f"{self.head}\n"
+        if args[0] == "reflog":
+            return ""
         self.assertEqual(dr.HELD, args)
         return self.status
 
@@ -5743,6 +5747,31 @@ class YieldTests(InRoot):
         entry = group_state(RUN, "B1")
         self.assertEqual([1801, 1802], entry["filed"])
         self.assertEqual(2 * SESSION_USAGE["output_tokens"], entry["usage"]["output_tokens"])
+
+    def test_a_later_launch_in_the_same_worktree_counts_its_own_rebases_and_its_groups_and_no_others(self):
+        begun = [2]
+        with mock.patch.object(dr, "_rebases", lambda tree: begun[0]):
+            self.commit("src/c/one.cs")
+            self.ends(self.LINE)
+            self.assertEqual(2, group_state(RUN, "B1")["rebases"])
+            self.tasks("back", "B1")
+            self.frees()
+            self.begin("B1")
+            begun[0] = 3
+            self.ends()
+            self.assertEqual(3, group_state(RUN, "B1")["rebases"], "both sessions are this group's")
+            # Another night's launch in a worktree that holds three already makes none of them again.
+            dr.save_state(state_dir(), {**dr.load_state(state_dir()), "groups": {}})
+            Path("todo.md").write_text(tasks_of(self.rows["B1"]), encoding="utf-8", newline="")
+            self.begin("B1")
+            begun[0] = 4
+            self.ends()
+            self.assertEqual(1, group_state(RUN, "B1")["rebases"])
+
+    def test_no_mode_launches_a_yielded_group_beside_what_it_waits_for(self):
+        self.yielded()
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "mode": "speed"})
+        self.assertEqual("launch: D1", self.wake()[-1])
 
     def test_a_launch_away_from_its_worktree_is_refused_and_an_outage_keeps_the_yield(self):
         self.yielded()
