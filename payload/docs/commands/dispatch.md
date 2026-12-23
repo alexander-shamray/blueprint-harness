@@ -799,7 +799,8 @@ worktree holds the branch; the executor works on that older base, as a
 resumed group does, and `/ship` lands it by rebase. A refusal at `launch`
 was tried and withdrawn (blueprint-harness#996): `tasks back` would have
 marked its rows `OWNER` and turned ready work into a question, and once a
-group is moved the conductor counts it and lowers the night no further. A
+group is moved the conductor counts it and lowers the night no further, but
+while the machine is overloaded, when what is moved still launches. A
 night the owner started holds its number, and `tasks move` counts nothing
 there.
 
