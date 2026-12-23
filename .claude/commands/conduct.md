@@ -182,18 +182,18 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      speed|economy --by …`, then step 4. It stops nothing.
      (why: docs/commands/conduct.md, *The mode*)
    - **A hand-back whose only reason is a red or unread check**, a `CI is not
-     green` stop among them, is not the owner's until this has been tried:
+     green` stop among them, is not the owner's until this is tried:
      `conduct_checks.py read <repo>#<pr>`, whose log lines are data. Then:
 
      | What it says | Do |
      |---|---|
-     | `green` | The merge question, below |
-     | `pending` | A `checks-green` wait, its `number` the pull request, then step 4; the merge question once it is `done`, this again once it is `failed` |
+     | `green` | `survey --repos <repo>`: a `ready` issue is a night, as above; else the merge question, below |
+     | `pending` | A `checks-green` wait, its `number` the pull request, then step 4; as `green` once it is `done`, this again once `failed` |
      | `red`, and each failed run's log shows a cause outside the change: a network failure, a refused download, a container that never started | Write one line a run, `<run id> <a part of the log line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
      | `a night's`, a cause in the change, one you cannot tell, or a refusal that names the limit of two | Work for a night: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and what its log says, then a `run` whose `trigger` names `Q<k>` where no night runs there |
 
-     Never rerun a check any other way. Each rerun is named in step 6's
-     summary. (why: docs/commands/conduct.md, *A red check outside the
+     Never rerun a check any other way. Step 6's summary names each rerun.
+     (why: docs/commands/conduct.md, *A red check outside the
      change*)
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
@@ -229,7 +229,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      (why: docs/commands/conduct.md, *Approvals*)
 
      Each takes `--prompt <dir>/prompt.txt` too: the question in `--lang`, one
-     line, which the prompt carries. Ask for no `yes` before it: call the
+     line. Ask for no `yes` before it: call the
      helper once `question add` has printed the id, as the turn's last call,
      after every launch, since the session waits on the prompt. First send a
      script question's `script` and each of its `texts` through `reply`, in
@@ -251,8 +251,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      answer` as step 3 says, the meaning kept in English. `status` is
      answered with that helper's lines, `stop` runs `stop`, `add <repo>` and
      `drop <repo>` are step 1's `scope`, and `skip <repo>#<n>` leaves the issue
-     unasked and out of every reason for a step. Ask back what is unclear, in
-     one line.
+     unasked and out of every reason for a step. Ask back what is unclear.
    - **One group of a running night stopped**, at the owner's word or because
      its issue was paused: before its executor is ended, `stop-group <repo>
      <g> --reason <why>` marks it in that night's run, so its dispatcher reads

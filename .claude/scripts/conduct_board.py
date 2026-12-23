@@ -120,6 +120,8 @@ FILING_WAIT = 900
 # loads; CI and its gates; and a guard or a ruleset by name.
 GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
                      r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
+# How a night's result names, in `decisions`, the head its last round reviewed.
+REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
 # How many seconds a merge question is read again for while GitHub does not answer: as it is added, and at each wake
 # after, for all such questions together.
 ASKED_WAIT, WAKE_WAIT = 180, 30
@@ -868,6 +870,18 @@ def _group_class(row, remaining, judged):
     return "ready", ""
 
 
+def _lifted_cells(repo, candidates):
+    """{row's key: its *Depends on* before it was sent back} for each group the owner's script resumes, and each whose
+    pull request a check alone stopped and is green since, where that checkout's own night takes such a one up."""
+    found = resumes(repo.path, candidates)[0]
+    # Both come with a sync, to this checkout and to that one.
+    if hasattr(dispatch_run, "greens"):
+        with contextlib.suppress(OSError):
+            if "def greens(" in _read(repo.path / ".claude" / "scripts" / "dispatch_run.py"):
+                found = {**dispatch_run.greens(repo.path, candidates, found)[0], **found}
+    return restored(found)
+
+
 def read_repo(repo, today):
     """A repository's open issues with their classes, when GitHub last changed each one it holds, and since when that
     has been read."""
@@ -891,7 +905,7 @@ def read_repo(repo, today):
               if row.number in current and where(current[row.number]) == "Remaining"]
     try:
         # A group whose hand-back script the owner has run is judged as it read before it was sent back.
-        cells = restored(resumes(repo.path, groups(tasks))[0])
+        cells = _lifted_cells(repo, groups(tasks))
     except Refusal:
         # Groups the night's first step has to cut again resume nothing until it has.
         cells = {}
@@ -3944,10 +3958,60 @@ def _answered(read, *args):
         raise Unanswered(str(error)) from None
 
 
+def _last_night(repo, number):
+    """What the last night of `repo` to take issue `number` recorded of its group, or None. The newest run is read
+    first, so an old one that does not read holds back nothing a later one answers."""
+    base = repo.path / "artifacts" / "dispatch"
+    for path in sorted((p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)), reverse=True) if base.is_dir() else ():
+        if not (path / "state.json").is_file():
+            continue
+        found = [entry for entry in load_state(path).get("groups", {}).values() if isinstance(entry, dict)
+                 and entry.get("kind") != "sync" and number in dispatch_run._entry_issues(entry)]
+        if found:
+            # One moved and not launched yet has no `launched`, and is the newest of all.
+            return max(found, key=lambda entry: entry.get("launched") or "~")
+    return None
+
+
+def _not_a_part(repo, pr, number, head):
+    """Why `pr`, which closes no issue, is no reviewed part of issue `number` the setting may answer for, or None: the
+    night's own result names it with its review ended clean at `head`, its body says `Refs` of the issue, and the
+    repository's owner opened it from a branch of the repository."""
+    night = _last_night(repo, number) or {}
+    ended = night.get("closed_from") if night.get("status") in dispatch_run.CLOSED else night.get("status")
+    if ended not in dispatch_run.HANDED or night.get("pr") != int(pr):
+        return "the last night's result for the issue does not name it"
+    if night.get("review_end") != "clean" or not night.get("rounds"):
+        return "its review did not end clean"
+    reviewed = {m[1] for m in (REVIEWED.fullmatch(d.strip()) for d in night.get("decisions") or ()
+                               if isinstance(d, str)) if m}
+    if reviewed != {head}:
+        return f"no round is recorded as having reviewed {head}"
+    code, out, err = _answered(_child, [path_which("gh"), "pr", "view", pr, "--repo", repo.slug, "--json",
+                                        "author,body,headRefOid,isCrossRepository"], repo.path)
+    if code:
+        raise Unanswered(f"PR #{pr}'s text did not read, gh exited {code}: {one_line(err or out, 200)}")
+    try:
+        read = json.loads(out)
+        author, body, at, fork = (read["author"]["login"], read["body"] or "", read["headRefOid"],
+                                  read["isCrossRepository"])
+    except (ValueError, LookupError, TypeError):
+        raise Unanswered(f"PR #{pr} did not read as a pull request") from None
+    if at != head:
+        return f"it moved from {head} while it was read"
+    if fork is not False or author.casefold() != repo.slug.split("/")[0].casefold():
+        return "it is not the repository owner's, from a branch of the repository"
+    # One `Refs` may name several, and `owner/repo#<n>` is another repository's.
+    if not re.search(rf"\brefs:?\s+(?:#\d+(?:\s*,\s*|\s+and\s+))*#{number}\b", body, re.IGNORECASE):
+        return f"its description does not say Refs #{number}"
+    return None
+
+
 def _not_automerged(repo, pr, number, heads):
     """Why the automerge setting leaves the merge of `pr` to the owner, or None: it answers only an open pull request
-    that closes issue `number`, merges clean, every check on its head passed and none pending, and changes no GUARDED
-    path, by its name before a rename or after. `heads` keeps the head of each try, which are all to be one."""
+    that alone closes issue `number`, or is a reviewed part of one that none closes, merges clean, every check on its
+    head passed and none pending, and changes no GUARDED path, by its name before a rename or after. `heads` keeps the
+    head of each try, which are all to be one."""
     try:
         read = json.loads(_answered(helper, repo.path, "pr-state.sh", pr))
         state, head, merges = read["state"], read["headRefOid"], (read["mergeable"], read["mergeStateStatus"])
@@ -3998,7 +4062,7 @@ def _not_automerged(repo, pr, number, heads):
     if len(rows) != count:
         return f"PR #{pr} lists {len(rows)} of its {count} files"
     # The label names the issue and the night finishes the pull request sent back for it, so this one must be the only
-    # pull request that closes the issue.
+    # pull request that closes the issue, or the part of it that night's own result names.
     code, out, err = _answered(_child, [gh, "issue", "view", str(number), "--repo", repo.slug, "--json",
                                         "closedByPullRequestsReferences"], repo.path)
     if code:
@@ -4007,7 +4071,11 @@ def _not_automerged(repo, pr, number, heads):
         closing = {str(each["url"]).casefold() for each in json.loads(out)["closedByPullRequestsReferences"]}
     except (ValueError, LookupError, TypeError):
         raise Unanswered(f"#{number}'s pull requests did not read as a list") from None
-    if closing != {f"https://github.com/{repo.slug}/pull/{pr}".casefold()}:
+    if not closing:
+        why = _not_a_part(repo, pr, number, head)
+        if why:
+            return f"no pull request closes #{number}, and PR #{pr} is no reviewed part of it: {why}"
+    elif closing != {f"https://github.com/{repo.slug}/pull/{pr}".casefold()}:
         return f"#{number} is closed by {len(closing)} pull request(s), not by PR #{pr} alone"
     guarded = [path for path in paths if GUARDED.search(path)]
     if guarded:
