@@ -416,8 +416,9 @@ minutes.
 **An order that holds less.** Of groups of one weight and one wave, a night's
 `pick` takes the one that overlaps the fewest others free to launch
 (`docs/commands/dispatch.md`, *Ready and free*), and the counts here take them
-in the same order. `status` names each group the last wake held with what holds
-it and how long it has waited, from the night's own `waiting`.
+in the same order. Where an executor idles over a night's held work, `status`
+names the groups its last wake held, what holds each and, where the night's own
+`waiting` has a time for it, how long it has waited.
 
 **An empty night ends.** A night that runs nothing and can start nothing holds
 one executor. It ends at its own next wake: over 76 nights of that run it took
