@@ -3865,12 +3865,14 @@ class TheCommand(unittest.TestCase):
     def frontmatter(self, key):
         return frontmatter_list((COMMANDS / "conduct.md").read_text(encoding="utf-8"), key)
 
-    def test_the_grants_are_the_two_helpers_the_runs_files_and_the_channel(self):
+    def test_the_grants_are_the_helpers_the_runs_files_and_the_channel(self):
         board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (*cb.APPROVALS, "prompt")]
         self.assertEqual(
             {"Read", "Grep", "Glob", "Edit(artifacts/conduct/**)", "Edit(./artifacts/conduct/**)",
              *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
-             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
+             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
+             "Bash(py -3.12 .claude/scripts/conduct_checks.py read:*)",
+             "Bash(py -3.12 .claude/scripts/conduct_checks.py rerun:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
              "mcp__plugin_telegram_telegram__reply", "mcp__plugin_telegram_telegram__edit_message"},
             set(self.frontmatter("allowed-tools")))
 

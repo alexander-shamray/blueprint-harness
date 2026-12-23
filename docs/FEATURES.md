@@ -57,7 +57,9 @@ A command with much to argue keeps its runbook in
   turn ended with no result*, *A red main*, *Resume*).
 - **`/conduct`**, this repository's own and not rendered into a target,
   orders work across several repositories, runs each one's `/dispatch` and
-  reaches the owner in Telegram for questions and approvals
+  reaches the owner in Telegram for questions and approvals. A pull request
+  handed back only for a check that failed outside the change has that check
+  run again, twice at most, with no question
   ([`conduct.md`](commands/conduct.md); [`README.md`](../README.md), *The
   conductor*).
 

@@ -3870,6 +3870,17 @@ def filing_line(record):
 
 # The report
 
+# What conduct_checks.py ran again, a record a try.
+RERUNS = "reruns.json"
+
+
+def rerun_line(record):
+    """A rerun's line in the report."""
+    runs = "; ".join(f"{run['name']}, run {run['id']}: {run['cause']}" for run in record["runs"])
+    return (f"- {record['at']} {record['repo']} PR #{record['pr']} at {record['head'][:7]}, try {record['try']}: "
+            f"{runs or 'whether anything was rerun is not known'}")
+
+
 def conductor_tokens(sessions):
     """Tokens of the sessions that held the run, all of each, from their transcripts; None where none is found."""
     spent = {}
@@ -3932,6 +3943,9 @@ def report(directory):
     filed = [filing_line(record) for record in load(directory, FILED, list)]
     if filed:
         lines += ["", "## Issues filed", "", *filed]
+    rerun = [rerun_line(record) for record in load(directory, RERUNS, list)]
+    if rerun:
+        lines += ["", "## Failed checks run again", "", *rerun]
     appeared = appeared_lines(read, load(directory, "news.json", list))
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
