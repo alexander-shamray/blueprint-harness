@@ -72,6 +72,9 @@ tried() {
   if dropped "$rc" "$said"; then
     if [ -n "${GH_READ_DROPS:-}" ]; then echo "$name" >> "$GH_READ_DROPS"
     else echo "network: $name got no answer" >&2; fi
+  elif [ "$rc" -ne 0 ] && [ -n "${GH_READ_DROPS:-}" ]; then
+    # A refusal is an answer, so what the network dropped before it is not why a caller ends here.
+    : > "$GH_READ_DROPS"
   fi
   printf '%s' "${out%x}"
   return "$rc"
