@@ -947,6 +947,7 @@ class PathTests(unittest.TestCase):
 
     def test_a_code_name_is_read_however_it_is_spelled(self):
         for text, names in (("`load_state(directory)`", {"load_state"}), ("`Refunds.Add(order, sum)`:", {"Add"}),
+                            ("`load_state(run_dir(root, run), now())`", {"load_state"}),
                             ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
                             ("`README.md`, `low`, `CI` and `src/run.py`", set()), ("IClock outside", set())):
             with self.subTest(text=text):
