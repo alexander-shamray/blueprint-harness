@@ -692,7 +692,7 @@ decision is taken, and a hand-back is returned as on any night.
 **The rebuild acts on the answers, because the interview does not.** On an
 ordinary night step 1.4 rebuilds the list after each answer, and that is what
 takes `OWNER` off the row. A conducted night has no step 1, and `tasks
-reconcile` leaves a row already in *Remaining* exactly as it is, so an answered
+reconcile` takes no `OWNER` off a row already in *Remaining*, so an answered
 row would wait on a human for good (blueprint-harness#936). Step 0.5 therefore
 runs `tasks lift`, which frees each row its issue's `## Owner decisions`
 answer. It is a helper and not a read the dispatcher makes, because a step left
