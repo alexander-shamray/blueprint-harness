@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, step 6's `network:` exits, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -44,8 +44,7 @@ checkout and removes the worktree, however the review ended.
 | `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **A refused push stops the chain before any PR exists**: it has no exit
-  code, only the harness's "has been denied" text; `/pr` reports it. (why:
-  docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
+  code, only the harness's "has been denied" text; `/pr` reports it.
 - **A refused merge is the same stop at step 6**: the auto-mode classifier can
   refuse `gh-pr-merge.sh` with no exit code after every gate passed. Report it,
   never retry it by another spelling or answer it with a branch update, and
@@ -55,23 +54,21 @@ checkout and removes the worktree, however the review ended.
   `--dispatched` it is the `stopped` ending, with the line in `reason`. (why:
   docs/commands/ship.md, *It runs to the end, and the end is a merged PR*)
 - **Under the standalone token `--dispatched <run-dir>`**, two more
-  things, beyond the sync section's own, hand the change back unmerged: it
-  needs a resource only the owner has; or the issue's own text says the
-  decision is the owner's and no `## Owner decisions` entry settles it. The
-  launcher's `(approved: …)` clause settles both for the PR it names. An
-  edit under `.claude/` is neither: the session makes it, and only a
-  refusal of it hands back, as *a dispatched hand-back on a denied edit*
-  below says.
-  Every other judgement is the
-  recommended option, named in the result's `decisions`. The session
-  writes the task list nowhere, even when it files or closes an issue:
-  what it files goes only in the result's `filed`. It keeps its turn until
-  the result is written, the turn's one end: a step's status, the report
-  `/commit` or `/pr` closes on included, is not a reply, so no status
-  table and no apply line precedes the result, and the next step follows
-  in the same turn; and each shell read is one command its grants name,
-  since one they do not is the auto classifier's to refuse, and a refusal
-  hands the change back. (why:
+  things, beyond the sync section's own, hand the change back unmerged: it needs
+  a resource only the owner has; or the issue's own text says the decision is
+  the owner's and no `## Owner decisions` entry settles it. The launcher's
+  `(approved: …)` clause settles both for the PR it names. An edit under
+  `.claude/` is neither: the session makes it, and only a refusal of it hands
+  back, as *a dispatched hand-back on a denied edit* below says. A yield,
+  `held`'s 2 and step 6's `network:` hour hand back. Every other judgement is
+  the recommended option, named in the result's `decisions`. The session writes
+  the task list nowhere, even when it files or closes an issue: what it files
+  goes only in the result's `filed`. It keeps its turn until the result is
+  written, the turn's one end: a step's status, the report `/commit` or `/pr`
+  closes on included, is not a reply, so no status table and no apply line
+  precedes the result, and the next step follows in the same turn; and each
+  shell read is one command its grants name, since one they do not is the auto
+  classifier's to refuse, and a refusal hands the change back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
 - **A dispatched description that opens `low batch:`** leaves out, before
   the PR opens, each issue that would hand the change back: none of its edits
@@ -150,9 +147,15 @@ checkout and removes the worktree, however the review ended.
   file name or partial path included, names nothing by itself; once
   `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.12
   .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
-  leaves the path alone: the change goes without it, or hands back with
-  `reason` naming the group holding it. (why:
-  docs/commands/dispatch.md, *Ready and free*)
+  leaves the path alone: the change goes without it, or, at 2, hands back.
+  Where it cannot go without it at 1, the session yields: it does and commits
+  all that needs no held path, and ends `handed-back`, `reason` naming the
+  holder, with a `decisions` line `waits for <holder>[, <holder>]: <path>[,
+  <path>]`, as `held` named them. The night frees the seat and launches the
+  group again, first, on this branch. **No wait in the session**: no loop,
+  background task or later check asks `held` again for a path to come free. A
+  session that has merged a part ends on `#<n> part landed` instead. (why:
+  docs/commands/dispatch.md, *When a held group yields*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second
@@ -701,11 +704,9 @@ target*)
 6. **Merge, then tear the workspace down.** The review has ended — clean,
    on findings refused under the *Comments* rule, under *A plan is reviewed
    once, for contradiction*, or at its ceiling with its open findings
-   filed as step 5 maps them — so merge. Never hold the PR because the
-   review is unconverged; report findings per round and whether the rate was
-   still flat when the budget ran out.
+   filed as step 5 maps them — so merge, unconverged or not.
 
-   Six things gate it, none a judgement:
+   Six gates, none a judgement:
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
@@ -722,6 +723,12 @@ target*)
    git fetch origin <branch>
    ```
 
+   - **A helper that exits non-zero with a `network:` line got no answer, and
+     is no stop** until `MERGED` is read, whatever its exit below, nor a
+     `git fetch` dropped so: run `git-push-force.sh` or `publish` again, for
+     any other return to the **top of this step**, for up to an hour. Past it
+     hand back, `reason` opening `network: `. (why: docs/commands/ship.md,
+     *Step 6: the network*)
    - **Wait in the background, here.** Run the `pr-checks.sh` line with
      `run_in_background` and `timeout` 7200000, once more if that limit or its
      own (8) stops it, and read nothing until it exits; no agent waits. The wait
@@ -771,7 +778,7 @@ target*)
      names each one and is the CI-not-green stop, unless this run was started
      for the one issue it names, as `/ship #<n>` or under `--dispatched` with
      `<n>` its leading tag's only number: its revert or fix is what turns
-     `main` green. 2 is the read failing, and stops too.
+     `main` green. 2 stops.
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
@@ -782,8 +789,7 @@ target*)
    - **A non-empty workspace read is not a stop**: commit — **scoped**,
      always — push, re-enter step 5 for a recheck of what this workspace
      added, or on a plan PR whatever *A plan is reviewed once, for
-     contradiction* leaves it, then return to the **top of this step**, not
-     to this gate.
+     contradiction* leaves it, then return to the **top of this step**.
    - **A number taken twice is not merged.** Where this branch numbered a
      shared document's entry, `git fetch origin main` and read `git diff
      HEAD...origin/main -- <document>`: that number there takes the rebase
@@ -808,7 +814,7 @@ target*)
    conflict, resolve in the replayed commit, `git add`, then the same helper
    with `continue`, or `abort` to put the branch back; `publish` retries a
    replay that finished and only the push failed. Never merge `main`
-   forward, conflict or not.
+   forward.
 
    | Exit | |
    |---|---|
@@ -830,8 +836,8 @@ target*)
    The helper spells `gh pr merge --rebase --match-head-commit <oid>`
    itself; never add a raw `gh pr merge` grant beside it. `<oid>` is the
    `headRefOid` from the `pr-state.sh` read that returned a *known*
-   mergeability; never refresh it after the checks wait. Never land by a push
-   to `main`. (why: docs/commands/ship.md, *Step 6: the landing*)
+   mergeability; never refresh it after the checks wait. (why:
+   docs/commands/ship.md, *Step 6: the landing*)
 
    Now put the workspace back as step 0 wants it. **The order is the
    instruction**, and four of the nine lines depend on step 1's outcome:
@@ -966,7 +972,7 @@ rest:
 |---|---|---|---|
 | Step 6 merged | `merged` | how the review ended | `null` |
 | Step 0 found the PR merged, the predicate holding | `merged`, with `rounds: []` | `null`: the review never ran in this session | `null` |
-| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too |
+| A hand-back | `handed-back` | how the review ended, or `null` if it had not | what a human must do; under `--berserk`, what was tried and what stopped it too; a yield's, the holder |
 | Step 0 found the PR merged, the predicate failing | `handed-back` | `null` | what the workspace holds |
 | One of the six stops | `stopped` | how the review ended, or `null` if it had not | what a human must do; a closed PR's is `closed unmerged` |
 

@@ -303,7 +303,7 @@ ISOLATED_PROGRAMS = frozenset({'import json, sys; print(json.load(sys.stdin)["ha
 # tool the workflow hands data to. An interpreter, a build tool or a path is never named here.
 # `printf` is not one: its `-v` writes any variable, under quoting no reader here unpicks, and no step needs it.
 SAFE_COMMANDS = frozenset({":", "[", "[[", "cp", "echo", "exit", "false", "gh", "git", "grep", "jq", "mkdir", "rm",
-                           "set", "test", "true"})
+                           "set", "sleep", "test", "true"})
 # Three safe words run a program when told to: git through an alias, `-c`, a subcommand such as `submodule foreach`
 # or an option such as `--upload-pack`; jq through a program or module file; gh through an alias or an extension.
 # Their arguments are read as an allow-list of what gates.yml passes, and so are cp's, which could write a program
@@ -1545,6 +1545,9 @@ class TheReader(unittest.TestCase):
                          '        run: |\n          sha=$(git log -1 --format=%H)\n'
                          '          git merge-base --is-ancestor -- "$sha" HEAD',
                          "        run: jq -s --argjson pr \"$pr_json\" '$pr + {files: .}' x.json",
+                         # A call made again after a pause, as gates.yml makes each of its calls to GitHub.
+                         "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
+                         "            if pr=$(gh pr view 5); then got=yes; fi\n          done",
                          '        run: gh pr view "${{ github.event.pull_request.number }}"',
                          # A comment's words are neither writes nor commands.
                          "        run: |\n          # npm test; RUNNER_TEMP=.github\n          true # judge=.github/x.py"):

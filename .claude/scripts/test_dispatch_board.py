@@ -899,6 +899,73 @@ class PathTests(unittest.TestCase):
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 2))
 
+    def test_speed_starts_more_of_an_overlapping_board_than_economy_and_a_sure_clash_waits_in_both(self):
+        def rows(*pairs):
+            return db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}", task="Do it", conflicts=cell)
+                                                       for n, (_, cell) in enumerate(pairs, 1)))))
+
+        def chosen(mode, *pairs):
+            groups, bodies = rows(*pairs), {n: text for n, (text, _) in enumerate(pairs, 1)}
+            claims = {g.id: db.group_claim(g, bodies) for g in groups}
+            ok = {g.id: (True, "") for g in groups}
+            picked = db.pick(groups, ok, claims, [], [], 9, mode=mode)
+            held = db.held_back(groups, ok, claims, [], [], picked, mode=mode)
+            self.assertEqual({g.id for g in groups} - set(picked), set(held))
+            return sorted(picked)
+        # Four parts of one file, the last a rewrite of the function the first rewrites.
+        board = [("`src/run.py`: rewrite `load_state()`", "none"), ("`src/run.py`: the docstring", "none"),
+                 ("`src/run.py`: add `save_all`", "none"), ("`src/run.py`: `load_state` drops a key", "none")]
+        self.assertEqual(["A1"], chosen("economy", *board))
+        self.assertEqual(["A1", "A2", "A3"], chosen("speed", *board))
+        for why, pairs in {
+            "two migrations of one table": [("a migration in `db/schema.sql` adds a column to `orders`", "none"),
+                                            ("another migration in `db/schema.sql` drops one of `orders`", "none")],
+            "a path nobody can name": [("Do it", "none"), ("`src/run.py`", "none")],
+            "kept apart for more than a file": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with A1")],
+            "an issue it is kept apart from": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with #1: one fix")],
+        }.items():
+            for mode in db.MODES:
+                with self.subTest(why=why, mode=mode):
+                    self.assertEqual(["A1"], chosen(mode, *pairs))
+        for why, pairs in {
+            "migrations of two tables": [("a migration in `db/schema.sql` for `orders`", "none"),
+                                         ("a migration in `db/schema.sql` for `refunds`", "none")],
+            "kept apart over a file alone": [("`src/a.py`", "none"), ("`src/a.py`", "conflicts with A1 on `src/a.py`")],
+        }.items():
+            with self.subTest(why=why):
+                self.assertEqual(["A1"], chosen("economy", *pairs))
+                self.assertEqual(["A1", "A2"], chosen("speed", *pairs))
+
+    def test_a_conflicts_cell_is_firm_unless_it_names_a_shared_file_alone(self):
+        for cell, firm in (("conflicts with T1, N1 and C6 on `src/a.py`", set()),
+                           ("conflicts with B20: both change src/a.py.", set()), ("conflicts with #34", {34}),
+                           ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
+                           ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
+                           ("conflicts with A1 on `src/a.py`; both rewrite the launch flow", {"A1"}),
+                           ("conflicts with A1; touches `src/a.py`", {"A1"}),
+                           ("conflicts with A1 on `src/a.py`; touches `src/b.py`", set()),
+                           ("conflicts with A1 on `src/a.py`; conflicts with B2 on `src/b.py`", set()),
+                           ("touches `src/a.py`", set()), ("none", set())):
+            with self.subTest(cell=cell):
+                self.assertEqual(firm, db._firm(cell))
+
+    def test_a_code_name_is_read_however_it_is_spelled(self):
+        for text, names in (("`load_state(directory)`", {"load_state"}), ("`Refunds.Add(order, sum)`:", {"Add"}),
+                            ("`load_state(run_dir(root, run), now())`", {"load_state"}),
+                            ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
+                            ("`README.md`, `low`, `CI` and `src/run.py`", set()), ("IClock outside", set())):
+            with self.subTest(text=text):
+                self.assertEqual(names, db.code_names(text))
+
+    def test_speed_keeps_off_another_sessions_files_and_shares_a_dispatched_groups(self):
+        group = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1", task="Do `src/run.py`"))))[0]
+        for state, waits in (("in progress", True), ("dispatched 2026-12-23", False)):
+            with self.subTest(state=state):
+                row = db.Row("In progress", None, "B1", 2, "#2", ("B1", "2", "Do `src/run.py`", "`fix/b`", state), "")
+                taken = db.in_progress_claim(row, {2: ""})
+                self.assertEqual([] if waits else ["A1"], db.pick(
+                    [group], {"A1": (True, "")}, {"A1": db.group_claim(group, {1: ""})}, [], [taken], 1, mode="speed"))
+
     def test_a_running_groups_issue_named_by_a_candidate_holds_it_back(self):
         groups = db.groups(db.parse_tasks(tasks_of(
             line(number=1, gid="A1"), line(number=2, gid="A2"))))
@@ -2003,7 +2070,7 @@ class DayTests(unittest.TestCase):
         self.path = self.dir / "todo.md"
         self.saved = self.dir / "todo.started"
         self.write(FIXTURE)
-        self.issues, self.merged, self.owned = {}, set(), OWNED()
+        self.issues, self.merged, self.owned, self.sections = {}, set(), OWNED(), {}
         # A dispatched executor runs this suite too, and its marker would refuse every write here.
         environment = mock.patch.dict(os.environ)
         environment.start()
@@ -2023,7 +2090,8 @@ class DayTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(db, "task_list", lambda _root: self.path):
             code = db.main(["tasks", *args], issues_source=lambda: self.issues,
-                           merged_source=lambda branch: branch in self.merged, owned_source=lambda: self.owned)
+                           merged_source=lambda branch: branch in self.merged, owned_source=lambda: self.owned,
+                           sections_source=lambda: self.sections)
         return code, out.getvalue() + err.getvalue()
 
     def start(self, number, branch="feat/x", *more):
@@ -2548,6 +2616,136 @@ class EventTests(unittest.TestCase):
         code, out = self.cli("reconcile")
         self.assertEqual((0, before), (code, self.read()))
 
+    def depends(self, number, cell):
+        """FIXTURE's row of `number` with `cell` as its *Depends on*, written to the list."""
+        lines = self.read().split("\n")
+        at = next(i for i, text in enumerate(lines) if f"| {number} |" in text)
+        cells = list(db._cells(lines[at]))
+        cells[db.DEPENDS] = cell
+        lines[at] = db._line(cells, "")
+        self.write("\n".join(lines))
+
+    def test_sync_with_a_cell_changes_it_in_place_and_says_what_it_was(self):
+        # A row in Remaining kept a dependency its issue had dropped, and `sync --depends` wrote nothing.
+        self.issues = {1681: issue(1681, "x", "OPEN", "security", "code")}
+        self.depends(1681, "own/api#12")
+        before = self.read()
+        code, out = self.cli("sync", "1681", "--depends", "none")
+        self.assertEqual((0, "changed #1681 in Remaining: Depends on was 'own/api#12'"), (code, out.strip()))
+        self.assertEqual(before.replace("own/api#12", "none"), self.read())
+        self.assertIn("already in Remaining with those cells; nothing written",
+                      self.cli("sync", "1681", "--depends", "none")[1])
+        self.assertIn("already in Remaining; nothing written", self.cli("sync", "1681")[1])
+
+    def test_sync_with_a_group_moves_the_row_within_its_section(self):
+        self.issues = {1700: issue(1700)}
+        self.assertEqual(0, self.cli("place", "1700")[0])
+        code, out = self.cli("sync", "1700", "--group", "M1")
+        self.assertEqual(0, code, out)
+        row = self.find(1700)
+        # A group chosen for it, so it is unplaced no longer, on its new group's wave and model.
+        self.assertEqual((2, "M1", "none", "Sonnet"), (row.wave, row.group, row.cells[5], row.cells[6]))
+        for said in ("Wave was '5'", "Group was 'U1'", f"Depends on was '{db.UNPLACED}'", "Model was 'Opus'"):
+            self.assertIn(said, out)
+        self.readable()
+        before = self.read()
+        self.assertEqual(2, self.cli("sync", "1700", "--wave", "5")[0], "a group never spans a wave")
+        self.assertEqual(before, self.read())
+
+    def test_sync_with_a_cell_the_section_has_no_place_for_is_refused(self):
+        self.issues = every_fixture_issue()
+        before = self.read()
+        for args, said in ((("1677", "--depends", "none"), "#1677 is in Paused, whose rows have no cell for --depends"),
+                           (("1681", "--why", "x"), "#1681 is in Remaining, whose rows have no cell for --why")):
+            with self.subTest(args=args):
+                code, out = self.cli("sync", *args)
+                self.assertEqual((2, before), (code, self.read()))
+                self.assertIn(said, out)
+        resume = self.find(1677).cells[4]
+        self.assertEqual(0, self.cli("sync", "1677", "--why", "Asked")[0])
+        self.assertEqual(("Asked", resume), self.find(1677).cells[3:])
+
+    def test_sync_keeps_owner_on_a_question(self):
+        self.issues = {1681: issue(1681, "x", "OPEN", "question")}
+        code, out = self.cli("sync", "1681", "--depends", "none")
+        self.assertEqual((0, "OWNER"), (code, self.find(1681).cells[db.DEPENDS]))
+        self.assertIn("it is labelled question, so its Depends on keeps OWNER", out)
+
+    def test_reconcile_drops_a_copied_dependency_its_issue_dropped_and_keeps_a_sessions(self):
+        def section_of(*refs):
+            return "Text\n\n## Depends on\n\n" + "\n".join(refs) + "\n\n## Size\n\nAbout #1685 lines\n"
+        self.issues = every_fixture_issue()
+        self.depends(1681, "OWNER; own/api#12, after #1683; #1682 (same files); #1686")
+        self.sections = {1681: [section_of("#1440"), section_of("own/api#12", "#1682"), section_of("#1683")]}
+        with mock.patch.object(db, "foreign_state", return_value="OPEN"):
+            code, out = self.cli("reconcile")
+            self.assertEqual(0, code, out)
+            self.assertEqual("OWNER; #1682 (same files); #1686", self.find(1681).cells[db.DEPENDS])
+            self.assertEqual([
+                "dropped #1683 from #1681's Depends on: its issue named it there and no longer does",
+                "dropped own/api#12 from #1681's Depends on: its issue named it there and no longer does",
+                "kept #1682 in #1681's Depends on: its issue no longer names it there, but the cell gives it words of "
+                "a session's",
+                "kept #1686 in #1681's Depends on: a session wrote it, its issue never named it there",
+                "#1681's issue depends on open #1440, which its row does not name"],
+                sorted(out.splitlines(), key=lambda said: (not said.startswith("dropped"),
+                                                           not said.startswith("kept"), said)))
+            before = self.read()
+            self.assertNotIn("dropped", self.cli("reconcile")[1])
+            self.assertEqual(before, self.read())
+        # A number no issue holds, a pull request's, and a reference that does not read are not called open.
+        self.sections[1681][0] = section_of("#1440", "#9", "own/gone#4")
+        with mock.patch.object(db, "foreign_state", return_value="gh-issue-state.sh own/gone 4 exited 3"):
+            out = self.cli("reconcile")[1]
+        self.assertIn("depends on open #1440", out)
+        self.assertNotIn("#9,", out)
+        self.assertNotIn("own/gone", out)
+        # What closed blocks nothing, so neither side naming it alone is said.
+        self.issues.update({n: issue(n, state="CLOSED") for n in (1682, 1686, 1440)})
+        out = self.cli("reconcile")[1]
+        self.assertNotIn("a session", out)
+        self.assertNotIn("which its row does not name", out)
+
+    def test_a_strangers_section_is_neither_read_nor_printed(self):
+        self.issues, self.owned = every_fixture_issue(), {1682}
+        self.depends(1681, "#1682")
+        self.sections = {1681: ["## Depends on\n\nevil/words#1, evil/words#2\n", "## Depends on\n\n#1682\n"]}
+        before = self.read()
+        with mock.patch.object(db, "foreign_state", side_effect=AssertionError("read")):
+            code, out = self.cli("reconcile")
+        self.assertEqual((0, before), (code, self.read()), out)
+        self.assertNotIn("evil", out)
+
+    def test_an_issue_that_never_had_the_section_says_nothing_of_its_row(self):
+        self.issues = every_fixture_issue()
+        self.depends(1681, "#1682")
+        for text in ("It depends on #1683.\n", "```\n## Depends on\n\n#1683\n```\n"):
+            with self.subTest(text=text):
+                self.sections = {1681: [text, "Older, depends on #1682"]}
+                self.assertIn("nothing written", self.cli("reconcile")[1])
+        # The whole section gone is each dependency it named gone.
+        self.sections = {1681: ["No more.\n", "### Depends on:\r\n\r\n- #1682\r\n"]}
+        self.assertIn("dropped #1682", self.cli("reconcile")[1])
+        self.assertEqual("none", self.find(1681).cells[db.DEPENDS])
+
+    def test_only_whole_entries_leave_a_cell(self):
+        gone = {("o/r", 71), ("own/api", 3)}
+        for cell, left in (("#71", "none"), ("after 71", "none"), ("#71 and #72", "#72"), ("#72, #71", "#72"),
+                           ("waits on #71; 2026-12-01", "2026-12-01"), ("own/api#3; OWNER", "OWNER"),
+                           ("#71: same files", "#71: same files"), ("tea and cake; #71", "tea and cake")):
+            with self.subTest(cell=cell):
+                self.assertEqual(left, db._without_refs(cell, gone, "o/r"))
+
+    def test_the_texts_are_read_through_their_helper_or_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            stub(root, "gh-issue-depends.sh", """echo '[{"number": 7, "texts": ["a", "b"]}]'\n""")
+            self.assertEqual({7: ["a", "b"]}, db.issue_sections(root))
+            for out in ("no", "{}x", '[{"number": 7}]', '[{"number": 7, "texts": [null]}]', '[{"number": "7", "texts": []}]'):
+                with self.subTest(out=out):
+                    stub(root, "gh-issue-depends.sh", f"echo '{out}'\n")
+                    with self.assertRaisesRegex(db.Refusal, "did not print a list of issues with their texts"):
+                        db.issue_sections(root)
+
     def test_reconcile_names_a_runs_stale_row_with_the_call_that_ends_it(self):
         # A /deps night stopped between its verified merge and `tasks done`, and its row held three groups unnamed.
         self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
@@ -3054,6 +3252,12 @@ class BoardTests(unittest.TestCase):
                 with self.subTest(said=said), self.assertRaisesRegex(db.GitHubDown, said):
                     read()
                 self.assertEqual([5, 15], pauses)
+            pauses.clear()
+            stub(root, "gh-issue-list.sh", 'echo "net/http: TLS handshake timeout; pauses=${GH_READ_PAUSES-unset}." >&2\nexit 1\n')
+            # The board makes the tries itself: the helper's own would outlast the limit its child is held to.
+            with self.assertRaisesRegex(db.GitHubDown, r"TLS handshake timeout; pauses=\.$"):
+                db.open_issues(str(root))
+            self.assertEqual([5, 15], pauses)
             pauses.clear()
             # GitHub's own answer that is no outage, a bound already waited out, and a helper that writes.
             with self.assertRaises(db.Refusal) as refused:

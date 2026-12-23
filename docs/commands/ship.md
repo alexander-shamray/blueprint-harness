@@ -1311,6 +1311,9 @@ git's own status, not one the helper assigns, which is why that row names no
 number. Exit 12 (origin could not be asked) and 14 (a replay stopped with
 nothing unmerged, or its marker unwritable) are stops that leave the replay or
 its record where it is: only 8 and a failed push have a recommended next move.
+A 12 with a `network:` line is no stop: a `start` it ended replayed nothing and
+is run again from the top of the step, and a `publish` it ended is run again as
+`publish`, since `start` refuses a finished replay not yet published.
 Exit 7 is the diverged remote, refused before the replay for the reason *Step
 5* gives for the pull.
 
@@ -1514,6 +1517,45 @@ answer, repaired or the stop as *Step 6: the gates* says, and a verdict it
 cannot reach — no exit in the task's result — is the gate not having run, which
 stops the chain like any helper that did not.
 
+## Step 6: the network
+
+**A read GitHub never answered says nothing about the change, so it stops
+nothing.** On 2026-12-23, over a connection that dropped now and then, three
+nights in two repositories merged nothing though every check was green and every
+review clean: one TLS timeout in the checks wait, a guard whose runner could not
+download an action, and one TLS timeout in `main-red-open.sh`. Each cost a
+second launch and one to two hours (#1307). Every helper of the step read GitHub
+once and exited where it did not answer, and any such exit was a stop.
+
+**The tries are in one place, `gh-read-bound.sh`.** Its `gh_read` and `git_read`
+make a read again after 10, 30, 60 and 120 seconds, and only where what `gh` or
+`git` printed is a connection that failed, a 5xx or the read's own bound. A red
+check, a missing pull request and a refused token are answers and are never
+asked for again. The two loops that wait on a run, `pr-checks.sh --watch` and
+the guard's, make each read once, since their next pass is the next try.
+`test_step6_reads.py` names every helper the step runs, so one added without
+the tries fails there.
+
+**A write is never made twice blind.** `gh_write` makes its call once and says
+whether the answer was lost. `gh-pr-merge.sh` then reads the pull request: one
+`MERGED` at the head it was given is done, one still `OPEN` there is merged
+again, three times at most, and anything else stops. The guard looks for the run
+its nonce names before it starts another. `gh-pr-body.sh` only says so, and the
+top of the step reads the closure gate again.
+
+**Past the tries the helper prints a line opening `network:`**, only where that
+is why it exits, and the run goes on from the top of the step instead of
+stopping, whatever the step's rows say of that exit. Two are run again
+themselves: `git-push-force.sh` and the rebase helper's `publish`, since each
+publishes commits already rewritten here, which the top of the step would find
+unpushed and diverged. The rule ends where `MERGED` is read: the teardown's own
+rows say what each of its exits means, and a branch drop the network stopped is
+reported as any other is. Each round of tries takes minutes, so nothing sleeps
+between them. An hour is the most, a choice and not a
+measurement: an executor holds a seat other work could use. Past it the
+hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
+human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
+
 ## Step 6: the guard
 
 **A pull request's own checks are selective, and `main`'s push run is not.**
@@ -1558,6 +1600,14 @@ to the top of the step as any moved head does; 5 is the guard refusing to
 judge, below. One failed read while it looks for the run or waits on it is not
 a 2, since the run goes on without it: several in a row are (#1216).
 
+**A guard whose runner failed is started once more.** Three times one pull
+request was stopped by a run cancelled in `Set up job`, the runner unable to
+download `actions/checkout` (#1307). So where no job that kept the run from
+passing, `verdict` aside, got past its set-up, the helper says that the runner
+failed and not the change, and starts a second run, within the bound the first
+began. A job that reached a step of its own is red whatever its neighbours did,
+and the second run's verdict stands whatever it is.
+
 **A guard that refuses a merge built on an older `main` is answered by a
 rebase, not a stop.** GitHub builds a pull request's merge again on a push, on
 a new merge base or after twelve hours, and not when `main` moves
@@ -1572,10 +1622,11 @@ every testing job needs, and that job's log raises an error saying `rebase the
 branch onto main`, it exits 5, and step 6 takes the route a `CONFLICTING` read
 takes: the rebase, the recheck, the top of the step. A target's guard asks for
 one by those two job names and those words. Every other red stays 3, a
-`decide` that fails for another reason and a job or log that cannot be read
-included. The text of the refusal decides and not the age of the merge, since
-a red test on an older merge is a red test. What is left of the stop is 5 again
-on a head that already holds the `origin/main` still current.
+`decide` that fails for another reason and a job or log GitHub refuses
+included; one the network dropped is a 2 with a `network:` line, since the red
+is then unread. The text of the refusal decides and not the age of the merge,
+since a red test on an older merge is a red test. What is left of the stop is 5
+again on a head that already holds the `origin/main` still current.
 
 **It is not a required check**: a ruleset requiring it would hold every pull
 request a session did not start it on, and a ruleset is the owner's to change.
@@ -1907,6 +1958,12 @@ and they are the questions `/ship` has no recommended option for:
   issue's `## Owner decisions` settles it: that section is where the
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
+
+Three more hand it back and put no question to the owner, each stated by its
+own rule: a yield, whose `reason` names the holder (`docs/commands/dispatch.md`,
+*When a held group yields*), a session the network ended (*Step 6: the
+network*), and a `held` that could not say, its exit 2, where the change needs
+the path.
 
 **The owner's approval of the pull request answers both.** A group handed back
 with its pull request open can be launched again on the owner's

@@ -73,7 +73,8 @@ class GhShim:
         env = dict(os.environ)
         env["PATH"] = d + os.pathsep + env["PATH"]
         if bound is not None:
-            env["GH_READ_BOUND_SECONDS"] = bound
+            # One try, whose end is the subject; the tries after it are test_step6_reads.py's.
+            env.update(GH_READ_BOUND_SECONDS=bound, GH_READ_PAUSES="")
         if timeout_program is not None:
             env["GH_READ_TIMEOUT"] = timeout_program
         return subprocess.run(

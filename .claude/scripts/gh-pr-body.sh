@@ -29,7 +29,10 @@ judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
 # may not. The path stays relative to the checkout, as gh-pr-create.sh's does, and the `cd` comes after the judging,
 # which finds the gates from a path the caller may have spelled relative to its own directory.
 cd "$checkout"
-gh api --method PATCH "repos/$repo/pulls/$pr" -F "body=@$body" --jq .html_url
+gh_write api --method PATCH "repos/$repo/pulls/$pr" -F "body=@$body" --jq .html_url || {
+  rc=$?
+  [ "$NETWORK_DROPPED" -eq 0 ] || echo "network: the update of pull request #$pr's description got no answer" >&2
+  exit "$rc"; }
 
 # Removed once published, and only then, as gh-pr-create.sh removes its own.
 rm -f -- "$body"
