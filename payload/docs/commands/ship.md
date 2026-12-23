@@ -1947,10 +1947,8 @@ dispatcher passes it: the launcher refuses a description that carries
 mode on or put the machine to sleep under a night run.
 
 **Nobody is there to ask, so the token's one new decision is when to hand
-back.** Two cases hand the change back unmerged beyond the six stops, the
-sync section's own, a `held` that could not say (its exit 2) and the two that
-ask nothing of a human, a yield (`docs/commands/dispatch.md`, *When a held
-group yields*) and a session the network ended (*Step 6: the network*),
+back.** Two cases hand the change back unmerged beyond the six stops and the
+sync section's own,
 and they are the questions `/ship` has no recommended option for:
 
 - *A resource only the owner has* — a second machine, a provider key, a
@@ -1960,6 +1958,12 @@ and they are the questions `/ship` has no recommended option for:
   issue's `## Owner decisions` settles it: that section is where the
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
+
+Three more hand it back and put no question to the owner, each stated by its
+own rule: a yield, whose `reason` names the holder (`docs/commands/dispatch.md`,
+*When a held group yields*), a session the network ended (*Step 6: the
+network*), and a `held` that could not say, its exit 2, where the change needs
+the path.
 
 **The owner's approval of the pull request answers both.** A group handed back
 with its pull request open can be launched again on the owner's
