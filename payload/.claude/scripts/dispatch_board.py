@@ -833,6 +833,8 @@ def scope_lists(root, tasks):
 
 # How often the rest of an issue landed in parts is passed over before it goes ahead of what outweighs it.
 REST_PASSES = 2
+# What `rests` counts a group that yielded its seat as: due at once, and not for having been passed over.
+YIELD_DUE = float("inf")
 
 
 def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=(), weights=None, urgent=(),
@@ -914,7 +916,9 @@ def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None)
         by = [oid or "an In progress row" for oid in holders[group.id]]
         after = [oid for other, oid, oissues in due
                  if oid != group.id and overlaps(claim, group.id, issues, other, oid, oissues)]
-        out[group.id] = (f"{after[0]} goes next, a rest passed over {REST_PASSES} times" if after and not by
+        yielded = after and rests[after[0]] == YIELD_DUE
+        turn = "it yielded its seat" if yielded else f"a rest passed over {REST_PASSES} times"
+        out[group.id] = (f"{after[0]} goes next, {turn}" if after and not by
                          else "no slot left" if not by else "its paths are unknown, so it runs beside nothing"
                          if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
     return out
@@ -1026,6 +1030,27 @@ def return_to_remaining(text, rows, keys, sent_back=False, marked=True):
     for row in returning:
         _place(lines, _line(_owner_marked(row.cells, sent_back) if marked else row.cells, cr))
     return "\n".join(lines)
+
+
+NEEDS = re.compile(r"; needs `[^`]+`(?:, `[^`]+`)*$")
+
+
+def lifted_to(line, depends):
+    """A Remaining row's line with `depends` as its *Depends on*, or as it is where that is no text: a group launched on
+    the owner's script or approval was moved with the marks that answer lifted."""
+    cells = list(_row("Remaining", line).cells)
+    cells[DEPENDS] = depends if isinstance(depends, str) else cells[DEPENDS]
+    return _line(cells, "")
+
+
+def needing(line, paths):
+    """A Remaining row's line with its *Task* ending on the paths its group yielded its seat over, in place of an earlier
+    yield's. The cell and not *conflicts*, which the row loses as it goes to In progress: named there, the paths are the
+    group's claim in both sections. Who held them stays in state.json, since a group named in a row keeps the two apart
+    for as long as that group runs, whatever it still holds."""
+    cells = list(_row("Remaining", line).cells)
+    cells[TASK] = f"{NEEDS.sub('', cells[TASK])}; needs {', '.join(f'`{path}`' for path in paths)}"
+    return _line(cells, "")
 
 
 def lift(text, numbers):
@@ -1823,7 +1848,8 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
 
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
-          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None):
+          kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None,
+          yielded=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
     `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
@@ -1834,7 +1860,8 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
     ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed)
     for group in groups(tasks):
-        claim = group_claim(group, bodies)
+        # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
+        claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()))
         ok, why = ready_map[group.id]
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         own = _own_issues(group)
@@ -1842,7 +1869,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
         by = next((who for c, who, issues in holders if overlaps(claim, group.id, own, c, who, issues)), None)
-        # The line opens on which of the two it is, `resumed` or `approved`.
+        # The line opens on which of the three it is, `resumed`, `approved` or `yielded`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
                      else "ready" if ok else f"not ready: {why}")
@@ -1853,7 +1880,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
-            held_by = "approval" if lifting == "approved" else "resume"
+            held_by = {"approved": "approval", "yielded": "yield"}.get(lifting, "resume")
             ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
@@ -1904,7 +1931,7 @@ def _placement(directory, issue):
 
 def _tasks_command(args, today, open_from, bodies_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
-    from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, _close, _field, _note_held, _note_placed, _record_move,
+    from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
                               _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
                               record_handback, rest_held, reused, run_dir)
     directory = run_dir(args.root, args.run)
@@ -1992,6 +2019,13 @@ def _tasks_command(args, today, open_from, bodies_from):
         after.append(lambda: _close(directory, args.group, "pending" if pending else "returned", reason))
         if pending:
             return _checked(return_to_remaining(text, rows, keys, marked=False), text)
+        if status == YIELDED:
+            # Nobody is asked anything: the row says which paths the group needs, and `wake` when they are free.
+            waited = _field(entry, args.group, "waits", lambda w: isinstance(w, dict) and _texts(w.get("paths")))
+            lifted = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
+            first, *rest = (lifted_to(line, lifted.get(_row("Remaining", line).key)) for line in rows)
+            return _checked(return_to_remaining(text, [needing(first, waited["paths"]), *rest], keys, marked=False),
+                            text)
         # The In progress row no longer holds the wave, labels, depends, model or conflicts, so `back` needs these.
         returned.append(entry)
         # An executor that ended with no reason recorded and no script for the owner asked nothing, so its rows go back
@@ -2499,14 +2533,15 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = resumes_from(groups(tasks))
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
-            found, holds = {**found, **approved}, holds + unapproved
+            gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from)
+            found, holds = {**gone_on, **found, **approved}, holds + unapproved + stranded
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)
                        if directory is not None else None)
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
-                        narrow=narrow, running=running) + holds
+                        narrow=narrow, running=running, yielded=dispatch_run.yielded_claims(found)) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
             if resumes_source is None:

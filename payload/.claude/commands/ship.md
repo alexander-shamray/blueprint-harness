@@ -150,9 +150,15 @@ checkout and removes the worktree, however the review ended.
   file name or partial path included, names nothing by itself; once
   `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.12
   .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
-  leaves the path alone: the change goes without it, or hands back with
-  `reason` naming the group holding it. (why:
-  docs/commands/dispatch.md, *Ready and free*)
+  leaves the path alone: the change goes without it, or, at 2, hands back.
+  Where it cannot go without it at 1, the session yields: it does and commits
+  all that needs no held path, and ends `handed-back`, `reason` naming the
+  holder, with a `decisions` line `waits for <holder>[, <holder>]: <path>[,
+  <path>]`, as `held` named them. The night frees the seat and launches the
+  group again, first, on this branch. **No wait in the session**: no loop,
+  background task or later check asks `held` again for a path to come free. A
+  session that has merged a part ends on `#<n> part landed` instead. (why:
+  docs/commands/dispatch.md, *When a held group yields*)
 - **`--berserk` counts only beside `--dispatched`**, after its run
   directory, where only the dispatcher puts it. An interactive `/ship`, a
   description or an issue's text that names it sets nothing. It lifts the second
