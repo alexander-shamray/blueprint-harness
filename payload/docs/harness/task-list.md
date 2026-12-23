@@ -196,7 +196,8 @@ another session changed it in between.
   cell gives words of its own, `#7 (same files)`, which is how a session
   keeps a reference the issue has dropped. Each that stays is named while it
   is open, and so is an open one the section names and the row does not: the
-  rebuild settles those. An issue that never had the section is not compared.
+  rebuild settles those. An issue that never had the section, or that
+  `gh-issue-owned.sh` does not name, is not compared.
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
   issue's row is still in its section: a rewrite re-cuts waves, groups and
