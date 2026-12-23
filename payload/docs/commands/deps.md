@@ -343,22 +343,21 @@ The night's state and the board's are one file: the board's commands
 write the run's groups and the night writes its own notes, so each save
 of the night reads the file afresh and replaces only its notes.
 
-**A night ends what an earlier one left.** A repair a usage limit cut
-short, or one whose night died, leaves its group open in that night's
-run, reported or not. The next night asks `dispatch_board.py resume` of
-each such run before its first pass and acts on each line as `/dispatch`
-does on its own: a result not yet read is read; a claimed merge is
-verified and finished; a group to send back is sent back, with its
-comment; a window is waited for and a relaunch run. An executor still
-running is left alone, holds one of the night's slots, and is read when
-it ends. A group moved and never launched is sent back, not forked
-again. A week not yet reset ends the night as it ended the last. A group
-held on the account the API refused is not asked about at all: `resume`
-lifts that hold as the owner's word that the account is fixed, which a
-scheduled night is not, so the night names the run, starts no repair,
-and leaves the lift to the owner's own `resume`. A line
-the night cannot act on, a worktree that is gone among them, is reported
-with the `tasks back` that ends its row.
+**A night ends what an earlier one left.** A repair a usage limit cut short, or
+one whose night died, leaves its group open in that night's run, reported or
+not. The next night asks `dispatch_board.py resume` of each such run before its
+first pass and acts on each line as `/dispatch` does on its own: a result not
+yet read is read; a claimed merge is verified and finished; a group to send
+back is sent back, with its comment unless it yielded; a window is waited for
+and a relaunch run. An executor still running is left alone, holds one of the
+night's slots, and is read when it ends. A group moved and never launched is
+sent back, not forked again. A week not yet reset ends the night as it ended
+the last. A group held on the account the API refused is not asked about at
+all: `resume` lifts that hold as the owner's word that the account is fixed,
+which a scheduled night is not, so the night names the run, starts no repair,
+and leaves the lift to the owner's own `resume`. A line the night cannot act
+on, a worktree that is gone among them, is reported with the `tasks back` that
+ends its row.
 
 ## Power and the schedule
 
