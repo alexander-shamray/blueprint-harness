@@ -754,16 +754,16 @@ stands in a comment, in the words of a program that only reads them, such as
 Python is fed on stdin.
 
 The doubt goes to the owner. It asks for a line it does not follow, a `case`
-among them; a subcommand, or a whole command, in a variable, a substitution or
-a glob; an `eval`, an `alias` or `xargs`; a variable set to a whole approval; a
-shell or Python that runs what is piped into it, with no script or `-c` text of
-its own; a file the line writes and then runs, where the line names an
-approval; and any other program handed the helper and an approval, or an
-expansion that may hold them, so `timeout 60 … status --run "$R"` is asked
-about and the same `status` without `timeout` is not. A PowerShell line is not
-read: it is silent only where no approval is named in it and each mention of
-the helper has a subcommand after it. A line that never names `conduct_board`
-is not looked at.
+among them; a subcommand, or a whole command, in a variable it cannot read (as
+below), a substitution or a glob; an `eval`, an `alias` or `xargs`; a variable
+set to a whole approval; a shell or Python that runs what is piped into it,
+with no script or `-c` text of its own; a file the line writes and then runs,
+where the line names an approval; and any other program handed the helper and
+an approval, or an expansion that may hold them, so `timeout 60 … status --run
+"$R"` is asked about and the same `status` without `timeout` is not. A
+PowerShell line is not read: it is silent only where no approval is named in it
+and each mention of the helper has a subcommand after it. A line that never
+names `conduct_board` is not looked at.
 
 **A `$` bash leaves in an argument is data.** Bash expands nothing between
 single quotes, so `pwsh -Command '…$($e.Count)…'` beside a plain `status` hides
