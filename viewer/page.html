@@ -7,9 +7,9 @@
 <style nonce="NONCE">
 :root { color-scheme: light dark; --bg: light-dark(#fafafa, #16181c); --card: light-dark(#fff, #1e2127);
   --line: light-dark(#d9dce1, #343941); --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
-  --run: light-dark(#1559b7, #7ab4ff); --ok: light-dark(#1b7037, #6fce8b); --bad: light-dark(#b3261e, #ff8f86);
-  --wait: light-dark(#8a5a00, #f0bd5a); --pick: light-dark(#e6effc, #263449);
-  --own: light-dark(#7a3fb0, #c79bf2); --new: light-dark(#b0186f, #ff85c8); }
+  --run: light-dark(#3a5ac7, #4686fa); --ok: light-dark(#0f8165, #66fdbf); --bad: light-dark(#8f0913, #fd4560);
+  --wait: light-dark(#995e01, #fbac03); --pick: light-dark(#e6effc, #263449);
+  --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
@@ -33,7 +33,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .dim, small { color: var(--dim); font-size: 12px; } .last { display: block; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
-.own { color: var(--own); } .new { color: var(--new); }
+.own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
 #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); } #search { flex: 1; min-width: 140px; }
 #log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 12px; }
@@ -49,9 +49,15 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .say :is(code, pre) { background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
 .say code { padding: 0 4px; font: 12px ui-monospace, Consolas, monospace; } .say pre { padding: 6px 8px; }
 [hidden] { display: none !important; }
-#graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+#graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
 #sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px;
-  border-bottom: 1px solid var(--line); } #sift > span { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
+#sift > span { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; } #sift span button { padding: 0 8px; }
+#sift input { max-width: 100%; }
+#foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 6px 12px; border-top: 1px solid var(--line);
+  max-height: 30vh; overflow: auto; font-size: 12px; } #legend summary { cursor: pointer; }
+#signs { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 4px 0 0; padding: 0; list-style: none; }
+#bare { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 #scene { position: relative; min-width: 0; overflow: hidden; }
 #space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #space:active { cursor: grabbing; } #space:focus-visible { outline-offset: -2px; }
@@ -62,7 +68,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 #card li button { padding: 0; border: 0; background: none; color: var(--run); text-align: left; vertical-align: top; cursor: pointer; }
 @media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
   nav { border-bottom: 1px solid var(--line); } #split { display: none; }
-  #graph { grid-row: 2 / -1; grid-template: auto minmax(0, 1fr) 35vh / minmax(0, 1fr); } #card { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
+  #graph { grid-row: 2 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
@@ -90,12 +96,13 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   <div id="sift">
     <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
     <input id="find" list="tasks" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу"><datalist id="tasks"></datalist>
-    <button id="home" type="button">Исходный вид</button><button id="whole" type="button" hidden>Показать все задачи</button>
+    <button id="reset" type="button">Исходные фильтры</button><button id="home" type="button">Исходный вид</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
     <small id="told" role="status"></small>
   </div>
-  <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают, плюс и минус приближают, Esc снимает выбор"></canvas>
+  <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
     <div id="tip" hidden></div></div>
   <aside id="card" aria-label="Выбранная задача" aria-live="polite"></aside>
+  <footer id="foot"><details id="legend"><summary>Обозначения</summary><ul id="signs"></ul></details><span id="bare" aria-label="Репозитории, которым нечего показать"></span></footer>
 </section>
 <script nonce="NONCE">
 "use strict";
@@ -451,31 +458,91 @@ split.onkeydown = e => {
 // A separator that takes the focus has to say where it stands.
 split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
 
-// The graph of tasks. A mark, a colour and a word for each state: the colour of a new task is its own, so the mark and
-// the word have to say the state alone.
-const TASKS = { work: ["●", "run", "в работе"], error: ["✗", "bad", "ошибка"], ready: ["▸", "ok", "можно брать"],
-  waits: ["…", "wait", "ждёт"], owner: ["?", "own", "ждёт вас"], paused: ["‖", "dim", "на паузе"],
-  tracking: ["◎", "dim", "отслеживается"] };
-const GAP = 34, DROP = 62, DOT = 9, HOME = { yaw: -0.3, pitch: 0.55 };
-const spot = k => [Math.sqrt(k) * GAP * Math.cos(k * 2.39996), Math.sqrt(k) * GAP * Math.sin(k * 2.39996)];
+// The graph of tasks. A sign, a colour, a word and its meaning for each state: the one table that the filters, the marks,
+// the counts over an island, the card and the legend read, so none of them can show a state in another colour.
+const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"],
+  owner: ["?", "own", "ждёт вас", "нужно ваше решение"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
+  waits: ["…", "wait", "ждёт", "её держит другая задача, дата или группа"], paused: ["‖", "rest", "на паузе", "отложена до условия"],
+  tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
+const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
+// The states named in the first view, and those drawn hollow and small.
+const LOUD = ["work", "error", "owner", "ready"], PALE = ["paused", "tracking"];
+// An island is a table of cells of UNIT by ROW: a named task takes WIDE cells, so that its label has room. Each level of a
+// chain is a terrace of its own, DROP lower and nearer than the one it waits on. TILT is the first view's, by which a
+// layout measured in the plane of the screen is stood up in depth.
+const UNIT = 38, ROW = 44, WIDE = 5, CROWN = 48, PAD = 12, GUT = 52, DROP = 24, TILT = 0.95, STEP = DROP * Math.cos(TILT);
+const LOOSE = -2, IDLE = -1;
 
-// Where each task stands: its level under what it waits on, and a place on a spiral at that level. A task keeps both
-// while they still hold, so a refresh moves only one that now waits on something no higher than itself.
-function place(at, tasks, blind = []) {
-  const here = new Set(tasks.map(t => t.id));
-  for (const [id, o] of [...at]) if (!here.has(id) && !blind.includes(o.repo)) at.delete(id);
-  const order = [...tasks].sort((a, b) => a.level - b.level || Object.keys(b.behind).length - Object.keys(a.behind).length || (a.id < b.id ? -1 : 1));
-  for (const t of order) {
-    const over = t.waits.filter(id => at.has(id) && !(id in t.behind) && id !== t.id).map(id => at.get(id)), held = at.get(t.id);
-    const level = Math.max(held ? held.level : t.level, ...over.map(o => o.level + 1));
-    if (held?.level === level) continue;
-    const used = new Set([...at.values()].filter(o => o !== held && o.repo === t.repo && o.level === level).map(o => o.slot));
-    const near = over.filter(o => o.repo === t.repo).map(o => spot(o.slot)), free = [];
-    for (let k = 0; free.length < (near.length ? 24 : 1); k++) if (!used.has(k)) free.push(k);
-    const far = k => near.reduce((sum, [x, z]) => sum + Math.hypot(spot(k)[0] - x, spot(k)[1] - z), 0);
-    at.set(t.id, { repo: t.repo, level, slot: free.reduce((best, k) => far(k) < far(best) ? k : best) });
+// Seats for one repository's tasks in a table so many cells wide: {cols, rows: {band: rows}, at: {id: seat}}. A band is a
+// level of the chains, or the tasks tied to none, named or not. A task keeps the seat it `held` while that still stands under
+// what it waits on and is wide enough, so a refresh moves only a task that has to move.
+function seat(cols, list, tied, held) {
+  const at = new Map(), rows = new Map(held?.rows), here = new Set(list.map(t => t.id));
+  for (const [id, o] of held?.at ?? []) if (here.has(id)) at.set(id, o);
+  const over = t => t.waits.filter(id => at.has(id) && !(id in t.behind) && id !== t.id).map(id => at.get(id));
+  const want = t => { const own = over(t); return own.length ? own.reduce((sum, o) => sum + o.u, 0) / own.length : 0; };
+  const rank = t => Object.keys(TASKS).indexOf(t.state), holds = t => Object.keys(t.behind).length;
+  for (const level of [...new Set(list.map(t => t.level))].sort((a, b) => a - b)) {
+    const row = list.filter(t => t.level === level).map(t => [t, want(t)])
+      .sort(([a, x], [b, y]) => x - y || holds(b) - holds(a) || rank(a) - rank(b) || (a.number ?? 1e9) - (b.number ?? 1e9) || (a.id < b.id ? -1 : 1));
+    for (const [t] of row) {
+      const had = at.get(t.id), loud = LOUD.includes(t.state), w = loud ? WIDE : tied.has(t.id) ? 2 : 1;
+      const band = tied.has(t.id) ? Math.max(had?.band >= 0 ? had.band : level, ...over(t).map(o => o.band + 1))
+        : had && had.w >= w ? had.band : loud ? LOOSE : IDLE;
+      if (had?.band === band && had.w >= w) continue;
+      at.delete(t.id);
+      const taken = [...at.values()].filter(o => o.band === band), near = want(t);
+      let best = null;
+      for (let r = 0; !best; r++) for (let u = 0; u + w <= cols; u++)
+        if ((!best || Math.abs(u - near) < Math.abs(best.u - near)) && !taken.some(o => o.row === r && o.u < u + w && u < o.u + o.w)) best = { band, row: r, u, w };
+      at.set(t.id, best); rows.set(band, Math.max(rows.get(band) ?? 0, best.row + 1));
+    }
   }
-  return at;
+  return { cols, rows, at };
+}
+
+// Where each band of a table starts and how deep it stands, and the size of the island that holds them all.
+function measure(room) {
+  const bands = new Map(); let from = 0, deep = -1;
+  for (const band of [...room.rows.keys()].sort((a, b) => a - b)) {
+    if (band >= 0) deep++;
+    bands.set(band, { from, rows: room.rows.get(band), deep: Math.max(0, deep) }); from += room.rows.get(band);
+  }
+  return { ...room, bands, deep: Math.max(0, deep), w: room.cols * UNIT + 2 * PAD, h: CROWN + from * ROW + Math.max(0, deep) * STEP + PAD };
+}
+
+// The islands on shelves, each in the one of its shapes that lets the whole stand largest in a window of this size, and each
+// shelf drawn out to the common width.
+function pack(shapes, wide, high) {
+  const all = [...shapes].map(([name, each]) => ({ name, each, area: Math.min(...each.map(s => s.w * s.h)) })).sort((a, b) => b.area - a.area || (a.name < b.name ? -1 : 1));
+  // The lowest shelf no wider than `most` that holds these: the narrowest shape of each that is low enough.
+  const shelf = (some, most) => {
+    for (const h of [...new Set(some.flatMap(o => o.each.map(s => s.h)))].sort((a, b) => a - b)) {
+      const on = some.map(o => ({ name: o.name, ...o.each.filter(s => s.h <= h).reduce((a, b) => !a || b.w < a.w ? b : a, null) }));
+      const w = on.reduce((sum, s) => sum + s.w + GUT, -GUT);
+      if (on.every(s => s.w) && w <= most) return { w, h, all: on };
+    }
+    return null; };
+  const least = Math.max(0, ...all.map(o => Math.min(...o.each.map(s => s.w)))), full = all.reduce((sum, o) => sum + Math.max(...o.each.map(s => s.w)) + GUT, -GUT);
+  let best = null;
+  for (let n = 0; n <= 40 && all.length; n++) {
+    const most = least * Math.max(1, full / least) ** (n / 40) + 1, rest = [{ h: -GUT, shelves: [] }];
+    // The best shelves for the first `end` islands, from the best for fewer.
+    for (let end = 1; end <= all.length; end++) for (let from = 0; from < end; from++) {
+      const on = rest[from] && shelf(all.slice(from, end), most), h = on && rest[from].h + GUT + on.h;
+      if (on && (!rest[end] || h < rest[end].h)) rest[end] = { h, shelves: [...rest[from].shelves, on] };
+    }
+    const { h, shelves } = rest.at(-1), w = Math.max(...shelves.map(s => s.w)), scale = Math.min(wide / w, high / h);
+    if (!best || scale > best.scale * 1.001) best = { scale, w, h, shelves };
+  }
+  const plan = { w: best?.w ?? 0, h: best?.h ?? 0, shelves: [], isles: new Map() }; let v = 0;
+  for (const { w, h, all } of best?.shelves ?? []) {
+    const gaps = (all.length - 1) * GUT, draw = Math.min(1.7, (best.w - gaps) / (w - gaps)); let x = 0;
+    plan.shelves.push({ v, h, names: all.map(s => s.name) });
+    for (const s of all) { plan.isles.set(s.name, { ...s, x, v, w: s.w * draw, unit: (s.w * draw - 2 * PAD) / s.cols }); x += s.w * draw + GUT; }
+    v += h + GUT;
+  }
+  return plan;
 }
 
 // A point of the scene as the camera sees it: right and up of the point it turns about, and how far beyond it.
@@ -491,136 +558,303 @@ function shift(cam, right, up) {
   cam.x += right * ca + up * sa * sb; cam.y += up * cb; cam.z += up * ca * sb - right * sa;
 }
 
-const space = $("space"), stand = new Map(), off = new Set(["tracking"]), gone = new Set();
-let tasks = new Map(), isles = [], span = 0, cam = null, picked = null, chain = null, only = false, over = null;
-let shown = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0];
+const space = $("space"), off = new Set(["tracking"]), gone = new Set(), rooms = new Map();
+let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = null, chain = null, only = false, over = null;
+let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], level = localStorage.getItem("flat") === "1";
 const showing = () => !$("graph").hidden;
-const isle = name => { const i = isles.findIndex(r => r.name === name); return [i % 3 * span, Math.floor(i / 3) * span]; };
-const point = id => { const o = stand.get(id), [x, z] = spot(o.slot), [cx, cz] = isle(o.repo); return [cx + x, -o.level * DROP, cz + z]; };
+// A point of the plan, so far right and down, on a terrace so deep: laid out in the plane of the screen, or stood up in depth.
+const solid = (x, v, deep = 0) => level ? [x, -v - deep * STEP, 0] : [x, -deep * DROP, -v / Math.sin(TILT)];
+const isle = name => { const i = plan.isles.get(name); return i && solid(i.x, i.v); };
+const point = id => { const t = tasks.get(id), i = plan.isles.get(t.repo), o = rooms.get(t.repo).at.get(id), b = i.bands.get(o.band);
+  return solid(i.x + PAD + o.u * i.unit + UNIT * 0.45, i.v + CROWN + (b.from + o.row + 0.5) * ROW, b.deep); };
 const listedNow = t => !off.has(t.state) && !gone.has(t.repo) && (!only || t.new)
   && (!chain || t.id === chain || chain in t.ahead || chain in t.behind);
-const lens = () => Math.min(...size) * 1.2;
+const lens = () => Math.min(...size) * 3.2;
 const flat = p => { const [x, y, z] = facing(cam, p), s = lens() / (z + cam.dist);
   return z + cam.dist < 30 ? null : { x: size[0] / 2 + x * s, y: size[1] / 2 - y * s, s, far: z + cam.dist }; };
 
 // Drawn when something changed and never on a clock: an open page that nothing happens to does no work.
 function redraw() { if (!wanted && showing()) { wanted = true; requestAnimationFrame(() => { wanted = false; draw(); }); } }
 
-const reach = name => 1.2 * GAP + Math.max(0, ...[...stand.values()].filter(o => o.repo === name).map(o => Math.hypot(...spot(o.slot))));
-function home() {
-  const rows = Math.ceil(isles.length / 3), deepest = Math.max(0, ...[...stand.values()].map(o => o.level));
-  cam = { ...HOME, x: (Math.min(isles.length, 3) - 1) * span / 2, y: -deepest * DROP / 3, z: (rows - 1) * span / 2 };
-  const corners = isles.flatMap(r => { const [x, z] = isle(r.name), w = reach(r.name);
-    return [[x - w, 60, z], [x + w, 60, z], [x, 60, z + w], [x, 0, z - w]]; }).concat([...stand.keys()].map(point));
+// The corners of all an island holds, its terraces and its heading.
+function corners(name) {
+  const i = plan.isles.get(name), rows = [...i.bands.values()], right = i.x + i.w;
+  return [[0, 0], ...rows.flatMap(b => [[b.from * ROW + CROWN - 4, b.deep], [(b.from + b.rows) * ROW + CROWN + PAD, b.deep]])]
+    .flatMap(([v, deep]) => [solid(i.x, i.v + v, deep), solid(right, i.v + v, deep)]);
+}
+// The least outline round these points of the view, or nothing where one is behind the camera.
+function outline(points) {
+  const at = points.map(flat);
+  if (at.includes(null)) return null;
+  at.sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = all => { const side = [];
+    for (const p of all) { while (side.length > 1 && (side.at(-1).x - side.at(-2).x) * (p.y - side.at(-2).y) <= (side.at(-1).y - side.at(-2).y) * (p.x - side.at(-2).x)) side.pop(); side.push(p); }
+    return side.slice(0, -1); };
+  return [...half(at), ...half(at.toReversed())];
+}
+
+// Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
+// each keeps its own, and the islands move only when one has grown. Answers whether they moved.
+function lay(anew) {
+  const list = [...tasks.values()].filter(listedNow), here = new Set(list.map(t => t.id)), tied = new Set();
+  for (const t of list) for (const id of t.waits) if (here.has(id)) tied.add(id).add(t.id);
+  if (anew) rooms.clear();
+  const shapes = new Map();
+  for (const r of isles) {
+    const own = list.filter(t => t.repo === r.name), held = rooms.get(r.name);
+    // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept.
+    if (r.error && held) { shapes.set(r.name, [measure(held)]); continue; }
+    if (!own.length) continue;
+    const told = Object.keys(TASKS).filter(s => r.counts[s]).length + (r.new ? 1 : 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told * 36) / UNIT));
+    const most = Math.max(least, Math.min(40, own.length * WIDE)), widths = held ? [held.cols] : Array.from({ length: most - least + 1 }, (_, i) => least + i);
+    shapes.set(r.name, widths.map(cols => measure(seat(cols, own, tied, held))));
+  }
+  const sizes = all => JSON.stringify([...all].map(([name, s]) => [name, s.cols, [...s.rows]]).sort());
+  const same = !anew && [...shapes.values()].every(all => all.length === 1) && sizes(plan.isles) === sizes([...shapes].map(([name, all]) => [name, all[0]]));
+  if (!same) { const [w, h] = size[0] && size[1] ? size : [1600, 900]; plan = pack(shapes, w - 48, h - 32); }
+  for (const name of [...rooms.keys()]) if (!shapes.has(name)) rooms.delete(name);
+  for (const [name, all] of shapes) { const { cols, rows, at } = same ? all[0] : plan.isles.get(name); rooms.set(name, { cols, rows, at }); }
+  bare();
+  return !same;
+}
+
+// The first view: every island in the window, as large as it lets them stand.
+function fit() {
+  cam = { yaw: 0, pitch: level ? 0 : TILT, dist: 1, still: true };
+  [cam.x, cam.y, cam.z] = solid(plan.w / 2, plan.h / 2);
+  const all = [...plan.isles.keys()].flatMap(corners), nearest = lens() / 2.4;
   // From afar, each step centres the corners and comes as near as still holds them all.
-  cam.dist = 8 * span;
-  for (let i = 0; i < 30; i++) {
-    const at = corners.map(flat);
+  cam.dist = 8 * Math.max(plan.w, plan.h, 400);
+  for (let i = 0; i < 30 && all.length; i++) {
+    const at = all.map(flat);
     if (at.includes(null)) { cam.dist *= 1.5; continue; }
     const [xs, ys] = [at.map(p => p.x), at.map(p => p.y)], [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     shift(cam, (l + r - size[0]) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
-    cam.dist = Math.max(200, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 90), (b - t) / Math.max(100, size[1] - 60)));
+    cam.dist = Math.max(nearest, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 32), (b - t) / Math.max(100, size[1] - 24)));
   }
+  cam.first = lens() / cam.dist;
+}
+function home() { lay(true); fit(); }
+
+// The layout after the tasks or the filters changed. A view nobody has moved is fitted again; one that was moved goes with
+// the island it is over, and keeps its turn and its distance.
+function settle(anew) {
+  const far = name => { const [x, y, z] = isle(name), i = plan.isles.get(name); return Math.hypot(x + i.w / 2 - cam.x, y - cam.y, z - cam.z); };
+  const near = cam && !cam.still && [...plan.isles.keys()].sort((a, b) => far(a) - far(b))[0], from = near && isle(near);
+  if (lay(anew) && cam) {
+    const to = near && isle(near);
+    if (cam.still) fit(); else if (to) [cam.x, cam.y, cam.z] = [cam.x + to[0] - from[0], cam.y + to[1] - from[1], cam.z + to[2] - from[2]];
+  }
+  redraw();
 }
 
 function ink(name) {
   if (!inks) { inks = {};
-    for (const each of ["bg", "card", "line", "text", "dim", "run", "ok", "bad", "wait", "own", "new"]) {
+    for (const each of ["bg", "card", "line", "text", "dim", "run", "ok", "bad", "wait", "own", "rest", "track"]) {
       $("tip").style.color = `var(--${each})`; inks[each] = getComputedStyle($("tip")).color; }
     $("tip").style.color = ""; }
   return inks[name];
 }
 
-const short = (text, most) => text.length > most ? `${text.slice(0, most - 1)}…` : text;
 // How strong a task or an edge is drawn while one is chosen: the chosen and the next level full, each further paler.
 const FAINT = 0.13, strength = level => level === undefined ? FAINT : Math.max(0.4, 1 - 0.17 * Math.max(0, level - 1));
+const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, waits: 9, paused: 7, tracking: 7 };
 
-function draw() {
-  const box = $("scene"), ratio = devicePixelRatio || 1;
-  size = [box.clientWidth, box.clientHeight];
-  if (!size[0] || !size[1] || !isles.length) return;
-  if (space.width !== Math.round(size[0] * ratio) || space.height !== Math.round(size[1] * ratio))
-    [space.width, space.height] = size.map(n => Math.round(n * ratio));
-  if (!cam) home();
-  const g = space.getContext("2d");
-  g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round";
-  const root = picked && tasks.get(picked), depth = id => id === picked ? 0 : root?.behind[id];
-  const taken = [], label = (x, y, rows, alpha, always = false) => {
-    const wide = Math.max(...rows.map(([font, text]) => { g.font = font; return g.measureText(text).width; }));
-    const left = always ? x - wide / 2 : x, spotted = [left - 2, y - 12, left + wide + 2, y + (rows.length - 1) * 15 + 4];
-    if (!always && taken.some(t => t[0] < spotted[2] && t[2] > spotted[0] && t[1] < spotted[3] && t[3] > spotted[1])) return;
-    taken.push(spotted); g.globalAlpha = alpha;
-    rows.forEach(([font, text, color], i) => { g.font = font; g.textAlign = "left"; g.textBaseline = "alphabetic";
-      g.lineWidth = 3; g.strokeStyle = ink("bg"); g.strokeText(text, left, y + i * 15);
-      g.fillStyle = ink(color); g.fillText(text, left, y + i * 15); });
-    g.globalAlpha = 1;
-  };
-  for (const r of isles.filter(r => !gone.has(r.name))) {
-    const [x, z] = isle(r.name), wide = reach(r.name), ring = [];
-    for (let i = 0; i < 48; i++) ring.push(flat([x + wide * Math.cos(i * Math.PI / 24), 0, z + wide * Math.sin(i * Math.PI / 24)]));
-    if (ring.includes(null)) continue;
-    g.beginPath(); ring.forEach(p => g.lineTo(p.x, p.y)); g.closePath();
-    g.globalAlpha = 0.55; g.fillStyle = ink("card"); g.fill(); g.globalAlpha = 1;
-    g.lineWidth = 1; g.strokeStyle = ink(r.error ? "bad" : "line"); g.stroke();
-    const top = ring.reduce((a, b) => a.y < b.y ? a : b), counts = Object.keys(TASKS).filter(s => r.counts[s]);
-    const told = r.error ? `✗ ${r.error}` : counts.map(s => `${TASKS[s][0]} ${r.counts[s]}`).join("  ") || "открытых задач нет";
-    label(top.x, top.y - 24, [["600 14px system-ui", r.name, "text"],
-      ["12px system-ui", told + (r.new ? `  ◆ новых ${r.new}` : ""), r.error ? "bad" : "dim"]], 1, true);
+// The way of the edges from one island to another: out into the gap between the shelves, along it, past the shelves between
+// by the nearest gap in each, and in. Edges of one pair of islands go as one line, and each pair has a lane of its own.
+// One drawn whole, from task to task, leaves and enters by the island's right edge, where `hall` brings it.
+function route(from, to, lane, whole = false) {
+  const a = plan.isles.get(from), b = plan.isles.get(to), on = name => plan.shelves.findIndex(s => s.names.includes(name));
+  const [i, j] = [on(from), on(to)], aside = (lane % 5 - 2) * 7, down = j >= i, gap = n => (plan.shelves[n]?.v ?? plan.h + GUT) - GUT / 2 + aside;
+  const inside = (o, x) => whole ? o.x + o.w - 5 : Math.min(o.x + o.w - 20, Math.max(o.x + 20, x)), end = (o, low) => o.v + (low ? o.h - o.deep * STEP : 0);
+  let x = inside(a, b.x + b.w / 2 + aside * 2), g = down ? i + 1 : i;
+  const way = [solid(x, end(a, down), down ? a.deep : 0), solid(x, gap(g))], last = j > i ? j : j + 1;
+  for (; g !== last; g += down ? 1 : -1) {
+    const row = plan.shelves[down ? g : g - 1].names.map(name => plan.isles.get(name)), gaps = [row[0].x, ...row.map(o => o.x + o.w + GUT)].map(at => at - GUT / 2 + aside);
+    const aim = b.x + b.w / 2; x = gaps.reduce((best, at) => Math.abs(at - aim) < Math.abs(best - aim) ? at : best);
+    way.push(solid(x, gap(g)), solid(x, gap(g + (down ? 1 : -1))));
   }
-  shown = [...tasks.values()].filter(listedNow).map(t => ({ t, ...flat(point(t.id)) })).filter(p => p.s).sort((a, b) => b.far - a.far);
-  const by = new Map(shown.map(p => [p.t.id, p]));
-  for (const p of shown) for (const id of p.t.waits) {
-    const from = by.get(id); if (!from) continue;
-    const lit = depth(id) !== undefined && depth(p.t.id) > 0, ringed = p.t.cycle && id in p.t.behind || id === p.t.id;
-    g.globalAlpha = root ? lit ? strength(depth(p.t.id)) : FAINT : 0.7;
-    g.strokeStyle = ink(ringed ? "bad" : lit ? "run" : "dim"); g.lineWidth = lit ? 2.5 : 1.25;
-    g.setLineDash(tasks.get(id).repo === p.t.repo ? [] : [7, 5]);
-    const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, r = Math.max(4, DOT * p.s) + 2;
-    const [ux, uy] = [(p.x - from.x) / long, (p.y - from.y) / long], [tx, ty] = [p.x - ux * r, p.y - uy * r];
-    g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
-    g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx - ux * 7 - uy * 3.5, ty - uy * 7 + ux * 3.5); g.lineTo(tx - ux * 7 + uy * 3.5, ty - uy * 7 - ux * 3.5);
-    g.fillStyle = g.strokeStyle; g.fill();
-  }
-  for (const p of shown) {
-    const { t } = p, [mark, color] = TASKS[t.state], level = depth(t.id), r = p.r = Math.min(26, Math.max(level > 0 ? 8 : 4, DOT * p.s));
-    g.beginPath();
-    // A new task is a diamond, so its colour is not all that tells it.
-    if (t.new) { for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) g.lineTo(p.x + x * r * 1.35, p.y + y * r * 1.35); g.closePath(); }
-    else g.arc(p.x, p.y, r, 0, 7);
-    g.globalAlpha = 1; g.fillStyle = ink("bg"); g.fill();
-    g.globalAlpha = root ? strength(level) : 1; g.fillStyle = ink(level > 0 ? "run" : t.new ? "new" : color); g.fill();
-    if (r >= 6) { g.font = `700 ${Math.round(r * 1.25)}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillStyle = ink("bg"); g.fillText(level > 0 ? level : mark, p.x, p.y + 1); }
-    if (t.id === picked || t.cycle || t.id === over) { g.beginPath(); g.arc(p.x, p.y, r * (t.new ? 1.35 : 1) + 3, 0, 7); g.lineWidth = 2;
-      g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
-    g.globalAlpha = 1;
-  }
-  // The nearest are named first, so of two names that would overlap it is the farther that is left out.
-  const names = [...shown].reverse().sort((a, b) => (depth(b.t.id) !== undefined) - (depth(a.t.id) !== undefined));
-  for (const p of names) {
-    const { t } = p, lit = !root || depth(t.id) !== undefined;
-    if (lit) label(p.x + p.r + 5, p.y + 4, [["12px system-ui", `${TASKS[t.state][0]} ${t.number ? `#${t.number}` : "без номера"}`
-      + (t.cycle ? " ⟳ цикл" : "") + (p.s > 0.75 || root ? ` ${short(t.title, 30)}` : ""), "text"]], root ? Math.max(0.6, strength(depth(t.id))) : 1);
-  }
+  x = inside(b, a.x + a.w / 2 + aside * 2);
+  return [...way, solid(x, gap(last)), solid(x, end(b, j <= i), j <= i ? b.deep : 0)];
 }
 
-const hit = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
-  return shown.filter(p => Math.hypot(p.x - x, p.y - y) < Math.max(10, p.r + 3)).at(-1)?.t.id ?? null; };
+const FONT = "system-ui, sans-serif";
+function cut(g, text, room) {
+  if (g.measureText(text).width <= room) return text;
+  let [low, high] = [0, text.length];
+  while (low < high) { const mid = (low + high + 1) >> 1; if (g.measureText(`${text.slice(0, mid).trimEnd()}…`).width <= room) low = mid; else high = mid - 1; }
+  return low ? `${text.slice(0, low).trimEnd()}…` : "";
+}
+// A text in lines no wider than its room, the last cut where it does not end.
+function fold(g, text, room, most) {
+  const lines = [], words = text.split(/\s+/);
+  while (words.length && lines.length < most) {
+    let line = words.shift();
+    if (lines.length === most - 1) { lines.push(cut(g, [line, ...words].join(" "), room)); break; }
+    while (words.length && g.measureText(`${line} ${words[0]}`).width <= room) line += ` ${words.shift()}`;
+    if (g.measureText(line).width > room) { lines.push(cut(g, [line, ...words].join(" "), room)); break; }
+    lines.push(line);
+  }
+  return lines.filter(Boolean);
+}
 
-function pick(id) { picked = id; card(); redraw(); }
+function draw() {
+  const box = $("scene"), ratio = devicePixelRatio || 1, was = size;
+  size = [box.clientWidth, box.clientHeight];
+  if (!size[0] || !size[1]) return;
+  if (space.width !== Math.round(size[0] * ratio) || space.height !== Math.round(size[1] * ratio))
+    [space.width, space.height] = size.map(n => Math.round(n * ratio));
+  if (!cam || cam.still && was.join() !== size.join()) home();
+  const g = space.getContext("2d");
+  // A view of nothing is no view: what comes later is fitted, however the pointer has moved until then.
+  if (!plan.isles.size) cam = null;
+  g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round"; g.textBaseline = "alphabetic";
+  if (!cam) { [shown, labels] = [[], []]; return; }
+  const root = picked && tasks.get(picked), depth = id => id === picked ? 0 : root?.behind[id];
+  const line = points => { g.beginPath(); points.forEach(p => g.lineTo(p.x, p.y)); };
+  const arrow = (x, y, ux, uy, long) => { line([[0, 0], [-1, -0.5], [-1, 0.5]].map(([a, b]) => ({ x: x + (ux * a - uy * b) * long, y: y + (uy * a + ux * b) * long }))); g.fill(); };
+  // A line of several points with its corners rounded, and an arrow where it ends.
+  const wire = (points, long) => {
+    const [a, z] = points.slice(-2), far = Math.hypot(z.x - a.x, z.y - a.y) || 1, [ux, uy] = [(z.x - a.x) / far, (z.y - a.y) / far];
+    g.beginPath(); g.moveTo(points[0].x, points[0].y);
+    points.slice(1, -1).forEach((p, i) => g.arcTo(p.x, p.y, points[i + 2].x, points[i + 2].y, 12));
+    g.lineTo(z.x - ux * long, z.y - uy * long); g.stroke(); arrow(z.x, z.y, ux, uy, long);
+  };
+
+  shown = [...tasks.values()].filter(t => rooms.get(t.repo)?.at.has(t.id)).map(t => ({ t, ...flat(point(t.id)) })).filter(p => p.s).sort((a, b) => b.far - a.far);
+  for (const p of shown) p.r = Math.min(30, Math.max(3.5, RADIUS[p.t.state] * p.s));
+  const by = new Map(shown.map(p => [p.t.id, p])), ties = [], pairs = new Map();
+  for (const p of shown) for (const id of p.t.waits) {
+    const from = by.get(id); if (!from) continue;
+    const chained = depth(id) !== undefined && depth(p.t.id) > 0;
+    const tie = { from, p, chained, lit: chained || over === id || over === p.t.id || picked === p.t.id, ringed: p.t.cycle && id in p.t.behind || id === p.t.id };
+    ties.push(tie);
+    if (from.t.repo !== p.t.repo) { const key = `${from.t.repo}>${p.t.repo}`; pairs.set(key, [...pairs.get(key) ?? [], tie]); }
+  }
+  const bold = tie => { g.globalAlpha = tie.chained ? strength(depth(tie.p.t.id)) : tie.lit ? 0.9 : root ? FAINT : 0.55;
+    g.strokeStyle = g.fillStyle = ink(tie.ringed ? "bad" : tie.lit ? "text" : "dim"); g.lineWidth = tie.lit ? 2.5 : 1.25; };
+
+  const seen = [...plan.isles].map(([name, i]) => ({ name, i, r: isles.find(r => r.name === name), ring: outline(corners(name)) })).filter(o => o.ring);
+  for (const { i, r, ring } of seen) {
+    line(ring); g.closePath(); g.globalAlpha = 0.7; g.fillStyle = ink("card"); g.fill(); g.globalAlpha = 1;
+    g.lineWidth = 1; g.strokeStyle = ink(r.error ? "bad" : "line"); g.stroke();
+    for (const b of i.bands.values()) {
+      if (!b.deep) continue;
+      const v = i.v + CROWN + b.from * ROW, step = [solid(i.x, v - 4, b.deep), solid(i.x + i.w, v - 4, b.deep)].map(flat);
+      if (!step.includes(null)) { line(step); g.globalAlpha = 0.6; g.stroke(); g.globalAlpha = 1; }
+    }
+  }
+  [...pairs].forEach(([key, all], lane) => {
+    const way = route(...key.split(">"), lane).map(flat);
+    if (way.includes(null)) return;
+    g.setLineDash([7, 5]); g.globalAlpha = root || over ? FAINT : 0.4; g.strokeStyle = g.fillStyle = ink("dim"); g.lineWidth = Math.min(4, 1 + all.length * 0.5);
+    wire(way, 9); g.setLineDash([]);
+    const on = name => plan.shelves.findIndex(s => s.names.includes(name)), [i, j] = key.split(">").map(on), full = route(...key.split(">"), lane, true).map(flat);
+    for (const tie of all) if (tie.lit) {
+      const [out, into] = [hall(tie.from.t.id, j >= i, true), hall(tie.p.t.id, j <= i, false)];
+      if (![...out, ...full, ...into].includes(null)) { bold(tie); wire([tie.from, ...out, ...full.slice(1, -1), ...into, short(into.at(-1), tie.p)], 9); }
+    }
+  });
+  for (const tie of ties) {
+    const { from, p } = tie; if (from.t.repo !== p.t.repo) continue;
+    // A slight bow, to the side the labels are not on, takes a line past the marks between its ends.
+    const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, bow = long > 1.6 * ROW * p.s ? Math.min(0.12, UNIT * 0.4 * p.s / long) * 2 : 0;
+    const [mx, my] = [(p.x + from.x) / 2 - (p.y - from.y) * bow, (p.y + from.y) / 2 + (p.x - from.x) * bow], end = short({ x: mx, y: my }, p);
+    const far = Math.hypot(end.x - mx, end.y - my) || 1, [ux, uy] = [(end.x - mx) / far, (end.y - my) / far];
+    bold(tie); g.beginPath(); g.moveTo(from.x, from.y); g.quadraticCurveTo(mx, my, end.x - ux * 6, end.y - uy * 6); g.stroke(); arrow(end.x, end.y, ux, uy, 8);
+  }
+
+  for (const p of shown) {
+    const { t, r } = p, [mark, color] = TASKS[t.state], step = depth(t.id), pale = PALE.includes(t.state);
+    const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
+    g.globalAlpha = 1; g.fillStyle = ink("bg"); disc(p.x, p.y, r); g.fill();
+    g.globalAlpha = root ? strength(step) : 1; g.fillStyle = g.strokeStyle = ink(color);
+    if (pale) { g.lineWidth = 1.25; g.stroke(); } else g.fill();
+    if (r >= 5) { g.font = `700 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = ink(pale ? color : "bg"); g.fillText(mark, p.x, p.y + 1); }
+    // What is new wears a dot, and what depends on the chosen task its steps from it; neither touches the state's colour.
+    if (t.new) { g.fillStyle = ink("bg"); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36) + 1.5); g.fill();
+      g.fillStyle = ink(FRESH[1]); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36)); g.fill(); }
+    if (step > 0) { const small = Math.max(7, r * 0.6); g.fillStyle = ink("text"); disc(p.x - r * 0.8, p.y - r * 0.8, small); g.fill();
+      g.font = `700 ${Math.round(small * 1.4)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = ink("bg"); g.fillText(step, p.x - r * 0.8, p.y - r * 0.8 + 1); }
+    if (t.id === picked || t.cycle || t.id === over) { disc(p.x, p.y, r + 3); g.lineWidth = 2; g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+
+  g.textAlign = "left"; g.textBaseline = "alphabetic"; labels = [];
+  const taken = shown.map(p => ({ box: [p.x - p.r - 1, p.y - p.r - 1, p.x + p.r + 1, p.y + p.r + 1] }));
+  const free = ([l, t, r, b]) => [...taken, ...labels].every(({ box }) => box[0] >= r || box[2] <= l || box[1] >= b || box[3] <= t);
+  for (const { name, i, r, ring } of seen) {
+    const s = flat(solid(i.x, i.v))?.s ?? cam.first, big = Math.min(26, Math.max(11, 14.5 * s)), small = Math.min(22, Math.max(10, 12 * s)), room = i.w * s - 2 * PAD * s;
+    const counts = r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
+      ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []];
+    // The counts are left out where the island is too small for them in the window.
+    g.font = `600 ${small}px ${FONT}`; const apart = small * 0.7, widths = counts.map(([text]) => g.measureText(text).width);
+    const told = CROWN * s >= big * 1.2 + small * 1.5 + 6 && widths.reduce((sum, w) => sum + w + apart, -apart) <= room ? counts : [], spans = widths.slice(0, told.length);
+    const top = ring.reduce((a, b) => a.y < b.y ? a : b), rest = flat(solid(i.x + PAD, i.v + 6));
+    g.font = `600 ${big}px ${FONT}`; const title = cut(g, name, room) || name, wide = g.measureText(title).width;
+    const high = big * 1.2, deep = told.length ? small * 1.3 : 0, whole = Math.max(wide, spans.reduce((sum, w) => sum + w + apart, -apart)), frame = (x, y) => [x, y, x + whole, y + high + deep];
+    // The heading stands on its island, and above it where the view has been turned so that marks are in its place.
+    const place = [rest && frame(rest.x, rest.y), frame(top.x - whole / 2, top.y - high - deep - 3)].filter(Boolean), at = place.find(free) ?? place[0];
+    labels.push({ name, box: at }); g.lineWidth = 3; g.strokeStyle = ink("card");
+    g.font = `600 ${big}px ${FONT}`; g.fillStyle = ink("text"); g.strokeText(title, at[0], at[1] + big); g.fillText(title, at[0], at[1] + big);
+    g.font = `600 ${small}px ${FONT}`; let x = at[0];
+    told.forEach(([text, color], n) => { g.fillStyle = ink(color); g.strokeText(text, x, at[1] + high + small); g.fillText(text, x, at[1] + high + small); x += spans[n] + apart; });
+  }
+  const close = lens() / cam.dist > 1.5 * cam.first, order = Object.keys(TASKS), first = p => p.t.id === picked ? -2 : p.t.id === over ? -1 : depth(p.t.id) ?? 99;
+  const named = shown.filter(p => first(p) < 99 || !root && (LOUD.includes(p.t.state) || close));
+  for (const p of named.sort((a, b) => first(a) - first(b) || order.indexOf(a.t.state) - order.indexOf(b.t.state) || a.far - b.far)) {
+    const { t } = p, unit = plan.isles.get(t.repo).unit * p.s, seated = rooms.get(t.repo).at.get(t.id);
+    const text = `${t.number ? `#${t.number}` : "без номера"}${t.cycle ? " ⟳ цикл" : ""} ${t.title}`, x = p.x + p.r + 5;
+    // A label has the cells up to the next task of its row, and fewer or one line where another is in the way of that.
+    const beside = [...rooms.get(t.repo).at.values()].filter(o => o.band === seated.band && o.row === seated.row && o.u > seated.u).map(o => o.u);
+    const cells = Math.min(3 * WIDE, Math.min(rooms.get(t.repo).cols, ...beside) - seated.u);
+    const font = Math.min(cells < 3 ? 13 : 22, Math.max(11, 12 * p.s)), tall = font * 1.25; g.font = `${t.id === picked ? "600 " : ""}${font}px ${FONT}`;
+    const most = Math.max(1, Math.min(close ? 3 : 2, Math.floor((ROW * p.s - 3) / tall)));
+    for (const [some, rows] of [[cells, most], [cells, 1], [Math.min(cells, 2), most], [Math.min(cells, 2), 1]]) {
+      const lines = fold(g, text, some * unit - (some === cells && !beside.length ? UNIT * 0.45 : RADIUS.work + 1) * p.s - p.r - 9, rows);
+      if (!lines.length || !lines[0].startsWith(text.split(" ")[0])) continue;
+      const high = lines.length * tall, box = [x - 2, p.y - high / 2 - 1, x + Math.max(...lines.map(l => g.measureText(l).width)) + 3, p.y + high / 2 + 1];
+      if (!free(box)) continue;
+      labels.push({ id: t.id, box }); g.globalAlpha = root ? Math.max(0.65, strength(depth(t.id))) : 1;
+      g.fillStyle = ink("card"); g.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+      g.fillStyle = ink("text"); lines.forEach((l, n) => g.fillText(l, x, box[1] + 1 + n * tall + font)); g.globalAlpha = 1;
+      break;
+    }
+  }
+}
+// The way between a mark and the edge of its island, by the space between the rows: `low` where it comes to the bottom.
+function hall(id, low, leaving) {
+  const t = tasks.get(id), i = plan.isles.get(t.repo), o = rooms.get(t.repo).at.get(id), b = i.bands.get(o.band), side = i.x + i.w - 5;
+  const x = i.x + PAD + o.u * i.unit + UNIT * 0.45, v = i.v + CROWN + (b.from + o.row + (leaving ? 0.95 : 0.05)) * ROW;
+  const way = [solid(x, v, b.deep), solid(side, v, b.deep), low ? solid(side, i.v + i.h - i.deep * STEP, i.deep) : solid(side, i.v)].map(flat);
+  return leaving ? way : way.reverse();
+}
+// The end of a line that comes from `from` to a mark, at the mark's edge.
+const short = (from, p) => { const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, r = (p.r + 3) / long; return { x: p.x - (p.x - from.x) * r, y: p.y - (p.y - from.y) * r }; };
+
+const hit = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, far = p => Math.hypot(p.x - x, p.y - y);
+  const mark = shown.filter(p => far(p) < Math.max(10, p.r + 3)).sort((a, b) => far(a) - far(b))[0];
+  return mark?.t.id ?? labels.find(({ id, box: [l, t, r, b] }) => id && x >= l && x <= r && y >= t && y <= b)?.id ?? null; };
+
+// A task found by the search or named on a card may be one the filters hide, so they let it through.
+function pick(id) {
+  picked = id; const t = tasks.get(id);
+  if (t && !listedNow(t)) { off.delete(t.state); gone.delete(t.repo); only &&= t.new; if (!listedNow(t)) chain = null; sieve(); }
+  card(); redraw();
+}
 
 // The chosen task beside the scene: what holds it, what it holds, and the way to its issue and its log.
 function card() {
   const t = tasks.get(picked), box = $("card");
-  if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит. Перетаскивание вращает, "
-    + "колесо приближает, правая кнопка или Shift двигают.")); return; }
+  if (!t) { box.replaceChildren(el("p", "dim", `Щёлкните по задаче: загорится всё, что от неё зависит. ${level ? "Перетаскивание двигает"
+    : "Перетаскивание вращает, правая кнопка или Shift двигают"}, колесо приближает.`)); return; }
   const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
-  const named = id => { const other = tasks.get(id), li = el("li");
-    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)),
-      el("small", "", ` ${TASKS[other.state][0]} ${TASKS[other.state][2]}`)); return li; };
+  const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state];
+    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), el("small", cls, ` ${sign} ${is}`)); return li; };
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
-  if (t.new) rows.push(el("p", "new", t.outside ? "◆ Новая: её ещё нет в списке задач" : "◆ Новая: ни одна ночь её ещё не брала"));
+  if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.why) rows.push(el("p", "", t.why));
   if (t.reason) rows.push(el("p", "bad", t.reason));
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
@@ -637,35 +871,58 @@ function card() {
   box.replaceChildren(...rows.filter(row => row.textContent));
 }
 
-function sieve() { $("whole").hidden = !chain; redraw(); }
-function boxes() {
-  const box = (checked, act, cls, text) => { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = checked;
-    i.onchange = () => { act(i.checked); redraw(); }; l.append(i, el("span", cls, ` ${text}`)); return l; };
-  const flip = (set, key) => on => { set[on ? "delete" : "add"](key); };
-  $("states").replaceChildren(...Object.entries(TASKS).map(([key, [mark, cls, word]]) => box(!off.has(key), flip(off, key), cls, `${mark} ${word}`)),
-    box(only, on => { only = on; }, "new", "◆ только новые"));
-  $("islands").replaceChildren(...isles.map(r => box(!gone.has(r.name), flip(gone, r.name), "", r.name)));
+// What a filter changes is laid out anew. A chosen task it hides is let go, or all that is left would stay as faint as
+// what does not depend on it, with nothing on the scene to say why.
+function sieve() {
+  const t = tasks.get(picked);
+  if (t && !listedNow(t)) { picked = null; card(); }
+  $("whole").hidden = !chain; dials.forEach(sync => sync()); settle(true);
 }
+const dials = [];
+function boxes() {
+  dials.length = 0;
+  let alone = false;
+  // A click with Ctrl, Alt, Shift or Cmd leaves this one of its row alone, and the same click again brings the row back.
+  const box = (checked, act, cls, text, title) => { const l = el("label"), i = el("input"); i.type = "checkbox"; l.title = title;
+    dials.push(() => { i.checked = checked(); }); i.checked = checked();
+    l.onclick = e => { const held = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey; alone = held || alone && e.target === i; };
+    i.onchange = () => { act(i.checked, alone); alone = false; sieve(); }; l.append(i, el("span", cls, ` ${text}`)); return l; };
+  const flip = (set, keys, key) => (on, lone) => {
+    if (!lone) { set[on ? "delete" : "add"](key); return; }
+    const was = keys.every(each => set.has(each) === (each !== key)); set.clear(); if (!was) keys.filter(each => each !== key).forEach(each => set.add(each)); };
+  const every = (set, keys, what) => { const b = el("button"), say = () => { b.textContent = set.size ? "все" : "ни одного"; b.title = `${set.size ? "Показать" : "Скрыть"} все ${what}`; };
+    b.type = "button"; b.onclick = () => { if (set.size) set.clear(); else keys.forEach(key => set.add(key)); sieve(); }; dials.push(say); say(); return b; };
+  const states = Object.keys(TASKS), names = isles.map(r => r.name), hint = "Щелчок с Ctrl или Shift оставит только это";
+  $("states").replaceChildren(...states.map(key => box(() => !off.has(key), flip(off, states, key), TASKS[key][1], `${TASKS[key][0]} ${TASKS[key][2]}`, `${TASKS[key][3]}. ${hint}`)),
+    every(off, states, "состояния"), box(() => only, on => { only = on; }, FRESH[1], `${FRESH[0]} только новые`, FRESH[3]));
+  $("islands").replaceChildren(...names.map(name => box(() => !gone.has(name), flip(gone, names, name), "", name, hint)), every(gone, names, "репозитории"));
+}
+$("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); only = false; chain = null; sieve(); card(); };
+
+// A repository with nothing to draw takes a line under the scene and no island.
+function bare() {
+  const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", "bad", `✗ ${r.name}: ${r.error}`)
+    : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
+  $("bare").replaceChildren(...rows);
+}
+$("signs").replaceChildren(...[...Object.values(TASKS), FRESH].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
+  el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"));
+$("legend").open = localStorage.getItem("legend") !== "closed";
+$("legend").ontoggle = () => { localStorage.setItem("legend", $("legend").open ? "open" : "closed"); redraw(); };
 
 function take(all) {
-  const names = isles.map(r => r.name).join();
+  const names = isles.map(r => r.name).join(), blind = all.repos.filter(r => r.error).map(r => r.name);
+  const kept = id => all.nodes.some(t => t.id === id) || blind.includes(owners.get(id));
   isles = all.repos; tasks = new Map(all.nodes.map(t => [t.id, t]));
-  // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept.
-  place(stand, all.nodes, isles.filter(r => r.error).map(r => r.name));
-  // The islands stand with room to grow, and move apart only when one has outgrown it.
-  const need = 2 * Math.max(...isles.map(r => reach(r.name)), 2 * GAP) + GAP;
-  if (need > span) {
-    const wide = need * 1.1, by = axis => Math.round(cam[axis] / span) * (wide - span);
-    // The camera goes with the island it is over, and keeps its turn and its distance.
-    if (cam) [cam.x, cam.z] = [cam.x + by("x"), cam.z + by("z")];
-    span = wide;
-  }
+  if (!kept(picked)) picked = null;
+  if (!kept(chain)) chain = null;
+  for (const t of all.nodes) owners.set(t.id, t.repo);
   if (names !== isles.map(r => r.name).join()) boxes();
-  if (!stand.has(picked)) picked = null;
-  if (!stand.has(chain)) chain = null;
   $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
-  card(); sieve();
+  if (tasks.has(picked) && !listedNow(tasks.get(picked))) picked = null;
+  $("whole").hidden = !chain; settle(false); card();
 }
+const owners = new Map();
 
 function survey() {
   const read = isles.filter(r => r.read), blind = isles.filter(r => !r.read && !r.error).map(r => r.name);
@@ -694,29 +951,33 @@ function turnTo(on) {
 }
 $("view").onclick = () => turnTo(!showing());
 $("home").onclick = () => { cam = null; redraw(); };
+// The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
+const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид"; };
+$("flat").onclick = () => { level = !level; localStorage.setItem("flat", level ? "1" : "0"); cam = null; lie(); card(); redraw(); };
+lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
 $("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };
 
-const turn3 = (yaw, pitch) => { cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-0.3, cam.pitch + pitch)); };
+const turn3 = (yaw, pitch) => { if (level) return; cam.still = false; cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-0.3, cam.pitch + pitch)); };
 // Nearer or farther about a point of the view, which stays where it is.
 function zoom(by, x = size[0] / 2, y = size[1] / 2) {
-  const dist = Math.min(2e4, Math.max(60, cam.dist * by)), moved = (cam.dist - dist) / lens();
-  shift(cam, (x - size[0] / 2) * moved, (size[1] / 2 - y) * moved); cam.dist = dist; redraw();
+  const dist = Math.min(6e4, Math.max(60, cam.dist * by)), moved = (cam.dist - dist) / lens();
+  shift(cam, (x - size[0] / 2) * moved, (size[1] / 2 - y) * moved); cam.dist = dist; cam.still = false; redraw();
 }
 let drag = null;
 space.oncontextmenu = e => e.preventDefault();
 space.onpointerdown = e => { if (e.button === 1 || drag) return;
-  drag = { x: e.clientX, y: e.clientY, far: false, move: e.button === 2 || e.shiftKey, button: e.button }; space.setPointerCapture(e.pointerId); };
+  drag = { x: e.clientX, y: e.clientY, far: false, move: level || e.button === 2 || e.shiftKey, button: e.button }; space.setPointerCapture(e.pointerId); };
 space.onpointermove = e => {
   if (!cam) return;
   if (!drag) { const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
-    if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? ", новая" : ""}`;
+    if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? `, ${FRESH[2]}` : ""}`;
       $("tip").style.left = `${Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 330))}px`; $("tip").style.top = `${e.clientY - box.top + 14}px`; }
     $("tip").hidden = !t; if (id !== over) { over = id; redraw(); } return; }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.far && Math.hypot(dx, dy) < 5) return;
   drag.far = true; $("tip").hidden = true; [drag.x, drag.y] = [e.clientX, e.clientY];
-  if (drag.move) shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); else turn3(-dx * 0.006, dy * 0.006);
+  if (drag.move) { shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); cam.still = false; } else turn3(-dx * 0.006, dy * 0.006);
   redraw();
 };
 space.onpointerup = e => { const was = drag; drag = null; if (was && !was.far && was.button === 0) pick(hit(e)); };
@@ -727,7 +988,7 @@ space.onwheel = e => { e.preventDefault(); if (!cam) return; const box = space.g
 space.onkeydown = e => {
   const by = { ArrowLeft: [0.1, 0], ArrowRight: [-0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key], near = { "+": 0.85, "=": 0.85, "-": 1.18 }[e.key];
   if (!cam || !by && !near) return;
-  e.preventDefault(); if (by) { turn3(...by); redraw(); } else zoom(near);
+  e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); cam.still = false; } else turn3(...by); redraw(); } else zoom(near);
 };
 addEventListener("keydown", e => { if (e.key === "Escape" && showing() && picked) pick(null); });
 addEventListener("resize", redraw);

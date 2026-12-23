@@ -776,12 +776,13 @@ class GraphTests(Case):
 
     def test_a_task_no_night_has_held_is_new(self):
         self.tasks(self.row(1, group="B1"), self.row(2, "after #1", group="B2"), self.row(7),
-                   ("In progress", "| — | 3 | T | b | s |"), ("Tracking", self.row(4)[1]))
+                   ("In progress", "| — | 3 | T | b | s |"), ("Tracking", self.row(4)[1]),
+                   ("Paused", "| 5 | T | bug, low | cold | warm |"))
         self.held("#7")
         self.survey((8, "ready", ""), (9, "owner", "labelled question"))
         nodes = self.nodes()
         self.assertEqual({"shop#1": True, "shop#2": True, "shop#7": False, "shop#3": False, "shop#4": False,
-                          "shop#8": True, "shop#9": True}, {key: node["new"] for key, node in nodes.items()})
+                          "shop#5": False, "shop#8": True, "shop#9": True}, {key: node["new"] for key, node in nodes.items()})
         self.assertEqual(("ready", True, "S8"), tuple(nodes["shop#8"][k] for k in ("state", "outside", "title")))
         self.assertEqual(("owner", "метка question"), tuple(nodes["shop#9"][k] for k in ("state", "why")))
         shop = self.runs.graph()["repos"][0]
@@ -926,10 +927,52 @@ class PageTests(unittest.TestCase):
     def test_every_state_of_a_task_has_a_mark_and_a_word_of_its_own(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
-        found = re.findall(r'(\w+): \["(.)", "\w+", "([^"]+)"\]', table)
-        self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"}, {state for state, _, _ in found})
-        for at in (1, 2):
+        found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "[^"]+"\]', table)
+        self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"}, {each[0] for each in found})
+        for at in (1, 2, 3):
             self.assertEqual(len(found), len({each[at] for each in found}))
+
+    def test_the_colours_of_the_states_read_as_text_and_are_told_apart_by_a_colour_blind_reader(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
+        states = dict(re.findall(r'(\w+): \[".", "(\w+)"', table))
+        inks = {name: both for name, *both in re.findall(r"--(\w+): light-dark\((#\w+), (#\w+)\)", page)}
+
+        def light(ink):
+            ink = ink[1:] if len(ink) == 7 else "".join(2 * each for each in ink[1:])
+            parts = [int(ink[n:n + 2], 16) / 255 for n in (0, 2, 4)]
+            return [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+
+        def times(rows, parts):
+            return [sum(a * b for a, b in zip(row, parts)) for row in rows]
+
+        def contrast(one, other):
+            low, high = sorted(times([[0.2126, 0.7152, 0.0722]], light(ink))[0] for ink in (one, other))
+            return (high + 0.05) / (low + 0.05)
+
+        # Machado's matrices for full protanopia and deuteranopia, and the distance in OKLab.
+        sights = {"full": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                  "protan": [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+                  "deutan": [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]]}
+
+        def lab(ink, sight):
+            seen = [min(1, max(0, part)) for part in times(sights[sight], light(ink))]
+            cones = [part ** (1 / 3) for part in times([[0.4122214708, 0.5363325363, 0.0514459429],
+                [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], seen)]
+            return times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099],
+                          [0.0259040371, 0.7827717662, -0.808675766]], cones)
+        self.assertEqual(7, len(states))
+        for theme in (0, 1):
+            for state, ink in states.items():
+                for ground in ("bg", "card"):
+                    self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), 4.5, (state, ground, theme))
+            # The two that recede are hollow besides, so they are not among those only a colour would part.
+            loud = [state for state in states if state not in ("paused", "tracking")]
+            for sight in sights:
+                for n, one in enumerate(loud):
+                    for other in loud[:n]:
+                        far = 100 * sum((a - b) ** 2 for a, b in zip(*(lab(inks[states[each]][theme], sight) for each in (one, other)))) ** 0.5
+                        self.assertGreaterEqual(far, 15 if sight == "full" else 8, (one, other, sight, theme))
 
 
 # The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
@@ -947,7 +990,7 @@ class Node {
   toString() { return `<${this.tag}${this.href ? ` ${this.href}` : ""}>${this.kids.join("")}</${this.tag}>`; }
 }
 const given = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const held = {}, setTimeout = () => {}, kept = { side: given.side }, innerWidth = 1000;
+const held = {}, setTimeout = () => {}, kept = { side: given.side, ...given.flat && { flat: "1" } }, innerWidth = 1000;
 let fetch = () => { throw new Error("no server"); };
 const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
   removeItem: key => { delete kept[key]; } };
@@ -1046,19 +1089,19 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 """
 
 GROW_DRIVER = r"""
-take(given[0]); size = [1000, 600]; home(); const wide = span, [x, z] = isle("shed");
-Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321 }); take(given[1]);
-const [nx, nz] = isle("shed");
-process.stdout.write(JSON.stringify([span > wide, Math.round(cam.x - nx), Math.round(cam.z - nz), cam.yaw, cam.dist]));
+take(given[0]); size = [1000, 600]; home(); const [x, , z] = isle("shed");
+Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321, still: false }); take(given[1]);
+const [nx, , nz] = isle("shed");
+process.stdout.write(JSON.stringify([nx !== x || nz !== z, Math.round(cam.x - nx), Math.round(cam.z - nz), cam.yaw, cam.dist]));
 """
 BLINK_DRIVER = r"""
 const seen = [];
-for (const all of given) { take(all); if (!seen.length) picked = chain = "shop#2"; seen.push([picked, chain, stand.get("shop#2") ?? null]); }
+for (const all of given) { take(all); if (!seen.length) picked = chain = "shop#2"; seen.push([picked, chain, rooms.get("shop")?.at.get("shop#2") ?? null]); }
 process.stdout.write(JSON.stringify(seen));
 """
 PLACE_DRIVER = r"""
 const seen = [];
-for (const nodes of given) seen.push(Object.fromEntries([...place(stand, nodes)].map(([id, o]) => [id, [o.level, o.slot]])));
+for (const all of given) { take(all); seen.push(Object.fromEntries([...rooms.get("shop").at].map(([id, o]) => [id, [o.band, o.row, o.u]]))); }
 process.stdout.write(JSON.stringify(seen));
 """
 CAMERA_DRIVER = r"""
@@ -1078,14 +1121,67 @@ const camera = { ...cam }; take(given); const same = JSON.stringify(camera) === 
 shown = []; act(0);
 process.stdout.write(JSON.stringify({ inside, zoomed, clicked, turned, kept: still, moved, same, cleared: picked }));
 """
+# A canvas that writes down what is drawn in what colour, with letters somewhat wider than the page's own.
+CANVAS = r"""
+const inked = [], pen = { font: "", fillStyle: "", strokeStyle: "", measureText: text => ({ width: text.length * 0.58 * parseFloat(/[\d.]+(?=px)/.exec(pen.font)[0]) }),
+  fillText: text => { inked.push([String(text), pen.fillStyle]); }, fill: () => { inked.push([null, pen.fillStyle]); } };
+const canvas = new Proxy(pen, { get: (held, name) => held[name] ?? (() => {}), set: (held, name, value) => { held[name] = value; return true; } });
+globalThis.getComputedStyle = node => ({ color: node.style.color }); globalThis.devicePixelRatio = 1;
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+$("tip").style = {}; space.getContext = () => canvas; space.getBoundingClientRect = () => ({ left: 0, top: 0 });
+const look = (wide, high) => { $("scene").clientWidth = wide; $("scene").clientHeight = high; inked.length = 0; draw(); };
+"""
+VIEW_DRIVER = CANVAS + r"""
+take(given.graph);
+process.stdout.write(JSON.stringify(given.sizes.map(([wide, high]) => {
+  cam = null; look(wide, high);
+  const pairs = []; level && shown.forEach(p => p.t.waits.forEach(id => { const from = tasks.get(id).repo;
+    if (from !== p.t.repo) pairs.push([from, p.t.repo]); }));
+  if (given.turn) { turn3(...given.turn); zoom(given.near ?? 0.8); look(wide, high); }
+  return { labels: labels.map(l => [l.id ?? null, l.name ?? null, ...l.box]), marks: shown.map(p => [p.t.id, p.t.repo, p.t.state, p.x, p.y, p.r]),
+    islands: [...plan.isles.keys()].map(name => [name, outline(corners(name)).map(p => [p.x, p.y])]),
+    clicked: shown.every(p => hit({ clientX: p.x, clientY: p.y }) === p.t.id),
+    routes: pairs.map(([a, b], lane) => [a, b, route(a, b, lane).map(flat).map(p => [p.x, p.y])]) };
+})));
+"""
+COLOUR_DRIVER = CANVAS + r"""
+take(given); off.clear(); sieve(); look(1580, 880);
+const find = (node, cls) => [...node.className === cls ? [node.textContent.trim()] : [], ...(node.kids || []).flatMap(kid => kid.kids ? find(kid, cls) : [])];
+process.stdout.write(JSON.stringify(Object.entries(TASKS).map(([state, [sign, cls, word]]) => { pick([...tasks.values()].find(t => t.state === state).id);
+  return { state, sign, word, colour: `var(--${cls})`, filter: find($("states"), cls), legend: find($("signs"), cls), card: find($("card"), cls),
+    counts: inked.filter(([text]) => text && text.startsWith(`${sign} `) && !text.includes("#")).map(([, colour]) => colour),
+    marks: inked.flatMap(([text], i) => text === sign ? [inked[i - 1][1] === "var(--bg)" ? inked[i][1] : inked[i - 1][1]] : []) }; })));
+"""
+FILTER_DRIVER = CANVAS + r"""
+take(given); look(1580, 880);
+const seen = {}, note = name => { seen[name] = [[...off].sort(), [...gone].sort(), only, chain, picked]; }, dial = (row, text) => $(row).kids.find(kid => kid.textContent.trim().endsWith(text));
+const click = (label, more = {}) => { const box = label.kids[0]; label.onclick({ target: label, ...more }); box.checked = !box.checked; box.onchange(); };
+note("first"); click(dial("states", "ждёт"), { ctrlKey: true }); note("alone"); click(dial("states", "ждёт"), { shiftKey: true }); note("again");
+dial("states", "ни одного").onclick(); note("none"); dial("states", "все").onclick(); note("all");
+click(dial("islands", "shed")); note("one"); dial("islands", "все").onclick(); dial("islands", "ни одного").onclick(); note("bare");
+$("reset").onclick(); note("reset");
+pick("shop#1"); note("chosen"); click(dial("states", "можно брать")); note("hidden"); look(1580, 880); seen.faint = strength(undefined) < 1 && labels.some(l => l.id);
+pick("shop#1"); note("sought"); chain = "shop#1"; sieve(); pick("shed#1"); note("beyond");
+process.stdout.write(JSON.stringify(seen));
+"""
+KEPT_DRIVER = CANVAS + r"""
+// A wheel turned before the tasks have come does not spoil the first view of them.
+take({ repos: [], nodes: [] }); look(1580, 880); space.onwheel({ preventDefault() {}, deltaY: 100, clientX: 5, clientY: 5 });
+take(given); look(1580, 880); if (!cam.still) throw new Error("the first view is not fitted"); const first = [level, cam.pitch > 0, $("legend").open];
+$("flat").onclick(); $("legend").open = false; $("legend").ontoggle(); look(1580, 880);
+const yaw = cam.yaw; turn3(1, 0);
+process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], kept.flat, kept.legend, $("bare").textContent, [...plan.isles.keys()]]));
+"""
 CARD_DRIVER = r"""
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 take(given); const told = survey(), text = id => { pick(id); return $("card").textContent; };
 const cards = Object.fromEntries([...tasks.keys()].map(id => [id, text(id)]));
+// A card asked for a task the filters hid, which let it through.
+$("reset").onclick();
 const ids = () => [...tasks.values()].filter(listedNow).map(t => t.id), all = ids();
 off.delete("tracking"); const tracking = ids(); off.add("tracking");
 only = true; const fresh = ids(); only = false; chain = "shop#2"; const chained = ids(); chain = null;
-gone.add("shed"); const shop = ids();
+gone.add("shed"); const shop = ids(); gone.clear();
 process.stdout.write(JSON.stringify({ told, cards, all, tracking, fresh, chained, shop }));
 """
 
@@ -1299,31 +1395,176 @@ class LayoutTests(ScriptCase):
         self.assertEqual([[["b", "a"], 0], [["c", "b", "a"], 0]], shown)
 
 
+def sent(waits, names=("shop", "shed"), **more):
+    """What the server sends for these tasks, {id: what it waits on}, with `more` fields by id."""
+    repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in names]
+    with mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
+            {"id": key, "repo": repo.name, "number": int(key.split("#")[1]), "title": f"title {key}", "state": "ready",
+             "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
+             "waits": held, **more.get(key, {})} for key, held in waits.items() if key.split("#")[0] == repo.name]):
+        for repo in repos:
+            repo.tasks = rv.task_graph.Tasks()
+        return json.loads(json.dumps(rv.task_graph.build(repos, None)))
+
+
+# A hundred tasks in seven repositories: how many of each state every one holds, in the order they are numbered.
+CROWD = {"alpha": "work:1 ready:3 waits:2 owner:1 paused:4 tracking:3", "bravo-backend": "work:2 ready:6 owner:2 paused:14 tracking:2",
+         "charlie-frontend": "error:1 waits:3 paused:11", "delta": "work:1 waits:2 paused:1 tracking:1",
+         "echo-warehouse-backend": "work:2 error:1 ready:4 owner:2 waits:14 paused:3", "foxtrot": "ready:1 waits:9 paused:2",
+         "golf": "ready:1 paused:1"}
+# A waiting task of these repositories waits on one a little before it, and these wait across repositories.
+CHAINS = ("alpha", "echo-warehouse-backend", "foxtrot")
+ACROSS = {"foxtrot#103": "echo-warehouse-backend#110", "foxtrot#107": "echo-warehouse-backend#113", "alpha#106": "bravo-backend#104",
+          "charlie-frontend#102": "alpha#103", "delta#103": "echo-warehouse-backend#108", "echo-warehouse-backend#120": "golf#101"}
+TITLE = "Keep the reservation of a parcel while its delivery slot is being moved to another courier"
+
+
+def crowd():
+    waits, more = {}, {}
+    for name, held in CROWD.items():
+        states = [state for each in held.split() for state in [each.split(":")[0]] * int(each.split(":")[1])]
+        for n, state in enumerate(states, 101):
+            key = f"{name}#{n}"
+            waits[key] = [f"{name}#{n - 1 - n % 3}"] if name in CHAINS and state == "waits" else []
+            waits[key] += [ACROSS[key]] if key in ACROSS else []
+            more[key] = {"state": state, "title": f"{TITLE[n % 7 * 5:]} {n}", "new": state in ("ready", "waits", "owner") and n % 3 > 0}
+    return sent(waits, tuple(CROWD), **more)
+
+
 class GraphPageTests(ScriptCase):
-    @staticmethod
-    def graph(waits, **more):
-        """What the server sends for these tasks, {id: what it waits on}, with `more` fields by id."""
-        repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in ("shop", "shed")]
-        with mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
-                {"id": key, "repo": repo.name, "number": int(key.split("#")[1]), "title": f"title {key}", "state": "ready",
-                 "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
-                 "waits": held, **more.get(key, {})} for key, held in waits.items() if key.startswith(repo.name)]):
-            for repo in repos:
-                repo.tasks = rv.task_graph.Tasks()
-            return json.loads(json.dumps(rv.task_graph.build(repos, None)))
+    graph = staticmethod(sent)
 
     def test_a_task_stays_where_it_stands_while_it_can(self):
-        first = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shop#3": ["shop#2"], "shop#4": []})["nodes"]
+        first = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shop#3": ["shop#2"], "shop#4": []})
         # One is paused, so its wait is gone from the list; one closed; one is new; and one now waits on a lower task.
         second = self.graph({"shop#2": [], "shop#3": ["shop#2"], "shop#4": ["shop#3"], "shop#5": []},
-                            **{"shop#2": {"state": "paused"}})["nodes"]
+                            **{"shop#2": {"state": "paused"}})
         before, after, again = self.drive(PLACE_DRIVER, [first, second, second])
-        self.assertEqual([0, 1, 2, 0], [before[f"shop#{n}"][0] for n in (1, 2, 3, 4)])
+        self.assertEqual([0, 1, 2, -2], [before[f"shop#{n}"][0] for n in (1, 2, 3, 4)])
         self.assertEqual([before["shop#2"], before["shop#3"], 3], [after["shop#2"], after["shop#3"], after["shop#4"][0]])
         self.assertEqual(["shop#2", "shop#3", "shop#4", "shop#5"], sorted(after))
         self.assertEqual(after, again)
         for places in (before, after):
             self.assertEqual(len(places), len({tuple(place) for place in places.values()}))
+
+    def test_the_first_view_of_a_hundred_tasks_has_nothing_over_anything(self):
+        graph = crowd()
+        self.assertEqual((100, 7), (len(graph["nodes"]), len(graph["repos"])))
+        # What a 1920x1080 and a 3840x2160 window leave the scene beside the card, the filters and the legend.
+        sizes = [[1580, 855], [3500, 2010]]
+        for flat in (False, True):
+            for size, view in zip(sizes, self.drive(VIEW_DRIVER, {"graph": graph, "sizes": sizes, "flat": flat})):
+                with self.subTest(flat=flat, size=size):
+                    self.clear(view, size)
+
+    def test_a_turned_view_leaves_out_a_label_that_would_lie_on_something(self):
+        for view in self.drive(VIEW_DRIVER, {"graph": crowd(), "sizes": [[1580, 855]], "turn": [0.7, -0.35]}):
+            named = [(task, box) for task, _, *box in view["labels"] if task]
+            marks = [(None, [x - r, y - r, x + r, y + r]) for *_, x, y, r in view["marks"]]
+            self.assertGreater(len(named), 5)
+            self.assertEqual([], [(a, b) for n, (a, one) in enumerate(named) for b, other in marks + named[:n]
+                                  if not self.apart(one, other)])
+
+    def test_every_task_is_named_once_the_view_is_near(self):
+        view, = self.drive(VIEW_DRIVER, {"graph": crowd(), "sizes": [[1580, 855]], "turn": [0, 0], "near": 0.3})
+        self.assertEqual({key for key, *_ in view["marks"]}, {task for task, *_ in view["labels"] if task})
+
+    def test_a_tie_between_far_shelves_goes_round_the_islands_between(self):
+        view, = self.drive(VIEW_DRIVER, {"graph": crowd(), "sizes": [[560, 2400]], "flat": True})
+        self.assertGreater(len({round(min(y for _, y in shape)) for _, shape in view["islands"]}), 3)
+        self.led_round(view)
+
+    @staticmethod
+    def apart(a, b):
+        return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+
+    def led_round(self, view):
+        shapes = dict(view["islands"])
+        for start, end, way in view["routes"]:
+            for (ax, ay), (bx, by) in zip(way, way[1:]):
+                for step in range(1, 20):
+                    at = ax + (bx - ax) * step / 20, ay + (by - ay) * step / 20
+                    self.assertEqual([], [name for name, shape in shapes.items() if self.within(shape, *at, -1)], (start, end))
+
+    def clear(self, view, size):
+        named = [(task or name, box) for task, name, *box in view["labels"]]
+        marks = [(key, [x - r, y - r, x + r, y + r]) for key, _, _, x, y, r in view["marks"]]
+        things = named + [(f"mark {key}", box) for key, box in marks]
+        self.assertEqual([], [(a, b) for n, (a, one) in enumerate(things) for b, other in things[:n] if not self.apart(one, other)])
+        self.assertTrue(view["clicked"])
+        loud = {key for key, _, state, *_ in view["marks"] if state in ("work", "error", "owner", "ready")}
+        self.assertEqual(loud | set(CROWD), {key for key, _ in named})
+        self.assertEqual(sum(state != "tracking" for states in CROWD.values() for each in states.split()
+                             for state in [each.split(":")[0]] * int(each.split(":")[1])), len(marks))
+        shapes = dict(view["islands"])
+        for name, shape in shapes.items():
+            held = [box for key, box in things if key.removeprefix("mark ").split("#")[0] == name]
+            for left, top, right, bottom in held:
+                for x, y in ((left, top), (right, top), (left, bottom), (right, bottom)):
+                    self.assertTrue(self.within(shape, x, y), (name, x, y))
+            self.assertTrue(all(0 <= x <= size[0] and 0 <= y <= size[1] for x, y in shape), name)
+            for other in shapes.keys() - {name}:
+                self.assertTrue(self.parted(shape, shapes[other]), (name, other))
+        spread = [max(at[n] for shape in shapes.values() for at in shape) - min(at[n] for shape in shapes.values() for at in shape) for n in (0, 1)]
+        self.assertGreater(max(spread[0] / size[0], spread[1] / size[1]), 0.95)
+        self.led_round(view)
+
+    @staticmethod
+    def sides(shape):
+        return list(zip(shape, [*shape[1:], shape[0]]))
+
+    def within(self, shape, x, y, slack=0.5):
+        """Whether the point is inside the convex outline, or out of it by no more than `slack`."""
+        def out(a, b):
+            long = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 or 1
+            return ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / long
+        found = [out(a, b) for a, b in self.sides(shape)]
+        return min(found) >= -slack or max(found) <= slack
+
+    def parted(self, one, other):
+        """Whether some side of either convex outline has the other wholly beyond it."""
+        for shape, far in ((one, other), (other, one)):
+            for (ax, ay), (bx, by) in self.sides(shape):
+                def side(at):
+                    return (bx - ax) * (at[1] - ay) - (by - ay) * (at[0] - ax)
+                own = max((side(at) for at in shape), key=abs)
+                if own and all(side(at) * own < 0 for at in far):
+                    return True
+        return False
+
+    def test_a_state_has_one_colour_and_one_sign_everywhere(self):
+        for shown in self.drive(COLOUR_DRIVER, crowd()):
+            with self.subTest(shown["state"]):
+                told, colour = f"{shown['sign']} {shown['word']}", shown["colour"]
+                self.assertEqual([[told], [told]], [shown["filter"], shown["legend"]])
+                self.assertIn(told, shown["card"])
+                for place in ("counts", "marks"):
+                    self.assertEqual({colour}, set(shown[place]), place)
+
+    def test_the_filters_are_set_all_at_once_alone_and_back(self):
+        graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}, **{"shop#2": {"state": "waits"}})
+        seen = self.drive(FILTER_DRIVER, graph)
+        states = sorted({*rv.task_graph.STATES.values(), "work", "error"})
+        opened = [["tracking"], [], False, None, None]
+        rest = [state for state in states if state != "waits"]
+        self.assertEqual([opened, [rest, *opened[1:]], [[], *opened[1:]], [states, *opened[1:]], [[], *opened[1:]]],
+                         [seen[name] for name in ("first", "alone", "again", "none", "all")])
+        self.assertEqual([["shed"], ["shed", "shop"], opened], [seen["one"][1], seen["bare"][1], seen["reset"]])
+
+    def test_a_filter_that_hides_the_chosen_task_lets_it_go(self):
+        graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}, **{"shed#1": {"state": "owner"}})
+        seen = self.drive(FILTER_DRIVER, graph)
+        self.assertEqual(["shop#1", None, True], [seen["chosen"][4], seen["hidden"][4], seen["faint"]])
+        # One the search or a card names is shown, whatever hides it.
+        self.assertEqual([[["tracking"], [], False, None, "shop#1"], [["tracking"], [], False, None, "shed#1"]],
+                         [seen["sought"], seen["beyond"]])
+
+    def test_the_flat_view_and_the_folded_legend_are_kept_and_an_empty_island_is_a_line(self):
+        graph = self.graph({"shop#1": []})
+        first, flat, kept, legend, bare, islands = self.drive(KEPT_DRIVER, graph)
+        self.assertEqual([[False, True, True], [True, 0, True], "1", "closed"], [first, flat, kept, legend])
+        self.assertEqual(["shed: открытых задач нет", ["shop"]], [bare, islands])
+        self.assertTrue(self.drive(KEPT_DRIVER, {**graph, "flat": True})[0][0])
 
     def test_the_camera_turns_moves_and_zooms_to_the_pointer(self):
         shown = self.drive(CAMERA_DRIVER, self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}))

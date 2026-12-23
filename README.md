@@ -263,17 +263,36 @@ on its steps and on the owner in silence, so its time is never marked. The
 list's edge is dragged to set its width, which the browser keeps.
 
 *Граф задач* in the header opens the second view: every open task of the same
-repositories as a 3D graph, one island per repository. A task stands under
-what its *Depends on* cell names, in another repository too, and one that waits
-on itself through others is marked as an error of the list. A drag turns the
-scene, the wheel zooms to the pointer, a drag with the right button or Shift
-moves it, and *Исходный вид* brings the first view back. A click on a task
-lights everything that depends on it, paler and numbered by the steps between
-them, and its card says what it waits on, what it holds, and where its issue
-and, while it runs, its log are. Filters leave states, repositories, new tasks
-or one task's chain; a task keeps its place while it still stands under what it
-waits on. A state is judged from the task list by the rule a night launches by,
-the rest of its group included:
+repositories as a 3D graph, one island per repository, whose outline holds all
+its tasks. A task stands on a terrace under what its *Depends on* cell names,
+and one that waits on itself through others is marked as an error of the list.
+The first view fits every island into the window, with no island, mark or label
+over another; *Исходный вид* lays the tasks out anew and returns to it. A drag
+turns the scene, the wheel zooms to the pointer, a drag with the right button or
+Shift moves it. *Плоский вид* shows the same layout straight on, and the browser
+keeps the choice.
+
+![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
+
+The colour of a mark is its state and nothing else, and the filters, the counts
+over an island, the card and the legend, which folds, take it from one table. In
+the first view the tasks in work, failed, ready or waiting on the owner are
+named, as far as a small window has room; the rest are by the pointer, by a
+click, and once the view is near.
+Paused and tracked ones are small and hollow. The ties between two repositories
+are one faint line led between the islands, until the pointer or a click is on a
+task at an end of one. A click on a task lights everything that depends on it,
+paler and numbered by the steps between them, and its card says what it waits
+on, what it holds, and where its issue and, while it runs, its log are.
+
+Filters leave states, repositories, new tasks or one task's chain. A click with
+Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
+sets or clears it, and *Исходные фильтры* returns to what the page opens with. A
+filter lays what it leaves out anew, and lets go of a chosen task it hides. At a
+refresh a task keeps its place while it still stands under what it waits on and
+has room for its label. A repository with nothing to draw is named in a line
+under the scene. A state is judged from the task list by the rule a night
+launches by, the rest of its group included:
 
 | State | From |
 |---|---|
@@ -284,12 +303,13 @@ the rest of its group included:
 | waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
-A task no night has held in a group is a diamond in a colour of its own until it
-is in work; a tracked one never is. An open issue that is in no list comes from
+A task no night has held in a group wears a dot until it is in work; a paused or
+tracked one never does. An open issue that is in no list comes from
 the survey the open conductor run keeps, whose age the page gives; with no such
 survey the page says that these are not shown. Between two surveys a label
 changed or an issue closed on GitHub is not seen, since the page never asks
-GitHub. A list that cannot be read is said so on its island. From the main
+GitHub. A list that cannot be read is said so under the
+scene, or on its island where the page has drawn it before. From the main
 checkout:
 
 ```bash

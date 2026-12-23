@@ -141,7 +141,7 @@ def _node(repo, key, number, title, state, why, **more):
     end = repo.ends.get(key)
     return {"id": f"{repo.name}{key if number else f' {key}'}", "repo": repo.name, "number": number, "title": title,
             "state": state, "why": russian(why), "reason": end.reason if end and state == "error" else "",
-            "new": end is None and state not in ("work", "tracking"),
+            "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
             "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [], **more}
 
