@@ -2081,7 +2081,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
           yielded=None, mode="economy"):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
-    `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
+    `resumed`, `approved` or `green` line for each such group that is ready and a `resume held` or like line for each
     that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
     is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake` holds it to by `mode`."""
     tasks = parse_tasks(text)
@@ -2098,7 +2098,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
         by = next((who for c, who, issues in holders if MODES[mode](claim, group.id, own, c, who, issues)), None)
-        # The line opens on which of the three it is, `resumed`, `approved` or `yielded`.
+        # The line opens on which of the four it is, `resumed`, `approved`, `green` or `yielded`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
                      else "ready" if ok else f"not ready: {why}")
@@ -2109,7 +2109,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
-            held_by = {"approved": "approval", "yielded": "yield"}.get(lifting, "resume")
+            held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(lifting, "resume")
             ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
@@ -2162,7 +2162,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
                               _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
-                              record_handback, rest_held, reused, run_dir, still_blocked)
+                              record_handback, record_stop, rest_held, reused, run_dir, still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2288,6 +2288,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from):
         step()
     for entry in returned:
         # Made here, by the list's one writer and after the executor exited, never from what the executor wrote alone.
+        record_stop(directory, args.group, text)
         line = record_handback(args.root, args.run, args.group, entry, text)
         if line:
             print(line)
@@ -2782,7 +2783,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             found, holds = resumes_from(groups(tasks))
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
             gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from)
-            found, holds = {**gone_on, **found, **approved}, holds + unapproved + stranded
+            green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__)
+            found, holds = {**gone_on, **found, **approved, **green}, holds + unapproved + stranded + red
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)

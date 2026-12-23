@@ -205,8 +205,8 @@ merge; the rows say what is owed *between* them:
 | On a branch, tree clean, unpushed or ahead | Push, `/pr` |
 | On a branch, tree clean and pushed | `/pr`, then the review |
 | On a branch with an open PR | The review (step 5) — and, if the tree is dirty, checks, `/commit` **scoped to the implementation paths** and a push first, so the reviewer reads what the PR will actually carry |
-| On a branch whose PR was **closed unmerged** | **Stop.** Somebody decided this branch does not land, and the open-PR read cannot see that: with no open PR the *clean and pushed* row would send the run to `/pr`, which refuses only an **open** one — so the chain would open a replacement and merge it, overriding a deliberate closure with no human in the loop. Report the closed PR and its number |
-| On a branch whose PR is **already merged** | **Step 0 alone, and then the run is over.** `pr-for-branch.sh`'s newest row reading `MERGED` is what classifies this row — not step 0's finished predicate, which also asks for a clean tree, a base of `main` and a tip equal to a merged row's `headRefOid` — and the classification comes before the review rather than after it — reviewing a merged PR spends a round on a branch nobody can change. Where the predicate holds, step 0's teardown is a complete one (switch, pull, remove, prune, drop); with a dirty tree or a tip that is not that `headRefOid` — commits made after the merge, or a checkout behind it — the branch is **not** finished, step 0 stays put and tears nothing down, and the run still ends here. Either way step 6 has nothing left to do: there is no PR to merge |
+| On a branch whose PR was **closed unmerged** | **Stop.** Somebody decided this branch does not land, and `/pr`, which refuses only an **open** one, would open a replacement. Report its number |
+| On a branch whose PR is **already merged** | **Step 0 alone, and then the run is over.** `pr-for-branch.sh`'s newest row reading `MERGED` is what classifies this row — not step 0's finished predicate, which also asks for a clean tree, a base of `main` and a tip equal to a merged row's `headRefOid` — and before any review. Where the predicate holds, step 0's teardown is a complete one (switch, pull, remove, prune, drop); with a dirty tree or a tip that is not that `headRefOid` — commits made after the merge, or a checkout behind it — the branch is **not** finished, step 0 tears nothing down, and the run still ends. |
 | On a branch named `chore/harness-sync-…` | *A sync pull request is reviewed once, for this target*: its proof first, which a run already in the worktree holds none of unless `--dispatched`, then step 2's local suites, one round and step 6, never steps 3 and 4; the closed and merged rows win over it, and it over the dirty and open-PR rows |
 
 - Step 0's teardown targets a worktree already finished; step 6's targets
@@ -222,7 +222,9 @@ merge; the rows say what is owed *between* them:
   directory. Only a run starting in the main checkout on `main`, with a clean
   tree and a writable `.claude/worktrees/`, may fork.
 - Never read the review's state from the PR: a resumed run re-enters step 5
-  at a full pass, a plan PR included.
+  at a full pass, a plan PR included, unless the launcher's `(checks green: …)`
+  clause names the PR's head: that head is reviewed, `rounds` stays `[]`, and
+  step 6 is owed.
 
 Read `git status -sb`, `git branch --show-current`, the `rev-parse` pair and
 one PR read before doing anything:
@@ -749,7 +751,9 @@ target*)
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
      head; a check failing stops, bar the next two rows' gates and a sync's
-     one rebase.
+     one rebase. Where a check, or the wait on it, is all that stops,
+     `reason` opens `checks: `. (why: docs/commands/dispatch.md, *A stop for
+     a check alone*)
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
      .claude/scripts/commit-form.sh <n>` names each commit, and is run again
@@ -961,12 +965,13 @@ shown:
  "decisions": ["<the option taken, and the one rejected>"]}
 ```
 
-`issues` are the tag's numbers; `filed` is every issue filed or commented
-on, by number, a sibling's as `"<repo>#<n>"`; `rounds` has one entry per round
-this run ran, `[]` for none; `pr` and `merge_oid`, the whole oid, are required
-on `merged` and otherwise `null` until they exist; `title` is the PR's as
-`/pr` opened it, `null` where this session opened none. Each ending sets the
-rest:
+Once a round has ended and nothing merged, `decisions` holds a line `reviewed
+<oid>`, the last reviewed head. `issues` are the tag's numbers; `filed` is
+every issue filed or commented on, by number, a sibling's as `"<repo>#<n>"`;
+`rounds` has one entry per round this run ran, `[]` for none; `pr` and
+`merge_oid`, the whole oid, are required on `merged` and otherwise `null` until
+they exist; `title` is the PR's as `/pr` opened it, `null` where this session
+opened none. Each ending sets the rest:
 
 | Ending | `outcome` | `review_end` | `reason` |
 |---|---|---|---|
