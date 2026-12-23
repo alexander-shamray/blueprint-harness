@@ -1133,17 +1133,16 @@ launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
 ready by an issue's close, an answer or an approval while a pair is free, a
-claim narrowed then (*When a session goes on to another part*), the
-stop file, no executor
-left running, or its limit of 110
-minutes, under the two hours a background task gets unless something raises
-the maximum. It reads nothing into the session until then, so it costs no
-tokens while nothing changes; `wake` names a live one,
-and a second is refused, so exits never stack watches up. An issue with no row
-is left to the placement after the next exit, unless a conductor gives it one
-first (the hold, below): that is how an executor's filing
-reaches the list, and placing it while its group runs could launch it ahead of
-the merge it builds on.
+claim narrowed then (*When a session goes on to another part*), the stop file,
+ten minutes passed since a refused wake (below), no executor left running where
+none was refused, or its limit of 110 minutes, under the two hours a background
+task gets unless something raises the maximum. It reads nothing into the
+session until then, so it costs no tokens while nothing changes; `wake` names a
+live one, and a second is refused, so exits never stack watches up. An issue
+with no row is left to the placement after the next exit, unless a conductor
+gives it one first (the hold, below): that is how an executor's filing reaches
+the list, and placing it while its group runs could launch it ahead of the
+merge it builds on.
 
 A close changes nothing the task list says, so a row whose one dependency
 closed would otherwise wait for the next exit beside a free pair
@@ -1171,15 +1170,18 @@ on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
 
 **A refused wake is woken from again.** A `wake` records what it was woken by,
-as `woke_pairs`, before its reads, so one GitHub refused used up a raise it
-had not acted on, and the seat stood unused until an executor's exit
+as `woke_pairs`, before its reads, so one GitHub refused used up a raise it had
+not acted on, and the seat stood unused until an executor's exit
 (blueprint-harness#1305). A refused `wake` leaves `woke_refused` in
 `state.json`, which the next one clears, and the watch exits ten minutes after
 the refusal on `watched <s> s: the last wake was refused`, an executor left
-running or not. That covers whatever else had ended the watch, a freed row or
-a turn to `speed`, and ten minutes keeps an outage from starting a wake a
-minute. Recording the raise only once the reads had passed was the other
-answer: it would have saved the raise alone, and needed the same wait.
+running or not. That covers whatever else had ended the watch, a freed row or a
+turn to `speed`, and ten minutes keeps an outage from starting a wake a minute:
+until they pass, no answer or approval ends the watch, since the refused wake
+may not have recorded it. A stop file ends it at once, on that same line where
+nothing runs, so that a wake follows and ends the night. Recording the raise
+only once the reads had passed was the other answer: it would have saved the
+raise alone, and needed the same wait.
 
 The exit of another group is no better a moment for it, so `to-place --run`
 holds it: an issue with no row that last changed after the launch of a group

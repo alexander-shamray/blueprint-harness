@@ -4401,6 +4401,25 @@ class WatchTests(InRoot):
         with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNREAD_WAIT):
             self.assertEqual(f"watched {2 * dr.UNREAD_WAIT:.0f} s: nothing new to place", self.watch(listed=set))
 
+    def test_a_stop_file_beside_a_refused_wake_and_no_executor_still_wakes_the_night_to_end(self):
+        # `stop file: yes` starts nothing, since an executor's exit follows it; here none does.
+        record(RUN, "S9", status="handed-back")
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "woke_refused": True})
+        (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("watched 0 s: the last wake was refused", self.watch())
+        self.assertIn("end: stop-file", self.wake(set))
+        self.assertEqual("stop file: yes", self.watch())
+
+    def test_an_approval_or_answer_a_refused_wake_left_unrecorded_waits_with_it(self):
+        # The list read and a text did not, so neither was recorded, and each would end the next watch at once.
+        for labels in ({dr.MERGE_OK}, ()):
+            with self.subTest(labels=labels):
+                self.slept.clear()
+                self.conduct(woke_approved=[], woke_refused=True)
+                with mock.patch.object(dr, "UNREAD_WAIT", 3 * dr.WATCH_STEP):
+                    self.assertEqual(f"watched {3 * dr.WATCH_STEP:.0f} s: the last wake was refused",
+                                     self.answering(0, labels))
+
     def test_a_watch_a_refused_wake_ran_beside_counts_its_wait_from_the_refusal(self):
         def refused(step):
             if step == 20:
