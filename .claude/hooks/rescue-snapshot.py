@@ -20,8 +20,8 @@ import traceback
 BODY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.py")
 PREFIX = "refs/rescue/"
 KEEP = 200
-# The whole run's budget for git, inside the hook's sixty seconds: past it the snapshot is refused, not cut short,
-# since a hook that times out admits the command unsaved.
+# The whole run's budget for git, inside the 50 seconds `run-guard.py` gives the guards together: past it the command
+# is refused with this hook's own reason, and the snapshot is not cut short.
 BUDGET = 45
 MAX_DEPTH = 8
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two

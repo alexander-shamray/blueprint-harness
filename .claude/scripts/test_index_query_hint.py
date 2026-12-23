@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import python_as_py
+from review_helpers import hook_command, python_as_py
 
 SCRIPTS = Path(__file__).resolve().parent
 CLAUDE = SCRIPTS.parent
@@ -22,7 +22,7 @@ SEARCH_HINT = CLAUDE / "hooks" / "index-search-hint.py"
 SETTINGS = CLAUDE / "settings.json"
 SKILL = CLAUDE / "skills" / "codebase-index" / "SKILL.md"
 EVENT = "UserPromptSubmit"
-COMMAND = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh" UserPromptSubmit index-query-hint.py'
+COMMAND = hook_command("hint-bound.sh", "UserPromptSubmit", "index-query-hint.py")
 
 # One prompt per alternative of each pattern, and the subcommand it routes to.
 CASES = {

@@ -68,7 +68,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-git-argv.py rescue-snapshot.py guard-sed-crlf.py",
+            "command": "set -- guard-git-argv.py rescue-snapshot.py guard-sed-crlf.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking git argv and sed line endings, saving what git would discard"
           }
         ]
@@ -78,7 +79,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-git-argv.py",
+            "command": "set -- guard-git-argv.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking git argv"
           }
         ]
@@ -88,7 +90,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\" guard-edit-target.py",
+            "command": "set -- guard-edit-target.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh\"",
+            "onFailure": "block",
             "statusMessage": "checking edit target"
           }
         ]
@@ -98,7 +101,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\" PreToolUse index-search-hint.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\" && set -- PreToolUse index-search-hint.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\"",
             "timeout": 15
           }
         ]
@@ -108,7 +111,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" PreToolUse index-mcp-root.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" && set -- PreToolUse index-mcp-root.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\"",
             "timeout": 15
           }
         ]
@@ -120,7 +123,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" PostToolUse refresh-index.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" && set -- PostToolUse refresh-index.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\"",
             "timeout": 15,
             "statusMessage": "refreshing the code index"
           }
@@ -133,7 +136,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hang-notice.sh\"",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hang-notice.sh\" && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hang-notice.sh\"",
             "timeout": 10
           }
         ]
@@ -144,7 +147,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" SessionStart refresh-index.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\" && set -- SessionStart refresh-index.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh\"",
             "timeout": 15,
             "statusMessage": "refreshing the code index"
           }
@@ -156,7 +159,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/result-owed.sh\"",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/result-owed.sh\" && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/result-owed.sh\"",
             "timeout": 10
           }
         ]
@@ -167,7 +170,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\" UserPromptSubmit index-query-hint.py",
+            "command": "test -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\" && set -- UserPromptSubmit index-query-hint.py && . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh\"",
             "timeout": 15
           }
         ]

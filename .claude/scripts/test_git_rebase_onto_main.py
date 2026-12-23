@@ -593,6 +593,35 @@ class TheHostsHooksNeverRunInAReplay(unittest.TestCase):
                 self.assertLess(export, text.find(command))
 
 
+class TwoBranchesThatAddARowToOneIndexBothLand(unittest.TestCase):
+    """What lets `/dispatch` leave a shared document out of every claim (docs/commands/dispatch.md, *Shared documents*):
+    the second branch to land stops here, and its resolution keeps both rows under two numbers."""
+
+    def test_the_second_keeps_both_rows_and_takes_the_next_number(self):
+        work = copy_template(self, template()) + "/work"
+
+        def at(script):
+            return run_bash('cd "$W" && ' + script, W=work, H=str(HELPER))
+        built = at("""set -e
+            git checkout -q main && printf '| ADR-1 | base |\\n' > adrs.md
+            git add adrs.md && git commit -qm "an index" && git push -q origin main
+            git checkout -q feat/x && git rebase -q main
+            printf '| ADR-2 | ours |\\n' >> adrs.md && git commit -qam "our row" && git push -q --force origin feat/x
+            git checkout -q main
+            printf '| ADR-2 | theirs |\\n' >> adrs.md && git commit -qam "their row, which lands first"
+            git push -q origin main && git checkout -q feat/x""")
+        self.assertEqual(0, built.returncode, built.stderr)
+        started = at('bash "$H" feat/x start')
+        self.assertEqual(8, started.returncode, started.stderr)
+        self.assertIn("which is the point:\nadrs.md", started.stderr)
+        resolved = at("""sed -i.bak -e '/^[<=>]/d' -e 's/ADR-2 | ours/ADR-3 | ours/' adrs.md && rm adrs.md.bak &&
+            git add adrs.md && bash "$H" feat/x continue""")
+        self.assertEqual(0, resolved.returncode, resolved.stderr)
+        self.assertEqual(["| ADR-1 | base |", "| ADR-2 | theirs |", "| ADR-3 | ours |"],
+                         at("git show refs/remotes/origin/feat/x:adrs.md").stdout.splitlines())
+        self.assertEqual("0", at("git rev-list --count feat/x..origin/main").stdout.strip(), "it is not on main's tip")
+
+
 class AConflictIsTheCaseRebaseIsHereFor(unittest.TestCase):
     """The resolution belongs in the replayed commit, not in a merge commit.
 

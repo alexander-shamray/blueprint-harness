@@ -6,7 +6,6 @@ run each registered command's arguments through the launcher with stand-in inter
 
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -14,10 +13,10 @@ import unittest
 from pathlib import Path
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, assert_starts_no_program_the_shell_replaces, interpreter_stand_ins, setUpModule)
+    BASH, SCRIPTS, SETTINGS, assert_starts_no_program_the_shell_replaces, hook_arguments,
+    interpreter_stand_ins, setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "index-hook.sh"
-LAUNCHER = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh"'
 HOOKS = ("index-mcp-root.py", "refresh-index.py")
 # Each hook under the events it has to run under, and the matcher it runs with there.
 WIRED = {
@@ -41,14 +40,14 @@ class TheWiring(unittest.TestCase):
         self.assertEqual(len(WIRED), len(found), found)
         for event, command in found:
             with self.subTest(event=event, command=command):
-                self.assertTrue(command.startswith(LAUNCHER + " "), command)
+                self.assertTrue(hook_arguments(command, WRAPPER.name), command)
                 self.assertNotIn("py -3.12", command)
 
     def test_each_hook_runs_under_its_events_and_names_the_event_it_runs_under(self):
         wired = {}
         for event, matcher, command in registered():
-            if command.startswith(LAUNCHER + " "):
-                named, hook = shlex.split(command)[2:]
+            if arguments := hook_arguments(command, WRAPPER.name):
+                named, hook = arguments
                 self.assertEqual(event, named, command)
                 wired[(event, hook)] = matcher
         self.assertEqual(WIRED, wired)
