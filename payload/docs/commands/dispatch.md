@@ -433,8 +433,9 @@ the repository opened under a title that helper admits, which they read from
 `gh-issue-owned.sh` (`docs/harness-boundaries.md`, *Headless dispatched
 sessions*). A ready group is free when no
 running group may touch a path it may touch; the spec leaves the extraction
-to the builder as long as it errs towards exclusive, and it does: a claim
-with no paths at all overlaps everything and runs alone, and a conflicts
+to the builder as long as it errs towards exclusive, and it does: a group
+whose texts name no path at all overlaps everything and runs alone (one that
+names shared documents alone does not, *Shared documents*), and a conflicts
 cell naming a group or an issue keeps the two apart whatever their paths.
 That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
