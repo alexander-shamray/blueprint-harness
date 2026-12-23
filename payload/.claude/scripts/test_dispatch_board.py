@@ -500,7 +500,7 @@ class PathTests(unittest.TestCase):
         self.with_shared()
         self.assertEqual(["A1"], picked())
         self.with_shared("docs/Spec/adrs.md")
-        self.assertEqual(["A1", "A2"], picked(), "A3 shares code with A1, which still holds it")
+        self.assertEqual(["A2", "A1"], picked(), "A3 shares code with A1, which still holds it")
 
     def test_a_partial_name_is_shared_only_where_every_file_it_may_mean_is(self):
         self.with_shared(self.INDEX, "docs/README.md")
@@ -859,6 +859,23 @@ class PathTests(unittest.TestCase):
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["A1", "A2", "B1"], db.pick(groups, ok, claims, [], [], 3))
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 1))
+
+    def test_pick_takes_the_group_that_holds_the_fewest_others_before_table_order(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 5)))))
+        claims = {"A1": self.claim({"b.cs", "c.cs", "d.cs"}), "A2": self.claim({"b.cs"}), "A3": self.claim({"c.cs"}),
+                  "A4": self.claim({"d.cs"})}
+        ok = {g.id: (True, "") for g in groups}
+        # The first in the table would hold the three others, which can all run at once.
+        self.assertEqual(["A2", "A3", "A4"], db.pick(groups, ok, claims, [], [], 4))
+        # What a running group holds waits whichever launches, so it counts against none: A1 holds A2 alone.
+        held = {**claims, "R1": self.claim({"c.cs", "d.cs"}), "A1": self.claim({"b.cs"})}
+        running = db.groups(db.parse_tasks(tasks_of(line(number=9, gid="R1"))))
+        self.assertEqual(["A1"], db.pick(groups + running, ok, held, ["R1"], [], 4))
+        # An earlier wave and a heavier group still go first.
+        waves = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), *(
+            line(number=n, gid=f"A{n}", wave=2) for n in range(2, 5)))))
+        self.assertEqual(["A1"], db.pick(waves, ok, claims, [], [], 4))
+        self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 4, weights={"A1": db.Weight(1)}))
 
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(
