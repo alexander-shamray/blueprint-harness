@@ -1244,16 +1244,16 @@ and nothing else.
   through `pwd -W`, which hands a Windows interpreter a Windows path where
   MSYS would not convert one holding an apostrophe, and which a POSIX shell
   refuses, so `pwd` answers there.
-- **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
-  `python3` and `python` in that order, with a probe that exits non-zero
-  below 3.12: a name on PATH is not a working interpreter, and on Windows
-  `python3` is the Store alias, which is why `py` comes first. One child
-  then runs the guard, and the launcher leaves with 0 for its 0 and 2 for
-  every other status: a crash outside a guard's own `try`, at compile time
-  or on a `BaseException`, leaves the interpreter with 1, and an `exec`
-  would hand that 1 to the harness, which does not block on it (#708). A
-  `||` chain would run the guard twice whenever the first refused, judging
-  the event a second time. No candidate passing exits 2.
+- **Each candidate is run before it is chosen**, `py -3.12`, `py -3`, `python3`
+  and `python` in that order, with a probe that exits non-zero below 3.12: a
+  name on PATH is not a working interpreter, and on Windows `python3` is the
+  Store alias, which is why `py` comes first. One child then runs the guard, and
+  the launcher leaves with 0 for its 0 and 2 for every other status: a crash
+  outside a guard's own `try`, at compile time or on a `BaseException`, leaves
+  the interpreter with 1, and an `exec` would hand that 1 to the harness, which
+  blocks on it by `onFailure` alone (#708). A `||` chain would run the guard
+  twice whenever the first refused, judging the event a second time. No
+  candidate passing exits 2.
 - **The probe is paid once per checkout.** The first call that finds the
   first candidate working leaves an empty directory,
   `.claude/cache/run-guard.<candidate>`, beside the launcher of the checkout

@@ -5,7 +5,7 @@
 # each part is here: docs/harness-boundaries.md (*The guard launcher*).
 set -eu
 
-# Every exit not a guard's verdict is 2: `set -e`, an unset name and a SIGPIPE leave otherwise, and none of them block.
+# Every exit not a guard's verdict is 2: `set -e`, an unset name and a SIGPIPE leave otherwise, and none blocks by itself.
 trap 'exit 2' EXIT
 trap 'exit 2' PIPE
 
@@ -90,7 +90,7 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
 fi
 
 # The guard runs as a child, not by `exec`, so its status passes through here: a crash outside a guard's own `try`
-# leaves with 1, which does not block, and only a guard's 0 is an admission. Several guards share one event, which
+# leaves with 1, not the 2 that blocks, and only a guard's 0 is an admission. Several guards share one event, which
 # only `run-guard.py` can hand to each of them, so there the admission is its 91.
 judge() {
   status=0
