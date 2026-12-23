@@ -95,12 +95,14 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       It prints `freed #<n>: depends on <rest>` for each row it took
       `OWNER`, `sent back under --berserk` and `question` off: name each in
       the report, and leave each so at the rebuild. A row `board` prints as
-      `unanswered` it keeps held. (why: docs/commands/dispatch.md, *The
-      conducted token*) Run `board --run` again,
-      re-cut the groups by `docs/harness/task-list.md`, placing each
-      unplaced row, batching the lows as its *A low batch* says, a `Low
-      findings batch` issue in a group of its own, which `board` and `wake`
-      hold while it is small and other work is ready (why:
+      `unanswered` it keeps held. An `answered #<n>: <why>; its newest
+      decision: …` line is a row something else blocks: at the re-cut, take
+      out of its *Depends on* what that decision settles, and nothing else.
+      (why: docs/commands/dispatch.md, *The conducted token*) Run
+      `board --run` again, re-cut the groups by `docs/harness/task-list.md`,
+      placing each unplaced row, batching the lows as its *A low batch* says,
+      a `Low findings batch` issue in a group of its own, which `board` and
+      `wake` hold while it is small and other work is ready (why:
       docs/commands/dispatch.md, *The low findings batch*), and
       write `OWNER` into *Depends on* of every row step 1 asks about.
       *In progress* is left exactly as it is: its rows change
