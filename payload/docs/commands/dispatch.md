@@ -508,7 +508,9 @@ the tie-break (blueprint-harness#1078). The waves are set by hand per
 repository and a night's pool once followed how many rows were ready, so on
 2026-12-10 a run held eight pairs and used two while 43 open issues in three
 other repositories waited on one backend chain. Then the earliest wave goes
-first and table order breaks a tie, but for the rest of an issue landed in
+first, within it the group that overlaps the fewest others free to launch, so
+that a long one holds as few as it can (blueprint-harness#1290), and table
+order breaks a tie, but for the rest of an issue landed in
 parts and what it overlaps, which go by how long each has waited (*When a
 session goes on to another part*); a later wave's group runs beside an
 earlier one when it is ready and free, since the wave is an order and the

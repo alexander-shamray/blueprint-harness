@@ -3167,7 +3167,7 @@ class WakeTests(InRoot):
         a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | conflicts with B1: shared `src/shared/y.cs` |"
         b1 = "| 1 | B1 | 1712 | Fix `src/b/z.cs` | code | none | Opus | none |"
         c1 = "| 1 | C1 | 1713 | Fix `src/c/w.cs` | code | none | Opus | none |"
-        self.assertEqual("launch: A1 C1", self.wake(tasks_of(a1, b1, c1), pairs=3)[-1])
+        self.assertEqual("launch: C1 A1", self.wake(tasks_of(a1, b1, c1), pairs=3)[-1])
         self.assertEqual("", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
         state = dr.load_state(state_dir())
         state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1")
