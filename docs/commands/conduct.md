@@ -132,6 +132,19 @@ The night's `watch` exits on the moved row (`docs/commands/dispatch.md`,
 is kept in `survey.json`, and is tried again at the listener's next poll,
 which reads its repository again for it.
 
+**An answered question elsewhere is a hint.** A row blocked by another
+repository's open issue labelled `question`, whose own text holds an owner's
+decision dated on or after its filing, prints `<repo>#<n> hint:
+<owner>/<repo>#<m> is a question whose text holds an owner's decision of
+<date>; …`. One issue at the head of a chain of ten waited two weeks on a list
+of decisions whose one it needed was answered: the list stayed open for the
+others (blueprint-harness#1308). The survey cannot tell which decision a row
+needs, so the row stays `blocked`; the session reads the question's text and,
+where it settles the wait, records that as an answer on the blocked issue,
+which that repository's next night prints beside the row at its rebuild. A
+question that does not read, or that its repository's owner did not open, gives
+no hint.
+
 `issue <repo>#<n>` prints an issue's text through its repository's
 `gh-issue-text.sh`. The interview cannot describe an issue without it, and the
 command is granted nothing else that could read one.
