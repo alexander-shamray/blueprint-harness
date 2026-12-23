@@ -942,6 +942,8 @@ class PathTests(unittest.TestCase):
                            ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
                            ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
                            ("conflicts with A1 on `src/a.py`; both rewrite the launch flow", {"A1"}),
+                           ("conflicts with A1; touches `src/a.py`", {"A1"}),
+                           ("conflicts with A1 on `src/a.py`; touches `src/b.py`", set()),
                            ("conflicts with A1 on `src/a.py`; conflicts with B2 on `src/b.py`", set()),
                            ("touches `src/a.py`", set()), ("none", set())):
             with self.subTest(cell=cell):
