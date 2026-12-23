@@ -55,7 +55,7 @@ read_published() {
   # Ahead of the rewrite, so a refusal leaves the commits as they were, and at its own exit: 7 below is a push that
   # failed after the rewrite, whose answer is a second push, and that cannot answer this.
   origin_pushes_where_added || exit 8
-  git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" \
+  git_read fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" \
     "+refs/heads/$branch:refs/remotes/origin/$branch"
   remote=$(git rev-parse "refs/remotes/origin/$branch")
   tip=$(git rev-parse HEAD)

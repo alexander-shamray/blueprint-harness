@@ -79,12 +79,13 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       `approved <g>: PR #<p> …` is a group whose open, green pull request the
       owner approved with `agent-merge-ok`, kept and named the same way, as is
       each `approval held …`. (why: docs/commands/dispatch.md, *An approved
-      pull request*)
+      pull request*) So is a `yielded <g>: …` or `yield held …` line.
       Where the `take` verified, name `sync-<n>` beside its lines. A `spans`
       exit 2 is no stop: first re-cut those groups and `tasks rewrite` them
       as step 5 does, since its `reconcile` refuses that list.
    5. `py -3.12 .claude/scripts/dispatch_board.py tasks reconcile` applies
-      GitHub's state; report each row it leaves. Under the run's
+      GitHub's state; report each row it leaves, and settle at the re-cut
+      each reference it says a row and its issue disagree on. Under the run's
       `--conducted`, then free the rows the conductor's answers settle:
 
       ```bash
@@ -94,12 +95,14 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       It prints `freed #<n>: depends on <rest>` for each row it took
       `OWNER`, `sent back under --berserk` and `question` off: name each in
       the report, and leave each so at the rebuild. A row `board` prints as
-      `unanswered` it keeps held. (why: docs/commands/dispatch.md, *The
-      conducted token*) Run `board --run` again,
-      re-cut the groups by `docs/harness/task-list.md`, placing each
-      unplaced row, batching the lows as its *A low batch* says, a `Low
-      findings batch` issue in a group of its own, which `board` and `wake`
-      hold while it is small and other work is ready (why:
+      `unanswered` it keeps held. An `answered #<n>: <why>; its newest
+      decision: …` line is a row something else blocks: at the re-cut, take
+      out of its *Depends on* what that decision settles, and nothing else.
+      (why: docs/commands/dispatch.md, *The conducted token*) Run
+      `board --run` again, re-cut the groups by `docs/harness/task-list.md`,
+      placing each unplaced row, batching the lows as its *A low batch* says,
+      a `Low findings batch` issue in a group of its own, which `board` and
+      `wake` hold while it is small and other work is ready (why:
       docs/commands/dispatch.md, *The low findings batch*), and
       write `OWNER` into *Depends on* of every row step 1 asks about.
       *In progress* is left exactly as it is: its rows change
@@ -218,8 +221,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    one of:
 
    - `launch: <groups>` — launch each, as below; a `released <g>:` line
-     above it is what `--berserk` lifted, and a `resumed <g>:` or
-     `approved <g>:` line a group the owner's script or label resumed.
+     above it is what `--berserk` lifted, a `resumed <g>:` or
+     `approved <g>:` line a group the owner's script or label resumed, and a
+     `yielded <g>:` line one that goes on where it yielded its seat.
    - `held: <g> …`, then `launch: none` — `verify` that sync now, as its
      bullet below says, and wake again; exit 2 is tried once more, and a
      second ends the night with it reported unverified.
@@ -256,8 +260,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    py -3.12 .claude/scripts/dispatch_board.py launch <run> <g> --tasks <list> --branch <branch> --worktree .claude/worktrees/<slug>
    ```
 
-   A resumed or approved group skips the fork: its worktree and branch are
-   the ones its line names, and `launch` takes `--resumed` or `--approved`,
+   A resumed, approved or yielded group skips the fork: its worktree and
+   branch are the ones its line names, and `launch` takes `--resumed` or
+   `--approved`, a yielded one neither,
    which checks the hand-back or the pull request again and spends the record
    or the label. (why: docs/commands/dispatch.md, *Resume*) A refusal at any
    of the three launches nothing: once `tasks move` has run, `tasks back` the
@@ -279,8 +284,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …`, `pairs: <k> to <m>`, `ready: #<n> …` or `narrowed: <g>`, the
-   loop;
+   <s> s: …`, `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …`
+   or `narrowed: <g>`, the loop;
    `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
@@ -313,6 +318,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      `resume not recorded` line it may print goes in the report. Never
      relaunched, but by the owner's script or label, or a sync above (why:
      docs/commands/dispatch.md, *Resume*).
+   - `yielded`: `tasks back` as above, which marks nothing and asks nobody;
+     the worktree stays, for the `wake` that launches the group again. (why:
+     docs/commands/dispatch.md, *When a held group yields*)
    - `relaunch`: start `run` again as one background task.
    - `window`: one background task, `dispatch_board.py wait <run> <g>`; on
      its exit start `run` again, or, where it printed `stop file: yes`,

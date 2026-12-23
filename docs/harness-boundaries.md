@@ -2837,7 +2837,10 @@ and a rerun a minute later answering in seconds. Each `pr-*.sh` sources
 `gh-read-bound.sh` and reads through its `gh_read`, which ends a read still
 running at `GH_READ_BOUND_SECONDS` with `timeout`'s exit 124 and a line on
 stderr naming the call. A stall then fails as loudly as a refused login
-does, rather than looking like a slow API. `test_pr_helpers.py` runs every
+does, rather than looking like a slow API. The file also makes a read the
+network dropped again, a bounded number of times
+(`docs/commands/ship.md`, *Step 6: the network*); `gh_write`, for a call that
+changes something, makes it once. `test_pr_helpers.py` runs every
 `pr-*.sh` against a `gh` that never answers, so a helper added later is held
 to the bound by the glob rather than by someone remembering it. macOS ships
 no `timeout`, and every helper reading through it exited 127 there (#191),

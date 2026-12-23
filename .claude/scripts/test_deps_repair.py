@@ -512,6 +512,26 @@ class TheLaunchSequence(Repairing):
                 self.assertNotIn("git-worktree-remove.sh", tools.names())
                 self.assertEqual("failed", self.records()[CAUSE]["state"])
 
+    def test_a_repair_that_yields_goes_back_ready_and_fails_nothing(self):
+        tools = self.started("D1: yielded - waits for X3: 1 path; X3 holds it")
+        self.end(tools)
+        self.assertEqual(["result", "tasks back"], tools.names())
+        record = self.records()[CAUSE]
+        self.assertEqual("yielded", record["state"])
+        self.assertEqual(("Still waiting", "the repair of #40 gave its seat up, and the next /dispatch run goes on "
+                          "with it: waits for X3: 1 path; X3 holds it"), deps._repair_line(record))
+
+    def test_a_night_whose_only_red_cause_yielded_ends(self):
+        tools = RepairTools([red(7)])
+        tools.result("D1: yielded - waits for X3: 1 path; X3 holds it")
+        self.ticks = [lambda: setattr(tools.children[0], "code", 0)]
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual(NOW + timedelta(seconds=deps.CHILD_SECONDS), self.now)
+        events = dr.load_state(self.directory)["deps"]["events"]
+        self.assertEqual((7, deps.LEAVE, "the repair of #40 gave its seat up, and the next /dispatch run goes on "
+                          "with it: waits for X3: 1 path; X3 holds it"), facts(events)[-1])
+        self.assertEqual("Still waiting", deps.section_of(events))
+
     def test_a_result_that_cannot_be_read_is_a_failure(self):
         tools = self.started()
         tools.answers[(BOARD, "result")] = [(2, "", "refused: D1 has no session record")]
@@ -1157,6 +1177,16 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(["list"], tools.log)
         self.assertEqual([self.run_name], sorted(p.name for p in self.directory.parent.iterdir()))
         self.assertIn(f"{CAUSE}: repair failed (#40)", (self.directory / "report.md").read_text(encoding="utf-8"))
+
+    def test_a_night_ended_between_a_yield_and_its_back_sends_it_back_ready(self):
+        self.unfinished("yielded")
+        tools = RepairTools([])
+        tools.answers[(BOARD, "resume")] = [(0, "back D1: yielded\n", "")]
+        self.assertEqual(0, self.night(tools)[0])
+        self.assertEqual(["resume", "tasks back", "usage"], tools.names())
+        report = (self.directory / "report.md").read_text(encoding="utf-8")
+        self.assertIn(f"{CAUSE}: the repair of #40 gave its seat up", report)
+        self.assertNotIn("repair failed", report)
 
     def test_a_reported_night_with_a_group_unfinished_is_resumed_from_the_new_one(self):
         self.unfinished("week", reported=True)

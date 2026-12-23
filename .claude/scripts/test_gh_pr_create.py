@@ -239,7 +239,7 @@ class PrCreateHelper(unittest.TestCase):
         # The helpers copied out of the tree have no gate beside them, which has judged nothing and is no pass.
         alone = self.dir / "a" / "b" / "scripts"
         alone.mkdir(parents=True)
-        for name in ("gh-pr-create.sh", "published-text.sh", "pick-python.sh"):
+        for name in ("gh-pr-create.sh", "published-text.sh", "pick-python.sh", "gh-read-bound.sh"):
             (alone / name).write_bytes((SCRIPTS / name).read_bytes())
         out = self.run_helper(TITLE, BODY, helper=alone / "gh-pr-create.sh")
         self.assertEqual(3, out.returncode, "a text that could not be judged is not one a new text answers")
