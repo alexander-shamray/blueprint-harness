@@ -1529,13 +1529,14 @@ def startable(directory, night):
         return Starts(len(ready), frozenset(ready))
     entries = {gid: entry for gid, entry in state["groups"].items() if isinstance(entry, dict)}
     active = {gid for gid, entry in entries.items() if _live({"groups": {gid: entry}})}
-    if any(entries[gid].get("kind") == "sync" for gid in active):
-        # A night starts nothing beside a sync.
+    if dispatch_run._claimed(entries) or any(entries[gid].get("kind") == "sync" for gid in active):
+        # A night starts nothing beside a sync, nor before it has verified the sync's merge.
         return Starts(0, frozenset())
     woke = state.get("woke_parts") if isinstance(state.get("woke_parts"), dict) else {}
     # A later part holds other files than those the last wake read, and a night at its ceiling does not look again.
     later_part = {gid for gid, head in dispatch_run._parts_started(repo.path, entries).items() if woke.get(gid) != head}
-    outside = {row.group for row in tasks.in_progress} - set(entries)
+    # Another session's group, or one that ended with its row still there, which the night's next wake counts again.
+    outside = {row.group for row in tasks.in_progress} - active
     holders = (active - later_part) | outside | {"an In progress row"}
     judged = state.get("held_back") if isinstance(state.get("held_back"), dict) else {}
 
