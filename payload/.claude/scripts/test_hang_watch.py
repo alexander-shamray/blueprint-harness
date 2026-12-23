@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import hang_watch as hw
+from review_helpers import hook_command
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "hang-notice.sh"
 NOW = 1_800_000_000.0
@@ -988,7 +989,7 @@ class WiringTests(unittest.TestCase):
         wired = [(event, entry.get("matcher"), hook["command"]) for event, entries in hooks.items()
                  for entry in entries for hook in entry["hooks"] if "hang-notice.sh" in hook["command"]]
         self.assertEqual([("PostToolUseFailure", "Bash|PowerShell",
-                           'sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/hang-notice.sh"')], wired)
+                           hook_command("hang-notice.sh"))], wired)
 
 
 @unittest.skipUnless(shutil.which("sh"), "no sh to run the hook under")

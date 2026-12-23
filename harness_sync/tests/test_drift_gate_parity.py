@@ -131,6 +131,10 @@ class DriftGateParity(unittest.TestCase):
         cases = {
             'bash "${D}/.claude/hooks/hint-bound.sh" PreToolUse index-search-hint.py':
                 [".claude/hooks/hint-bound.sh", ".claude/hooks/index-search-hint.py"],
+            'test -f "${D}/.claude/hooks/a.sh" && set -- Stop b.py c.py && . "${D}/.claude/hooks/a.sh"':
+                [".claude/hooks/a.sh", ".claude/hooks/b.py", ".claude/hooks/c.py"],
+            'set -- b.py c.py && . "${D}/.claude/hooks/a.sh"':
+                [".claude/hooks/a.sh", ".claude/hooks/b.py", ".claude/hooks/c.py"],
             "bash ./.claude/hooks/a.sh ./b.py": [".claude/hooks/a.sh", "b.py"],
             "bash ./tool.sh run.py": ["run.py", "tool.sh"],
             "python ./scripts/run.py": ["scripts/run.py"],

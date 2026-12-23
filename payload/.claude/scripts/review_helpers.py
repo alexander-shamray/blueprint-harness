@@ -22,7 +22,6 @@ NEWLINE = chr(10)  # spelled this way so patch scripts cannot mangle it
 SETTINGS = SCRIPTS.parent / "settings.json"
 COMMANDS = SCRIPTS.parent / "commands"
 HOOKS = SCRIPTS.parent / "hooks"
-GUARD_LAUNCHER = 'sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh"'
 BASH = shutil.which("bash")
 GREP = shutil.which("grep")
 GIT = shutil.which("git")
@@ -32,11 +31,26 @@ JQ = shutil.which("jq")
 LOCAL_COMMANDS = "local_commands"
 
 
+def hook_command(script, *arguments):
+    """What settings.json holds to run `.claude/hooks/<script>`: a source into the shell Claude Code starts, so no
+    second shell does. A `.` that finds no file ends `dash` with the 2 that blocks, which a guard keeps and every other
+    hook looks for its file to avoid."""
+    path = f'"${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{script}"'
+    looks = [] if script == "run-guard.sh" else [f"test -f {path}"]
+    return " && ".join([*looks, *([" ".join(("set --", *arguments))] if arguments else []), f". {path}"])
+
+
+def hook_arguments(command, script):
+    """The arguments `command` hands `.claude/hooks/<script>`, or None where it is not `hook_command`'s line for it."""
+    given = re.search(r"(?:^|&& )set -- ([^&]+) && ", command)
+    arguments = given.group(1).split() if given else []
+    return arguments if command == hook_command(script, *arguments) else None
+
+
 def assert_launched_on_the_floor(case, command, guard):
     """`command` runs `guard` through `run-guard.sh`, alone or among the guards of one event, and the launcher and
     `run-guard.py` keep the 3.12 floor."""
-    case.assertTrue(command.startswith(GUARD_LAUNCHER + " "), command)
-    case.assertIn(guard, command[len(GUARD_LAUNCHER):].split())
+    case.assertIn(guard, hook_arguments(command, "run-guard.sh") or (), command)
     launcher = code_lines((HOOKS / "run-guard.sh").read_text(encoding="utf-8"))
     prover = code_lines((HOOKS / "run-guard.py").read_text(encoding="utf-8"))
     case.assertTrue(any("sys.version_info < (3, 12)" in line for line in launcher), "no floor in the launcher's code")

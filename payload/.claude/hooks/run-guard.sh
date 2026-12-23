@@ -31,11 +31,20 @@ guards="$*"
 count=$#
 
 # Beside this file, so the launcher and the guard come from one checkout. A Windows interpreter needs a Windows path,
-# which MSYS would not convert for one holding an apostrophe: a `$0` that starts at a drive is one already and is cut
+# which MSYS would not convert for one holding an apostrophe: a path that starts at a drive is one already and is cut
 # with no process started, and any other goes through `pwd -W`, which a POSIX shell refuses, so `pwd` answers.
+# The hook wiring sources this file into the shell Claude Code started, whose `$0` names that shell and no launcher.
 case "$0" in
-  [A-Za-z]:[\\/]*) dir=${0%[\\/]*} ;;
-  *[\\/]*) dir=${0%[\\/]*}; dir=$(CDPATH= cd -- "${dir:-/}" && { pwd -W 2>/dev/null || pwd; }) ;;
+  run-guard.sh|*[\\/]run-guard.sh) self=$0 ;;
+  *)
+    [ -n "${CLAUDE_PROJECT_DIR:-}" ] ||
+      { echo "run-guard.sh: sourced with no CLAUDE_PROJECT_DIR to find the guards by; refusing the call" >&2; exit 2; }
+    self=$CLAUDE_PROJECT_DIR/.claude/hooks/run-guard.sh
+    ;;
+esac
+case "$self" in
+  [A-Za-z]:[\\/]*) dir=${self%[\\/]*} ;;
+  *[\\/]*) dir=${self%[\\/]*}; dir=$(CDPATH= cd -- "${dir:-/}" && { pwd -W 2>/dev/null || pwd; }) ;;
   *) dir=$(pwd -W 2>/dev/null || pwd) ;;
 esac
 

@@ -7,7 +7,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -15,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from review_helpers import hook_arguments, hook_command
 from test_link_skips import skip_only_without_links
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -27,7 +27,7 @@ GATE = CLAUDE / "skills" / "codebase-index" / "scripts" / "gate-index.py"
 EVENT = "PreToolUse"
 MATCHER = "mcp__codebase-index__.*"
 WRAPPER = CLAUDE / "hooks" / "index-hook.sh"
-COMMAND = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/index-hook.sh" PreToolUse index-mcp-root.py'
+COMMAND = hook_command("index-hook.sh", "PreToolUse", "index-mcp-root.py")
 
 
 def load(name: str, path: Path):
@@ -94,7 +94,7 @@ class TheWiring(unittest.TestCase):
         """A file Python cannot open exits 2, which under this event would
         refuse every index call; the launcher leaves 0 and a line saying the
         check did not run."""
-        argv = [shutil.which("bash"), str(WRAPPER), *shlex.split(COMMAND)[2:]]
+        argv = [shutil.which("bash"), str(WRAPPER), *hook_arguments(COMMAND, WRAPPER.name)]
         with tempfile.TemporaryDirectory() as scratch:
             done = subprocess.run(argv, input=b"{}", capture_output=True, timeout=30, check=False,
                                   env=dict(os.environ, CLAUDE_PROJECT_DIR=scratch))
