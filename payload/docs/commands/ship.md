@@ -1619,9 +1619,9 @@ takes: the rebase, the recheck, the top of the step. A target's guard asks for
 one by those two job names and those words. Every other red stays 3, a
 `decide` that fails for another reason and a job or log GitHub refuses
 included; one the network dropped is a 2 with a `network:` line, since the red
-is then unread. The text of the refusal decides and not the age of the merge, since
-a red test on an older merge is a red test. What is left of the stop is 5 again
-on a head that already holds the `origin/main` still current.
+is then unread. The text of the refusal decides and not the age of the merge,
+since a red test on an older merge is a red test. What is left of the stop is 5
+again on a head that already holds the `origin/main` still current.
 
 **It is not a required check**: a ruleset requiring it would hold every pull
 request a session did not start it on, and a ruleset is the owner's to change.

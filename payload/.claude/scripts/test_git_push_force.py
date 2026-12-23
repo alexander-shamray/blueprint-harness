@@ -90,7 +90,7 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
                  if line.strip().startswith("lease=")]
         self.assertEqual(['lease=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")'],
                          reads)
-        self.assertLess(self.source.index("git fetch"), self.source.index("lease=$("))
+        self.assertLess(self.source.index("git_read fetch"), self.source.index("lease=$("))
 
 
 class Fixture(unittest.TestCase):
