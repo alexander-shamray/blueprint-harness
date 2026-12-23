@@ -17,8 +17,8 @@ ALLOWED = 91
 REFUSED = 92
 ERRORED = 93
 
-# Seconds several guards may take together, under the hook's sixty: they share one timeout, and a hook the harness
-# ends at it admits the call, a verdict one of them already held included, so past this the run refuses instead.
+# Seconds several guards may take together, under the hook's own timeout: they share it, and a hook the harness ends
+# there loses a verdict one of them already held, so past this the run refuses instead, and says why.
 BUDGET = 50
 
 
@@ -74,7 +74,7 @@ def judged(name):
 def overrun(names):
     """Refuse from the timer's thread, at once, whatever the guard still running is doing."""
     sys.stderr.write("run-guard.py: %s did not finish within %d s together; refusing the call rather than leaving "
-                     "it to the hook's timeout, which admits it\n" % (" ".join(names), BUDGET))
+                     "it to the hook's timeout\n" % (" ".join(names), BUDGET))
     sys.stderr.flush()
     os._exit(REFUSED)
 

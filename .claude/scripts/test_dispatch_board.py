@@ -476,6 +476,74 @@ class PathTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         db._directory_names.cache_clear()
 
+    INDEX = "docs/spec/adrs.md"
+
+    def with_shared(self, *documents):
+        self.in_checkout()
+        for name in (self.INDEX, "README.md", "docs/README.md"):
+            path = db.ROOT / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+        (db.ROOT / ".harness").mkdir()
+        (db.ROOT / ".harness" / "config.json").write_text(json.dumps({"shared_documents": documents}), encoding="utf-8")
+
+    def test_two_groups_that_share_only_a_named_document_launch_together(self):
+        rows = [line(number=1, gid="A1", task=f"Add to `a.cs` and `{self.INDEX}`"),
+                line(number=2, gid="A2", task="Add to `b.cs` and adrs.md"),
+                line(number=3, gid="A3", task=f"Change `a.cs` and `{self.INDEX}`")]
+        found = db.groups(db.parse_tasks(tasks_of(*rows)))
+        ok = {g.id: (True, "") for g in found}
+
+        def picked():
+            claims = {g.id: db.group_claim(g, {1: "", 2: "", 3: ""}) for g in found}
+            return db.pick(found, ok, claims, [], [], 3)
+        self.with_shared()
+        self.assertEqual(["A1"], picked())
+        self.with_shared("docs/Spec/adrs.md")
+        self.assertEqual(["A2", "A1"], picked(), "A3 shares code with A1, which still holds it")
+
+    def test_a_partial_name_is_shared_only_where_every_file_it_may_mean_is(self):
+        self.with_shared(self.INDEX, "docs/README.md")
+        paths = {self.INDEX, "adrs.md", "spec/adrs.md", "readme.md", "docs/readme.md", "docs", "x/docs/spec/adrs.md"}
+        self.assertEqual({"readme.md", "docs", "x/docs/spec/adrs.md"}, db.unshared(paths))
+        db._files.cache_clear()
+        with mock.patch.object(db.os, "walk", side_effect=OSError):
+            self.assertEqual({"adrs.md"}, db.unshared({"adrs.md", self.INDEX}), "an unread checkout still claims")
+        db._files.cache_clear()
+
+    def test_a_config_that_names_no_list_shares_nothing(self):
+        self.with_shared(self.INDEX)
+        config = db.ROOT / ".harness" / "config.json"
+        for text in ("{", "[]", "{}", json.dumps({"shared_documents": self.INDEX}), '{"shared_documents": [1]}'):
+            with self.subTest(text=text):
+                config.write_text(text, encoding="utf-8")
+                self.assertEqual({self.INDEX}, db.unshared({self.INDEX}))
+        config.unlink()
+        self.assertEqual({self.INDEX}, db.unshared({self.INDEX}))
+
+    def test_a_claim_on_shared_documents_alone_is_known_but_for_another_sessions_row(self):
+        self.with_shared(self.INDEX)
+        claim = db.group_claim(group_of(line(task=f"Add a row to `{self.INDEX}`")), {1700: ""})
+        self.assertEqual((frozenset(), False), (claim.paths, claim.unknown))
+        for state, unknown in (("dispatched 20261101-220000", False), ("started", True)):
+            row = db._row("In progress", f"| A1 | 1690 | Add to `{self.INDEX}` | `fix/x` | {state} |")
+            with self.subTest(state=state):
+                claim = db.in_progress_claim(row, {1690: ""}, frozenset({self.INDEX}))
+                self.assertEqual((frozenset(), unknown), (claim.paths, claim.unknown))
+                claim = db.in_progress_claim(row, {1690: ""}, frozenset({self.INDEX, "a.cs"}))
+                self.assertEqual(({"a.cs"}, False), (claim.paths, claim.unknown))
+                self.assertTrue(db.in_progress_claim(row, {1690: ""}, frozenset({self.INDEX, db.EVERYWHERE})).unknown)
+
+    def test_held_answers_free_for_a_shared_document_and_not_for_code_beside_it(self):
+        self.with_shared(self.INDEX)
+        text = FIXTURE.replace("| — | owed", "| B2 | 1690 | Its fix | `fix/other` | started |\n| — | owed", 1)
+        branch = lambda name: frozenset({self.INDEX, "a.cs"} if name == "fix/other" else ())  # noqa: E731
+        ask = lambda *paths: db.held_paths(text, "A1", paths, {1690: ""}.get, branch)  # noqa: E731
+        self.assertEqual([], ask(self.INDEX))
+        self.assertEqual(["B2 holds a.cs"], ask(self.INDEX, "a.cs"))
+        with self.assertRaises(db.Refusal):
+            ask("./")
+
     def test_paths_are_taken_from_backticks_and_bare_file_names(self):
         self.in_checkout()
         found = db.extract_paths("Edit `src/A/b.cs:28`, then definitions.json and docs/x.md. Run `gh issue list`.")
@@ -791,6 +859,23 @@ class PathTests(unittest.TestCase):
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["A1", "A2", "B1"], db.pick(groups, ok, claims, [], [], 3))
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 1))
+
+    def test_pick_takes_the_group_that_holds_the_fewest_others_before_table_order(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 5)))))
+        claims = {"A1": self.claim({"b.cs", "c.cs", "d.cs"}), "A2": self.claim({"b.cs"}), "A3": self.claim({"c.cs"}),
+                  "A4": self.claim({"d.cs"})}
+        ok = {g.id: (True, "") for g in groups}
+        # The first in the table would hold the three others, which can all run at once.
+        self.assertEqual(["A2", "A3", "A4"], db.pick(groups, ok, claims, [], [], 4))
+        # What a running group holds waits whichever launches, so it counts against none: A1 holds A2 alone.
+        held = {**claims, "R1": self.claim({"c.cs", "d.cs"}), "A1": self.claim({"b.cs"})}
+        running = db.groups(db.parse_tasks(tasks_of(line(number=9, gid="R1"))))
+        self.assertEqual(["A1"], db.pick(groups + running, ok, held, ["R1"], [], 4))
+        # An earlier wave and a heavier group still go first.
+        waves = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), *(
+            line(number=n, gid=f"A{n}", wave=2) for n in range(2, 5)))))
+        self.assertEqual(["A1"], db.pick(waves, ok, claims, [], [], 4))
+        self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 4, weights={"A1": db.Weight(1)}))
 
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(

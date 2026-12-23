@@ -3,6 +3,10 @@
 # pick-python.sh chooses: a raw `py -3.12` exits 127 where there is no Windows launcher, so the root check and the index refresh
 # never ran on macOS or Linux. On any non-zero exit this prints the line below instead, and it never exits 2,
 # since exit 2 under PreToolUse refuses the call. Why: docs/harness-boundaries.md (*Index hint hooks and hook wiring*).
+
+# The hook wiring sources this file into the shell Claude Code started, so no second one starts; where that is no bash,
+# as Linux's `sh` is not, bash runs it.
+[ -n "${BASH_VERSION:-}" ] || exec bash "$CLAUDE_PROJECT_DIR/.claude/hooks/index-hook.sh" "$@"
 set -u
 here="${BASH_SOURCE[0]%[\\/]*}"
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
