@@ -1,5 +1,6 @@
 # Sourced, never run, by the helpers that publish text a caller wrote: the file they take it from, the repository it
 # goes to, and the gate that judges it first. Why: docs/harness-boundaries.md (*Grant inventory and push helpers*).
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/pick-python.sh"
 
 # Sets `checkout`, the directory git calls the top of this one, resolved.
@@ -35,7 +36,7 @@ text_input() {
 
 # Sets `repo`, this checkout's `owner/name`.
 this_repository() {
-  repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
+  repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner) ||
     { echo "cannot resolve this checkout's repository" >&2; exit 3; }
   repo="${repo%$'\r'}"
   [ -n "$repo" ] ||
