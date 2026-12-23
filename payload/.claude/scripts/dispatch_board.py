@@ -1565,10 +1565,12 @@ def settle_depends(text, sections, slug, is_open=lambda _ref: True):
                 if ref not in left:
                     notes.append(f"dropped {shown(ref)} from {row.key}'s Depends on: its issue named it there and no "
                                  "longer does")
+                elif not is_open(ref):
+                    continue
                 elif ref in once:
                     kept.append(f"kept {shown(ref)} in {row.key}'s Depends on: its issue no longer names it there, but "
                                 "the cell gives it words of a session's")
-                elif is_open(ref):
+                else:
                     kept.append(f"kept {shown(ref)} in {row.key}'s Depends on: a session wrote it, its issue never "
                                 "named it there")
             kept.extend(f"{row.key}'s issue depends on open {shown(ref)}, which its row does not name"
