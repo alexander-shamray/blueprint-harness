@@ -701,7 +701,8 @@ free. So each pass, after its reads of GitHub and while an executor is free,
 runs that repository's `tasks sync <n>` for each ready issue with no row where a
 night has a group at work. The row is unplaced, the `watch` ends on it within a
 minute, and the night's session places it. An issue has a row from then on, so
-it wakes its night once.
+it wakes its night once. One that got no row is kept as `unmoved`, as a lifted
+row is (*The survey*), so the next pass reads its repository again.
 
 The night holds each issue changed since a running executor's launch until that
 one exits, since the executor may have filed it on top of what it is still to

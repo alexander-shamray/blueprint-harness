@@ -2010,10 +2010,32 @@ class ASleepingNight(Later):
         cb.place_new(self.run_dir)
         self.assertEqual([], self.synced)
         cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "machine": None})
-        with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("gh failed")):
-            self.assertRaisesRegex(cb.Refusal, "gh failed", cb.place_new, self.run_dir)
         cb.place_new(self.run_dir)
         self.assertEqual([(BACKEND, 5)], self.synced)
+
+    def test_an_issue_that_got_no_row_holds_back_no_other_and_is_read_again(self):
+        self.night(BACKEND, pairs=3, ready=())
+        self.group(BACKEND)
+        self.issue(BACKEND, 5)
+        self.issue(BACKEND, 6)
+        self.main("survey", "--run", self.run_name)
+
+        def sync(repo, number):
+            if number == 5:
+                raise cb.Refusal("#5 is not an issue in this repository")
+            self.sync_row(repo, number)
+        with mock.patch.object(cb, "sync_row", sync):
+            cb.place_new(self.run_dir)
+        self.assertEqual([(BACKEND, 6)], self.synced)
+        # What makes the listener's next pass survey the repository again, which finds the issue gone.
+        self.assertEqual({"5": "#5 is not an issue in this repository"},
+                         cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
+        del self.issues[BACKEND][5]
+        self.main("survey", "--run", self.run_name)
+        cb.place_new(self.run_dir)
+        self.assertEqual(([(BACKEND, 6)], {}), (self.synced, cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"]))
+        (self.parent / ".todo" / f"{BACKEND}.md").unlink()
+        self.assertRaisesRegex(cb.Refusal, "a task list was not read", cb.place_new, self.run_dir)
 
     def test_an_executor_left_unused_past_the_bound_goes_to_a_night_that_waits(self):
         self.night()
