@@ -1,9 +1,13 @@
 """The switch's refusals, its order on and off, its silence about the token, and compose.yml agreeing with it."""
 
+import base64
 import contextlib
 import importlib.util
 import io
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -20,6 +24,7 @@ REGISTRATION = "SECRET_REGISTRATION_TOKEN"
 NAMES = ("secret-shop", "secret-till")
 NAME = NAMES[0]
 BACKEND, FRONTEND = (f"{ci_runner.OWNER}/{name}" for name in NAMES)
+CHECKOUT, PYTHON = f"actions/checkout@{'a' * 40}", f"actions/setup-python@{'b' * 40}"
 
 
 def setUpModule():
@@ -33,7 +38,8 @@ class FakeGitHub:
 
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
-                 started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None) -> None:
+                 started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None,
+                 pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = ()) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
@@ -44,6 +50,8 @@ class FakeGitHub:
         self.readable = readable
         # The state `docker compose ps` reports, which `up` makes running, or exited where the runner dies at once.
         self.container, self.dies = container, dies
+        # The actions the workflows pin, None where the token cannot read them, and those whose archive does not come.
+        self.pins, self.missing = pins, missing
 
     def is_private(self, repo):
         self.log.append(("is_private", repo))
@@ -77,6 +85,12 @@ class FakeGitHub:
     def delete_variable(self, repo):
         self.log.append(("delete_variable", repo))
 
+    def action_pins(self, repo):
+        self.log.append(("action_pins", repo))
+        if self.pins is None:
+            raise ci_runner.Failed(f"GET /repos/{repo}/git/trees/HEAD?recursive=1: GitHub answered 403")
+        return list(self.pins)
+
 
 def run(argv, github=None, environ=None):
     log: list = []
@@ -89,6 +103,8 @@ def run(argv, github=None, environ=None):
             fake.container = "exited" if fake.dies else "running"
         if "ps" in args:
             return "" if fake.container == "absent" else f'{{"State":"{fake.container}"}}\n'
+        if args[0] == "run":
+            return "".join(f"{'missing' if pin in fake.missing else 'fetched'} {pin}\n" for pin in fake.pins)
         return ""
 
     out, err = io.StringIO(), io.StringIO()
@@ -162,7 +178,8 @@ class OrderTest(unittest.TestCase):
         code, log, _ = run(["on", BACKEND],
                            github=lambda log: FakeGitHub(log, container="running", online_after=0, started=True))
         self.assertEqual(0, code)
-        self.assertEqual(["is_private", "runner_status", "docker ps", "set_variable"], kinds(log))
+        self.assertEqual(["is_private", "runner_status", "docker ps", "action_pins", "docker run", "set_variable"],
+                         kinds(log))
 
     def test_a_runner_whose_container_dies_is_not_waited_on(self):
         code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9, dies=True))
@@ -232,6 +249,107 @@ class OrderTest(unittest.TestCase):
         self.assertIn("CI_RUNS_ON=(unset) container=running runner=offline", text)
 
 
+class ArchiveTest(unittest.TestCase):
+    """The pinned actions' archives, which `on` offers the runner and `cache` fetches alone."""
+
+    def test_on_fetches_the_archives_before_the_variable_sends_the_runner_a_job(self):
+        code, log, text = run(["on", BACKEND])
+        self.assertEqual(0, code)
+        self.assertEqual(["action_pins", "docker run", "set_variable"], kinds(log)[-3:])
+        self.assertIn("2 fetched", text)
+
+    def test_on_goes_on_where_the_pins_cannot_be_read_or_an_archive_does_not_come(self):
+        for broken, said in (({"pins": None}, "Contents: read"), ({"missing": (PYTHON,)}, PYTHON)):
+            for state in ({}, {"container": "running", "online_after": 0, "started": True}):
+                with self.subTest(said=said, state=state):
+                    code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, **broken, **state))
+                    self.assertEqual((0, "set_variable"), (code, kinds(log)[-1]))
+                    self.assertIn(said, text)
+
+    def test_cache_touches_no_runner_and_no_variable_and_reads_every_repository_where_none_is_named(self):
+        code, log, _ = run(["cache"])
+        self.assertEqual(0, code)
+        self.assertEqual(["action_pins", "docker run"] * 2, kinds(log))
+        self.assertEqual([BACKEND, FRONTEND], [entry[1] for entry in log if entry[0] == "action_pins"])
+
+    def test_cache_that_misses_an_archive_names_it_and_fails(self):
+        code, _, text = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, missing=(PYTHON,)))
+        self.assertEqual(1, code)
+        self.assertIn(f"not fetched: {PYTHON}", text)
+
+    def test_a_repository_that_pins_no_action_starts_no_container(self):
+        code, log, _ = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, pins=()))
+        self.assertEqual((0, ["action_pins"]), (code, kinds(log)))
+
+    def test_the_archives_are_written_where_the_runner_mounts_them_from_the_image_compose_builds(self):
+        _, log, _ = run(["cache", BACKEND])
+        args = next(entry[1] for entry in log if entry[0] == "docker")
+        host = args[args.index("--volume") + 1].removesuffix(":/cache")
+        self.assertIn(f"- {host}:/opt/action-archives:ro\n", ci_runner.composed(NAMES))
+        self.assertIn(ci_runner.IMAGE, args)
+        self.assertIn(f"\n  image: {ci_runner.IMAGE}\n", ci_runner.composed(NAMES))
+        self.assertEqual((CHECKOUT, PYTHON), args[-2:])
+
+    def test_the_pins_are_those_by_commit_in_workflows_and_kept_composite_actions(self):
+        commit = "c" * 40
+        files = {
+            ".github/workflows/ci.yml": f"""
+    steps:
+      - uses: actions/checkout@{commit} # v7
+      - name: Restore
+        uses: "actions/cache/restore@{commit}"
+      # - uses: old/commented@{commit}
+      - uses: actions/tagged@v4
+      - uses: ./.github/actions/suite
+      - uses: docker://alpine:3
+  called:
+    uses: org/shared/.github/workflows/x.yml@{commit}
+""",
+            ".github/actions/suite/action.yml": f"runs:\r\n  steps:\r\n    - uses: actions/setup-node@{commit}\r\n",
+            "docs/workflow.yml": f"- uses: not/read@{commit}\n",
+        }
+        tree = [{"type": "blob", "path": path, "sha": str(n)} for n, path in enumerate(files)]
+        answers = {f"/repos/r/git/blobs/{n}": {"content": base64.encodebytes(text.encode()).decode()}
+                   for n, text in enumerate(files.values())}
+        answers["/repos/r/git/trees/HEAD?recursive=1"] = {"truncated": False, "tree": tree}
+        github = ci_runner.GitHub(TOKEN)
+        with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+            self.assertEqual([f"actions/{name}@{commit}" for name in ("cache", "checkout", "setup-node")],
+                             github.action_pins("r"))
+            answers["/repos/r/git/trees/HEAD?recursive=1"]["truncated"] = True
+            with self.assertRaises(ci_runner.Failed):
+                github.action_pins("r")
+
+    @unittest.skipIf(os.name == "nt", "the script runs in the runner's Linux image")
+    def test_the_fetch_keeps_a_whole_archive_alone_and_stops_at_a_host_that_does_not_answer(self):
+        def fetch(cache, curl, *pins):
+            done = subprocess.run(["bash", "-c", curl + ci_runner.FETCH, "fetch", cache, *pins],
+                                  capture_output=True, text=True, encoding="utf-8", check=True)
+            return done.stdout.splitlines()
+
+        def output(body):
+            return f'curl() {{ while [ "$1" != --output ]; do shift; done; echo "$3" >> "$LOG"; {body}; }}\n'
+
+        with tempfile.TemporaryDirectory() as root:
+            cache, asked = Path(root, "cache"), Path(root, "asked")
+            with mock.patch.dict(os.environ, {"LOG": str(asked)}):
+                good = output('tar -czf "$2" -C / etc/hostname')
+                self.assertEqual([f"missing {CHECKOUT}"], fetch(str(cache), output('echo cut > "$2"'), CHECKOUT))
+                self.assertEqual([f"missing {CHECKOUT}", f"missing {PYTHON}"],
+                                 fetch(str(cache), output("return 22"), CHECKOUT, PYTHON))
+                asked.unlink()
+                self.assertEqual([f"missing {CHECKOUT}", f"missing {PYTHON}"],
+                                 fetch(str(cache), output("return 28"), CHECKOUT, PYTHON))
+                self.assertEqual(1, len(asked.read_text().splitlines()))
+                self.assertEqual([], [path for path in cache.rglob("*") if path.is_file()])
+                self.assertEqual([f"fetched {CHECKOUT}"], fetch(str(cache), good, CHECKOUT))
+                self.assertEqual([f"kept {CHECKOUT}", f"fetched {PYTHON}"], fetch(str(cache), good, CHECKOUT, PYTHON))
+            self.assertEqual([f"actions_checkout/{'a' * 40}.tar.gz", f"actions_setup-python/{'b' * 40}.tar.gz"],
+                             sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*.gz")))
+            self.assertEqual(f"https://codeload.github.com/actions/setup-python/tar.gz/{'b' * 40}",
+                             asked.read_text().splitlines()[-1])
+
+
 class TokenTest(unittest.TestCase):
     def test_an_error_from_github_names_the_call_and_never_the_token(self):
         error = urllib.error.HTTPError(f"{ci_runner.API}/x", 403, "Forbidden", {}, io.BytesIO(TOKEN.encode()))
@@ -243,8 +361,13 @@ class TokenTest(unittest.TestCase):
         self.assertIn("403", str(raised.exception))
         self.assertEqual(f"Bearer {TOKEN}", urlopen.call_args[0][0].get_header("Authorization"))
 
+    def test_a_read_that_times_out_is_a_failed_step_and_not_a_traceback(self):
+        with mock.patch.object(ci_runner.urllib.request, "urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaisesRegex(ci_runner.Failed, "could not be reached .timed out"):
+                ci_runner.GitHub(TOKEN).action_pins(BACKEND)
+
     def test_nothing_the_switch_prints_holds_a_token(self):
-        for argv in (["on", BACKEND], ["off", BACKEND], ["status", BACKEND]):
+        for argv in (["on", BACKEND], ["off", BACKEND], ["status", BACKEND], ["cache", BACKEND]):
             _, _, text = run(argv)
             self.assertNotIn(TOKEN, text)
             self.assertNotIn(REGISTRATION, text)
@@ -362,6 +485,13 @@ class ComposeTest(unittest.TestCase):
             workdir = f"/var/lib/ci-runner/{name}"
             self.assertIn(f"- {workdir}/_hostedtoolcache:/opt/hostedtoolcache\n", self.text)
             self.assertIn(f"- {workdir}/_android-sdk:/opt/android-sdk\n", self.text)
+
+    def test_each_runner_reads_its_action_archives_where_the_variable_says_and_cannot_write_them(self):
+        environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/action-archives", environment.splitlines())
+        for name in NAMES:
+            self.assertIn(f"- {ci_runner.ARCHIVES}/{name}:/opt/action-archives:ro\n", self.text)
+            self.assertFalse(ci_runner.ARCHIVES.startswith(f"/var/lib/ci-runner/{name}"))
 
     def test_testcontainers_reaches_published_ports_on_docker_desktops_host_name(self):
         # Inside Docker, Testcontainers takes the container's gateway as the host, which on Docker

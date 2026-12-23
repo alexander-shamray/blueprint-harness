@@ -25,6 +25,9 @@ x-environment: &environment
   # sdkmanager's download when it is already there; its own fallback is the
   # home directory, which lives in the container's layer.
   ANDROID_SDK_ROOT: /opt/android-sdk
+  # Where the runner looks for an action's archive before it downloads it; it
+  # only reads there, and `ci-runner.py` fetches what the workflows pin.
+  ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/action-archives
 
 # Two runners at these caps hold half the machine's 24 CPUs and well under half
 # its 64 GB; a container a job starts through the socket is outside the cap.
@@ -38,8 +41,8 @@ x-runner: &runner
 # A job's `docker compose` mounts paths through the host's engine, so each
 # work directory sits at the same path in the runner and on the engine's host.
 # That path is under /var/lib, not /tmp: README.md says why.
-# The tool cache the setup-* actions fill and the Android SDK sit under it on
-# the host, so a recreated runner keeps what it downloaded.
+# The tool cache and the Android SDK sit under it on the host, so a recreated
+# runner keeps them; the actions' archives sit outside it, mounted read-only.
 services:
   private-target:
     <<: *runner
@@ -54,6 +57,7 @@ services:
       - /var/lib/ci-runner/private-target:/var/lib/ci-runner/private-target
       - /var/lib/ci-runner/private-target/_hostedtoolcache:/opt/hostedtoolcache
       - /var/lib/ci-runner/private-target/_android-sdk:/opt/android-sdk
+      - /var/lib/ci-runner/_action-archives/private-target:/opt/action-archives:ro
 
 volumes:
   private-target:

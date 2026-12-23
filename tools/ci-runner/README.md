@@ -33,6 +33,9 @@ otherwise.
   packages there. Everything else in the container's layer, its home
   directory with Gradle's and npm's caches included, starts empty, and the
   next job fills it again (#1094).
+- Each runner reads the archives of the actions its workflows pin from
+  `/var/lib/ci-runner/_action-archives/<repo>` on the host, as *The actions'
+  archives* below says.
 - `ci-runner.py` is the switch. `on` starts a repository's runner, waits until
   GitHub lists it online, and only then sets the repository variable
   `CI_RUNS_ON` to `["self-hosted","ci-runner"]`. `off` first reads the
@@ -40,7 +43,8 @@ otherwise.
   waits until no job queued before the delete still wants it or runs on it,
   and only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
-  running, exits 1, and stops it when run again once they end.
+  running, exits 1, and stops it when run again once they end. `cache` fetches
+  the actions' archives and changes nothing else.
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
   `CI_RUNS_ON` says, and on `ubuntu-latest` where it is unset, so a target
   that never sets it sees no change.
@@ -50,7 +54,7 @@ otherwise.
 The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
 from nowhere else, and prints nothing of it. Make it a fine-grained personal
 access token whose repository access is the private targets with a runner
-alone, with three permissions:
+alone, with four permissions:
 
 - **Administration**, read and write, to fetch a runner registration token
   and list the repository's runners;
@@ -58,7 +62,10 @@ alone, with three permissions:
 - **Actions**, read, for `off` to list the queued and running jobs that
   still want the runner. `off` reads them once before it deletes the
   variable, so a token without it is turned down with nothing changed
-  (#1067).
+  (#1067);
+- **Contents**, read, for `on` and `cache` to read which actions the
+  workflows pin. Without it `on` says so and goes on, and each job downloads
+  its actions as before.
 
 The token never enters a container. The switch fetches a registration token
 with it, valid for an hour and good only for registering a runner, and hands
@@ -85,6 +92,37 @@ repositories, and it is one more reason the switch refuses a public one.
 A container a job starts through the socket is the host's, not the runner's,
 so the 6-CPU and 12-GB cap does not hold it.
 
+## The actions' archives
+
+A job's `Set up job` downloads every action it uses from
+`codeload.github.com`, so a stall there ends the job before any step runs. The
+runner first looks for `<owner>_<repo>/<commit>.tar.gz` in the directory
+`ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE` names, `/opt/action-archives` here, and
+only reads there, so the switch fills it (#1320).
+
+- **What it fetches**: the archive of each action pinned by commit in the
+  default branch's workflows and in the composite actions the repository
+  keeps, where the directory does not hold it yet. The fetch runs in a
+  container of its own from the runner's image, so it works beside a runner
+  that is on and touches none.
+- **When**: each `on`, and `cache`, which is the one to run once a moved pin
+  is on the default branch. Nothing runs it on a schedule. An archive no
+  workflow pins any more stays, for the branches that still do.
+- **What still downloads**: an archive that is missing, so a fetch that fails
+  costs nothing but what the cache would have saved. That is always so for an
+  action named by a tag or a branch, one spelled in another case than its
+  repository's name, a private one, and one that only an action fetched here
+  uses inside itself.
+- **Why it is read-only**: it sits outside the work directory, so a job does
+  not overwrite by accident an action a later job runs. The Docker socket
+  still reaches it.
+- **The runner's version**: the image `Dockerfile` pins carries 2.338.2, whose
+  binaries name the variable and read the directory. An image moved to
+  another version is checked again.
+
+A runner started before its `compose.yml` had the mount does not read the
+archives until it is recreated, by an `off` and an `on`.
+
 ## Reaching a container a job starts
 
 A port such a container publishes is on Docker Desktop's host, not on the
@@ -106,14 +144,16 @@ From the repository root, in PowerShell, with Docker running:
 $env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
 py -3.12 tools/ci-runner/ci-runner.py on <repo>...
 py -3.12 tools/ci-runner/ci-runner.py status <repo>...
+py -3.12 tools/ci-runner/ci-runner.py cache <repo>...
 py -3.12 tools/ci-runner/ci-runner.py off <repo>...
 ```
 
 Each `<repo>` is a private target with a runner, as `name` or
-`alexander-shamray/name`; `status` with none reads every one. The first `on`
-builds the image, which takes a few minutes. `on` over a runner already running
-and online only sets the variable, so the job it holds runs on. A runner
-stopped by `off` keeps its registration, and `restart: unless-stopped` brings a
+`alexander-shamray/name`; `status` or `cache` with none takes every one. The
+first `on` builds the image, which takes a few minutes. `on` over a runner
+already running and online only fetches the archives it lacks and sets the
+variable, so the job it holds runs on. A runner stopped by `off` keeps its
+registration, and `restart: unless-stopped` brings a
 running one back after a reboot and leaves a stopped one stopped.
 
 GitHub removes a self-hosted runner that has been offline for two weeks. `on`
@@ -172,7 +212,8 @@ names no target; and the switch's refusals, its order on and off, that it
 prints no token, and that what it hands Compose runs a runner for each
 repository it serves, under the label it sets, with its work directory off
 `/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache
-and Android SDK kept on the host, and that the image carries the `shellcheck` a
+and Android SDK kept on the host, and which actions' archives it fetches and
+that a failed fetch stops no `on`, and that the image carries the `shellcheck` a
 target's `workflow-lint` job needs (#1051).
 `harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
 runs on `ubuntu-latest` with the variable unset. The two base images in
