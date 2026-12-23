@@ -2003,7 +2003,7 @@ class DayTests(unittest.TestCase):
         self.path = self.dir / "todo.md"
         self.saved = self.dir / "todo.started"
         self.write(FIXTURE)
-        self.issues, self.merged, self.owned = {}, set(), OWNED()
+        self.issues, self.merged, self.owned, self.sections = {}, set(), OWNED(), {}
         # A dispatched executor runs this suite too, and its marker would refuse every write here.
         environment = mock.patch.dict(os.environ)
         environment.start()
@@ -2023,7 +2023,8 @@ class DayTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(db, "task_list", lambda _root: self.path):
             code = db.main(["tasks", *args], issues_source=lambda: self.issues,
-                           merged_source=lambda branch: branch in self.merged, owned_source=lambda: self.owned)
+                           merged_source=lambda branch: branch in self.merged, owned_source=lambda: self.owned,
+                           sections_source=lambda: self.sections)
         return code, out.getvalue() + err.getvalue()
 
     def start(self, number, branch="feat/x", *more):
@@ -2547,6 +2548,119 @@ class EventTests(unittest.TestCase):
         before = self.read()
         code, out = self.cli("reconcile")
         self.assertEqual((0, before), (code, self.read()))
+
+    def depends(self, number, cell):
+        """FIXTURE's row of `number` with `cell` as its *Depends on*, written to the list."""
+        lines = self.read().split("\n")
+        at = next(i for i, text in enumerate(lines) if f"| {number} |" in text)
+        cells = list(db._cells(lines[at]))
+        cells[db.DEPENDS] = cell
+        lines[at] = db._line(cells, "")
+        self.write("\n".join(lines))
+
+    def test_sync_with_a_cell_changes_it_in_place_and_says_what_it_was(self):
+        # A row in Remaining kept a dependency its issue had dropped, and `sync --depends` wrote nothing.
+        self.issues = {1681: issue(1681, "x", "OPEN", "security", "code")}
+        self.depends(1681, "own/api#12")
+        before = self.read()
+        code, out = self.cli("sync", "1681", "--depends", "none")
+        self.assertEqual((0, "changed #1681 in Remaining: Depends on was 'own/api#12'"), (code, out.strip()))
+        self.assertEqual(before.replace("own/api#12", "none"), self.read())
+        self.assertIn("already in Remaining with those cells; nothing written",
+                      self.cli("sync", "1681", "--depends", "none")[1])
+        self.assertIn("already in Remaining; nothing written", self.cli("sync", "1681")[1])
+
+    def test_sync_with_a_group_moves_the_row_within_its_section(self):
+        self.issues = {1700: issue(1700)}
+        self.assertEqual(0, self.cli("place", "1700")[0])
+        code, out = self.cli("sync", "1700", "--group", "M1")
+        self.assertEqual(0, code, out)
+        row = self.find(1700)
+        # A group chosen for it, so it is unplaced no longer, on its new group's wave and model.
+        self.assertEqual((2, "M1", "none", "Sonnet"), (row.wave, row.group, row.cells[5], row.cells[6]))
+        for said in ("Wave was '5'", "Group was 'U1'", f"Depends on was '{db.UNPLACED}'", "Model was 'Opus'"):
+            self.assertIn(said, out)
+        self.readable()
+        before = self.read()
+        self.assertEqual(2, self.cli("sync", "1700", "--wave", "5")[0], "a group never spans a wave")
+        self.assertEqual(before, self.read())
+
+    def test_sync_with_a_cell_the_section_has_no_place_for_is_refused(self):
+        self.issues = every_fixture_issue()
+        before = self.read()
+        for args, said in ((("1677", "--depends", "none"), "#1677 is in Paused, whose rows have no cell for --depends"),
+                           (("1681", "--why", "x"), "#1681 is in Remaining, whose rows have no cell for --why")):
+            with self.subTest(args=args):
+                code, out = self.cli("sync", *args)
+                self.assertEqual((2, before), (code, self.read()))
+                self.assertIn(said, out)
+        resume = self.find(1677).cells[4]
+        self.assertEqual(0, self.cli("sync", "1677", "--why", "Asked")[0])
+        self.assertEqual(("Asked", resume), self.find(1677).cells[3:])
+
+    def test_sync_keeps_owner_on_a_question(self):
+        self.issues = {1681: issue(1681, "x", "OPEN", "question")}
+        code, out = self.cli("sync", "1681", "--depends", "none")
+        self.assertEqual((0, "OWNER"), (code, self.find(1681).cells[db.DEPENDS]))
+        self.assertIn("it is labelled question, so its Depends on keeps OWNER", out)
+
+    def test_reconcile_drops_a_copied_dependency_its_issue_dropped_and_keeps_a_sessions(self):
+        def section_of(*refs):
+            return "Text\n\n## Depends on\n\n" + "\n".join(refs) + "\n\n## Size\n\nAbout #1685 lines\n"
+        self.issues = every_fixture_issue()
+        self.depends(1681, "OWNER; own/api#12, after #1683; #1682 (same files); #1686")
+        self.sections = {1681: [section_of("#1440"), section_of("own/api#12", "#1682"), section_of("#1683")]}
+        with mock.patch.object(db, "foreign_state", return_value="OPEN"):
+            code, out = self.cli("reconcile")
+            self.assertEqual(0, code, out)
+            self.assertEqual("OWNER; #1682 (same files); #1686", self.find(1681).cells[db.DEPENDS])
+            self.assertEqual([
+                "dropped #1683 from #1681's Depends on: its issue named it there and no longer does",
+                "dropped own/api#12 from #1681's Depends on: its issue named it there and no longer does",
+                "kept #1682 in #1681's Depends on: its issue no longer names it there, but the cell gives it words of "
+                "a session's",
+                "kept #1686 in #1681's Depends on: a session wrote it, its issue never named it there",
+                "#1681's issue depends on open #1440, which its row does not name"],
+                sorted(out.splitlines(), key=lambda said: (not said.startswith("dropped"),
+                                                           not said.startswith("kept"), said)))
+            before = self.read()
+            self.assertNotIn("dropped", self.cli("reconcile")[1])
+            self.assertEqual(before, self.read())
+        # What closed blocks nothing, so neither side naming it alone is said.
+        self.issues.update({n: issue(n, state="CLOSED") for n in (1686, 1440)})
+        out = self.cli("reconcile")[1]
+        self.assertNotIn("a session wrote it", out)
+        self.assertNotIn("which its row does not name", out)
+
+    def test_an_issue_that_never_had_the_section_says_nothing_of_its_row(self):
+        self.issues = every_fixture_issue()
+        self.depends(1681, "#1682")
+        for text in ("It depends on #1683.\n", "```\n## Depends on\n\n#1683\n```\n"):
+            with self.subTest(text=text):
+                self.sections = {1681: [text, "Older, depends on #1682"]}
+                self.assertIn("nothing written", self.cli("reconcile")[1])
+        # The whole section gone is each dependency it named gone.
+        self.sections = {1681: ["No more.\n", "### Depends on:\r\n\r\n- #1682\r\n"]}
+        self.assertIn("dropped #1682", self.cli("reconcile")[1])
+        self.assertEqual("none", self.find(1681).cells[db.DEPENDS])
+
+    def test_only_whole_entries_leave_a_cell(self):
+        gone = {("o/r", 71), ("own/api", 3)}
+        for cell, left in (("#71", "none"), ("after 71", "none"), ("#71 and #72", "#72"), ("#72, #71", "#72"),
+                           ("waits on #71; 2026-12-01", "2026-12-01"), ("own/api#3; OWNER", "OWNER"),
+                           ("#71: same files", "#71: same files"), ("tea and cake; #71", "tea and cake")):
+            with self.subTest(cell=cell):
+                self.assertEqual(left, db._without_refs(cell, gone, "o/r"))
+
+    def test_the_texts_are_read_through_their_helper_or_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            stub(root, "gh-issue-depends.sh", """echo '[{"number": 7, "texts": ["a", "b"]}]'\n""")
+            self.assertEqual({7: ["a", "b"]}, db.issue_sections(root))
+            for out in ("no", "{}x", '[{"number": 7}]', '[{"number": 7, "texts": [null]}]', '[{"number": "7", "texts": []}]'):
+                with self.subTest(out=out):
+                    stub(root, "gh-issue-depends.sh", f"echo '{out}'\n")
+                    with self.assertRaisesRegex(db.Refusal, "did not print a list of issues with their texts"):
+                        db.issue_sections(root)
 
     def test_reconcile_names_a_runs_stale_row_with_the_call_that_ends_it(self):
         # A /deps night stopped between its verified merge and `tasks done`, and its row held three groups unnamed.

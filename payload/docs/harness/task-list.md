@@ -164,8 +164,16 @@ another session changed it in between.
 | An issue is filed | The filing helper calls `tasks place <n>`; a session placing it itself adds `--wave`, `--group` and the other cells |
 | An issue is closed, reopened, paused or unpaused, or its `tracking` label changes | `tasks sync <n>`; `issue_decisions.py` runs it after `close` and `unblock` |
 | Any doubt about the whole list | `tasks reconcile` |
+| One row's cell is wrong | `tasks sync <n>` with that cell, such as `--depends none` |
 | A regrouping | `tasks rewrite --from <file>` |
 
+- **`tasks sync <n>` with a cell given** writes it on a row already in its
+  section and prints what each changed cell was: `--task`, `--wave`,
+  `--group`, `--depends`, `--model` and `--conflicts` in *Remaining* and
+  *Tracking*, `--task`, `--why` and `--resume` in *Paused*. A cell the
+  section has no column for is refused, *Labels* becomes GitHub's, a `--group`
+  ends an unplaced row's wait, and a `question` keeps its `OWNER`. With no
+  cell it moves a row by its labels and changes no other.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
   each owed row's branch through `pr-for-branch.sh`, and applies every
   rule above at once outside *In progress*: rows of closed issues deleted,
@@ -179,6 +187,16 @@ another session changed it in between.
   `done --run` for a merge the run verified, `verify` before it for one
   only claimed, `back --run` for a group handed back, and otherwise the
   run, whose `resume` names what it needs (`row_end` in `dispatch_run.py`).
+- **`tasks reconcile` compares each *Depends on*** in *Remaining* and
+  *Tracking* with the section of that name, a heading `Depends on`, in the
+  row's issue, and reads the issue's earlier texts from its edit history
+  through `gh-issue-depends.sh` (#1308). A reference the section named once
+  and no longer does was copied from it, so it is dropped from the cell. One
+  it never named is a session's, a conflict say, and stays; so does one the
+  cell gives words of its own, `#7 (same files)`, which is how a session
+  keeps a reference the issue has dropped. Each that stays is named while it
+  is open, and so is an open one the section names and the row does not: the
+  rebuild settles those. An issue that never had the section is not compared.
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
   issue's row is still in its section: a rewrite re-cuts waves, groups and
