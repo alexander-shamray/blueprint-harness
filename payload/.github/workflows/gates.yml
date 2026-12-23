@@ -51,11 +51,10 @@ concurrency:
 # status of its own.
 
 # Each call to GitHub a script of the `gates` job makes has up to four tries,
-# pausing between, since one lost connection would turn a required gate red or
-# leave it pending. A step fails when all four have failed, and what a judge
-# says is final. The loop is spelled out at each call because the commit gate's
-# suite, which reads these scripts for head code, refuses a function that runs
-# what it is handed.
+# since one lost connection would turn a required gate red or leave it pending;
+# what a judge says is final. The loop is spelled out at each call because the
+# commit gate's suite, which reads these scripts for head code, refuses a
+# function that runs what it is handed.
 
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
