@@ -1545,11 +1545,11 @@ top of the step reads the closure gate again.
 
 **Past the tries the helper prints a line opening `network:`**, only where that
 is why it exits, and the run goes on from the top of the step instead of
-stopping, whatever the step's rows say of that exit. Each round of tries takes minutes, so nothing sleeps between them. An
-hour is the most, a choice and not a measurement: an executor holds a seat other
-work could use. Past it the hand-back's `reason` opens `network: `, by which the
-dispatcher tells it from a human's decision (`docs/commands/dispatch.md`, *A
-session the network ended*).
+stopping, whatever the step's rows say of that exit. Each round of tries takes
+minutes, so nothing sleeps between them. An hour is the most, a choice and not a
+measurement: an executor holds a seat other work could use. Past it the
+hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
+human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
 
 ## Step 6: the guard
 
