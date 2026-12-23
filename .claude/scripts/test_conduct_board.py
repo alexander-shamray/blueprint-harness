@@ -1829,9 +1829,15 @@ class TheScope(Workspace):
         self.planned(*self.steps().values(), wait("s2", cond="date", until="2020-01-01"), later)
         self.wake()
         self.ended("s1")
+        self.assertIn("is in this run's scope", self.scope("add", HARNESS, "--owner")[1])
         with mock.patch.object(cb, "BARREN", 1):
             self.planned(*self.steps().values(), step("s4"))
             self.ended("s2", unmet=cb.stamp())
+            state = self.state()
+            # The owner's word is taken with that night still planned, and is what lets it start.
+            self.assertEqual((0, f"added {HARNESS}, s3 runs it"), self.scope("add", HARNESS, "--owner"))
+            self.assertEqual({}, cb._spent(self.run_dir, cb.plan(self.run_dir)))
+            cb.save(self.run_dir, "state.json", state)
             lines = self.wake()
             self.assertEqual([f"skip s3 {HARNESS}: the last 1 there merged nothing (s1): a further one needs the owner's "
                               "word, an answer its trigger names or `scope add --owner`", f"launch s4 {BACKEND} --pairs 1"],
