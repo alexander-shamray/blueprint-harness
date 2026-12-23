@@ -93,9 +93,8 @@ def _command_paths(command: str) -> set[str]:
     index-search-hint.py` loads it from `hint-bound.sh`'s own directory. A command is split at `&`, `|`, `;` and a
     newline, but not at a redirection's `&`. A module a hook loads by path itself, or a hook a target adds through
     its config, is not derived."""
-    command = _SOURCED.sub(r". \g<script>\g<arguments>", command)
     found: set[str] = set()
-    for part in re.split(r"[;|\n]|(?<![<>&])&(?!>)", command):
+    for part in re.split(r"[;|\n]|(?<![<>&])&(?!>)", _SOURCED.sub(r". \g<script>\g<arguments>", command)):
         receiver: str | None = None
         for match in _HOOK_TOKEN.finditer(part):
             if (path := match.group("path")) is not None:
