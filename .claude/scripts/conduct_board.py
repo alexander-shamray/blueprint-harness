@@ -895,18 +895,18 @@ def _changes(old, found):
 
 
 def _owed(directory):
-    """What `owe` keeps: `rows`, those waiting on the owner the session was told of, and `handed`, the rows each
-    hand-back it was told of is still to mark. A run opened before there was such a file has told what its last survey
+    """What `owe` keeps: `rows`, those waiting on the owner the session was told of, `marked`, the rows whose mark the
+    last pass saw, and `handed`, the rows each hand-back it was told of is still to mark. A run opened before there was such a file has told what its last survey
     shows."""
     kept = load(directory, "owed.json")
     if "rows" not in kept:
         kept["rows"] = [key for key, issue in by_key(load(directory, "survey.json")).items()
                         if issue["class"] == "owner"]
-    return {"rows": set(kept["rows"]), "handed": kept.get("handed", {})}
+    return {"rows": set(kept["rows"]), "marked": set(kept.get("marked", ())), "handed": kept.get("handed", {})}
 
 
-def _keep_owed(directory, rows, handed):
-    save(directory, "owed.json", {"rows": sorted(rows), "handed": handed})
+def _keep_owed(directory, owed):
+    save(directory, "owed.json", {**owed, "rows": sorted(owed["rows"]), "marked": sorted(owed["marked"])})
 
 
 def _record_news(directory, before, read, told):
@@ -935,7 +935,7 @@ def _record_news(directory, before, read, told):
     # What these lines told of a row waiting on the owner, `owe` tells no second time.
     told_now = {f"{name}#{issue['number']}" for name, found in read.items() for issue in found["issues"]
                 if issue["class"] == "owner"}
-    _keep_owed(directory, owed["rows"] | told_now, owed["handed"])
+    _keep_owed(directory, {**owed, "rows": owed["rows"] | told_now})
 
 
 def _marked(repo):
@@ -968,7 +968,7 @@ def owe(directory):
     announced is no second news. A file that does not read is left for the next pass, with what it told kept."""
     with state_lock(directory):
         kept, read, records = _owed(directory), load(directory, "survey.json"), []
-        rows, handed = kept["rows"], dict(kept["handed"])
+        rows, was_marked, handed = kept["rows"], kept["marked"], dict(kept["handed"])
         steps, repos = plan(directory), scope(directory)
         running = running_nights(steps)
 
@@ -1009,11 +1009,14 @@ def owe(directory):
                             issue["title"] if issue else task)
             # Once its mark is seen a row is told by itself, so one freed and marked again is news again.
             handed = {key: [each for each in about if each not in marked] for key, about in handed.items()}
-            rows = {key for key in rows if key.rsplit("#", 1)[0] != name} | marked.keys()
+            # One a survey reads as the owner's by its label or its author alone has no mark yet, and stays told.
+            unmarked = {key for key in rows - was_marked if key in listed and listed[key]["class"] == "owner"}
+            others = {key for key in rows | was_marked if key.rsplit("#", 1)[0] != name}
+            rows, was_marked = (rows & others) | marked.keys() | unmarked, (was_marked & others) | marked.keys()
         # The news first: a stop between the two writes tells a thing twice, never not at all.
         if records:
             save(directory, "news.json", load(directory, "news.json", list) + records)
-        _keep_owed(directory, rows, handed)
+        _keep_owed(directory, {"rows": rows, "marked": was_marked, "handed": handed})
 
 
 def untold(directory):
@@ -2399,7 +2402,7 @@ def wake(directory):
         with state_lock(directory):
             # What it says here of a row is no news to the session again.
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
-            _keep_owed(directory, owed["rows"] | said, owed["handed"])
+            _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
     lines = [*merges, *idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
     return lines
