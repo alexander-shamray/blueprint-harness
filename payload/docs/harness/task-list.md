@@ -113,15 +113,15 @@ own call, such as `tasks done --run`, read from its `state.json`.
   carries `OWNER`, in any case GitHub spells the label. The helper
   rewrites a row's *Labels* cell only when the row changes section or
   `tasks sync` is given a cell of it, and a conducted night's rebuild
-  does for a row an answer frees, so the board also reads each issue's
-  live labels: a `question`, `paused` or `tracking` added on GitHub to a
-  row that stays where it is holds the row as one in the cell does
-  (`_blocker` in `dispatch_board.py`). Other free text holds the row:
-  the board cannot judge it, and so does a number no issue in the list
-  holds, such as a typo or a pull request's. Another repository's issue
-  holds the row until `gh-issue-state.sh` reads it closed, so one that
-  cannot be read holds it too, and one written without its owner,
-  `<repo>#n`, is free text.
+  and each of its wakes do for a row an answer frees, so the board also
+  reads each issue's live labels: a `question`, `paused` or `tracking`
+  added on GitHub to a row that stays where it is holds the row as one
+  in the cell does (`_blocker` in `dispatch_board.py`). Other free text
+  holds the row: the board cannot judge it, and so does a number no
+  issue in the list holds, such as a typo or a pull request's. Another
+  repository's issue holds the row until `gh-issue-state.sh` reads it
+  closed, so one that cannot be read holds it too, and one written
+  without its owner, `<repo>#n`, is free text.
 - **`Model`** is the session's: `Opus` where an error is a silent miss (a
   test that cannot fail, harness guards, locking, erasure, cross-cutting
   CI), `Sonnet` where a gate, a test or a mutation proof catches it.
