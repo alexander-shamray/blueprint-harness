@@ -521,6 +521,17 @@ class TheLaunchSequence(Repairing):
         self.assertEqual(("Still waiting", "the repair of #40 gave its seat up, and the next /dispatch run goes on "
                           "with it: waits for X3: 1 path; X3 holds it"), deps._repair_line(record))
 
+    def test_a_night_whose_only_red_cause_yielded_ends(self):
+        tools = RepairTools([red(7)])
+        tools.result("D1: yielded - waits for X3: 1 path; X3 holds it")
+        self.ticks = [lambda: setattr(tools.children[0], "code", 0)]
+        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertEqual(NOW + timedelta(seconds=deps.CHILD_SECONDS), self.now)
+        events = dr.load_state(self.directory)["deps"]["events"]
+        self.assertEqual((7, deps.LEAVE, "the repair of #40 gave its seat up, and the next /dispatch run goes on "
+                          "with it: waits for X3: 1 path; X3 holds it"), facts(events)[-1])
+        self.assertEqual("Still waiting", deps.section_of(events))
+
     def test_a_result_that_cannot_be_read_is_a_failure(self):
         tools = self.started()
         tools.answers[(BOARD, "result")] = [(2, "", "refused: D1 has no session record")]
