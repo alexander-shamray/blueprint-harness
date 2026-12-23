@@ -1,6 +1,7 @@
 {
   "repo": "alexander-shamray/blueprint-harness",
   "task_list": ".todo/blueprint-harness.md",
+  "shared_documents": ["docs/FEATURES.md"],
   "settings": {
     "env": {},
     "allow": [],
