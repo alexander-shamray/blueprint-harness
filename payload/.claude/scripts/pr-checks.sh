@@ -40,7 +40,8 @@ fi
 # takes only once a few in a row failed. One request timing out says nothing about the checks, so the failed pass
 # changes no count and no verdict, and one at the time limit ends the watch with the limit's own 8.
 started=$SECONDS
-missed=0
+answered() { missed=0; [ "$watch" -eq 0 ] || : > "$GH_READ_DROPS"; }
+answered
 read_again() {
   missed=$((missed + 1))
   if [ "$watch" -eq 0 ]; then exit "$1"; fi
@@ -60,7 +61,7 @@ until repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner); do
   echo "cannot resolve this checkout's repository" >&2
   read_again 2
 done
-missed=0
+answered
 repo="${repo%$'\r'}"
 [ -n "$repo" ] ||
   { echo "this checkout's repository resolved to nothing" >&2; exit 2; }
@@ -71,7 +72,7 @@ until oid=$(gh_read pr view "$pr" --repo "$repo" --json headRefOid --jq .headRef
   echo "cannot read the head of pull request #$pr" >&2
   read_again 3
 done
-missed=0
+answered
 oid="${oid%$'\r'}"
 [[ "$oid" =~ ^[0-9a-f]{40}$ ]] ||
   { echo "the head of pull request #$pr did not arrive as a commit" >&2; exit 3; }
@@ -129,8 +130,7 @@ while :; do
     others=$(app_checks "$repo" "$oid") || { read_again "$?"; continue; }
     checks=$(printf '%s\n%s\n' "$checks" "$others" | jq -s 'add | sort_by(.name)')
   fi
-  missed=0
-  [ "$watch" -eq 0 ] || : > "$GH_READ_DROPS"
+  answered
   checks=$(counted "$checks" "$last")
   last=$(stuck_reads_of "$checks")
   code=$(verdict "$checks")
