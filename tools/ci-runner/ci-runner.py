@@ -1,12 +1,15 @@
-"""Turn a private target's CI onto the runner on this machine, or back onto GitHub's: `on|off|status <repo>...`.
+"""Turn a private target's CI onto the runner on this machine, or back onto GitHub's: `on|off|status|cache <repo>...`.
 
-`on` sets `CI_RUNS_ON` only once GitHub lists the started runner online; `off` reads the jobs and deletes it
-before stopping the runner, so no job waits for one not there. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
+`on` sets `CI_RUNS_ON` once GitHub lists the runner online; `off` deletes it, then stops the runner once no job wants
+it. `cache`, and each `on`, fetches the pinned actions' archives. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
 """
 
 import argparse
+import base64
+import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -34,6 +37,35 @@ POLL = 5
 # Each pass of the drain reads every queued and running run's jobs, so it polls less often, for a gate's length.
 DRAIN_WAIT = 1800
 DRAIN_POLL = 15
+IMAGE = "ci-runner:local"
+# On the engine's host, outside every work directory; compose.yml mounts each repository's own read-only.
+ARCHIVES = "/var/lib/ci-runner/_action-archives"
+# The files that name actions: the workflows, and each composite action the repository keeps.
+USES_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(?:.*/)?action\.ya?ml")
+# `owner/repo[/path]@<commit>`. A tag or a branch is not matched: its archive would be kept under a commit it leaves.
+PIN = re.compile(r"""^\s*(?:-\s+)?["']?uses["']?\s*:\s*["']?([\w.-]+/[\w.-]+)(/[\w./-]+)?@([0-9a-f]{40})\b""",
+                 re.ASCII | re.MULTILINE)
+# Run in a container of the runner's image, over the cache directory and the pins. The runner looks for
+# `<owner>_<repo>/<commit>.tar.gz`, and an archive takes that name only once it is whole. An HTTP error (curl's 22) is
+# one archive's; any other is the host's, so the rest are not tried, each to stall in its turn.
+FETCH = r"""
+cache=$1; shift; down=
+for pin; do
+  repo=${pin%@*} commit=${pin#*@}
+  dir=$cache/${repo%%/*}_${repo#*/}
+  file=$dir/$commit.tar.gz
+  if [ -e "$file" ]; then echo "kept $pin"; continue; fi
+  if [ -z "$down" ] && mkdir -p "$dir" && part=$(mktemp "$dir/.part.XXXXXX"); then
+    curl --silent --show-error --fail --connect-timeout 20 --speed-limit 1000 --speed-time 30 --max-time 120 \
+      --output "$part" "https://codeload.github.com/$repo/tar.gz/$commit"
+    code=$?
+    if [ $code = 0 ] && tar -tzf "$part" > /dev/null && mv "$part" "$file"; then echo "fetched $pin"; continue; fi
+    rm -f "$part"
+    case $code in 0|22) ;; *) down=1 ;; esac
+  fi
+  echo "missing $pin"
+done
+"""
 
 
 class Refused(Exception):
@@ -65,8 +97,10 @@ class GitHub:
                 return response.status, json.loads(text) if text else None
         except urllib.error.HTTPError as error:
             return error.code, None
-        except urllib.error.URLError as error:
-            raise Failed(f"{method} {path}: GitHub could not be reached ({error.reason})") from None
+        except (OSError, http.client.HTTPException) as error:
+            # A read that times out or is cut short is no URLError.
+            why = getattr(error, "reason", None) or error or type(error).__name__
+            raise Failed(f"{method} {path}: GitHub could not be reached ({why})") from None
 
     def _expect(self, method: str, path: str, ok: tuple[int, ...], body: dict | None = None) -> tuple[int, dict | None]:
         status, data = self._call(method, path, body)
@@ -109,6 +143,20 @@ class GitHub:
 
     def delete_variable(self, repo: str) -> None:
         self._expect("DELETE", f"/repos/{repo}/actions/variables/{VARIABLE}", (204, 404))
+
+    def action_pins(self, repo: str) -> list[str]:
+        """The `owner/repo@<commit>` of each action the default branch pins, a called workflow's repository left out."""
+        tree = self._expect("GET", f"/repos/{repo}/git/trees/HEAD?recursive=1", (200,))[1]
+        if tree["truncated"]:
+            raise Failed(f"{repo}: GitHub listed only part of its files")
+        pins = set()
+        for entry in tree["tree"]:
+            if entry["type"] == "blob" and USES_FILE.fullmatch(entry["path"]):
+                blob = self._expect("GET", f"/repos/{repo}/git/blobs/{entry['sha']}", (200,))[1]
+                text = base64.b64decode(blob["content"]).decode("utf-8", "replace")
+                pins |= {f"{action}@{commit}" for action, path, commit in PIN.findall(text)
+                         if not path.startswith("/.github/workflows/")}
+        return sorted(pins)
 
 
 def repositories() -> tuple[str, ...]:
@@ -158,10 +206,38 @@ def container_state(name: str, run_docker) -> str:
     return containers[0]["State"] if containers else "absent"
 
 
+def fill_archives(github, repo: str, name: str, run_docker) -> None:
+    """Fetch each pinned action's archive the runner's cache does not hold yet. It touches no runner's container."""
+    try:
+        pins = github.action_pins(repo)
+    except Failed as failure:
+        raise Failed(f"{repo}: no action archive fetched: {failure}. "
+                     f"The pins are read with the token's Contents: read") from None
+    if not pins:
+        print(f"{repo}: its workflows pin no action by commit")
+        return
+    lines = run_docker(["run", "--rm", "--volume", f"{ARCHIVES}/{name}:/cache", "--entrypoint", "bash", IMAGE,
+                        "-c", FETCH, "fetch", "/cache", *pins]).splitlines()
+    done = {word: [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
+            for word in ("kept", "fetched")}
+    print(f"{repo}: action archives: {len(done['fetched'])} fetched, {len(done['kept'])} already there")
+    if missing := [pin for pin in pins if pin not in done["kept"] + done["fetched"]]:
+        raise Failed(f"{repo}: action archives not fetched: {', '.join(missing)}")
+
+
+def offer_archives(github, repo: str, name: str, run_docker) -> None:
+    """`on`'s fill: a runner without an archive downloads it as before, so a failure is said and stops nothing."""
+    try:
+        fill_archives(github, repo, name, run_docker)
+    except Failed as failure:
+        print(f"ci-runner: {failure}; a job downloads what is missing", file=sys.stderr)
+
+
 def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     listed = github.runner_status(repo, runner_name(name))
     # A new token would make Compose recreate a running runner and cut off the job it holds.
     if listed == "online" and container_state(name, run_docker) == "running":
+        offer_archives(github, repo, name, run_docker)
         github.set_variable(repo)
         print(f"{repo}: on, {VARIABLE}={VALUE}, its runner already running")
         return
@@ -181,6 +257,7 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
             raise Failed(f"{repo}: the runner was started but {why}; {VARIABLE} is unset. "
                          f"`docker compose -p {PROJECT} logs {name}` says why")
         sleep(POLL)
+    offer_archives(github, repo, name, run_docker)
     github.set_variable(repo)
     print(f"{repo}: on, {VARIABLE}={VALUE}")
 
@@ -220,10 +297,11 @@ def status(github, repo: str, name: str, run_docker) -> None:
 def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=docker, sleep=time.sleep,
          clock=time.monotonic) -> int:
     parser = argparse.ArgumentParser(prog="ci-runner.py", description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("on", "off", "status"))
-    parser.add_argument("repos", nargs="*", metavar="repo", help="`status` reads every runner where none is named")
+    parser.add_argument("command", choices=("on", "off", "status", "cache"))
+    parser.add_argument("repos", nargs="*", metavar="repo",
+                        help="`status` and `cache` take every runner where none is named")
     args = parser.parse_args(argv)
-    if not args.repos and args.command != "status":
+    if not args.repos and args.command not in ("status", "cache"):
         parser.error(f"{args.command} needs the repository to turn")
     try:
         targets = [resolve(repo) for repo in args.repos or repositories()]
@@ -249,6 +327,8 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
                 turn_on(github, repo, name, run_docker, sleep, clock)
             elif args.command == "off":
                 turn_off(github, repo, name, run_docker, sleep, clock)
+            elif args.command == "cache":
+                fill_archives(github, repo, name, run_docker)
             else:
                 status(github, repo, name, run_docker)
         except Failed as failure:
