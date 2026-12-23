@@ -936,6 +936,15 @@ class PathTests(unittest.TestCase):
                 self.assertEqual(["A1"], chosen("economy", *pairs))
                 self.assertEqual(["A1", "A2"], chosen("speed", *pairs))
 
+    def test_a_conflicts_cell_is_firm_unless_it_names_a_shared_file_alone(self):
+        for cell, firm in (("conflicts with T1, N1 and C6 on `src/a.py`", set()),
+                           ("conflicts with B20: both change src/a.py.", set()), ("conflicts with #34", {34}),
+                           ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
+                           ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
+                           ("touches `src/a.py`", set()), ("none", set())):
+            with self.subTest(cell=cell):
+                self.assertEqual(firm, db._firm(cell))
+
     def test_a_code_name_is_read_however_it_is_spelled(self):
         for text, names in (("`load_state(directory)`", {"load_state"}), ("`Refunds.Add(order, sum)`:", {"Add"}),
                             ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
