@@ -4044,6 +4044,16 @@ class SplitTests(InRoot):
         self.creates("exit 2\n")
         self.assertIn("gh-issue-create.sh exited 2", self.split())
         self.assertEqual("launch: C8", self.cli("wake", RUN).splitlines()[-1])
+        # Nor does an earlier run whose first filing got no answer hold it, once this one found nothing filed.
+        earlier = "20261031-220000"
+        dr.save_state(state_dir(earlier), {"run": earlier, "groups": {}, "splits": {
+            "1306": {"run": earlier, "parts": [], "texts": []}}})
+        state = dr.load_state(state_dir())
+        del state["splits"]
+        dr.save_state(state_dir(), state)
+        self.assertIn("split cut short: #1306", self.cli("wake", RUN).splitlines())
+        self.assertIn("gh-issue-create.sh exited 2", self.split())
+        self.assertEqual("launch: C8", self.cli("wake", RUN).splitlines()[-1])
 
     def test_two_parts_about_a_migration_share_no_table_the_helper_wrote(self):
         self.parts([{**part, "body": f"A migration of `{table}`."} for part, table in

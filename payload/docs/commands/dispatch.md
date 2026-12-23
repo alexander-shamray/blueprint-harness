@@ -327,10 +327,11 @@ part's text that records an owner's decision, which would free a row no owner
 answered for. What is filed is kept in `state.json`'s `splits` as it is filed,
 so a split GitHub cut short goes on where it stopped, in a later night and in
 either mode too: the part whose filing got no answer is looked for by its title
-first. Until the parts have their rows, `wake` prints `split cut short: #<n>` and
-holds the issue, which launched whole would do the work of the parts filed. A
-group whose conflicts cell named the issue for more than a file is named in each
-part's, so it keeps off them as it did.
+first. Until the parts have their rows, `wake` prints `split cut short: #<n>`
+and holds the issue, which launched whole would do the work of the parts filed.
+
+A group whose conflicts cell named the issue for more than a file is named in
+each part's cell, so it keeps off them as it did.
 
 Nothing running is stopped, and a turn back to `economy` leaves the parts as
 they are, held apart by that mode's rule. Each part takes the review, the checks

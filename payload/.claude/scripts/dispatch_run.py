@@ -1207,11 +1207,14 @@ WHOLE_LANDED = "every part of it landed, and it waits to be closed"
 
 
 def _split_records(root):
-    """{issue: the record of its split} over the runs of this checkout, the latest run's where two hold one."""
+    """{issue: the record of its split} over the runs of this checkout, the latest run's where two hold one: a
+    null there says nothing was filed, whatever an earlier run left."""
     found = {}
     for state in _run_states(root):
         for number, split in (state["splits"].items() if isinstance(state.get("splits"), dict) else ()):
-            if number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts")):
+            if number.isdecimal() and split is None:
+                found.pop(int(number), None)
+            elif number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts")):
                 found[int(number)] = split
     return found
 
@@ -1330,12 +1333,11 @@ def _apart(number, row, body, parts, texts, gids):
 
 
 def _note_split(directory, number, split):
-    """Record how far the split of `number` got, or that there is none where `split` is None."""
+    """Record how far the split of `number` got, or with None that it filed nothing."""
     with state_lock(directory):
         state = load_state(directory)
         splits = dict(state["splits"]) if isinstance(state.get("splits"), dict) else {}
-        splits.pop(str(number), None)
-        state["splits"] = {**splits, **({} if split is None else {str(number): split})}
+        state["splits"] = {**splits, str(number): split}
         save_state(directory, state)
 
 
