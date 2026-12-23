@@ -480,7 +480,8 @@ class AStopForACheckAlone(unittest.TestCase):
 
     def test_ship_is_told_each_word_the_dispatcher_reads(self):
         text = flat(ship())
-        self.assertIn(f"reason opens {dispatch_run.CHECKS} .", text)
+        self.assertIn("Where the PR's own checks, no red main or guard, are all that stop, "
+                      f"reason opens {dispatch_run.CHECKS} .", text)
         # The one stop whose words another rule gives, the wait's stuck check, opens so too.
         self.assertIn(f"its line the reason after {dispatch_run.CHECKS} .", text)
         line = between(text, "Once a round has ended and nothing merged", "the last reviewed head")
