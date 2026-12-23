@@ -36,7 +36,7 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
                             task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
 import hang_watch
-from issue_decisions import entries, holds
+from issue_decisions import PART_LIMIT, entries, holds
 from sync_pr import SYNC_HEAD
 
 try:
@@ -363,6 +363,24 @@ def answered(root, tasks, bodies, listed):
             for n, line in newest.items() if holds(line)}
     kept.update(_given_back(root, [n for n in answers if n not in kept], bodies, strict=True))
     return [n for n in answers if n not in kept], [kept[n] for n in answers if n in kept]
+
+
+def still_blocked(tasks, bodies, listed, today, owned_source):
+    """A line for each Remaining row no human wait holds and something else does, whose issue records a decision: the
+    newest in full, for the rebuild to weigh against the cell, since a decision may settle what the row waits for and
+    no helper can tell. Only an issue `owned_source` admits, whose text alone is the owner's to answer in."""
+    found = []
+    for row in tasks.remaining:
+        decided = _decisions(bodies[row.number]) if row.number in bodies else []
+        if not decided or holds(decided[-1]) or _asks(row):
+            continue
+        why = _blocker(row, listed, today)
+        # `question` or a holding label read live is the owner's or GitHub's to lift, whatever was answered before.
+        if why and why != "waits on a human" and not why.startswith("labelled "):
+            found.append((row, decided[-1], why))
+    owned = owned_source() if found else ()
+    return [f"answered #{row.number}: {one_line(why)}; its newest decision: {one_line(line[2:], 2 * PART_LIMIT + 40)}"
+            for row, line, why in found if row.number in owned]
 
 
 def gave_back(entries, issue):

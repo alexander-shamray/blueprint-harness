@@ -700,6 +700,19 @@ to prose was skipped: one night read both answers, printed no `unanswered`
 line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that holds the row by itself.
+
+A decision may also be on a row that waits on another issue, which no mark on
+the row says: one conductor recorded that a wait was over, and the night
+started for that issue freed no row and ended `drained`
+(blueprint-harness#1308).
+`tasks lift` therefore prints `answered #<n>: <why>; its newest decision: …`
+beside the `freed` lines, the decision in full, since whether it settles that
+wait is a judgement and the re-cut that follows makes it. It is printed only
+for an issue `gh-issue-owned.sh` admits, whose text is no stranger's, and not
+where the newest decision holds the row. A dependency the issue itself dropped
+needs no such reading: `tasks reconcile` has taken it off by then
+(`docs/harness/task-list.md`, *The events and their calls*).
+
 Every `wake` of a conducted night runs the same release over the list before
 it chooses, and prints `freed #<n>` for each row it frees: the conductor
 records an answer whenever the owner gives one, and an answer recorded once

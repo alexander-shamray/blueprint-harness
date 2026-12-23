@@ -2582,6 +2582,53 @@ class ConductedTests(InRoot):
         text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
         self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
 
+    def test_a_conducted_night_prints_the_answer_on_a_blocked_row_beside_it(self):
+        # `lift` knew the human wait alone, so an answer on a row another issue blocked never reached the rebuild.
+        old, new = "- 2026-11-01: Q: Wait for it? A: Yes", "- 2026-11-02: Q: And now? A: It is settled there, go on"
+        hold = "- 2026-11-03 (holds): Q: Rewrite history? A: Not at night"
+
+        def text(*answers):
+            return "\n".join(("Title\nBody\n\n## Owner decisions\n", *answers, ""))
+        bodies = {1700: text(old, new), 1701: text(new), 1702: "Title\nBody", 1703: text(new, hold), 1704: text(new),
+                  1705: text(new), 1706: text(new)}
+        labels = {**{n: {"bug"} for n in bodies}, 1706: {"bug", "paused"}}
+        rows = (line(depends="own/api#12"), line(depends="none", number=1701, gid="Z2"),
+                line(depends="own/api#12", number=1702, gid="Z3"), line(depends="own/api#12", number=1703, gid="Z4"),
+                line(depends="own/api#12", number=1704, gid="Z5"), line(depends="OWNER; #1702", number=1705, gid="Z6"),
+                line(depends="own/api#12", number=1706, gid="Z7"))
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        Path("todo.md").write_text(tasks_of(*rows), encoding="utf-8", newline="")
+        out = run_cli(["tasks", "lift", "--tasks", "todo.md", "--run", RUN], body_source=bodies.get,
+                      open_source=lambda: db.OpenIssues(bodies, labels=labels, foreign=lambda *_: "OPEN"),
+                      branch_source=NO_BRANCH, owned_source=lambda: {n for n in bodies if n != 1704}).splitlines()
+        self.assertEqual(["freed #1705: depends on #1702",
+                          f"answered #1700: depends on open own/api#12; its newest decision: {new[2:]}",
+                          f"answered #1705: depends on open #1702; its newest decision: {new[2:]}"], out)
+
+    def test_an_answered_row_whose_issue_dropped_its_dependency_launches_the_next_night(self):
+        decided = "\n\n## Owner decisions\n\n- 2026-11-01: Q: Wait for it? A: No, it is settled there\n"
+        texts = [f"Do `x/y.cs`{decided}", "Do `x/y.cs`\n\n## Depends on\n\nown/api#12\n"]
+        listed = db.OpenIssues({1711}, labels={1711: {"bug"}}, foreign=lambda *_: "OPEN")
+
+        def cli(*argv, **sources):
+            return run_cli([*argv], body_source={1711: f"Title\n{texts[0]}"}.get, open_source=lambda: listed,
+                           branch_source=NO_BRANCH, **sources).splitlines()
+        for run, reconciled, ending in ((RUN, False, "end: drained"), ("20261102-220000", True, "launch: A1")):
+            with self.subTest(reconciled=reconciled):
+                dr.save_state(state_dir(run), {"run": run, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+                Path("todo.md").write_text(tasks_of(line(depends="own/api#12", number=1711, gid="A1")),
+                                           encoding="utf-8", newline="")
+                if reconciled:
+                    with mock.patch.object(db, "task_list", return_value=Path("todo.md")), \
+                            mock.patch.object(db, "main_checkout", return_value=Path(".")):
+                        said = cli("tasks", "reconcile", sections_source=lambda: {1711: texts}, merged_source=NO_BRANCH,
+                                   issues_source=lambda: {1711: db.Issue(1711, "Do it", True, ("bug",))})
+                    self.assertIn("dropped own/api#12 from #1711's Depends on: its issue named it there and no "
+                                  "longer does", said)
+                self.assertEqual(not reconciled, any(text.startswith("answered #1711: ") for text in
+                                                     cli("tasks", "lift", "--tasks", "todo.md", "--run", run)))
+                self.assertEqual(ending, cli("wake", run, "--tasks", "todo.md", "--today", "2026-11-02")[-1])
+
     def test_a_row_answered_before_a_conducted_night_is_freed_by_every_cell_the_rebuild_mends(self):
         # `reconcile` leaves a row already in Remaining as it was, so either cell it mends holds it; Task does not.
         freed = {"labels": "code", "depends": "none", "task": "Do `x/y.cs`"}

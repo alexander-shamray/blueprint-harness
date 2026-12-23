@@ -2063,11 +2063,11 @@ def _placement(directory, issue):
     return cells
 
 
-def _tasks_command(args, today, open_from, bodies_from):
+def _tasks_command(args, today, open_from, bodies_from, owned_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
                               _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
-                              record_handback, rest_held, reused, run_dir)
+                              record_handback, rest_held, reused, run_dir, still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2087,11 +2087,13 @@ def _tasks_command(args, today, open_from, bodies_from):
             if state.get("conducted") is not True:
                 raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
             listed = OpenIssues.of(open_from())
-            freed, kept = answered(args.root, tasks, _bodies(tasks, directory, bodies_from, listed.updated), listed)
+            bodies = _bodies(tasks, directory, bodies_from, listed.updated)
+            freed, kept = answered(args.root, tasks, bodies, listed)
             result = _checked(lift(text, set(freed)), text)
             shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
             after.extend(functools.partial(print, said) for said in
-                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept)
+                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept
+                         + still_blocked(parse_tasks(result), bodies, listed, today, owned_from))
             return result
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
@@ -2723,7 +2725,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                               "handbacks.json")
             if not args.tasks:
                 raise Refusal(f"tasks {args.action} --run takes --tasks")
-            _tasks_command(args, today, open_from, bodies_from)
+            _tasks_command(args, today, open_from, bodies_from, owned_from)
         else:
             return dispatch_run.command(args, today, bodies_from, open_from, branch_from, weekly_source, owned_from,
                                         red_from)
