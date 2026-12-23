@@ -1728,7 +1728,7 @@ def light(directory, step, steps):
     """Whether all the night `step` could do is one group of lows nothing waits on, which is not worth a night's fixed
     cost beside other work. One planned behind a wait, a sync's above all, or for what a question's answer approved
     has work that no ready row shows."""
-    named = {*step["after"], *(match[0] for match in NAMED.finditer(step["trigger"] or ""))}
+    named = {*step["after"], *step["blocked_by"], *(match[0] for match in NAMED.finditer(step["trigger"] or ""))}
     if any(QUESTION_ID.fullmatch(each) for each in named) or any(
             other["id"] in named and other["kind"] != "run" for other in steps):
         return False

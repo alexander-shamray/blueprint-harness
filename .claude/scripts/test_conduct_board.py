@@ -1471,6 +1471,7 @@ class TheMode(Workspace):
         for why, night, light in (("first", step("s2", ADMIN), True), ("sync", step("s2", ADMIN, after=["s1"]), False),
                                   ("named", step("s2", ADMIN, trigger="s1: the sync opened"), False),
                                   ("approved", step("s2", ADMIN, trigger="agent-merge-ok on PR #5, Q3"), False),
+                                  ("answered", step("s2", ADMIN, blocked_by=["Q3"]), False),
                                   ("night", step("s3", ADMIN, after=["s2"]), True)):
             with self.subTest(why=why):
                 self.assertEqual(light, cb.light(self.run_dir, night, [sync, step("s2", ADMIN), night]))
