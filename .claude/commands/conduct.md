@@ -119,8 +119,9 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    |---|---|
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `ask <qid>` | An approval, a merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
-   | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started |
+   | `skip <step> <repo>: …` | Nothing: its trigger came to nothing, so that night is not started. Where it says the last nights there merged nothing, one Telegram line: a further one needs the owner's word (why: docs/commands/conduct.md, *No idle relaunch*) |
    | `pool <step> <repo>: <k> to <m>` | Nothing: the helper moved that night's executors within the pool |
+   | `stop <step> <repo>: …` | Nothing: the helper ended a night that stood still, and its task's exit wakes the session (why: docs/commands/conduct.md, *Budget*) |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
@@ -155,11 +156,11 @@ in English; say them to the owner in the run's `--lang`. `survey`, `scope`,
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
      class.
-     A `ready` one in a repository with no night ahead is a night: plan a
-     `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
-     question, below, which the next `wake` sends. A `closed` one may free what
-     waited on it. `listening already` and `ended listen: …` say why no news
-     came; the second goes to Telegram while the run is open, and once
+     A `ready` one in a repository with no night ahead is a night: plan a `run`
+     whose `trigger` names `<repo>#<n>`, asking nobody. An `owner` or `paused`
+     one is a question, below, which the next `wake` sends. A `closed` one may
+     free what waited on it. `listening already` and `ended listen: …` say why
+     no news came; the second goes to Telegram while the run is open, and once
      `report` has closed it neither that nor `news` is run.
      (why: docs/commands/conduct.md, *News*)
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first

@@ -1146,6 +1146,132 @@ class WhatANightCanStart(Workspace):
         self.night("s1", BACKEND, 1, groups={"sync-9": {**sync, "status": "closed"}})
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
 
+    def kept(self, repo, name="20261208-090000", **texts):
+        """The issue texts an earlier night of the repository kept."""
+        for number, text in texts.items():
+            self.put(self.parent / repo / "artifacts" / "dispatch" / name / "bodies" / f"{number[1:]}.txt", text)
+
+    def test_a_night_yet_to_start_is_given_what_its_groups_can_run_at_once(self):
+        self.start(pairs=6)
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3})
+        self.kept(BACKEND, i1="Fix `src/a.py`", i2="Fix `src/a.py`", i3="Fix `src/a.py`")
+        # An older night's texts are not read beside a newer one's.
+        self.kept(BACKEND, "20261207-090000", i1="Fix `src/x.py`", i2="Fix `src/y.py`", i3="Fix `src/z.py`")
+        self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14, "A5": 15})
+        self.planned(step("s1"), step("s2", HARNESS))
+        self.assertEqual((1, 5), (cb.unstarted(self.run_dir, BACKEND).count, cb.unstarted(self.run_dir, HARNESS).count))
+        # An equal part would be three each: what the backend cannot use goes to the harness.
+        self.assertEqual([f"launch s2 {HARNESS} --pairs 4", f"launch s1 {BACKEND} --pairs 1"],
+                         sorted(self.wake(), reverse=True))
+        # Its run opened, its board not run: it is counted the same, so no executor goes to what one group holds.
+        path = self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-100000" / "state.json",
+                        json.dumps({"run": "20261209-100000", "conducted": True, "pairs": 1, "groups": {}}))
+        entries = cb.load(self.run_dir, "children.json")
+        entries["s1"]["run"] = "20261209-100000"
+        cb.save(self.run_dir, "children.json", entries)
+        self.assertEqual(["none: s1, s2 running"], self.wake())
+        self.assertEqual(1, self.ceiling(path))
+
+    def test_an_issue_in_no_group_yet_counts_for_a_night_yet_to_start(self):
+        self.start(pairs=6)
+        for number in (1, 2, 3, 4):
+            self.issue(BACKEND, number)
+        self.tasks(BACKEND, task_row(1, group="A1"), task_row(2, group="A1"), task_row(3, db.UNPLACED, group="U1"))
+        self.main("survey", "--run", self.run_name)
+        found = cb.unstarted(self.run_dir, BACKEND)
+        self.assertEqual((3, {1, 2, 3, 4}), (found.count, set(found.issues)))
+
+    def test_what_a_night_yet_to_start_leaves_goes_to_a_heavier_running_one_first(self):
+        self.start(pairs=6)
+        self.planned(step("s1", FRONTEND))
+        self.wake()
+        self.rows(FRONTEND, {"A1": 1, "A2": 2})
+        self.night("s1", FRONTEND, 1, running=("X1",))
+        self.rows(HARNESS, {"B1": 11, "B2": 12, "B3": 13, "B4": 14})
+        self.rows(BACKEND, {"C1": 21})
+        self.issue(ADMIN, 31)
+        self.tasks(ADMIN, task_row(31, f"o/{HARNESS}#11"))
+        self.main("survey", "--run", self.run_name)
+        self.planned(*self.steps().values(), step("s2", HARNESS), step("s3"))
+        # Five are free: two each at first, the backend can use one, and the harness weighs most.
+        self.assertEqual([f"launch s2 {HARNESS} --pairs 4", f"launch s3 {BACKEND} --pairs 1"], self.wake())
+
+    def test_groups_that_hold_the_fewest_others_are_counted_first(self):
+        self.start(pairs=6)
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3, "D1": 4})
+        self.kept(BACKEND, i1="Fix `src/b.py`, `src/c.py` and `src/d.py`", i2="Fix `src/b.py`", i3="Fix `src/c.py`",
+                  i4="Fix `src/d.py`")
+        found = cb.unstarted(self.run_dir, BACKEND)
+        self.assertEqual((3, {2, 3, 4}), (found.count, set(found.issues)))
+
+    def test_the_idle_line_says_how_long_a_held_group_has_waited(self):
+        self.start(pairs=2)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1, "B1": 2})
+        at = cb.moment(cb.stamp())
+        self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "overlaps X1", "B1": "overlaps X1"},
+                   waiting={"A1": (at - timedelta(hours=2, minutes=5, seconds=9)).isoformat(), "B1": "no time"})
+        self.assertIn("holding A1 (overlaps X1, waiting 2 h 05 min), B1 (overlaps X1)", self.idle_line())
+
+    def passed(self, sid, minutes, seen=0):
+        """The night `sid` as the last pass left it, `minutes` empty and last looked at `seen` minutes ago."""
+        entries, at = cb.load(self.run_dir, "children.json"), cb.moment(cb.stamp())
+        entries[sid]["empty"] = {"since": (at - timedelta(minutes=minutes)).isoformat(),
+                                 "seen": (at - timedelta(minutes=seen)).isoformat()}
+        cb.save(self.run_dir, "children.json", entries)
+
+    def test_a_night_that_runs_nothing_and_can_start_nothing_is_ended_and_its_executor_goes_on(self):
+        self.start(pairs=1)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1})
+        held = {"held_back": {"A1": "overlaps an In progress row"}}
+        stop = self.night("s1", BACKEND, 1, landed=("X1",), **held).parent / "STOP"
+        self.rows(HARNESS, {"B1": 11})
+        self.planned(*self.steps().values(), step("s2", HARNESS))
+        # The first pass only sees it, and one within the time a night takes to end by itself ends nothing.
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.passed("s1", cb.EMPTY_FOR - 1)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        # A span with no pass, the session down, is not known to have been empty.
+        self.passed("s1", 90, seen=60)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertFalse(stop.exists())
+        self.passed("s1", cb.EMPTY_FOR + 1)
+        lines = self.wake()
+        self.assertEqual([f"stop s1 {BACKEND}: it ran nothing and could start nothing for 21 min",
+                          f"launch s2 {HARNESS} --pairs 1"], lines)
+        self.assertIn("the conductor ended it", stop.read_text(encoding="utf-8"))
+        # It is ended once, and nothing is given to it again.
+        self.assertEqual(["none: s1, s2 running"], self.wake())
+        self.assertIn("pairs 1, free 0", self.main("status", "--run", self.run_name)[1])
+
+    def test_a_night_with_anything_left_to_do_is_not_ended(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1})
+        held = {"held_back": {"A1": "overlaps an In progress row"}}
+        merged, outage = ({"X1": {"status": status, "rows": []}} for status in ("merged-claimed", "pending"))
+        cases = (dict(running=("X1",), **held), dict(landed=("X1",)), dict(groups=merged, **held),
+                 dict(groups=outage, **held), dict(groups={}))
+        for state in cases:
+            with self.subTest(state=state):
+                night = self.night("s1", BACKEND, 1, **state)
+                self.passed("s1", 60)
+                cb.rebalance(self.run_dir)
+                left = (night.parent / "STOP").exists()
+                (night.parent / "STOP").unlink(missing_ok=True)
+                self.assertFalse(left)
+        # A ready issue in no group is the night's to place.
+        self.issue(BACKEND, 2)
+        self.main("survey", "--run", self.run_name)
+        night = self.night("s1", BACKEND, 1, landed=("X1",), **held)
+        self.passed("s1", 60)
+        cb.rebalance(self.run_dir)
+        self.assertFalse((night.parent / "STOP").exists())
+
     def test_no_move_passes_the_runs_pairs_or_stops_an_executor(self):
         self.start(pairs=6)
         self.planned(step("s1"), step("s2", HARNESS), step("s3", FRONTEND))
@@ -1323,7 +1449,7 @@ class TheIdle(Workspace):
 
 
 class TheScope(Workspace):
-    """A listed repository joins an open run, on the run's own reason or the owner's word, for a number of nights."""
+    """A listed repository joins an open run, on the run's own reason or the owner's word."""
 
     def scope(self, *argv):
         return self.main("scope", *argv, "--run", self.run_name)
@@ -1451,11 +1577,13 @@ class TheScope(Workspace):
 
     def test_an_added_repository_out_of_nights_that_does_not_read_holds_nothing_up(self):
         self.depends_outside()
-        with mock.patch.object(cb, "NIGHTS", 1):
-            self.scope("add", HARNESS)
+        self.scope("add", HARNESS)
         self.wake()
         self.ended("s1")
         self.night("s2", filed=[5])
+        patch = mock.patch.object(cb, "BARREN", 1)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.issue(ADMIN, 5, updated="2099-01-01T00:00:00Z")
         read = cb.load(self.run_dir, "survey.json")
         del read[HARNESS]["read"]
@@ -1532,8 +1660,8 @@ class TheScope(Workspace):
         self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
         self.assertEqual(2, self.state()["peak"])
 
-    def test_a_chain_of_filed_issues_ends(self):
-        """Each harness night's sync starts a night that files another harness issue, for ever if the run let it."""
+    def test_a_chain_of_filed_issues_that_merges_nothing_ends(self):
+        """Each harness night starts a night that files another harness issue, for ever if the run let it."""
         self.depends_outside()
         self.scope("add", HARNESS)
         rounds = 0
@@ -1542,10 +1670,10 @@ class TheScope(Workspace):
             harness = next(sid for sid, each in self.steps().items() if each["status"] == "pending")
             # Each round's night has filed one more, and a night is given what is ready there.
             self.assertEqual([f"launch {harness} {HARNESS} --pairs {min(cb.SHARE, rounds)}"], self.wake())
-            cb.save(self.run_dir, f"{harness}.result.json", NIGHT)
+            cb.save(self.run_dir, f"{harness}.result.json", {**NIGHT, "merged": []})
             self.ended(harness)
             target = f"s{len(self.steps()) + 1}"
-            self.planned(*self.steps().values(), step(target, after=[harness], trigger=f"{harness} merged"))
+            self.planned(*self.steps().values(), step(target, after=[harness], trigger=f"{harness} filed"))
             self.wake()
             self.issue(HARNESS, 5 + rounds, title="One more", updated="2099-01-01T00:00:00Z")
             cb.save(self.run_dir, f"{target}.result.json", {**NIGHT, "filed": [5 + rounds]})
@@ -1555,14 +1683,50 @@ class TheScope(Workspace):
             code, said = self.plan(*self.steps().values(), further)
             if code:
                 break
-        self.assertEqual((cb.NIGHTS, True), (rounds, "more nights in blueprint-harness than it was added for" in said))
-        self.assertIn("is the owner's to say", self.scope("add", HARNESS)[1])
+        spent = "the last 3 there merged nothing (s1, s3, s5): a further one needs the owner's word"
+        self.assertEqual((cb.BARREN, True), (rounds, spent in said), said)
+        self.assertIn("is in this run's scope", self.scope("add", HARNESS)[1])
+        self.assertTrue(any(line.startswith(f"spent {HARNESS}: {spent}")
+                            for line in self.main("status", "--run", self.run_name)[1].splitlines()))
+        self.assertIn(f"{HARNESS} has 4 ready, and {spent}", cb.idle_line(
+            self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"), {}))
         # What is left there holds the run open no longer, nor does what waits on it, and the owner is told.
         named, last = self.wake()
-        self.assertTrue(named.startswith(f"name {HARNESS}, 3 a night could take: #5 Mend it, {FRONTEND}#1 waits on it"))
+        self.assertTrue(named.startswith(f"name {HARNESS}, 4 a night could take: #5 Mend it, {FRONTEND}#1 waits on it"),
+                        named)
         self.assertEqual("end", last)
+        self.assertIn(f"- no further night: {spent}",
+                      Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8"))
+        self.put(self.run_dir.parent / "open", f"{self.run_name}\n")
         self.assertEqual(0, self.scope("add", HARNESS, "--owner")[0])
-        self.assertEqual([f"launch {further['id']} {HARNESS} --pairs {min(cb.SHARE, rounds + 1)}"], self.wake())
+        self.assertEqual([f"launch {further['id']} {HARNESS} --pairs {cb.SHARE}"], self.wake())
+
+    def test_nights_that_merge_go_on_past_any_number_with_no_word_of_the_owners(self):
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        for at in range(1, 7):
+            self.assertEqual([f"launch s{at} {HARNESS} --pairs 1"], self.wake())
+            # Two in a row that merge nothing are no loop yet, and one that merges begins the count again.
+            cb.save(self.run_dir, f"s{at}.result.json", {**NIGHT, "merged": NIGHT["merged"] if at % 3 == 0 else []})
+            self.ended(f"s{at}")
+            self.issue(HARNESS, 5, updated=f"209{at}-01-01T00:00:00Z")
+            self.main("survey", "--run", self.run_name)
+            self.planned(*self.steps().values(), step(f"s{at + 1}", HARNESS, trigger=f"{HARNESS}#5"))
+
+    def test_work_a_night_that_merged_left_ready_is_reason_enough_for_the_next(self):
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        self.wake()
+        self.ended("s1")
+        again = step("s2", HARNESS, trigger=f"{HARNESS}#5 is still ready")
+        for merged, said in (([], "names nothing that changed"), (NIGHT["merged"], "plan ok 2 steps")):
+            cb.save(self.run_dir, "s1.result.json", {**NIGHT, "merged": merged})
+            self.assertIn(said, self.plan(self.steps()["s1"], again)[1])
+        # A second one behind it has nothing left to name, and one whose issue is closed by then has no reason.
+        self.assertIn("names nothing that changed", self.plan(*self.steps().values(), {**again, "id": "s3"})[1])
+        self.issue(HARNESS, 5, is_open=False)
+        self.main("survey", "--run", self.run_name)
+        self.assertEqual(f"skip s2 {HARNESS}: nothing its trigger names changed", self.wake()[0])
 
     def test_the_owners_second_word_starts_no_idle_night(self):
         self.depends_outside()
@@ -1579,14 +1743,13 @@ class TheScope(Workspace):
         kept = self.steps()
         code, said = self.scope("add", HARNESS, "--owner")
         self.assertEqual(0, code, said)
-        self.assertIn("2 more nights and none planned", said)
+        self.assertIn("again and none planned", said)
         self.assertEqual(kept, self.steps())
         self.assertIn("names nothing that changed", self.plan(*kept.values(), step("s4", HARNESS, trigger="s2 came"))[1])
 
     def test_the_owner_adds_again_a_repository_whose_only_work_is_a_sync_its_last_night_gave_back(self):
         self.depends_outside()
-        with mock.patch.object(cb, "NIGHTS", 1):
-            self.scope("add", HARNESS)
+        self.scope("add", HARNESS)
         opened = cb.stamp()
         self.wake()
         cb.save(self.run_dir, "s1.result.json", {**NIGHT, "merged": [], "filed": [], "handbacks": [
@@ -1595,12 +1758,13 @@ class TheScope(Workspace):
         self.ended("s1")
         self.main("survey", "--run", self.run_name)
         again = [wait("s2", HARNESS), step("s3", HARNESS, after=["s2"], trigger="s2: the sync given back")]
-        self.assertIn("the owner can add it again", self.plan(*self.steps().values(), *again)[1])
+        with mock.patch.object(cb, "BARREN", 1):
+            self.assertIn("a further one needs the owner's word", self.plan(*self.steps().values(), *again)[1])
         code, said = self.scope("add", HARNESS, "--owner")
         self.assertEqual(0, code, said)
-        self.assertTrue(said.startswith(f"added {HARNESS} for 2 more nights and none planned"), said)
+        self.assertTrue(said.startswith(f"added {HARNESS} again and none planned"), said)
         self.assertEqual(["s1"], list(self.steps()))
-        self.assertEqual(("the owner", 3, None), tuple(self.state()["added"][-1][key] for key in ("by", "nights", "step")))
+        self.assertEqual(("the owner", None), tuple(self.state()["added"][-1][key] for key in ("by", "step")))
         self.assertIn("is in this run's scope", self.scope("add", HARNESS, "--owner")[1])
         self.planned(*self.steps().values(), *again)
         self.assertEqual(["wait s2 sync-pr-open"], self.wake())
@@ -1628,62 +1792,50 @@ class TheScope(Workspace):
         again = step("s4", HARNESS, after=["s2"], trigger="s2")
         self.assertIn("names nothing that changed", self.plan(*self.steps().values(), again)[1])
 
-    def test_an_owners_answer_starts_one_night_past_the_additions(self):
+    def test_an_owners_answer_starts_nights_again_where_the_last_merged_nothing(self):
         self.depends_outside()
         self.issue(HARNESS, 8)
         self.tasks(HARNESS, task_row(8, "OWNER"))
-        with mock.patch.object(cb, "NIGHTS", 1):
-            self.scope("add", HARNESS)
+        self.scope("add", HARNESS)
         self.wake()
         self.ended("s1")
-        self.assertEqual("end", self.wake()[-1])
         self.ask("Which one?", "--issue", f"{HARNESS}#8")
-        with mock.patch.object(cb, "decide"):
-            self.answer("Q1")
-        self.assertEqual([f"plan: no step moves {HARNESS}#8"], self.wake())
-        one, two = self.steps()["s1"], step("s2", HARNESS, trigger="Q1 was answered")
-        again = step("s3", HARNESS, after=["s2"], trigger="Q1 was answered")
-        self.assertEqual([0, 0, -1], [cb.nights_left(self.run_dir, steps)[HARNESS]
-                                      for steps in ([one], [one, two], [one, two, again])])
-        self.planned(one, two)
-        self.assertEqual([f"launch s2 {HARNESS} --pairs 1"], self.wake())
-        self.ended("s2")
-        self.assertEqual(["end"], self.wake())
-        # An answer its own night has had pays for no other, whatever else the trigger names.
-        one, two = self.steps().values()
-        self.assertEqual(-2, cb.nights_left(self.run_dir, [one, {**two, "trigger": "more"}, again])[HARNESS])
+        self.issue(HARNESS, 5, updated="2099-01-01T00:00:00Z")
+        self.main("survey", "--run", self.run_name)
+        one, two = self.steps()["s1"], step("s2", HARNESS, trigger=f"Q1 was answered, {HARNESS}#5")
+        with mock.patch.object(cb, "BARREN", 1), mock.patch.object(cb, "decide"):
+            self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
+            # One that waits for the answer it names is the owner's to start.
+            self.planned(one, {**two, "blocked_by": ["Q1"]})
+            self.planned(one)
+            self.answer("Q1", "no")
+            self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
+            questions = cb.load(self.run_dir, "questions.json")
+            # Nor is an answer the run's own setting gave.
+            cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "answer": "yes", "by": "automerge"}})
+            self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
+            cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "answer": "The first."}})
+            self.planned(one, two)
+            self.assertEqual([f"launch s2 {HARNESS} --pairs 1"], self.wake())
+            self.ended("s2")
+            self.assertEqual({HARNESS: ["s2"]}, cb.barren(self.run_dir, *(cb.load(self.run_dir, name, kind) for name, kind in (
+                ("plan.json", list), ("children.json", dict), ("questions.json", dict)))))
 
-    def test_an_answer_a_planned_night_will_have_pays_for_none_after_it(self):
+    def test_a_night_planned_before_the_last_came_to_nothing_refuses_no_plan_and_is_skipped(self):
         self.depends_outside()
         self.scope("add", HARNESS)
         self.wake()
-        self.ask()
-        self.answer("Q1")
-        self.issue(HARNESS, 7, updated="2099-01-01T00:00:00Z")
-        self.ended("s1")
-        self.main("survey", "--run", self.run_name)
-        one, two, sync = self.steps()["s1"], step("s2", HARNESS, trigger=f"{HARNESS}#7"), step("s3")
-        third = step("s4", HARNESS, after=["s3"], trigger="Q1 and s3")
-        self.assertIn("more nights in", self.plan(one, two, sync, third)[1])
-        # With no night ahead of it to take the answer, it is the one the answer pays for.
-        self.planned(one, sync, {**third, "after": [], "trigger": "Q1"})
-
-    def test_nights_that_have_started_refuse_no_plan(self):
-        self.depends_outside()
-        self.scope("add", HARNESS)
+        later = step("s3", HARNESS, after=["s2"], trigger="s2 came")
+        self.planned(*self.steps().values(), wait("s2", cond="date", until="2020-01-01"), later)
         self.wake()
-        state = self.state()
-        state["added"][0]["nights"] = 0
-        cb.save(self.run_dir, "state.json", state)
-        self.planned(*self.steps().values(), step("s2"))
-        self.ask()
-        self.answer("Q1")
-        self.planned(*self.steps().values(), step("s3", HARNESS, trigger="Q1 was answered"))
-        self.issue(HARNESS, 7, updated="2099-01-01T00:00:00Z")
         self.ended("s1")
-        self.main("survey", "--run", self.run_name)
-        started = [each for each in self.steps().values() if each["id"] != "s3"]
-        self.assertIn("more nights in", self.plan(*started, step("s4", HARNESS, trigger=f"{HARNESS}#7"))[1])
+        with mock.patch.object(cb, "BARREN", 1):
+            self.planned(*self.steps().values(), step("s4"))
+            self.ended("s2", unmet=cb.stamp())
+            lines = self.wake()
+            self.assertEqual([f"skip s3 {HARNESS}: the last 1 there merged nothing (s1): a further one needs the owner's "
+                              "word, an answer its trigger names or `scope add --owner`", f"launch s4 {BACKEND} --pairs 1"],
+                             lines)
 
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
@@ -3371,43 +3523,6 @@ class TheNews(Workspace):
             cb.survey(self.run_dir, [BACKEND], told=False)
         self.assertEqual(["none"], self.news())
         self.assertGreater(cb.load(self.run_dir, "survey.json")[BACKEND]["read"], older[BACKEND]["read"])
-
-    def test_a_fourth_night_on_issues_alone_needs_the_owners_answer(self):
-        nights = [step("s1"), *(step(f"s{n}", trigger=f"{BACKEND}#{n}") for n in (2, 3, 4))]
-        cb.save(self.run_dir, "plan.json", nights)
-        for each in nights:
-            self.ended(each["id"], launched=cb.stamp())
-        self.issue(BACKEND, 9, updated="2099-01-01T00:00:00Z")
-        cb.survey(self.run_dir)
-        said = self.plan(*self.steps().values(), step("s5", trigger=f"{BACKEND}#9"))
-        self.assertEqual(2, said[0])
-        self.assertIn(f"more than {cb.ISSUE_NIGHTS} nights in {BACKEND} on issues alone", said[1])
-        self.assertEqual((0, "Q1"), self.ask())
-        # A question named and not waited on changed nothing, so it justifies no night.
-        self.assertIn("on issues alone", self.plan(*self.steps().values(), step("s5", trigger=f"Q1: {BACKEND}#9"))[1])
-        self.planned(*self.steps().values(), step("s5", trigger=f"Q1: {BACKEND}#9", blocked_by=["Q1"]))
-        # A skipped night started nothing, so it counts for none.
-        entries = cb.load(self.run_dir, "children.json")
-        entries["s4"]["skipped"] = True
-        cb.save(self.run_dir, "children.json", entries)
-        self.planned(*(each for sid, each in self.steps().items() if sid != "s5"), step("s6", trigger=f"{BACKEND}#9"))
-
-    def test_a_night_the_owner_added_its_repository_for_is_theirs_and_not_counted(self):
-        nights = [step("s1", ADMIN), step("s2", ADMIN, trigger=f"the owner said so, {ADMIN}#1")]
-        known = cb.facts(self.run_dir, nights, {}, {})
-        self.assertEqual(["s2"], [each["id"] for each in cb.on_issues_alone(known)])
-        state = cb.load(self.run_dir, "state.json")
-        state["added"] = [{"repo": ADMIN, "at": "x", "by": "the owner", "why": "the owner said so", "nights": 2,
-                           "dropped": None, "step": "s2"}]
-        cb.save(self.run_dir, "state.json", state)
-        self.assertEqual([], cb.on_issues_alone(known))
-        # The id alone is no proof: a night under it in another repository, or once the addition is taken back, counts.
-        moved = [step("s1", BACKEND), *(step(sid, BACKEND, trigger=f"{BACKEND}#1") for sid in ("s3", "s2"))]
-        alone = cb.on_issues_alone(cb.facts(self.run_dir, moved, {}, {}))
-        self.assertEqual(["s3", "s2"], [each["id"] for each in alone])
-        state["added"][0]["dropped"] = "y"
-        cb.save(self.run_dir, "state.json", state)
-        self.assertEqual(["s2"], [each["id"] for each in cb.on_issues_alone(known)])
 
     def test_status_says_whether_a_listener_lives(self):
         self.assertIn("listening: no", self.main("status", "--run", self.run_name)[1].splitlines())
