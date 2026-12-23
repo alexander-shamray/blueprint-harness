@@ -434,10 +434,33 @@ class LandedInParts(unittest.TestCase):
                         "A watch's exit", "running: none")
         self.assertIn("narrowed: <g>, the loop", watch)
 
+    def test_held_is_asked_as_the_change_is_planned(self):
+        rule = between(flat(ship()), "a path outside the group's claim asks held", "(why:")
+        for kept in ("as the change is planned, before its first edit", "every such path in one call"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
+
     def test_the_dispatcher_places_the_rest_and_lists_it_on_the_issue(self):
         dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
         rule = between(dispatch, "For a part landed #<n> line of tasks done", "(why:")
         for kept in ("depends is what is left's own, or none", "and comment as step 3 does"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, rule)
+
+
+class SharedDocuments(unittest.TestCase):
+    """No claim keeps two branches off a shared document, so the order /ship edits it in is what does."""
+
+    def test_it_is_amended_last_on_a_fresh_main_and_its_number_is_taken_there(self):
+        rule = between(flat(ship()), "A shared document is amended last", "(why:")
+        steps = ["With all else committed", "git push -u origin <branch>",
+                 "step 6's rebase helper with start", "the next number free there", "before /pr",
+                 "keep both sides' rows", "takes the next free number again"]
+        self.assertEqual(sorted(steps, key=rule.index), steps)
+
+    def test_a_number_main_took_meanwhile_is_read_before_the_merge(self):
+        rule = between(flat(ship_step_6()), "A number taken twice is not merged.", "The guard runs last")
+        for kept in ("git fetch origin main", "git diff HEAD...origin/main -- <document>", "conflict or not"):
             with self.subTest(kept=kept):
                 self.assertIn(kept, rule)
 

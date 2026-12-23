@@ -81,6 +81,16 @@ class ConfigTests(unittest.TestCase):
                     self.load({**MINIMAL, "deps_hold": value})
                 self.assertIn("deps_hold", str(ctx.exception))
 
+    def test_shared_documents_are_whole_file_paths(self) -> None:
+        self.assertEqual(self.load(MINIMAL).shared_documents, ())
+        self.assertEqual(self.load({**MINIMAL, "shared_documents": ["docs/adr.md"]}).shared_documents, ("docs/adr.md",))
+        for value in ("docs/adr.md", [1], [""], ["docs/*.md"], ["/docs/adr.md"], ["docs\\adr.md"], ["docs/"],
+                      ["./docs/adr.md"], ["docs/../adr.md"]):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "shared_documents": value})
+                self.assertIn("shared_documents", str(ctx.exception))
+
     def test_non_object_top_level(self) -> None:
         with self.assertRaises(ConfigError):
             self.load([])

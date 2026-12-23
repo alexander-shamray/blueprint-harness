@@ -65,7 +65,9 @@ reason and its limits.
   merged.** `main` lands by rebase alone and a branch need not be up to
   date with it to merge, so rebase an open pull request only when GitHub
   reports it conflicting or refuses its rebase landing, when the target's
-  merge-time guard asks for it (`main-red-guard.sh`'s exit 5), or once the
+  merge-time guard asks for it (`main-red-guard.sh`'s exit 5), when `main` took
+  the number of an entry this branch adds to a shared document
+  (`docs/commands/dispatch.md`, *Shared documents*), or once the
   revert or fix for a check that belongs to `main` has landed (*CI*), and
   only a branch this session owns. A sync pull request has one case more: one
   whose checks failed while its head is behind `main` takes one rebase a
