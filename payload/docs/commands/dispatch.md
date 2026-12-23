@@ -1753,11 +1753,13 @@ sync pull request is reviewed once, for this target*), and `sync-ready` and
 |---|---|---|
 | `taken again once closed:` | Again once a merge into `main` since the hand-back closed each issue | Once each issue is closed, however |
 | `held until superseded:` | Never | Never: a newer sync is a new `take`, and the owner can take this one with `/ship sync #<n>` |
-| Neither | Never | As a new group |
+| Neither, and a `reason` opening `network:` | Again at the next look, on no issue (*A session the network ended*) | As a new group |
+| Neither, for any other reason | Never | As a new group |
 
-It cannot loop: each re-take needs an issue that was open at the hand-back and
-has landed since, which `gh-issue-closed.sh` reads from the issue's last close,
-and a night takes syncs again at most `SYNC_RETAKES` times in all. A later night
+It cannot loop: a re-take of a sync that issues held needs each to have been
+open at the hand-back and landed since, which `gh-issue-closed.sh` reads from
+the issue's last close, and a night takes syncs again, the network's included,
+at most `SYNC_RETAKES` times in all. A later night
 takes any close, as one made by hand is the owner's word that nothing is owed.
 It launches as any sync does, proved afresh and beside no running group. The
 runbook asks before each `wake`, so a night whose only work is that sync takes
