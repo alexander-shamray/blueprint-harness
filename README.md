@@ -173,7 +173,8 @@ its sessions run under the harness it develops.
   and `.gitignore`, `.harness/conduct.json`, `.harness/sweep-rows.tsv`,
   `mkdocs.yml`, and what `.harness/config.json` lists as `local` under
   `.claude/` and `docs/commands/`: the `/conduct` command and its argument,
-  its helpers `conduct_board.py` and `conduct_run.py`, the watchdog
+  its helpers `conduct_board.py`, `conduct_run.py` and `conduct_checks.py`, the
+  watchdog
   `conduct_watch.py` with `conduct-watch-install.ps1`, their suites, and
   `local_commands.py`.
 - **Change a harness file under `payload/`**, never at the root. The root copy

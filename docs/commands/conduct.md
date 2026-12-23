@@ -782,6 +782,48 @@ never a question, since the hand-back itself is asked as any other is
 for another reason, is the report's alone: the owner is told only where it
 cost a group.
 
+### A red check outside the change
+
+A night hands back a pull request whose check is red, and `/ship` reruns
+nothing: a session that may rerun its own checks can hide a red with it. On
+2026-12-23 one stood an hour for two failures that had nothing to do with it, a
+database container that crashed as the tests started and a TLS timeout, though
+the executor had named the reruns that would clear them (#1319). So the
+conductor, which wrote none of the change, makes them, through
+`conduct_checks.py` alone.
+
+`read` prints how the checks stand and, for each failed workflow run of the
+head, the end of each failed job's log. `rerun` takes a file with one line a
+failed run, its id and a part of the log line that says why it failed, and
+refuses unless:
+
+- the pull request is open, its head did not move while it was read, and every
+  run on it has ended;
+- the file names every failed run, each by words its own log holds, so a rerun
+  is never made on a log nobody read, nor beside a red that stays;
+- no failed run is tied to the change: its workflow is not one the pull request
+  edits, and its failed jobs' log names no path the pull request changes, by
+  its name before a rename or after. A log can name one by chance, and that
+  failure goes to a night: a wrong refusal costs a night's look, a wrong rerun
+  hides a defect; and
+- the head was rerun fewer than twice, by the records of every run of this
+  checkout, `reruns.json`, and by GitHub's own count of each run's attempts,
+  which a rerun by hand moves too.
+
+One call is one try whatever number of runs failed, since they are one head's
+red. The record is written before GitHub is asked, and stays where the answer
+was lost. What the helper cannot judge is whether the quoted cause is the real
+one: a defect whose log names no changed file, and which the session takes for
+an outage, is rerun twice, stays red, and goes to a night then.
+
+Each rerun is a comment on the repository's flaky tests tracker, with the run
+and the quoted line, and a line of `report.md`; a repository with no open
+tracker of its owner's has the report's alone. The wait is an ordinary
+`checks-green` step, one background task, and the green pull request then takes
+the merge question like any other (*Approvals*).
+
+### The step after a night
+
 A result older than the child's launch is an earlier night's and does not
 count. The temp directory goes only once a result is read: a dispatcher that
 died may have left executors at work in directories below it.
@@ -1320,13 +1362,14 @@ session did. The first real run's figures replace the estimate here.
 
 ## Grants
 
-The frontmatter grants the two helpers but for the three approvals, the
+The frontmatter grants the three helpers but for the three approvals, the
 `automerge` and `autofile` settings and the hook's own `prompt` (*Approvals*),
 the run's own files, the suspend and the channel's two tools. It denies
 `claude` as a shell command, since `conduct_run.py run` is the only launcher,
 every agent profile, since it starts sessions and not agents, and the
 issue-filing helpers, since an issue is filed by the repository's own night, or
 by `file-issue` and `approve-issue` (*Filing an issue*).
+`conduct_checks.py rerun` is the only rerun granted: no `gh run rerun` is.
 `bash .claude/scripts/system-sleep.sh` is granted exactly, with no `:*`
 (*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and answer
 files; it also reaches the helpers' JSON, which the session never edits, the
