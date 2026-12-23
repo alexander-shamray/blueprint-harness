@@ -10,7 +10,6 @@ import importlib.util
 import io
 import json
 import os
-import shlex
 import shutil
 import sqlite3
 import stat
@@ -23,7 +22,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import BASH, python_as_py, sign_nothing
+from review_helpers import BASH, hook_arguments, hook_command, python_as_py, sign_nothing
 from test_link_skips import skip_only_without_links
 
 # Captured at import, before any case patches them, for the canary at the end: any stand-in is not these.
@@ -52,7 +51,7 @@ INDEX = CACHE / "index.sqlite"
 # failure, so a registration broken that way is green everywhere else. The
 # event is the launcher's, which names it in the line it prints on a failure.
 def command(event: str) -> str:
-    return f'bash "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/index-hook.sh" {event} refresh-index.py'
+    return hook_command(WRAPPER.name, event, HOOK.name)
 
 
 def launch(event: str, payload: bytes, environment: dict, timeout: int):
@@ -61,7 +60,7 @@ def launch(event: str, payload: bytes, environment: dict, timeout: int):
     this interpreter, so the worker the hook starts is this one too."""
     with tempfile.TemporaryDirectory() as shim:
         return subprocess.run(
-            [BASH, str(WRAPPER), *shlex.split(command(event))[2:]], input=payload,
+            [BASH, str(WRAPPER), *hook_arguments(command(event), WRAPPER.name)], input=payload,
             capture_output=True, timeout=timeout, check=False,
             env=python_as_py(environment, shim))
 

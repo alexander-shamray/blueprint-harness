@@ -3,11 +3,16 @@
 # the harness kills has its output discarded, so a stalled launcher left no sign the hint had not run. Past the
 # bound, or on any non-zero exit, this prints the line below instead, and it never exits 2, because exit 2
 # erases the prompt. Why the bound is here: docs/harness-boundaries.md (*Index hint hooks and hook wiring*).
+
+# The hook wiring sources this file into the shell Claude Code started, so no second one starts; where that is no bash,
+# as Linux's `sh` is not, bash runs it.
+[ -n "${BASH_VERSION:-}" ] || exec bash "$CLAUDE_PROJECT_DIR/.claude/hooks/hint-bound.sh" "$@"
 set -u
-# `bounded` is the pull request helpers' bound, which macOS, shipping no `timeout`, runs as a watchdog.
+# `bounded` is the pull request helpers' bound, and pick-python.sh's `run_hook` the one rule every launcher takes.
 here="${BASH_SOURCE[0]%[\\/]*}"
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 . "$here/../scripts/gh-read-bound.sh"
+. "$here/../scripts/pick-python.sh"
 . "$here/held-output.sh"
 HINT_BOUND_SECONDS="${HINT_BOUND_SECONDS:-10}"
 event="${1:?event}"
@@ -21,11 +26,10 @@ esac
 # A file, not a substitution: a launcher's orphaned child would hold a pipe open and keep this waiting.
 hold_output hint-bound
 trap 'rm -f "$out"' EXIT
-# The interpreter is pick-python.sh's run, the one rule every launcher takes, and it is chosen inside the bound,
-# since each candidate it starts is one a stalled launcher would hold: none found is 127, into the line below.
+# The interpreter is chosen inside the bound, since each candidate it starts is one a stalled launcher would hold:
+# none found is 127, into the line below. `run_hook` is a function, so the bound is the watchdog's and no shell starts.
 rc=0
-bounded "$HINT_BOUND_SECONDS" "$BASH" -c '. "$1"; run_hook "$2"' hint-bound "$here/../scripts/pick-python.sh" \
-  "$HINT_HOOK" >"$out" || rc=$?
+bounded "$HINT_BOUND_SECONDS" run_hook "$HINT_HOOK" >"$out" || rc=$?
 if [ "$rc" -eq 0 ]; then
   show_held
 else

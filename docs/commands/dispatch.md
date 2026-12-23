@@ -433,8 +433,9 @@ the repository opened under a title that helper admits, which they read from
 `gh-issue-owned.sh` (`docs/harness-boundaries.md`, *Headless dispatched
 sessions*). A ready group is free when no
 running group may touch a path it may touch; the spec leaves the extraction
-to the builder as long as it errs towards exclusive, and it does: a claim
-with no paths at all overlaps everything and runs alone, and a conflicts
+to the builder as long as it errs towards exclusive, and it does: a group
+whose texts name no path at all overlaps everything and runs alone (one that
+names shared documents alone does not, *Shared documents*), and a conflicts
 cell naming a group or an issue keeps the two apart whatever their paths.
 That holds in both directions after a move: the *In progress* row has no
 conflicts cell, so `wake` reads a running group's claim from the rows the
@@ -507,7 +508,9 @@ the tie-break (blueprint-harness#1078). The waves are set by hand per
 repository and a night's pool once followed how many rows were ready, so on
 2026-12-10 a run held eight pairs and used two while 43 open issues in three
 other repositories waited on one backend chain. Then the earliest wave goes
-first and table order breaks a tie, but for the rest of an issue landed in
+first, within it the group that overlaps the fewest others free to launch, so
+that a long one holds as few as it can (blueprint-harness#1290), and table
+order breaks a tie, but for the rest of an issue landed in
 parts and what it overlaps, which go by how long each has waited (*When a
 session goes on to another part*); a later wave's group runs beside an
 earlier one when it is ready and free, since the wave is an order and the
@@ -522,6 +525,34 @@ script's uncommitted edit where it made one there, which only its own
 executor can carry to a merge. After it, and before the heaviest, goes a
 group holding a cause that has turned `main` red again (*A recurring cause*),
 and then a rest passed over twice.
+
+## Shared documents
+
+An index that nearly every change adds a row to is no claim. On 2026-12-23 one
+backend group claimed five such documents, an ADR index among them, for as long
+as it built a service: a group with its code finished waited over an hour for
+them, and four ready ones were held beside it (blueprint-harness#1292). Git
+merges most such additions, or leaves a conflict of a few lines.
+
+So a target names them in `.harness/config.json` under `shared_documents`, each
+a file's whole path, and `dispatch_board.py` leaves them out of every claim it
+makes: a group's, a running executor's branch and Touch set, and an *In
+progress* row's. `held` answers `free` for one. A partial path in an issue, as a
+bare file name, is one only where every file of the checkout it may mean is, so
+a bare `README.md` still claims where another `README.md` exists. A group that
+names nothing else is known to hold no path, since its executor asks `held`
+before any other; another session asks nothing, so its row then holds in doubt.
+A group or an issue a conflicts cell names is kept apart as before.
+
+What keeps two such groups from colliding is `/ship`'s order: each adds its rows
+last, on a `main` it has just rebased onto, so the window in which two branches
+hold different additions is the review and the checks rather than the whole run,
+and the second to land rebases and keeps both sides. A number, an ADR's, is
+taken there too. It is read once more before the merge, since two rows git
+merges without a conflict can still carry one number: in what `main` has that
+the branch lacks, and, since a clean rebase leaves nothing there, in the
+document itself. Two groups that rewrite the same section meet as a conflict at
+that rebase, and the recheck and the gates read what resolved it.
 
 ## The berserk token
 

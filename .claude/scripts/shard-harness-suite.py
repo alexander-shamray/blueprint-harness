@@ -79,12 +79,11 @@ def pinned(serial, together, local):
 
 
 # Whose subject is elapsed time, and so cannot share a box with seven workers.
-# The wrapper's bound is the thing `HintBound` measures, its subclass runs the
-# same cases under the watchdog, and the third asserts a stalled `gh` read ends
-# inside twenty seconds, which it missed at thirty-two beside seven workers.
+# The wrapper's bound is the thing `HintBound` measures, and the second asserts a
+# stalled `gh` read ends inside twenty seconds, which it missed at thirty-two
+# beside seven workers.
 _SERIAL = frozenset({
     "test_hint_bound.HintBound",
-    "test_hint_bound.HintBoundUnderTheWatchdog",
     "test_pr_helpers.AStalledGhReadEndsAtTheBound",
 })
 

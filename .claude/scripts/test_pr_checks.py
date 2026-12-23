@@ -17,28 +17,39 @@ SHA = "c" * 40
 REFUSAL = "Resource not accessible by personal access token"
 
 # The runs listing is counted, so a watch can be answered differently on its second pass: `RUNS.<pass>.json` where
-# it exists, `RUNS.json` otherwise, and a run's jobs likewise.
+# it exists, `RUNS.json` otherwise, and a run's jobs likewise. `FAIL.<read>` holds how many of that read's next calls
+# the network drops, so a read can fail and then answer.
 STUB = """#!/usr/bin/env bash
 echo "$*" >> "$STUB_CALLS"
+dropped() {
+  [ -e "$STUB_DIR/FAIL.$1" ] || return 0
+  local left; read -r left < "$STUB_DIR/FAIL.$1"
+  [ "$left" -gt 0 ] || return 0
+  echo $((left - 1)) > "$STUB_DIR/FAIL.$1"; echo "net/http: TLS handshake timeout" >&2; exit 1
+}
 case "$1 $2" in
-  "repo view") printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
+  "repo view") dropped repo; printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
   "pr view")
+    case "$*" in *mergeable*) dropped merge; esac
     case "$*" in *mergeable*) printf '%s' "${STUB_MERGE-MERGEABLE CLEAN}"; exit "${STUB_MERGE_EXIT:-0}" ;; esac
-    printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
+    dropped head; printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
   "pr checks") echo "GraphQL: $STUB_REFUSAL" >&2; exit 1 ;;
   "api repos/"*"/check-runs"*)
+    dropped checks
     if [ -e "$STUB_DIR/CHECKS.json" ]; then cat "$STUB_DIR/CHECKS.json"; exit 0; fi
     [ -z "${STUB_CHECKS_ERROR-}" ] || { echo "$STUB_CHECKS_ERROR" >&2; exit 1; }
     echo "gh: $STUB_REFUSAL (HTTP 403)" >&2; exit 1 ;;
   "api repos/"*"/actions/runs/"*"/jobs"*)
+    dropped jobs
     id="${2#*/actions/runs/}"; id="${id%%/*}"
     at="$STUB_DIR/JOBS.$id.pass$(cat "$STUB_DIR/passes").json"; [ -e "$at" ] || at="$STUB_DIR/JOBS.$id.json"
     cat "$at"; exit "${STUB_JOBS_EXIT:-0}" ;;
   "api repos/"*"/actions/runs?"*)
+    dropped runs
     pass=$(( $(cat "$STUB_DIR/passes" 2> /dev/null || echo 0) + 1 )); echo "$pass" > "$STUB_DIR/passes"
     if [ -e "$STUB_DIR/RUNS.$pass.json" ]; then cat "$STUB_DIR/RUNS.$pass.json"; else cat "$STUB_DIR/RUNS.json"; fi
     exit "${STUB_RUNS_EXIT:-0}" ;;
-  "api repos/"*"/status"*) cat "$STUB_DIR/STATUS.json"; exit "${STUB_STATUS_EXIT:-0}" ;;
+  "api repos/"*"/status"*) dropped status; cat "$STUB_DIR/STATUS.json"; exit "${STUB_STATUS_EXIT:-0}" ;;
 esac
 echo "unexpected gh call: $*" >&2; exit 9
 """
@@ -431,6 +442,83 @@ class TheWatchWaitsForAVerdict(StubbedChecks):
         self.assertEqual("1", (self.bin / "passes").read_text(encoding="utf-8").strip())
 
 
+class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
+    """One request timing out ended a wait of up to two hours, and the caller took that for a stop."""
+
+    READS = ("repo", "head", "merge", "runs", "jobs", "status", "checks")
+
+    def drop(self, read, times):
+        (self.bin / f"FAIL.{read}").write_text(f"{times}\n", encoding="utf-8", newline="\n")
+
+    def drop_jobs_on(self, passes):
+        """Drop the jobs read of each pass a shell pattern names."""
+        stub = self.bin / "gh"
+        stub.write_text(stub.read_text(encoding="utf-8").replace(
+            "    dropped jobs\n", f'    case "$(< "$STUB_DIR/passes")" in {passes}) echo 1 > "$STUB_DIR/FAIL.jobs" ;; esac\n'
+                                 "    dropped jobs\n"), encoding="utf-8", newline="\n")
+
+    def test_a_read_that_fails_once_and_then_answers_costs_the_watch_one_pass(self):
+        for read in self.READS:
+            with self.subTest(read=read):
+                self.drop(read, 1)
+                r = self.checks("--watch")
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual([("harness-drift", "success")], self.rows(r))
+                self.assertIn("TLS handshake timeout", r.stderr)
+                self.assertIn("1 in a row", r.stderr)
+
+    def test_a_failed_check_read_after_a_failed_read_is_still_a_failure(self):
+        self.drop("jobs", 1)
+        r = self.checks("--watch", jobs={1: [job("build", conclusion="failure")]})
+        self.assertEqual(1, r.returncode, r.stderr)
+        self.assertEqual([("build", "failure")], self.rows(r))
+
+    def test_a_few_failed_in_a_row_end_the_watch_with_the_reads_own_code(self):
+        for read in ("repo", "merge", "jobs"):
+            with self.subTest(read=read):
+                self.drop(read, 3)
+                r = self.checks("--watch", PR_CHECKS_FAILED_READS="3")
+                self.assertEqual(2 if read == "repo" else 3, r.returncode, r.stderr)
+                self.assertEqual("", r.stdout)
+                self.assertEqual(3, r.stderr.count("TLS handshake timeout"))
+                self.assertEqual("0", (self.bin / f"FAIL.{read}").read_text(encoding="utf-8").strip())
+
+    def test_a_failed_read_at_the_limit_ends_the_watch_as_pending(self):
+        # Past its limit the watch would outlive its caller's timeout; a 3 there is a stop, where 8 is waited on again.
+        self.drop("jobs", 1)
+        r = self.checks("--watch", PR_CHECKS_WATCH_SECONDS="-1")
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertIn("a read failed as the watch reached its limit of -1 s", r.stderr)
+        self.assertEqual("", r.stdout)
+        self.assertEqual(1, self.passes())
+
+    def test_a_whole_pass_between_two_failed_reads_starts_the_count_over(self):
+        # Pass one's jobs read is dropped, pass two is whole and pending, pass three's is dropped, and four settles.
+        pending = page("jobs", [job(status="in_progress", conclusion=None)])
+        self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
+        self.put("JOBS.1.pass2", pending)
+        self.drop_jobs_on("1 | 3")
+        r = self.checks("--watch", PR_CHECKS_FAILED_READS="2")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(4, self.passes())
+        self.assertEqual(2, r.stderr.count("1 in a row"))
+
+    def test_a_failed_read_neither_counts_a_stuck_check_nor_starts_its_count_over(self):
+        # Pass one finds it stuck once, so a count begun again after pass two would take a fifth.
+        self.drop_jobs_on("2")
+        r = self.checks("--watch", runs=[RECORDED_RUN], jobs={RECORDED_RUN["id"]: [RECORDED_JOB]})
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("changes is counted as success", r.stderr)
+        self.assertEqual(4, self.passes())
+
+    def test_without_the_flag_one_failed_read_ends_it(self):
+        self.drop("jobs", 1)
+        r = self.checks()
+        self.assertEqual(3, r.returncode, r.stderr)
+        self.assertEqual("", r.stdout)
+        self.assertNotIn("in a row", r.stderr)
+
+
 class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
     """A pull request in conflict gets no merge ref, so no workflow runs on it and the checks stay unreported."""
 
@@ -457,7 +545,7 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
             '*mergeable*) printf', '*mergeable*) [ "$(cat "$STUB_DIR/passes" 2> /dev/null)" = 2 ] && STUB_MERGE="CONFLICTING DIRTY"; printf'),
             encoding="utf-8", newline="\n")
         r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
-                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="10")
+                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(5, r.returncode, r.stderr)
         self.assertEqual(3, self.merge_reads())
         self.assertEqual("2", (self.bin / "passes").read_text(encoding="utf-8").strip())
@@ -471,7 +559,7 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
         (flows / "nightly.yml").write_text("on:\n  schedule: []\nenv:\n  N: ${{ github.event.pull_request.number }}\n",
                                            encoding="utf-8")
         r = self.checks("--watch", runs=[], jobs={}, cwd=root, PR_CHECKS_QUIET_PASSES="3",
-                        PR_CHECKS_WATCH_SECONDS="10")
+                        PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(6, r.returncode, r.stderr)
         self.assertIn("in 3 passes", r.stderr)
         self.assertIn("(gates.yml ci.yaml)", r.stderr)

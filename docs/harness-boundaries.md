@@ -11,13 +11,13 @@ its first line.
 | Edit denies and agent self-protection | Edit-only file rules, the git directory as the one tree still denied, the trees lifted on 2026-12-06 and the residual accepted with them, the read-only agent profiles, and the index wrapper's whitelist. |
 | What bounds a session now | The three layers outside every repository that a session cannot change — the managed deny core, a token with no Administration permission and `main`'s ruleset — with the rescue hook beside them, and what they leave. |
 | Index refresh and worktree seeding | The PostToolUse refresh hook, seeding worktree indexes, carrying MCP approval into forks, and the SessionStart refresh. |
-| Index hint hooks and hook wiring | Query, search and MCP-root hooks, MCP_TIMEOUT, and why hook commands carry no shell syntax. |
+| Index hint hooks and hook wiring | Query, search and MCP-root hooks, MCP_TIMEOUT, and why each hook starts in Claude Code's own shell and no second one. |
 | Settings self-lock and permission root | The self-lock that held while settings.json denied itself, the lag of a deny added or lifted, and how EnterWorktree moves rules. |
 | Grant semantics | allowed-tools as auto-approval rather than whitelist, and a deny as the only refusal; where the external reviewers' machinery went. |
 | Prefix grants and wildcard denies | Table of over-wide git grants, the reset-grant lesson, mid-pattern deny wildcards, the quoting bypass and the helper grants' gap. |
 | The guards' threat model | What the guard hooks are written against, why a false refusal is now the costlier error, which guard findings are filed, and which are recorded as out of scope. |
 | Paths on another machine | Why no hook opens a share or device path a proposed call names before the prompt, what each one does with it instead, and the places that stay the session's own. |
-| The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, one interpreter for an event's guards, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
+| The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, `onFailure` refusing where a guard gave no verdict, one interpreter for an event's guards, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
 | Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
@@ -706,8 +706,10 @@ root check or refresh from 16 to 10. The file is then cleared by `exec rm`,
 which takes the place of the wrapper's shell where an exit trap forked one
 for it: one process, not two, at the price of leaving with `rm`'s status,
 0 or 1 and never 2, rather than a certain 0, and a 1 then drops the hook's
-output. The trap stays for a wrapper that leaves early. It takes the hook's
-name from
+output. The trap stays for a wrapper that leaves early. The bound is the
+watchdog of `gh-read-bound.sh`'s `bounded`, on every host, because what runs
+under it is `run_hook`, a shell function: `timeout` would need a second bash
+to run one. It takes the hook's name from
 its argument and hands it to `runpy.run_path` under `.claude/hooks/`, so it
 runs those two names alone, a closed set as `index-hook.sh`'s is: any other,
 a path included, exits 0 with a line on stderr and starts nothing. **It wraps
@@ -733,16 +735,12 @@ is exit 127, into the line. `hint-bound.sh` runs it inside its bound, and
 each run is waited on in the background, so the bound's TERM reaches the
 interpreter at once and ends the shell rather than waiting on it. Two
 residuals are
-accepted, because neither can be reported from inside the hook and neither
-has been seen: a wrapper's own start, where `bash` stalling past the
-settings timeout is a case no hook can report, and a machine without Git
-Bash, where the paragraph on hook commands carrying no shell syntax says
-why the hint is dropped. A fresh `bash -c true` on the owner's
-workstation, read 2026-10-13, took 0.1 s to 3.3 s over six starts, so the
-cold start that stalls a `py` launcher stays far below the settings
-timeout. A `shell` field with an invocation that needs no `bash` would
-close the second, and is not taken: it would run a hint hook the wrapper
-cannot bound.
+accepted, because neither can be reported from inside the hook: the start of
+the shell Claude Code reads the command with, which stalled past the settings
+timeout on 2026-12-23 (#1294), and a machine without Git Bash, where the
+paragraph on a hook's one shell says why the hint is dropped. A `shell` field
+with an invocation that needs no `bash` would close the second, and is not
+taken: it would run a hint hook the wrapper cannot bound.
 `test_hint_bound.py` runs the wrapper against a launcher that never answers,
 one that fails, one that answers and a name outside its set, and holds
 `settings.json` to routing both hints through it with a timeout above the
@@ -770,28 +768,57 @@ closes it everywhere; the owner's already carries it. No failure was a tool
 call, so `MCP_TOOL_TIMEOUT` stays at its default. `.mcp.json`'s
 `codebase-index` is not a plugin, and its failures are never cached.
 
-**A hook command carries no shell syntax, and that is a constraint rather
-than a preference.** An env-var prefix — `VAR=1 cmd` — is POSIX syntax that
-`cmd` and PowerShell do not run, and a bare `bash` is whatever `PATH`
-resolves first, which on Windows may be Git Bash or the WSL launcher: different
-programs, with different filesystems. Either way the failure lands in the
-redirect and reports nothing. So each hook here is a launcher and its
-arguments, with no env-var prefix: `bash …/hint-bound.sh` for the hints,
-`bash …/index-hook.sh` for the root check and the refresh, and
-`sh …/run-guard.sh` for the guards. The `bash` and `sh` are safe where a bare
-one typed at a prompt is not: Claude Code passes a hook's command to Git Bash
-on Windows, so the `bash` and `sh` inside it are Git's own and never the WSL
-launcher. A machine without Git Bash falls back to PowerShell, where no
-wrapper runs: the hints, the root check and the refresh are dropped, and the
-guards' residual is *The guard launcher*'s. Python exits 2 on a file it
-cannot open, as when a worktree is emptied under a session still running in
-it, and under `UserPromptSubmit` that erases every prompt; the index hooks'
-launchers turn every non-zero exit into their line and 0, so none reaches
-the harness. Each starts its hook through `runpy` from `-c`, which reads
-`CLAUDE_PROJECT_DIR` from the environment rather than having it spliced into
-the program, which a path holding a quote would break. The refresh hook sets
-its own environment — `CBX_NO_SKILL_AUTO_UPDATE=1`, which it owes because it
-calls the CLI rather than the `cbx` wrapper that would have set it.
+**A hook starts no shell but the one Claude Code starts for it.** Under Git
+Bash a bash asks for the host name as it starts, and msys answers from
+Windows' list of network adapters, which on the owner's laptop comes in waves
+of seconds where it usually takes 0.02 s (#1294). A command spelled
+`bash …/hint-bound.sh` paid that twice, and the hint wrapper a third time for
+its bound, so a prompt's hooks died at their limits with the processor idle.
+So a command is
+`test -f "<script>" && set -- <arguments> && . "<script>"`, a guard's without
+its first part, the script being
+`"${CLAUDE_PROJECT_DIR}/.claude/hooks/…"`, which reads the launcher into the
+shell already running; `review_helpers.py`'s `hook_command` spells it for
+every suite. Each part is owed:
+
+- `set --` carries the arguments, since `dash`, Linux's `sh`, ignores those
+  written after a sourced file's name.
+- `test -f` comes first because `dash` ends a `.` of a file that is not there
+  with 2, which under `UserPromptSubmit` erases the prompt; with it a project
+  whose hooks are gone leaves 1, which blocks nothing. A guard's command has no
+  such look, so a missing launcher refuses: `dash` leaves 2, and bash another
+  status, which the guard's `onFailure` blocks on (*The guard launcher*).
+- The two index wrappers are written for bash, so where the shell is another
+  they hand themselves to `bash`: two shells there, on a host whose shells do
+  not ask for the host name.
+- A launcher still runs as a script of its own, `sh …/run-guard.sh <guard>`,
+  which is how a session started before a sync goes on calling it.
+
+**The one shell left is Claude Code's, and no form drops it in a file every
+host shares.** The exec form, `args` beside `command`, spawns a program with
+no shell, but `command` is then one program's name, and none is Python on
+every host: `py` is Windows' alone and `python3` is there the Store alias. A
+hook whose program is not found has failed, so a guard wired so would refuse
+every call on the other hosts, under its `onFailure`, or without it admit every
+one. A host name slower than a hook's limit therefore still ends
+it, and only a wiring rendered for Windows alone would not.
+
+`test_hook_shells.py` runs every wired hook as Claude Code does, counts the
+shells it starts, and fails on one more. An env-var prefix, `VAR=1 cmd`,
+stays out of a hook command. No command names `bash` or `sh`, which on `PATH`
+may be the WSL launcher; Claude Code passes a hook's command to Git Bash on
+Windows, and the shell reading the line is that one.
+A machine without Git Bash falls back to PowerShell, where no wrapper runs: the
+hints, the root check and the refresh are dropped, and the guards' residual is
+*The guard launcher*'s. Python exits 2 on a file it cannot open, as when a
+checkout's hooks go and its settings stay, and under `UserPromptSubmit` that
+erases every prompt; the index hooks' launchers turn every non-zero exit into
+their line and 0, so none reaches the harness. Each starts its hook through
+`runpy` from `-c`, which reads `CLAUDE_PROJECT_DIR` from the environment rather
+than having it spliced into the program, which a path holding a quote would
+break. The refresh hook sets its own environment — `CBX_NO_SKILL_AUTO_UPDATE=1`,
+which it owes because it calls the CLI rather than the `cbx` wrapper that would
+have set it.
 
 `examples/hooks/settings.json` carries the same block. It sits under
 `examples/`, which Claude Code does not read, so it documents the wiring
@@ -1143,12 +1170,13 @@ the fence exists to doubt.
 
 ## The guard launcher
 
-**The guards of one event share one hook command,
-`sh "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-guard.sh" <guard>.py...`, and the
-launcher leaves with 2 on every way it can fail.** A `PreToolUse` hook blocks
-on exit 2 alone; any other status is a non-blocking error, and the tool runs
-unguarded. A raw `py -3.12 <guard>` that cannot start exits 127, and `py` is
-the Windows launcher, absent from a standard macOS or Linux Python, so there
+**The guards of one event share one hook command, which sources
+`.claude/hooks/run-guard.sh` with the guards' names as its arguments (*Index
+hint hooks and hook wiring*), and the launcher leaves with 2 on every way it
+can fail.** A `PreToolUse` hook blocks
+on exit 2; any other status is by default a non-blocking error, and the tool
+runs unguarded. A raw `py -3.12 <guard>` that cannot start exits 127, and `py`
+is the Windows launcher, absent from a standard macOS or Linux Python, so there
 every call ran with no guard at all. The launcher came from
 blueprint-frontend, where that happened, and is in the payload because
 `render_settings` only adds hooks: a target cannot replace a base hook
@@ -1178,9 +1206,11 @@ and nothing else.
   output would parse as none and let the call through, so two, or any guard
   leaving another status, is a refusal by exit 2 with each verdict on
   standard error. A guard that cannot be opened runs none of them. They
-  share the hook's one timeout, sixty seconds by default, where each had its
-  own, and a hook the harness ends there admits the call, a refusal the argv
-  guard already held included; so `run-guard.py` gives the guards 50 seconds
+  share the hook's one timeout, where each had its own, and a hook the harness
+  ends there loses what it held, a refusal the argv guard already gave
+  included. That limit is ten minutes by the hooks reference, and a hook of 65
+  seconds was heard out on Claude Code 2.1.356, where it was sixty seconds
+  once; so `run-guard.py` gives the guards 50 seconds
   together, and past that refuses by exit 2 from a timer's thread. The
   rescue hook's 45 seconds of git (*The rescue hook*) start when it does,
   after the argv guard, so where that guard took more than the difference
@@ -1188,22 +1218,41 @@ and nothing else.
   probed path takes the same route for several guards, on `run-guard.py`'s
   91, since a shell cannot hand one standard input to three children; one
   guard alone is still run bare there.
-- **The launcher starts no program to find itself.** `${CLAUDE_PROJECT_DIR}`
-  on Windows starts at a drive, so `$0` is a Windows path already and the
-  hooks' directory is cut from it by the shell. Any other `$0` is resolved
+- **A guard that gave no verdict refuses the call.** The launcher's 2 is its own
+  to leave only once it runs, and Claude Code's shell can fail to start, be
+  ended at the hook's limit, or, being bash, find no launcher; each admitted the
+  call (#1297). So the three guard hooks carry `"onFailure": "block"`, which the
+  hooks reference gives from Claude Code 2.1.295: a hook that cannot start,
+  times out, or exits other than 0 or 2 then does what 2 does. No other hook
+  here carries it, since a block under `UserPromptSubmit` erases the prompt. The
+  reference does not say what an older version does with the field, and none was
+  tried. Measured on 2.1.356, Windows 11, 2026-12-23: a guard past its limit,
+  and one whose launcher was deleted while `settings.json` stayed, each let the
+  call through without the field and refused it with it. **A worktree removed
+  under its session is not locked by this.** Claude Code watches
+  `settings.json`, and once that file goes with the rest of `.claude` it drops
+  the project's hooks, so the session's next calls run, unguarded, as they did
+  before (measured the same day). The guards come back with a session started in
+  a checkout that has them.
+- **The launcher starts no program to find itself.** Sourced, its `$0` is the
+  shell's name, so it takes its path from `CLAUDE_PROJECT_DIR`, and refuses
+  with 2 where that is not set; run as a script, it takes `$0`.
+  `${CLAUDE_PROJECT_DIR}` on Windows starts at a drive, so the path is a
+  Windows one already and the hooks' directory is cut from it by the shell.
+  Any other is resolved
   through `pwd -W`, which hands a Windows interpreter a Windows path where
   MSYS would not convert one holding an apostrophe, and which a POSIX shell
   refuses, so `pwd` answers there.
-- **Each candidate is run before it is chosen**, `py -3.12`, `py -3`,
-  `python3` and `python` in that order, with a probe that exits non-zero
-  below 3.12: a name on PATH is not a working interpreter, and on Windows
-  `python3` is the Store alias, which is why `py` comes first. One child
-  then runs the guard, and the launcher leaves with 0 for its 0 and 2 for
-  every other status: a crash outside a guard's own `try`, at compile time
-  or on a `BaseException`, leaves the interpreter with 1, and an `exec`
-  would hand that 1 to the harness, which does not block on it (#708). A
-  `||` chain would run the guard twice whenever the first refused, judging
-  the event a second time. No candidate passing exits 2.
+- **Each candidate is run before it is chosen**, `py -3.12`, `py -3`, `python3`
+  and `python` in that order, with a probe that exits non-zero below 3.12: a
+  name on PATH is not a working interpreter, and on Windows `python3` is the
+  Store alias, which is why `py` comes first. One child then runs the guard, and
+  the launcher leaves with 0 for its 0 and 2 for every other status: a crash
+  outside a guard's own `try`, at compile time or on a `BaseException`, leaves
+  the interpreter with 1, and an `exec` would hand that 1 to the harness, which
+  blocks on it by `onFailure` alone (#708). A `||` chain would run the guard
+  twice whenever the first refused, judging the event a second time. No
+  candidate passing exits 2.
 - **The probe is paid once per checkout.** The first call that finds the
   first candidate working leaves an empty directory,
   `.claude/cache/run-guard.<candidate>`, beside the launcher of the checkout
@@ -1265,9 +1314,8 @@ since the hook may have run and a second run would read the stdin the first
 used up and add its output to the same held file. That saved the probe's
 forked shell,
 `py` and interpreter in each wrapper, three processes in `index-hook.sh`
-and two in `hint-bound.sh`, whose child shell now forks the run it once
-replaced itself with. The suites' stand-ins run the program as written, the
-hook a stub, so a candidate is judged by what the run says.
+and two in `hint-bound.sh`. The suites' stand-ins run the program as
+written, the hook a stub, so a candidate is judged by what the run says.
 
 Two launches are left as measured (#1007). The `py` launcher is one more
 process in each of a `Bash` call's three hook commands, and no fix keeps
@@ -1289,9 +1337,10 @@ it cannot ask, is then not asked at all, which is that hook's residual. The
 refresh refuses nothing.
 
 **Residuals.** A machine without Git Bash runs a hook command under
-PowerShell, which has no `sh`: the command fails with a status that is not
-2, and the guards do not run. Claude Code wants Git Bash on Windows and the
-owner's machines have it, so this is accepted rather than closed. A host
+PowerShell, which cannot run the line: it fails, and by `onFailure` every call
+a guard is wired to is refused until Git Bash is there. Claude Code wants it
+on Windows and the owner's machines have it, so this is accepted. A session
+whose worktree is gone runs unguarded, as above. A host
 changing under a mark costs one refused call. The guard is the launcher's
 child on both paths, and the launcher forwards no signal: one sent to the
 launcher alone ends the shell, and the guard runs on to its own end with
@@ -1494,10 +1543,10 @@ config when it chooses, and `test_render.py` holds the list off the base.
   whose ref cannot be written refuses the command, with git's reason, and so
   does a forced or deleting push with no remote-tracking ref to save, whose
   remedy is a fetch, or, for a branch the remote does not hold yet, a push
-  without force. Each git call shares one 45-second budget, under the hook's
-  sixty and the 50 seconds the launcher gives the `Bash` guards together
-  (*The guard launcher*), and a snapshot that overruns it is refused rather
-  than left to the timeout, which admits. A command it cannot read is not
+  without force. Each git call shares one 45-second budget, under
+  the 50 seconds the launcher gives the `Bash` guards together
+  (*The guard launcher*), and a snapshot that overruns it is refused with its
+  own reason rather than left to that limit. A command it cannot read is not
   its business, as *The guards' threat model* says of every guard, so a crash
   while reading admits the command and leaves its traceback on stderr.
 - **Whose repository.** It runs git in the project's own repository alone,
@@ -1831,14 +1880,14 @@ too, which is the direction to be wrong in.
 the shell hands to a command, so it is removed before anything tokenises, and
 in one pass of the quote scanner that opener, body and closing line share:
 feeding spans back between whole passes recovers one body per pass, which is
-quadratic, and a timeout fails open. An opener counts only in executable
-position, so `git status # <<EOF` does not delete the next line. A delimiter is
-a shell word read as bash reads it: `<<E"OF"`, `<<'EOF'` and `<<\EOF` name
-`EOF` and take their bodies verbatim, only a wholly bare `<<EOF` expands, a
-newline after `<<` is not a heredoc, and a delimiter read short or long shifts
-the body over a command line. One this file cannot read exactly, an ANSI-C
-fragment with an escape it does not decode or a locale-quoted one, opens no
-body, so the following lines are judged as commands and a delimiter read too
+quadratic, and a timeout refuses an honest command. An opener counts only in
+executable position, so `git status # <<EOF` does not delete the next line. A
+delimiter is a shell word read as bash reads it: `<<E"OF"`, `<<'EOF'` and
+`<<\EOF` name `EOF` and take their bodies verbatim, only a wholly bare `<<EOF`
+expands, a newline after `<<` is not a heredoc, and a delimiter read short or
+long shifts the body over a command line. One this file cannot read exactly, an
+ANSI-C fragment with an escape it does not decode or a locale-quoted one, opens
+no body, so the following lines are judged as commands and a delimiter read too
 long cannot swallow them. A reading that rewrites expansions skips a quoted
 body, where a `${x:-EOF}` line would otherwise become an early terminator, and
 does not skip an unquoted one, where bash expands and removes a line
@@ -1912,17 +1961,17 @@ into, so in `git log -1; (echo ok);git push …` the push stays out of the
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a
-short `$( echo ${a:-{z,X}} )` nest would run past the hook timeout, which
-produces no verdict, which `PreToolUse` treats as non-blocking; the verdict
+short `$( echo ${a:-{z,X}} )` nest would run past the launcher's 50 seconds,
+which refuse the command without judging it; the verdict
 cache, keyed by the string and the directories it is judged from, is what
 keeps the cost finite. It holds the
 verdict, not the visit, since remembering only that a string was seen returns
 no refusal the second time it appears, and a string reached inside its own
 evaluation is recorded as no verdict first so a cycle ends. The scanners as a
 whole grow faster than linearly: measured, 200,000 plain characters took 6
-seconds and 1,000,000 took 58, against a default timeout of 60. So a command
-past `LENGTH_BUDGET` is refused before any scan runs, which fails closed where
-the timeout fails open; the launcher's shared budget holds that refusal
+seconds and 1,000,000 took 58, against a default timeout then of 60. So a
+command past `LENGTH_BUDGET` is refused before any scan runs, at once and with
+a reason; the launcher's shared budget holds that refusal
 against the guards that run after this one (*The guard launcher*).
 
 ## The ext transport and pinned grants
@@ -2794,12 +2843,14 @@ to the bound by the glob rather than by someone remembering it. macOS ships
 no `timeout`, and every helper reading through it exited 127 there (#191),
 so the file's `bounded`, which `gh_read`, `gh-issue-harness.sh` and
 `hint-bound.sh` all run under, takes GNU `timeout` where it is installed
-and otherwise a watchdog sending TERM to the command it started, answering
+and what it runs is a program, and otherwise a watchdog sending TERM to the
+command it started, answering
 124 the same way. Unlike `timeout`, it does not signal the command's process
 group, so a command that leaves work in a child it did not `exec` keeps that
 child past the bound; `gh` is one process. `GH_READ_TIMEOUT` names the
-program it looks for, so the stalled-read and pass-through cases and every
-`hint-bound.sh` case also run under the watchdog on hosts that have `timeout`.
+program it looks for, so the stalled-read and pass-through cases also run
+under the watchdog on hosts that have `timeout`; `hint-bound.sh`, which hands
+it a shell function, runs under the watchdog everywhere.
 
 ## Sweep push denies and chained commands
 

@@ -43,11 +43,14 @@ GATE_FILES = (
     ".github/workflows/gates.yml",
 )
 # The config's keys, as harness_sync.config takes them; `manifests` is read past, as it is there.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
+             "shared_documents")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
 )
+# The base's own shape, `set -- a.py && . "x.sh"`, which hands `x.sh` its arguments ahead of sourcing it.
+_SOURCED = re.compile(r'(?<!\S)set\s+--(?P<arguments>(?:\s+[\w.-]+)+)\s*&&\s*\.\s+(?P<script>"[^"]*"|\S+)')
 
 
 def file_hash(data: bytes) -> str:
@@ -97,7 +100,7 @@ def _command_paths(command: str) -> set[str]:
     newline, but not at a redirection's `&`. A module a hook loads by path itself, or a hook a target adds through
     its config, is not derived."""
     found: set[str] = set()
-    for part in re.split(r"[;|\n]|(?<![<>&])&(?!>)", command):
+    for part in re.split(r"[;|\n]|(?<![<>&])&(?!>)", _SOURCED.sub(r". \g<script>\g<arguments>", command)):
         receiver: str | None = None
         for match in _HOOK_TOKEN.finditer(part):
             if (path := match.group("path")) is not None:
@@ -297,6 +300,14 @@ def config_problems(raw: object) -> list[str]:
         # The /deps night matches a name against a title word by word: a blank or spaced one would hold nothing.
         problems += [f"{CONFIG} 'deps_hold' name {name!r} must be one word: no blank and no whitespace"
                      for name in held if not name or name != "".join(name.split())]
+    shared = raw.get("shared_documents", [])
+    if not isinstance(shared, list) or not all(isinstance(path, str) for path in shared):
+        problems.append(f"{CONFIG} 'shared_documents' must be a list of strings")
+    else:
+        # dispatch_board.py compares each with a path whole: a glob or a directory would name no document.
+        problems += [f"{CONFIG} 'shared_documents' entry {path!r} must be one file's relative POSIX path, not a glob"
+                     for path in shared if any(char in path for char in "\\*?[")
+                     or any(part in ("", ".", "..") for part in path.split("/"))]
     words = raw.get("own_words", [])
     # Each is a digest, so a copy of the config made by mistake spells no word; the harness's own leaves the list out.
     if not isinstance(words, list) or not all(

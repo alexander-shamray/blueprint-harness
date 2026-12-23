@@ -22,9 +22,6 @@ HINTS = (("UserPromptSubmit", "index-query-hint.py"), ("PreToolUse", "index-sear
 
 
 class HintBound(unittest.TestCase):
-    # The program gh-read-bound.sh's `bounded` looks for; None leaves GNU `timeout` to answer where it is installed.
-    TIMEOUT = None
-
     def run_wrapper(self, event, hook, py_body, stdin="", bound="10", stand_ins=None):
         # A `py` shim on PATH, the shape every stubbed helper test here uses, whose `py_body` is the hook's run and
         # proves its start as pick-python.sh's `run_hook` reads it; or its stand-ins, named as
@@ -42,8 +39,6 @@ class HintBound(unittest.TestCase):
         env["PATH"] = d + os.pathsep + env["PATH"]
         env["HINT_BOUND_SECONDS"] = bound
         env["CLAUDE_PROJECT_DIR"] = str(SCRIPTS.parent.parent)
-        if self.TIMEOUT is not None:
-            env["GH_READ_TIMEOUT"] = self.TIMEOUT
         start = time.monotonic()
         r = subprocess.run(
             [BASH, str(WRAPPER), event, hook],
@@ -127,12 +122,6 @@ class HintBound(unittest.TestCase):
                 self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
                 self.assertIn("not a hook this launcher runs", r.stderr)
                 self.assertFalse(mark.exists())
-
-
-class HintBoundUnderTheWatchdog(HintBound):
-    """Every case above where no `timeout` is installed, as on macOS, so the bound is the watchdog's."""
-
-    TIMEOUT = "no-such-timeout"
 
 
 class HintHooksAreWired(unittest.TestCase):

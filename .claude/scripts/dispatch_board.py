@@ -391,6 +391,40 @@ def issue_paths(task, body):
     return frozenset(found)
 
 
+def shared_documents(root):
+    """The documents `.harness/config.json` names under `shared_documents`, which many changes amend by addition. None
+    where the config cannot be read, so each still claims; the drift gate is what refuses its shape."""
+    try:
+        named = json.loads(_read(Path(root) / ".harness" / "config.json")).get("shared_documents", [])
+        return frozenset(_normalise(path) for path in named) - {""} if isinstance(named, list) else frozenset()
+    except (Refusal, OSError, ValueError, AttributeError, TypeError):
+        return frozenset()
+
+
+@functools.cache
+def _files(root):
+    """Every file in the checkout `root`, lower-cased and relative, or None when it cannot be walked."""
+    found = set()
+    try:
+        for here, dirs, files in os.walk(root, onerror=_raise):
+            dirs[:] = [d for d in dirs if d.lower() not in UNWALKED]
+            found.update((Path(here) / name).relative_to(root).as_posix().lower() for name in files)
+    except OSError:
+        return None
+    return frozenset(found)
+
+
+def unshared(paths):
+    """`paths` without the shared documents, which are no claim (docs/commands/dispatch.md, *Shared documents*). A
+    partial name is one only where every file of the checkout it may mean is, so a bare `readme.md` still claims."""
+    shared = shared_documents(ROOT)
+
+    def partial(path):
+        files = _files(ROOT) if any(document.endswith(f"/{path}") for document in shared) else None
+        return files is not None and all(f in shared for f in files if f"/{f}".endswith(f"/{path}"))
+    return frozenset(path for path in paths if path not in shared and not partial(path))
+
+
 def _numbers(text):
     return {int("".join(groups)) for groups in NUMBER.findall(DATE.sub(" ", text))}
 
@@ -403,7 +437,7 @@ class Part(frozenset):
 def group_claim(group, bodies, own=frozenset()):
     """What a group may touch: what its rows and their issues' `bodies` name, and `own`, what a running group's executor
     has made its own (`dispatch_run.executor_paths`), or that alone where it is a `Part`. A conflicts cell declares a
-    directory it names, so it claims."""
+    directory it names, so it claims. One that names shared documents alone is known and holds no path."""
     paths, named, issues, unknown, later = set(own), set(), set(), False, isinstance(own, Part)
     own = {r.number for r in group.rows}
     for row in group.rows:
@@ -414,7 +448,7 @@ def group_claim(group, bodies, own=frozenset()):
         paths |= extract_paths(row.cells[CONFLICTS])
         unknown = unknown or (row.number is not None and row.number not in bodies)
         paths |= issue_paths(row.cells[TASK], bodies.get(row.number, ""))
-    return Claim(frozenset(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
+    return Claim(unshared(paths), frozenset(named), frozenset(issues), unknown or not paths or EVERYWHERE in paths)
 
 
 def row_branch(row):
@@ -433,10 +467,12 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     unknown = row.number is not None and row.number not in bodies
     if isinstance(branch_paths, Part):
         paths, unknown = branch_paths, EVERYWHERE in branch_paths
+    left = unshared(paths)
+    # Another session asks nothing, so where shared documents are all its row names, the rest of its work is unknown.
+    unknown = unknown or not (paths if dispatched else left) or EVERYWHERE in paths
     issues = frozenset() if row.number is None else frozenset({row.number})
     ident = row.group or ""
-    return Claim(frozenset(paths), frozenset({ident} - {""}), issues, unknown or not paths or EVERYWHERE in paths,
-                 ident)
+    return Claim(left, frozenset({ident} - {""}), issues, unknown, ident)
 
 
 # The pull request body `/pr` writes in a checkout before it opens or edits the pull request.
@@ -465,13 +501,17 @@ def touch_set(tree):
 def held_paths(text, group, paths, bodies_from, branch_source):
     """What a dispatched widening asks before it adds `paths` to an open pull request's Touch set: each In progress row
     of another group whose claim touches one, as `<who> holds <path>`, and one whose claim names no path as `<who>
-    holds paths it does not name`, since when in doubt two claims may not run together. Empty is free."""
+    holds paths it does not name`, since when in doubt two claims may not run together. Empty is free, as a shared
+    document always is."""
     tasks = parse_tasks(text)
     others = [row for row in tasks.in_progress if row.group != group]
     bodies = {row.number: bodies_from(row.number) for row in others if row.number is not None}
     wanted = sorted({_normalise(path) for path in paths} - {""})
     if not wanted:
         raise Refusal("held takes the paths the widening adds")
+    wanted = sorted(unshared(wanted))
+    if not wanted:
+        return []
     out = []
     for claim, row in _held(Tasks(in_progress=others), bodies, branch_source):
         who = claim.ident or row.key
@@ -799,9 +839,9 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
          rests=None, waited=None):
     """Up to `slots` group ids to launch, of `candidates`, running ones included: one in `first`, which the owner's
     script or approval resumed; then one in `urgent`, whose cause turns `main` red and so holds every launch; then the
-    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` after the rest, so
-    a limit ends the night on the riskier work, then table order. `rests` (`dispatch_run._rests`) and `waited`, {group
-    id: since when}, order as docs/commands/dispatch.md says, *When a session goes on to another part*."""
+    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` last, so a limit
+    ends the night on the riskier work, then what overlaps fewest of the free ones, then table order. `rests` and
+    `waited`, {group id: since when}, as docs/commands/dispatch.md, *When a session goes on to another part*."""
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
@@ -817,9 +857,13 @@ def pick(candidates, ready_map, claims, running, taken, slots, lifted=(), first=
         return overlaps(claims.get(a.id, unknown), a.id, _own_issues(a),
                         claims.get(b.id, unknown), b.id, _own_issues(b))
 
+    waiting = {i for i, g in enumerate(candidates) if g.id not in running and ready_map.get(g.id, (False, ""))[0]}
+    # What a running group or an In progress row holds waits whichever of the others launches, so it counts for none.
+    free = [i for i in waiting if not any(overlaps(claims.get(candidates[i].id, unknown), candidates[i].id,
+                                                   _own_issues(candidates[i]), *other) for other in held)]
+    holds = {i: sum(meet(i, j) for j in free if j != i) for i in free}
     order = sorted(range(len(candidates)),
-                   key=lambda i: (*rank(i), candidates[i].wave, candidates[i].id in lifted, i))
-    waiting = {i for i in order if candidates[i].id not in running and ready_map.get(candidates[i].id, (False, ""))[0]}
+                   key=lambda i: (*rank(i), candidates[i].wave, candidates[i].id in lifted, holds.get(i, 0), i))
     for rest in [i for i in order if i in waiting and 0 <= rests.get(candidates[i].id, -1) < REST_PASSES]:
         spots = [at for at, i in enumerate(order)
                  if i == rest or i in waiting and rank(i) == rank(rest) and meet(i, rest)]

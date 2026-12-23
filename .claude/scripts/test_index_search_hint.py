@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import python_as_py
+from review_helpers import hook_command, python_as_py
 
 SCRIPTS = Path(__file__).resolve().parent
 CLAUDE = SCRIPTS.parent
@@ -26,7 +26,7 @@ SETTINGS = CLAUDE / "settings.json"
 SKILL = CLAUDE / "skills" / "codebase-index" / "SKILL.md"
 EVENT = "PreToolUse"
 MATCHER = "Grep|Bash|PowerShell"
-COMMAND = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/hint-bound.sh" PreToolUse index-search-hint.py'
+COMMAND = hook_command("hint-bound.sh", "PreToolUse", "index-search-hint.py")
 
 # Each searches the tree for a named symbol, so a session's first is given the hint.
 SEARCHES = (

@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
 # Runs the guard hooks of one event, `run-guard.sh <guard>.py...`, with whichever Python 3.12 or newer this host has,
-# each exactly once and all in one interpreter, and leaves with 2 on every way it can fail, since 2 is the only status
-# a PreToolUse hook blocks with. A raw `py -3.12 <guard>` that cannot start exits 127 and the tool runs unguarded. Why
+# each exactly once and all in one interpreter, and leaves with 2 on every way it can fail, since 2 is the status
+# a PreToolUse hook blocks with. Where this file never ran, the wiring's `onFailure` refuses instead. Why
 # each part is here: docs/harness-boundaries.md (*The guard launcher*).
 set -eu
 
-# Every exit not a guard's verdict is 2: `set -e`, an unset name and a SIGPIPE leave otherwise, and none of them block.
+# Every exit not a guard's verdict is 2: `set -e`, an unset name and a SIGPIPE leave otherwise, and none blocks by itself.
 trap 'exit 2' EXIT
 trap 'exit 2' PIPE
 
@@ -31,11 +31,20 @@ guards="$*"
 count=$#
 
 # Beside this file, so the launcher and the guard come from one checkout. A Windows interpreter needs a Windows path,
-# which MSYS would not convert for one holding an apostrophe: a `$0` that starts at a drive is one already and is cut
+# which MSYS would not convert for one holding an apostrophe: a path that starts at a drive is one already and is cut
 # with no process started, and any other goes through `pwd -W`, which a POSIX shell refuses, so `pwd` answers.
+# The hook wiring sources this file into the shell Claude Code started, whose `$0` names that shell and no launcher.
 case "$0" in
-  [A-Za-z]:[\\/]*) dir=${0%[\\/]*} ;;
-  *[\\/]*) dir=${0%[\\/]*}; dir=$(CDPATH= cd -- "${dir:-/}" && { pwd -W 2>/dev/null || pwd; }) ;;
+  run-guard.sh|*[\\/]run-guard.sh) self=$0 ;;
+  *)
+    [ -n "${CLAUDE_PROJECT_DIR:-}" ] ||
+      { echo "run-guard.sh: sourced with no CLAUDE_PROJECT_DIR to find the guards by; refusing the call" >&2; exit 2; }
+    self=$CLAUDE_PROJECT_DIR/.claude/hooks/run-guard.sh
+    ;;
+esac
+case "$self" in
+  [A-Za-z]:[\\/]*) dir=${self%[\\/]*} ;;
+  *[\\/]*) dir=${self%[\\/]*}; dir=$(CDPATH= cd -- "${dir:-/}" && { pwd -W 2>/dev/null || pwd; }) ;;
   *) dir=$(pwd -W 2>/dev/null || pwd) ;;
 esac
 
@@ -81,7 +90,7 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
 fi
 
 # The guard runs as a child, not by `exec`, so its status passes through here: a crash outside a guard's own `try`
-# leaves with 1, which does not block, and only a guard's 0 is an admission. Several guards share one event, which
+# leaves with 1, not the 2 that blocks, and only a guard's 0 is an admission. Several guards share one event, which
 # only `run-guard.py` can hand to each of them, so there the admission is its 91.
 judge() {
   status=0
