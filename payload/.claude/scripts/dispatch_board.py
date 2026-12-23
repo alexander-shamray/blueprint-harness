@@ -437,8 +437,15 @@ def _numbers(text):
 
 # A name in backticks that only code has: called, or spelled with an underscore or a capital inside.
 CODE_NAME = re.compile(r"(?:\w+\.)*([A-Za-z_]\w*)(\(\))?")
-ARGUMENTS = re.compile(r"\([^()]*\)")
+ARGUMENTS = re.compile(r"\((?:[^()]|\(\))*\)")
 MIGRATION = re.compile(r"\bmigrations?\b|\bchange(?:log|set)s?\b", re.IGNORECASE)
+
+
+def _bare_calls(span):
+    """`span` with each call's arguments cut, a nested call's from the inside out."""
+    while (cut := ARGUMENTS.sub("()", span)) != span:
+        span = cut
+    return span
 
 
 def code_names(text):
@@ -447,7 +454,7 @@ def code_names(text):
     found, migrates = set(), MIGRATION.search(text)
     for block in BLOCK_BREAK.split(FENCE_LINE.sub("", text)):
         # A call's arguments go first, since a space between two would part its name from its brackets.
-        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in ARGUMENTS.sub("()", span).split()):
+        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in _bare_calls(span).split()):
             match = CODE_NAME.fullmatch(piece.strip(".,;:"))
             if match is None or KNOWN_FILE.search(match[0]):
                 continue
