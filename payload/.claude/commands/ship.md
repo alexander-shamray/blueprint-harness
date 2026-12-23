@@ -751,9 +751,9 @@ target*)
      the **same read that finally answered**, not the first.
    - `mergeable` must be `MERGEABLE` and every check pass, on the pushed
      head; a check failing stops, bar the next two rows' gates and a sync's
-     one rebase. Where a check, or the wait on it, is all that stops,
-     `reason` opens `checks: `. (why: docs/commands/dispatch.md, *A stop for
-     a check alone*)
+     one rebase. Where the PR's own checks, no red `main` or guard, are all that
+     stop, `reason` opens `checks: `. (why: docs/commands/dispatch.md, *A stop
+     for a check alone*)
    - **A red `commit-gate` or `closure-gate` is repaired, not handed back**,
      under `--dispatched` too, a sync's aside. `bash
      .claude/scripts/commit-form.sh <n>` names each commit, and is run again
