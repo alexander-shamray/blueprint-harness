@@ -3962,6 +3962,12 @@ class WatchTests(InRoot):
                     self.slept.clear()
                     self.assertEqual(self.NOTHING, self.answering(0, {dr.MERGE_OK}))
 
+    def test_an_approval_left_unread_ends_it_again_only_after_a_wait(self):
+        self.conduct(conducted=False, woke_approved=[], woke_unread=[1708])
+        with mock.patch.object(self, "ANSWER", ""), mock.patch.object(dr, "UNREAD_WAIT", 2 * dr.WATCH_STEP):
+            self.assertEqual("ready: #1708", self.answering(0, {dr.MERGE_OK}))
+        self.assertEqual(2, len(self.slept))
+
     def test_an_approval_of_a_row_no_run_gave_back_is_not_read(self):
         self.list(line(depends="OWNER", number=1708, gid="S8"))
         self.assertEqual(self.NOTHING, self.answering(1, {dr.MERGE_OK}))
@@ -5340,12 +5346,13 @@ class ApprovedTests(InRoot):
         self.returned()
         self.night()
         child = self.child
-        self.child = lambda argv, cwd: (2, "", "net/http: TLS handshake timeout") if "pr-checks.sh" in argv[1] \
+        self.child = lambda argv, cwd: (2, "", "read tcp: connection reset by peer") if "pr-checks.sh" in argv[1] \
             else child(argv, cwd)
         with mock.patch.object(dr, "_child", self.child), mock.patch.object(db, "RETRY_SLEEP", lambda seconds: None):
             woke = self.wake()
         self.assertTrue([said for said in woke if said.startswith("approval held #1700: PR #1750's checks are not")], woke)
-        self.assertEqual([], dr.load_state(state_dir(NEXT))["woke_approved"])
+        state = dr.load_state(state_dir(NEXT))
+        self.assertEqual(([], [1700]), (state["woke_approved"], state["woke_unread"]))
         # Red checks are an answer: judged, so no later watch ends on them.
         self.checks = 1
         self.wake()

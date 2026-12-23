@@ -1584,7 +1584,8 @@ took them, adds no
 `OWNER` and no `sent back under --berserk`, keeps any hand-back record, and
 leaves the group `pending`, which the next `wake` launches as any ready group.
 An approval whose read failed so is said by the `wake`, as `approval held`, and
-is not recorded as seen, so the watch ends on it again: one passed by in silence
+is not recorded as seen, so the watch ends on it again, ten minutes on, so that
+an outage does not start a wake a minute: one passed by in silence
 left an approved, green pull request standing (blueprint-harness#1307).
 A refusal a person answers still returns its rows marked, and every back of a
 group no executor ran keeps the refusal as the group's `reason`, which the
