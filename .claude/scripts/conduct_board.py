@@ -50,6 +50,7 @@ CONDITIONS = {"pr-merged": "number", "sync-pr-open": None, "issue-closed": "numb
 STEP_KEYS = ("id", "repo", "kind", "after", "blocked_by", "status", "why", "trigger", "cond")
 STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
 QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
+NAMED_QUESTION = re.compile(rf"\b{QUESTION_ID.pattern}\b")
 QUESTION_KINDS = ("answer", "merge", "script")
 # Where the owner asked for a run's number of executors to change: `pairs` records which.
 ASKED_IN = {"terminal": "the owner in the terminal", "telegram": "the owner in Telegram"}
@@ -966,7 +967,7 @@ def rewrite(directory, text):
         spent, waiting = barren(directory, steps, entries, questions), set(_open(questions))
         for step in steps:
             if (step["kind"] == "run" and step["id"] not in current and barred(step, spent, entries, questions)
-                    and not any(ref in step["trigger"] for ref in waiting & set(step["blocked_by"]))):
+                    and not waiting & set(step["blocked_by"]) & set(NAMED_QUESTION.findall(step["trigger"]))):
                 raise Refusal(f"{step['id']} is a night in {step['repo']}, and {spent_line(spent[step['repo']])}")
         save(directory, "plan.json", steps)
     return len(steps)
@@ -986,7 +987,7 @@ def owners_word(directory, name, steps, questions):
     """When the owner last spoke for nights in the repository, or None: they added it, or answered a question about it
     or one that a night there names, but for a `no`, an answer that holds its issue and one a setting gave."""
     named = {ref for step in steps if (step["kind"], step["repo"]) == ("run", name)
-             for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")}
+             for ref in NAMED_QUESTION.findall(step["trigger"] or "")}
     said = [record["at"] for record in additions(directory)
             if (record["repo"], record["by"]) == (name, "the owner") and not record["dropped"]]
     said += [asked.get("approved") or asked["answered"] for qid, asked in questions.items()
@@ -1025,7 +1026,7 @@ def barred(step, spent, entries, questions):
         return False
     last = entries[spent[step["repo"]][-1]]["launched"]
     return not any(asked.get("by") == "automerge" and later(asked.get("approved"), last) for asked in (
-        questions.get(ref, {}) for ref in re.findall(rf"\b{QUESTION_ID.pattern}\b", step["trigger"] or "")))
+        questions.get(ref, {}) for ref in NAMED_QUESTION.findall(step["trigger"] or "")))
 
 
 def spent_line(nights):

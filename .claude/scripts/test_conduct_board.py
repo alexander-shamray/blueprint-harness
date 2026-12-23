@@ -1808,6 +1808,8 @@ class TheScope(Workspace):
             # One that waits for the answer it names is the owner's to start.
             self.planned(one, {**two, "blocked_by": ["Q1"]})
             self.planned(one)
+            other = {**two, "blocked_by": ["Q1"], "trigger": f"Q10 was answered, {HARNESS}#5"}
+            self.assertIn("a further one needs the owner's word", self.plan(one, other)[1])
             self.answer("Q1", "no")
             self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
             questions = cb.load(self.run_dir, "questions.json")
