@@ -55,9 +55,10 @@ whose `tasks done` or `back` the night still writes
 filing helper adds for an issue another session files, which the run places
 (*Waking*), for the row a conductor's `tasks sync` moves to, or adds in,
 *Remaining* once a `paused`, `tracking` or `question` label is lifted, which
-the run launches (*Waking*), and for the unplaced row a conductor's `tasks
-sync` adds for a ready issue filed beside the run, which the run places
-(*Waking*). A night beside the run
+the run launches (*Waking*), for the unplaced row it adds for a ready issue
+filed beside the run, which the run places (*Waking*), and for the row it
+deletes once the owner's answer to a conductor closed the issue. A night beside
+the run
 files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
