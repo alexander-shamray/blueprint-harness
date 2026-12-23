@@ -426,6 +426,9 @@ class DriftGate(unittest.TestCase):
             "a blank held name": {**CFG, "deps_hold": [""]},
             "a held name with a space": {**CFG, "deps_hold": ["left pad"]},
             "an own word that is not a digest": {**CFG, "own_words": ["bluefin"]},
+            "shared documents that are not a list": {**CFG, "shared_documents": "docs/adr.md"},
+            "a shared document that is a glob": {**CFG, "shared_documents": ["docs/*.md"]},
+            "a shared document that is a directory": {**CFG, "shared_documents": ["docs/"]},
             "own words that are not a list": {**CFG, "own_words": "0" * 64},
         }
         for name, body in cases.items():
@@ -436,7 +439,7 @@ class DriftGate(unittest.TestCase):
         with self.subTest("a valid hold list"), tempfile.TemporaryDirectory() as tmp:
             tree = Tree(tmp)
             tree.write_json(".harness/config.json", {**CFG, "deps_hold": ["left-pad", "@types/node"],
-                                                     "own_words": ["0" * 64]})
+                                                     "own_words": ["0" * 64], "shared_documents": ["docs/adr.md"]})
             self.assertEqual([p for p in check(tree.root) if p.startswith(".harness/config.json ")], [])
 
     def test_a_tampered_renderer_is_not_executed_without_a_payload(self) -> None:

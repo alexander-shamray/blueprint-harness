@@ -8,7 +8,8 @@ from harness_sync.render import RenderError, validate_settings
 
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words")
+_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
+             "shared_documents")
 
 
 class ConfigError(Exception):
@@ -24,6 +25,7 @@ class Config:
     exclude: tuple[str, ...] = ()
     deps_hold: tuple[str, ...] = ()
     own_words: tuple[str, ...] = ()
+    shared_documents: tuple[str, ...] = ()
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -48,6 +50,15 @@ def _deps_hold(value: object) -> list[str]:
         if not name or name != "".join(name.split()):
             raise ConfigError(f"'deps_hold' name {name!r} must be one word: no blank and no whitespace")
     return names
+
+
+def _shared_documents(value: object) -> list[str]:
+    # dispatch_board.py compares each with a path whole, so a glob, a directory or a `./` would name no document.
+    documents = _strings("shared_documents", value)
+    for path in documents:
+        if any(char in path for char in "\\*?[") or any(part in ("", ".", "..") for part in path.split("/")):
+            raise ConfigError(f"'shared_documents' entry {path!r} must be one file's relative POSIX path, not a glob")
+    return documents
 
 
 def _own_words(value: object) -> list[str]:
@@ -96,4 +107,5 @@ def load_config(path: Path) -> Config:
         exclude=tuple(_globs("exclude", raw.get("exclude", []))),
         deps_hold=tuple(_deps_hold(raw.get("deps_hold", []))),
         own_words=tuple(_own_words(raw.get("own_words", []))),
+        shared_documents=tuple(_shared_documents(raw.get("shared_documents", []))),
     )

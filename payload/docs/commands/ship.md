@@ -2151,7 +2151,10 @@ group's claim. Once its executor has a branch, `wake` holds a running group
 to what that branch and worktree hold and what its texts now name, not to
 every text the run ever read of its issues (`docs/commands/dispatch.md`,
 *Ready and free*). A group that path frees may launch while this one works,
-so the executor asks first rather than taking the path by editing it, and a
+so the executor asks first rather than taking the path by editing it, and asks
+as it plans the change, every such path in one call: an executor that asked
+only after its edits had them finished and nowhere to put them
+(blueprint-harness#1292). A
 refusal leaves the path alone: the change goes without it, or hands back. A
 file under a top-level directory is asked about even where the issue's text
 or title names that directory, if they also name a path that may lie under it,
