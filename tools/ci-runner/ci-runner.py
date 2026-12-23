@@ -183,7 +183,9 @@ def docker(args: list[str], env: dict[str, str] | None = None) -> str:
                             input=composed(repositories()) if args[0] == "compose" else None,
                             env=None if env is None else {**os.environ, **env})
     if result.returncode != 0:
-        raise Failed(f"docker {' '.join(args)}: exit {result.returncode}: {result.stderr.strip()[-500:]}")
+        # Up to a script handed to it, which would bury the cause.
+        command = " ".join(args).split("\n", 1)[0].strip()
+        raise Failed(f"docker {command}: exit {result.returncode}: {result.stderr.strip()[-500:]}")
     return result.stdout
 
 
