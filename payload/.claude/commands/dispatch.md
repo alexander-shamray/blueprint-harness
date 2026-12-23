@@ -268,6 +268,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    on a conducted night, and no `watch: running` was printed, start one
    background task,
    `py -3.12 .claude/scripts/dispatch_board.py watch <run> --tasks <list>`.
+   A `wake` that exits 2 starts one too, where none runs: it wakes the night
+   again in ten minutes.
 
    **Launch a group** `<g>`: write its task in one line to
    `<dir>/<g>.task.txt`, a low batch's opening `low batch:`, name its
