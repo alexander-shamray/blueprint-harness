@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from harness_sync.tests.test_gate_workflows import (
-    WORKFLOWS, job_of, jobs_of, permissions_of, pull_request_types, run_block, run_step, runs_on, steps_of)
+    WORKFLOWS, job_of, jobs_of, overflowing, permissions_of, pull_request_types, run_block, run_step, runs_on, steps_of)
 
 CLEANUP = WORKFLOWS / "cache-cleanup.yml"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -95,7 +95,12 @@ class TheTriggersAndGrants(unittest.TestCase):
                 lines = re.findall(r"(?m)^    runs-on: (.+)$", job_of(TEXT, job))
                 self.assertEqual(1, len(lines))
                 self.assertEqual("ubuntu-latest", runs_on(lines[0], {}))
+                self.assertEqual(["self-hosted", "ci-runner"],
+                                 runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
                 self.assertRegex(job_of(TEXT, job), r"(?m)^    timeout-minutes: \d+$")
+
+    def test_both_jobs_overflow(self) -> None:
+        self.assertEqual(["closed-pull-request", "superseded"], overflowing(TEXT))
 
 
 class TheClosedPullRequest(unittest.TestCase):
