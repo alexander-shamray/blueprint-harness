@@ -201,9 +201,12 @@ conductor's list, and the issue gets the executor's words.
 
 An entry with an open issue is one question already, so nothing more is filed
 under it, a newer version included, and its pull requests stand under *Still
-waiting*. A closed one answers for the bumps its title names: one still open
-is reported, and a later version is a new issue. A preparation that failed
-before it asked anything is reported too. Only an issue the
+waiting*, but for one only a closed issue of the entry names. A closed issue
+answers for the bumps it named: a pull request for one of them that is still
+open is reported under *Needs a human*, even while another issue of the entry
+is open. With none open, any bump no closed issue names, a later version or
+another dependency the entry matches, goes to a new one. A preparation that
+failed before it asked anything is reported too. Only an issue the
 repository's owner opened counts. Nothing is prepared on a red `main`, whose
 checks would not turn green.
 
