@@ -658,8 +658,9 @@ Russian; a test of each side holds the two to one set.
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count
-alike, but for a row that waits on an open sync's pull request, which `status`,
-asking GitHub nothing, does not see. A count that fails is said on that line and
+alike, but for what `status`, asking GitHub nothing, does not see: that a row
+waits on an open sync's pull request, and an approval only the `agent-merge-ok`
+label tells, whose row stands there as on the owner. A count that fails is said on that line and
 leaves the rest.
 
 The owner may change the number, or the range, while the run is open, in the
