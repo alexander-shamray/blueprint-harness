@@ -2830,14 +2830,32 @@ def held_rests(directory, steps, entries, marked):
     return found
 
 
+def standing_approvals(directory, steps, entries):
+    """{(repository, number): why} of each approval the last `wake` of a running conducted night left unlaunched."""
+    found = {}
+    for night in holding(directory, steps, entries):
+        try:
+            kept = load_state(night.path).get("approvals_held") if night.path else None
+        except Refusal:
+            continue
+        for number, why in kept.items() if isinstance(kept, dict) else ():
+            if number.isdecimal() and isinstance(why, str):
+                found[night.repo, int(number)] = one_line(why)
+    return found
+
+
 def owner_lines(directory, steps, entries):
-    """`held <repo>#<n>: <why>` for each rest a running night held, then `unasked <repo>#<n>` for every other row
-    waiting on the owner that no question names, read from the survey and the running nights' task lists."""
+    """`approved <repo>#<n>: stands, <why>` for each approval a running night has not launched, `held <repo>#<n>: <why>`
+    for each rest one held, then `unasked <repo>#<n>` for every other row waiting on the owner that no question names,
+    read from the survey and the running nights' task lists."""
     marked = marked_now(directory, steps)
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     held = {key: why for key, why in held_rests(directory, steps, entries, marked).items() if key not in named}
-    shown = {f"{name}#{number}" for name, number in held}
-    return ([f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
+    approved = standing_approvals(directory, steps, entries)
+    shown = {f"{name}#{number}" for name, number in (*held, *approved)}
+    return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
+                approved, key=lambda key: (_rank(key[0]), key))]
+            + [f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
                 held, key=lambda key: (_rank(key[0]), key))]
             + [f"unasked {key}" for key in unasked(directory, marked) if key not in shown])
 
