@@ -297,6 +297,18 @@ function tally(counts, unit = "", key = "", about = {}, lists = []) {
   return line;
 }
 
+// Where the private targets' checks should run, by what the conductor last read; a wake reads it again, not this page.
+const CHECKS = { local: ["dim", "проверки на своём раннере"], overflow: ["wait", "очередь длинная, часть проверок можно отдать GitHub"],
+  stop: ["bad", "минуты на исходе, проверки только на своём раннере"] };
+function minutesLine(m) {
+  const [cls, advice] = CHECKS[m.advice] || ["dim", ""];
+  const left = m.left == null ? `остаток неизвестен${m.why ? ` (${m.why})` : ""}`
+    : `осталось ${m.left} из ${m.included}${m.ends ? `, хватит до ${m.ends}` : ""}`;
+  const jobs = m.wait == null ? "" : `в очереди ${m.queued}, идёт ${m.running}, ждут до ${Math.round(m.wait)} мин`;
+  return el("p", cls, [`Минуты Actions: ${left}`, jobs, m.unread ? "очередь прочитана не вся" : "", advice, day(m.at)]
+    .filter(Boolean).join(" · "));
+}
+
 function conductPart(c, about) {
   const box = document.createDocumentFragment(), lists = [];
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
@@ -308,6 +320,7 @@ function conductPart(c, about) {
   box.append(h, ...lists, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
+  if (c.minutes) box.append(minutesLine(c.minutes));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
   // A failed night or wait a later night has made good waits on nobody, and keeps its own mark where it is folded.
