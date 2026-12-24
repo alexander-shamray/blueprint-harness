@@ -6951,6 +6951,28 @@ class AnsweredRedTests(StoppedByACheck):
         self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
         self.assertIsNone(group_state(NEXT, "B1").get("loops"))
 
+    def test_an_answer_that_holds_releases_no_loop(self):
+        self.stopped()
+        self.answers(self.GO)
+        self.woke()
+        self.begin("B1", run=NEXT)
+        self.stops(run=NEXT)
+        self.assertEqual("none", self.row().cells[db.DEPENDS])
+        self.answers(self.GO, self.MEND)
+        self.body = self.body.replace("2026-11-03: Q:", "2026-11-03 (holds): Q:")
+        self.assertNotIn("B1", self.woke()[-1])
+        self.assertIn("1712", self.loops())
+
+    def test_only_the_newest_answer_that_says_so_plainly_asks_for_a_repair(self):
+        def asks(*texts):
+            return dr._asks_repair([f"- 2026-11-01: Q: Repair it? A: {text}" for text in texts])
+        for text in ("Yes, repair it.", "No rerun helps; the night repairs the check"):
+            self.assertTrue(asks(text), text)
+        for text in ("Go on.", "Do not repair it", "Don't try to repair it", "Go on without any repair", "No repair",
+                     "Nobody should repair it"):
+            self.assertFalse(asks(text), text)
+        self.assertFalse(asks("Repair it.", "Leave that, go on."))
+
     def test_two_reasons_are_one_but_for_a_commit_a_run_and_a_time(self):
         before = {"reason": f"checks: lint cancelled in run 51539677041 at {OID}", "checks_stop": None}
         self.assertTrue(dr._same_reason(before, f"checks: Lint cancelled in run 51539703059 at {OID[::-1]}", None))
