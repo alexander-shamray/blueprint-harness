@@ -209,11 +209,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   pull request to land reverts the one that turned `main` red, by
   `git-revert-pr.sh <n>`; the fix forward is a pull request of its own
   after it. A red run that a rerun turns green is a flake: it is a comment
-  on the flaky tests tracker, but for a `main-red-retry.yml` try's green
+  on the flaky tests tracker, but for a green `main-red-retry.yml` closes on
   (below), which is recorded on the issue it closes; an issue filed for the
   red `main` closes on that green run. That open issue, titled `main is red` or
   `main is red: <workflow>` and labelled `bug`, is the signal: `/ship` step 6
-  reads it with `main-red-open.sh` and stops as on a red check, but for a run
+  reads it with `main-red-open.sh` and stops as on a red check, or, dispatched,
+  hands the group back to wait for the close, but for a run
   started as `/ship #<n>` to answer it. While it is open `/dispatch`'s `wake`
   names only a group whose one issue it is, the fix a night may launch, and its
   sync launches refuse (`docs/commands/dispatch.md`, *A red main*).
