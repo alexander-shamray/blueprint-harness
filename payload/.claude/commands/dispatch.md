@@ -104,8 +104,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       each `date to look again on` that has come: look whether what its reason
       waits for is there, by the issue and what this session may read, and take
       the date out, leaving `none` where nothing else is waited for, or set the
-      next date with the reason where it is not there or cannot be told. (why: docs/harness/task-list.md, *Placing a row in Remaining*)
-      Under the run's
+      next date with the reason where it is not there or cannot be told. (why:
+      docs/harness/task-list.md, *Placing a row in Remaining*) Under the run's
       `--conducted`, then free the rows the conductor's answers settle:
 
       ```bash
