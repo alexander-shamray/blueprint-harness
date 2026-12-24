@@ -3362,6 +3362,9 @@ class TheQuestions(Workspace):
                 self.assertEqual([f"loops {BACKEND}#1422: answered {times}, still PR #9 is red"] * told,
                                  said({"1422": f"loops: answered {times}, still PR #9 is red"}))
         self.assertEqual([], said("text"))
+        # It ended, so the same words again are another loop.
+        self.assertEqual([f"loops {BACKEND}#1422: answered 2 times, still PR #9 is red"],
+                         said({"1422": "loops: answered 2 times, still PR #9 is red"}))
 
     def test_an_approved_pull_request_a_running_night_leaves_standing_is_said_with_why(self):
         # On 2026-12-24 an approved, green pull request stood for an hour beside a night that launched other work.
