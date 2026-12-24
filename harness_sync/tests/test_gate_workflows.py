@@ -112,12 +112,28 @@ def pending(text: str) -> set[str]:
 
 
 def runs_on(expression: str, variables: dict[str, str]) -> object:
-    """Where a `runs-on` sends its job, for the one form the workflow writes: `fromJSON(vars.<name> || '<json>')`."""
-    found = re.fullmatch(r"\$\{\{ fromJSON\(vars\.(\w+) \|\| '([^']*)'\) \}\}", expression)
+    """Where a `runs-on` sends its job, for the one form the workflows write: `fromJSON(vars.<name> || '<json>')`, with
+    one variable or more, the first one set winning."""
+    found = re.fullmatch(r"\$\{\{ fromJSON\(((?:vars\.\w+ \|\| )+)'([^']*)'\) \}\}", expression)
     if found is None:
         raise ValueError(f"a runs-on this reader cannot evaluate: {expression}")
     # An unset variable reads as the empty string, which `||` passes over, as GitHub's expressions do.
-    return json.loads(variables.get(found.group(1)) or found.group(2))
+    named = re.findall(r"vars\.(\w+)", found.group(1))
+    return json.loads(next((variables[name] for name in named if variables.get(name)), found.group(2)))
+
+
+def overflowing(text: str) -> list[str]:
+    """The jobs `CI_OVERFLOW_ON` moves, off a runner of the owner's and off `ubuntu-latest` alike."""
+    own, over = {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}, {"CI_OVERFLOW_ON": '"overflow"'}
+    moved = []
+    for job in jobs_of(text):
+        line, = re.findall(r"(?m)^    runs-on: (.+)$", job_of(text, job))
+        with_own, without = runs_on(line, {**own, **over}), runs_on(line, over)
+        if (with_own, without) == ("overflow", "overflow"):
+            moved.append(job)
+        elif (with_own, without) != (runs_on(line, own), runs_on(line, {})):
+            raise ValueError(f"{job} overflows only where CI_RUNS_ON is set, or only where it is not")
+    return moved
 
 
 def find_bash() -> str | None:
@@ -233,6 +249,23 @@ class TheJobs(unittest.TestCase):
                 self.assertEqual("ubuntu-latest", runs_on(lines[0], {}))
                 self.assertEqual(["self-hosted", "ci-runner"],
                                  runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
+
+    def test_only_the_named_jobs_overflow(self) -> None:
+        # The suites' and the duplication gate's jobs install packages the owner's runner keeps in its caches.
+        self.assertEqual(["gates"], overflowing(GATES_YML.read_text(encoding="utf-8")))
+
+    def test_no_other_workflow_reads_the_overflow_variable(self) -> None:
+        # The main-red retry can hold its runner for hours, which a private target would pay for on GitHub's.
+        reading = [p.name for p in workflow_files() if "vars.CI_OVERFLOW_ON" in p.read_text(encoding="utf-8")]
+        self.assertEqual(["cache-cleanup.yml", "gates.yml"], reading)
+
+    def test_the_overflow_reader_tells_a_job_that_moves_from_one_that_stays(self) -> None:
+        def job(names: str) -> str:
+            return f"\njobs:\n  one:\n    runs-on: ${{{{ fromJSON({names} || '\"ubuntu-latest\"') }}}}\n"
+        self.assertEqual(["one"], overflowing(job("vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON")))
+        self.assertEqual([], overflowing(job("vars.CI_RUNS_ON")))
+        with self.assertRaises(ValueError):
+            overflowing(job("vars.CI_RUNS_ON || vars.CI_OVERFLOW_ON"))
 
     def test_the_runner_reader_refuses_what_it_cannot_evaluate(self) -> None:
         # The last is a default GitHub's `fromJSON` fails on too: a bare label is not JSON.
