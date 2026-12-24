@@ -47,11 +47,11 @@ them, while work that does not depend on the answer carries on.
 **It has failed, even if it runs, when** it asks the owner more than
 `/dispatch` does for the same issues; merges or applies anything the owner did
 not allow, or approves its own request; spends tokens while nothing is
-happening; gives a repository's task list a second writer, but for the
-`tasks sync` of a lifted row (*The survey*), a closed one (*Questions*), one
-for an issue it filed (*Filing an issue*) or one filed beside a night at work
-(*Waking*), and the row of a security alert's issue (*The survey*); or repeats merged work, or launches
-over a live night, after a restart.
+happening; gives a repository's task list a second writer, but for the `tasks
+sync` of a lifted row (*The survey*), a closed one (*Questions*), one for an
+issue it filed (*Filing an issue*) or one filed beside a night at work
+(*Waking*), and the row of a security alert's issue (*The survey*); or repeats
+merged work, or launches over a live night, after a restart.
 
 ## Approaches
 
@@ -86,9 +86,9 @@ helpers itself: that keeps one writer per task list, but for the `tasks sync`
 of a lifted or closed row, of an issue it filed or of one filed beside a night
 (*The survey*, *Questions*, *Filing an issue*, *Waking*), and the row that
 repository's own `security_alerts.py` gives an alert's issue (*The survey*),
-and keeps the conductor's context small.
-`/dispatch` changes by one token, `--conducted`, which
-`docs/commands/dispatch.md` argues in *The conducted token*.
+and keeps the conductor's context small. `/dispatch` changes by one token,
+`--conducted`, which `docs/commands/dispatch.md` argues in *The conducted
+token*.
 
 `conduct_board.py` holds the state and `conduct_run.py` the processes. They
 reach a conducted repository by running that repository's own scripts, with it
