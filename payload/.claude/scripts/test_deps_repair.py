@@ -1208,6 +1208,36 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         self.go(tools)
         self.assertEqual(1, len(tools.filed))
 
+    def test_a_bump_no_closed_issue_names_is_prepared_beside_one_that_is_named(self):
+        rows = [pr(7, title="Bump MassTransit from 8 to 9"), pr(8, title="Bump left-pad from 1 to 2")]
+        for others in ([], [issue(41, title="Dependabot held: every dependency: bump left-pad from 1 to 2")]):
+            with self.subTest(open=len(others)):
+                self.setUp()
+                closed = issue(39, title="Dependabot held: every dependency: bump masstransit from 8 to 9",
+                               state="CLOSED")
+                tools = RepairTools(rows, hold=("*",), issues=[closed, *others])
+                named = (7, "report", "held by deps_hold: #39 is closed and this pull request still open: a person "
+                                      "lands or closes it")
+                told = facts(self.go(tools))
+                self.assertEqual({named[:2], (8, "report" if others else "wait")}, {fact[:2] for fact in told})
+                self.assertIn(named, told)
+                self.assertEqual([] if others else ["- #8 at"],
+                                 [line[:7] for text, _ in tools.filed for line in text.splitlines()
+                                  if line.startswith("- #")])
+                # Nor does a later pass call the named one part of what is being prepared.
+                self.assertEqual(named, [fact for fact in facts(self.go(tools)) if fact[0] == 7][-1])
+
+    def test_a_hold_of_everything_is_a_held_entry_and_its_hand_back_a_question(self):
+        tools = RepairTools([pr(7, title="Bump MassTransit from 8 to 9")], hold=("*",))
+        self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
+        self.assertEqual("Dependabot held: every dependency: bump masstransit from 8 to 9",
+                         tools.filed[0][0].splitlines()[0])
+        self.assertIn("hand it back unmerged", (self.directory / "D1.task.txt").read_text(encoding="utf-8"))
+        tools.result("D1: handed-back - PR #50 is green")
+        tools.children[0].code = 0
+        self.repair.reap()
+        self.assertEqual(["asked"], [record["state"] for record in self.records().values()])
+
     def test_a_stranger_s_issue_under_the_title_is_no_question(self):
         tools = self.held(issues=[self.asking()])
         tools.owned_issues = frozenset()
