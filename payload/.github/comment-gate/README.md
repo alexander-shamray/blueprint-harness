@@ -118,9 +118,8 @@ leading block with no blank line before its closing rule. A file under
 `docs/superpowers/` is exempt, since a spec is never edited to match the code
 that followed it.
 Markdown has no comments, so the check sits beside the comment rule and
-reads the same added lines. The suite does not hold the tracked files to it:
-about 212 old lines are over, and rewrapping them is a separate mechanical
-commit that this gate does not wait for.
+reads the same added lines. The suite does not hold the tracked files to it,
+and the limit is an upper bound: prose wrapped narrower stays as it is.
 
 **Added lines only.** The corpus is brought under the rule by a target's
 own comment sweeps, not by this gate refusing every pull request until
