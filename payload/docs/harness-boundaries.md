@@ -2436,15 +2436,16 @@ someone allows it globally. The night's call passes no grant: `deps_run.py`,
 which `/deps` is granted and a scheduled task runs unattended, starts the helper
 as a child process, in `file_in_harness`. What bounds that caller is its fixed
 wording: the arguments are always `bug medium code`, and `managed_text` writes
-the title and the body from constants, filling in only the bump's cause, a pull
-request title cut to 120 plain characters by `_plain`, and the numbers of the
-target's pull requests that raised it, or, where the helper refuses a private
-target's name, a phrase naming none (`docs/commands/deps.md`, *A bump of managed
-files is the harness's*). The helper first refuses with exit 5 a title or body
-naming a private target, as `private-names.sh` judges after reading the
-harness's visibility (`docs/harness/working-rules.md`, *Issues and the task
-list*), then searches the open issues for that exact title and comments on a
-match the repository owner opened instead of creating, as
+the title and the body from constants, filling in only the bump's cause, which
+`cause_of` makes of the pull request's title and, for a group, the digest ending
+its branch, cut to 120 plain characters by `_plain`, and the pull requests that
+raised it, each as the target's repository and its number, or, where the helper
+refuses a private target's name, a phrase naming none (`docs/commands/deps.md`,
+*A bump of managed files is the harness's*). The helper first refuses with exit
+5 a title or body naming a private target, as `private-names.sh` judges after
+reading the harness's visibility (`docs/harness/working-rules.md`, *Issues and
+the task list*), then searches the open issues for that exact title and comments
+on a match the repository owner opened instead of creating, as
 `gh-issue-suppresses.sh` judges authorship, so an issue anyone else opened under
 a sync row's predictable title takes nothing; every `gh` call is under a
 timeout, and a failed search files nothing. It skips the label sibling, which
