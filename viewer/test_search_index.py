@@ -216,6 +216,22 @@ class WhatIsIndexedTests(IndexCase):
         os.utime(self.night / "state.json", (old, old))
         self.assertEqual({}, self.runs.journals())
 
+    def test_every_run_it_leads_to_is_in_the_pages_whole_list(self):
+        old = time.time() - 31 * 86400
+        for n in range(4):
+            for base in (self.repo / "artifacts" / "dispatch", self.root / "artifacts" / "conduct"):
+                directory = base / f"2025120{n + 1}-010101"
+                self.put(directory / "state.json", {"groups": {"A1": self.entry}, "sessions": [SESSION]})
+                self.put(directory / "report.md", "done")
+                if not n:
+                    os.utime(directory / "state.json", (old, old))
+        self.put(self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl", "")
+
+        def listed(*asked):
+            got = self.runs.overview(*asked)
+            return [len(got["nights"]), len(got["conducts"])]
+        self.assertEqual([[1, 1], [4, 3]], [listed(1), listed(1, True)])
+
     def test_an_entry_is_told_by_its_number_in_the_log_the_page_reads(self):
         pull = {"type": "pr-link", "prNumber": 5, "timestamp": ago(hours=1)}
         path = self.transcript(said("one"), pull, called("Bash", command="ls lantern"), pull, returned("a lantern", error=True))
