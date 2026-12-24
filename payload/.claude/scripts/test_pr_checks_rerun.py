@@ -201,6 +201,34 @@ class TheRunnersRedIsRerun(Reruns):
             self.assertEqual((1, []), (r.returncode, self.started()))
 
 
+class WhoseARedIs(Reruns):
+    CI, CALLED = ".github/workflows/ci.yml", ".github/workflows/lint.yml"
+
+    def whose(self, jobs, **more):
+        r = self.rerun(jobs, flag="--whose", **more)
+        self.assertNotIn("run rerun", self.called())
+        self.assertNotIn("issue comment", self.called())
+        return r.returncode, r.stderr
+
+    def test_the_runners_the_changes_and_a_green_head_are_told_apart_with_nothing_rerun(self):
+        code, said = self.whose([DOWNLOAD])
+        self.assertEqual(9, code, said)
+        self.assertRegex(said, r"(?m)^runner: workflow-lint cancelled at `Install the tools`, https://\S+$")
+        self.assertIn(f"workflow: {self.CI}\n", said)
+        code, said = self.whose([DOWNLOAD, RED_TEST])
+        self.assertEqual(1, code, said)
+        self.assertIn("the red is the change's to answer: unit is failure at a step of its own", said)
+        self.assertIn(f"workflow: {self.CI}\n", said, "main may have changed it, whoever broke the check")
+        self.assertEqual(0, self.whose([GREEN], runs=[red_run(conclusion="success")])[0])
+
+    def test_a_called_workflow_of_this_repository_is_named_and_anothers_is_not(self):
+        called = [{"path": f"acme/widgets/{self.CALLED}@refs/heads/main"}, {"path": "other/repo/.github/workflows/x.yml@v1"}]
+        code, said = self.whose([DOWNLOAD], runs=[{**red_run(), "referenced_workflows": called}])
+        self.assertEqual(9, code, said)
+        self.assertEqual([f"workflow: {self.CI}", f"workflow: {self.CALLED}"],
+                         [text for text in said.splitlines() if text.startswith("workflow: ")])
+
+
 class ACauseThatRecurs(Reruns):
     TITLE = "A runner's failure recurs: Install the tools"
 

@@ -6614,15 +6614,15 @@ class YieldTests(TwoAtWork):
         self.assertNotIn(said, lines())
 
 
-class GreenTests(TwoAtWork):
-    """B1 stops at the merge gates over a red check alone, its review clean; the check passes on a rerun since."""
+class StoppedByACheck(TwoAtWork):
+    """B1 stops at the merge gates over a red check alone, its review clean; `checks` is what they read since."""
     TREE = ".claude/worktrees/b1"
     GREEN = f"green B1: PR #9, stopped by a check alone, is green at its reviewed head in {TREE} on feat/b1"
     WHY = "checks: tests failed, Maven Central did not answer"
 
     def setUp(self):
         super().setUp()
-        self.checks, self.body, self.reads = 0, "", 0
+        self.checks, self.body, self.reads, self.listed = 0, "", 0, frozenset
         self.commit("src/b/one.cs")
         self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
         self.pull = {"number": 9, "state": "OPEN", "headRefOid": self.head, "baseRefName": "main"}
@@ -6659,16 +6659,18 @@ class GreenTests(TwoAtWork):
     def woke(self, run=NEXT):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(["wake", run, "--tasks", "todo.md", "--today", "2026-11-01"],
-                           body_source=lambda n: self.body, open_source=frozenset).splitlines()
+                           body_source=lambda n: self.body, open_source=self.listed).splitlines()
 
     def board(self):
         return run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: self.body,
-                       open_source=frozenset).splitlines()
+                       open_source=self.listed).splitlines()
 
     def told(self, run=NEXT):
         (state_dir(run) / "B1.task.txt").write_text("Fix b\n", encoding="utf-8")
         return dr._prompt_for(state_dir(run), "B1", group_state(run, "B1"), run)
 
+
+class GreenTests(StoppedByACheck):
     def test_a_head_green_since_is_taken_up_at_the_merge_gates_with_nothing_asked(self):
         self.assertEqual(f"B1: stopped pr #9 - {self.WHY}", self.stops())
         self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
@@ -6800,6 +6802,161 @@ class GreenTests(TwoAtWork):
         self.assertEqual("", run_cli(["tasks", "place", "--tasks", "todo.md", "--run", NEXT, "1", "B2", "1712"]))
         cells = self.row("B2").cells
         self.assertEqual(("The writer", "none"), (cells[db.TASK], cells[db.DEPENDS]))
+
+
+class AnsweredRedTests(StoppedByACheck):
+    """B1 stopped over a check that is red still, and an answer sends it on (docs/commands/dispatch.md, *An answered
+    stop goes on red*)."""
+    GO, MEND = "Go on.", "Yes, repair it."
+    CHANGES = "the red is the change's to answer: unit is failure at a step of its own"
+    RUNNERS = "runner: workflow-lint cancelled at `Install the tools`, https://x/1"
+    LINT = "workflow: .github/workflows/ci.yml"
+
+    def setUp(self):
+        super().setUp()
+        self.checks, self.whose = 1, (9, self.RUNNERS)
+        self.listed = lambda: db.OpenIssues({1712}, labels={1712: {"bug"}})
+
+    def child(self, argv, cwd):
+        if argv[-1] != "--whose":
+            return super().child(argv, cwd)
+        code, said = self.whose
+        return code, "", f"{self.LINT}\n{said}\n"
+
+    def answers(self, *texts, day=2):
+        """Each text an answer on the issue, as `issue_decisions.py` writes it."""
+        said = "".join(f"- 2026-11-0{day + at}: Q: Go on? A: {text}\n" for at, text in enumerate(texts))
+        self.body = f"## Owner decisions\n\n{said}"
+        for run in (RUN, NEXT):
+            (state_dir(run) / "bodies" / "1712.txt").unlink(missing_ok=True)
+
+    def stopped(self, **fields):
+        """The stop, its issue's text read with no decision on it, and a conducted night after."""
+        self.woke(RUN)
+        self.stops(**fields)
+        self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
+        self.night()
+        dr.save_state(state_dir(NEXT), {**dr.load_state(state_dir(NEXT)), "conducted": True})
+
+    def moves_main(self, path):
+        self.commit(path, gid="A1")
+        self.git("update-ref", "refs/remotes/origin/main", "feat/a1")
+
+    def loops(self):
+        return dr.load_state(state_dir(NEXT))["loops"]
+
+    def test_a_cancelled_download_answered_is_launched_and_takes_main_in(self):
+        self.stopped()
+        self.assertNotIn("B1", self.woke()[-1], "with no answer it is the owner's")
+        self.answers(self.GO)
+        woke = self.woke()
+        self.assertEqual(f"red B1: PR #9, stopped by a check alone, goes on by its answer in {self.TREE} on feat/b1: the "
+                         "runner or the network failed the check, and nothing in the change did", woke[-2])
+        self.assertEqual("launch: B1", woke[-1])
+        self.begin("B1", run=NEXT)
+        self.assertEqual({"pr": 9, "why": "runner", "by": []}, group_state(NEXT, "B1")["red"])
+        for part in ("(answered: a red check stopped PR #9", "step 6's rebase helper with start first, which takes main in",
+                     "have what changed reviewed"):
+            self.assertIn(part, self.told())
+        self.assertNotIn(dr.GREEN_CLAUSE, self.told())
+
+    def test_a_failed_test_answered_with_no_word_of_repair_is_not_launched_and_is_told_as_a_loop(self):
+        self.stopped()
+        self.whose = 1, self.CHANGES
+        for texts, times in (((self.GO,), "once"), ((self.GO, "Do not repair it, go on."), "2 times")):
+            self.answers(*texts)
+            self.assertNotIn("B1", self.woke()[-1])
+            said = self.loops()["1712"]
+            self.assertTrue(said.startswith(f"loops: answered {times}, still PR #9 is red, and no answer says to repair it"),
+                            said)
+            self.assertIn("unit is failure", said)
+            self.assertEqual(said, dr.load_state(state_dir(NEXT))["held_back"]["B1"])
+            self.assertEqual("none", self.row().cells[db.DEPENDS], "nobody is asked again")
+        self.begin("B1", run=NEXT, expected="no answer says to repair it")
+        self.tasks("back", "B1", run=NEXT)
+        self.answers(self.GO, "Do not repair it, go on.", self.MEND)
+        self.assertEqual("launch: B1", self.woke()[-1])
+        self.assertEqual({}, self.loops())
+        self.begin("B1", run=NEXT)
+        self.assertIn("then repair the check", self.told())
+
+    def test_a_workflow_main_changed_since_sends_any_red_on_and_another_file_does_not(self):
+        self.stopped()
+        self.whose = 1, self.CHANGES
+        self.answers(self.GO)
+        self.moves_main(".github/workflows/other.yml")
+        self.assertNotIn("B1", self.woke()[-1])
+        self.moves_main(".github/workflows/ci.yml")
+        commit = self.git("log", "-1", "--format=%h", "feat/a1").strip()
+        woke = self.woke()
+        self.assertTrue(woke[-2].endswith(f"main has since changed .github/workflows/ci.yml, which the red check runs from, "
+                                          f"in {commit}"), woke)
+        self.assertEqual("launch: B1", woke[-1])
+
+    def test_a_guarded_path_red_goes_on_by_its_answer_and_green_stays_the_owners(self):
+        self.commit("src/ruleset/one.json")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull.update(headRefOid=self.head)
+        self.stopped()
+        self.answers(self.GO)
+        self.assertTrue(self.woke()[-2].startswith("red B1: "))
+        self.whose = 0, ""
+        self.assertFalse([said for said in self.woke() if said.startswith("red B1")])
+
+    def test_checks_still_going_an_answer_that_holds_and_a_read_that_failed_launch_nothing(self):
+        self.stopped()
+        self.answers(self.GO)
+        for whose in ((8, ""), (3, "x")):
+            self.whose = whose
+            self.assertFalse([said for said in self.woke() if said.startswith("red B1")])
+        self.whose = 9, self.RUNNERS
+        self.body = self.body.replace(": Q:", " (holds): Q:")
+        (state_dir(NEXT) / "bodies" / "1712.txt").unlink()
+        self.assertFalse([said for said in self.woke() if said.startswith("red B1")])
+
+    def test_the_runners_stop_past_its_yields_goes_on_the_same_way(self):
+        state = dr.load_state(state_dir())
+        state["groups"]["B1"].update(yields=dr.YIELDS_IN_A_ROW)
+        dr.save_state(state_dir(), state)
+        self.stopped(reason=self.RUNNERS, outcome="handed-back")
+        self.answers(self.GO)
+        self.assertEqual("launch: B1", self.woke()[-1])
+
+    def test_one_reason_met_again_after_an_answer_is_a_loop_and_marks_nothing(self):
+        self.stopped()
+        self.answers(self.GO)
+        self.woke()
+        self.begin("B1", run=NEXT)
+        # The same words but for the run's number, from a head of its own.
+        self.commit("src/b/two.cs")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull.update(headRefOid=self.head)
+        self.whose = 1, self.CHANGES
+        self.stops(run=NEXT)
+        self.assertEqual("none", self.row().cells[db.DEPENDS])
+        self.assertEqual({"times": 1, "why": self.WHY}, group_state(NEXT, "B1")["loops"])
+        self.assertNotIn("B1", self.woke()[-1])
+        self.assertEqual({"1712": f"loops: answered once, still {self.WHY}"}, self.loops())
+        self.assertIn(f"B1 | wave 2 | not ready: loops: answered once, still {self.WHY}", "\n".join(self.board()))
+        # An answer newer than the return is a new word, and frees it where a rule sends it on.
+        self.answers(self.GO, self.MEND)
+        self.assertEqual("launch: B1", self.woke()[-1])
+
+    def test_another_reason_or_no_answer_between_marks_the_owner_as_ever(self):
+        self.stopped()
+        self.answers(self.GO)
+        self.woke()
+        self.begin("B1", run=NEXT)
+        self.stops(run=NEXT, reason="the token cannot write the ruleset", outcome="handed-back", rounds=[])
+        self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
+        self.assertIsNone(group_state(NEXT, "B1").get("loops"))
+
+    def test_two_reasons_are_one_but_for_a_commit_a_run_and_a_time(self):
+        before = {"reason": f"checks: lint cancelled in run 51539677041 at {OID}", "checks_stop": None}
+        self.assertTrue(dr._same_reason(before, f"checks: Lint cancelled in run 51539703059 at {OID[::-1]}", None))
+        self.assertFalse(dr._same_reason(before, "checks: unit failed", None))
+        self.assertFalse(dr._same_reason({"reason": "waits on #70"}, "waits on #71", None))
+        self.assertTrue(dr._same_reason({**before, "checks_stop": {"head": OID}}, "worded anew", {"head": OID}))
 
 
 class StateLockTests(InRoot):
