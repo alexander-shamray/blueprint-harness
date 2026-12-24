@@ -793,14 +793,14 @@ TRIED_AGAIN = re.compile(
     r'^( *)got=no\n\1for pause in 0 5 10 20; do\n\1  if \[ "\$got" = no \]; then\n\1    sleep "\$pause"\n'
     r'\1    if (.*?); then got=yes; fi\n\1  fi\n\1done\n\1if \[ "\$got" = no \]; then\n', re.M | re.S)
 # Every call the workflow makes: its step, how it opens there, and what tells it apart among the calls the step makes.
-CALLS = [("pending", "gh api --method POST ", "context=commit-gate"),
-         ("closure", "pr=$(gh pr view ", "gh pr view"),
-         ("closure", "read=$(gh api graphql ", "gh api graphql"),
-         ("drift_fetch", 'git -C "$hist" fetch ', "--filter=blob:none"),
-         ("drift_fetch", 'git -C "$dest" fetch ', "--depth 1"),
-         ("locality", "pr_json=$(gh pr view ", "gh pr view"),
-         ("locality", 'files=$(gh api "repos/$REPO/pulls/$PR/files" ', "pulls/5/files"),
-         ("publish", "gh api --method POST ", "context=commit-gate")]
+CALLS = [("pending", "timeout -v 30 gh api --method POST ", "context=commit-gate"),
+         ("closure", "pr=$(timeout -v 30 gh pr view ", "gh pr view"),
+         ("closure", "read=$(timeout -v 30 gh api graphql ", "gh api graphql"),
+         ("drift_fetch", 'timeout -v 60 git -C "$hist" fetch ', "--filter=blob:none"),
+         ("drift_fetch", 'timeout -v 60 git -C "$dest" fetch ', "--depth 1"),
+         ("locality", "pr_json=$(timeout -v 30 gh pr view ", "gh pr view"),
+         ("locality", 'files=$(timeout -v 30 gh api "repos/$REPO/pulls/$PR/files" ', "pulls/5/files"),
+         ("publish", "timeout -v 30 gh api --method POST ", "context=commit-gate")]
 
 
 def calls_of(script: str) -> tuple[list[str], int]:

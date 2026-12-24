@@ -603,15 +603,20 @@ class TheWorkflow(unittest.TestCase):
     def test_the_step_runs_the_script_it_read_and_waits_only_where_told(self) -> None:
         script = run_block(steps_of(TEXT, "retry")[0])
         # `gh` answers with a script that prints its arguments, so what the step ran is what it read.
-        stub = 'gh() { [ "$1" = api ] || return 1; echo \'echo "ran:$*"\'; }\n'
-        for wait, ran in (("--wait", "ran:--wait"), ("", "ran:")):
-            with self.subTest(wait=wait), tempfile.TemporaryDirectory() as directory:
+        # A program, since the step's `timeout` starts no shell function.
+        def step(gh: str, wait: str) -> tuple[int, str, str]:
+            with tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / "gh").write_text("#!/usr/bin/env bash\n" + gh, encoding="utf-8", newline="\n")
+                (Path(directory) / "gh").chmod(0o755)
                 env = {"GH_REPO": "o/r", "RUNNER_TEMP": Path(directory).as_posix(), "WAIT": wait}
-                code, out, _ = run_step(stub + script, env)
+                return run_step(script, env, stubs=directory)
+
+        answers = '[ "$1" = api ] || exit 1\necho \'echo "ran:$*"\'\n'
+        for wait, ran in (("--wait", "ran:--wait"), ("", "ran:")):
+            with self.subTest(wait=wait):
+                code, out, _ = step(answers, wait)
                 self.assertEqual((0, ran), (code, out.strip()))
-        with tempfile.TemporaryDirectory() as directory:
-            env = {"GH_REPO": "o/r", "RUNNER_TEMP": Path(directory).as_posix(), "WAIT": ""}
-            self.assertNotEqual(0, run_step("gh() { return 1; }\n" + script, env)[0], "a script not read is red")
+        self.assertNotEqual(0, step("exit 1\n", "")[0], "a script not read is red")
 
     def test_the_job_outlasts_the_scripts_own_deadline(self) -> None:
         deadline = int(re.search(r"(?m)^DEADLINE=(\d+)$", SCRIPT.read_text(encoding="utf-8")).group(1))
