@@ -331,6 +331,8 @@ so a split GitHub cut short goes on where it stopped, in a later night and in
 either mode too: the part whose filing got no answer is looked for by its title
 first. Until the parts have their rows, `wake` prints `split cut short: #<n>`
 and holds the issue, which launched whole would do the work of the parts filed.
+A `launch:` line printed before the split was tried does not get round that:
+`tasks move` refuses the group with the same words, and it stays in *Remaining*.
 An issue held so is not ready, so the same `wake` can end on `end: drained`: the
 dispatcher runs the split again and wakes again first, or the night would end
 with parts still to launch. It tries once an exit, since a split GitHub keeps
