@@ -149,7 +149,7 @@ def pattern(tool: dict) -> re.Pattern[str]:
 
 
 def wrap(text: str, indent: str = "") -> list[str]:
-    """Prose at the comment gate's PROSE_LIMIT, 80 columns; a list item's later lines indented under its text."""
+    """Prose at 80 columns, inside the comment gate's PROSE_LIMIT; a list item's later lines indented under its text."""
     return textwrap.wrap(text, width=80, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
