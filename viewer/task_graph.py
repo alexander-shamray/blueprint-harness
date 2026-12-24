@@ -38,7 +38,7 @@ OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 # The rule's one reason that is the row's `OWNER` mark, or its `question` label.
 ON_OWNER, YOURS = "waits on a human", "ждёт вас"
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-# A *Resume when* cell: the day it names, and not one a decision was taken on; its label's removal and nothing more; and
+# A *Resume when* cell: a day it names, which counts while it is ahead; its label's removal and nothing more; and
 # something outside the repository that is not there yet, by the first of these the cell names.
 RESUME_DAY = re.compile(rf"(?:^|\b(?:before|until|till|after|from|on)\s+){ISO_DATE.pattern}", re.IGNORECASE)
 UNLABELLED = re.compile(r"(?:the owner (?:removes|lifts|takes off) )?(?:the )?`?paused`? label(?: is (?:removed|lifted|taken off))?\.?"
@@ -245,7 +245,8 @@ def _day(found, today):
 
 def paused_for(cell, today):
     """Why a task is paused, in short and in the page's words, by its *Resume when* cell."""
-    if found := RESUME_DAY.search(cell):
+    # A day behind is one a decision was taken on, or a term that has run out and holds nothing.
+    if found := next((each for each in RESUME_DAY.finditer(cell) if "-".join(each.groups()) > today.isoformat()), None):
         return f"отложена до {_day(found, today)}"
     if UNLABELLED.fullmatch(cell.strip()):
         return "отложена вами, срока нет"
