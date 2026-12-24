@@ -39,7 +39,7 @@ TOTAL_SHARE = 0.20
 # first: a silent wait on CI is never ended here.
 WAIT_HANG_AFTER = COMMAND_MAX_MS / 1000 + 15 * 60
 NAMED_WAITS = re.compile(r"\bgh\s+pr\s+checks\b|\bpr-checks\.sh\b|\bgh\s+run\s+watch\b|\brun-local-suites\b"
-                         r"|--watch\b")
+                         r"|--watch\b|\bheavy_work\.py\s+take\b")
 # A background wait on one pull request's checks, the runbook's and the read it replaced, its number first. It is ended
 # once it has outlived every run of that pull request by this long: nothing it could still wait for is coming.
 CHECKS_WAIT = re.compile(r"(?:\bgh\s+pr\s+checks|\bpr-checks\.sh)\s+([1-9][0-9]{0,8})\b")

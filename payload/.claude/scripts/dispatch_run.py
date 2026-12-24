@@ -263,6 +263,16 @@ def _holding_state(step):
     return held
 
 
+def shared_pairs(state):
+    """The night's pairs, less the seats heavy work on the machine takes. A conducted night's are its conductor's to
+    lower, who counts them once over every night."""
+    pairs = state.get("pairs")
+    if state.get("conducted") is True or not _number(pairs):
+        return pairs
+    import heavy_work
+    return max(1, pairs - heavy_work.seats())
+
+
 def over_pool(state, gid):
     """Why a conducted night moves `gid` into no executor now, or None: its conductor lowered `pairs` after the `wake`
     that named it, and the groups running, waiting on a limit, or moved and not yet launched use them all. Refused here
@@ -2785,6 +2795,7 @@ def run_session(root, run, gid, open_source=None):
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
+        _end_heavy(lambda work: work.ended(result.resolve().as_posix()))
         _remove_temp(scratch)
         _prune_worktrees(root)
     ended = now()
@@ -2804,6 +2815,19 @@ def run_session(root, run, gid, open_source=None):
 HANG_STEP = hang_watch.TRACK
 # The watch asks between two reads of the processes, so a slow GitHub answers nothing rather than hold it.
 OVER_TIMEOUT = 20
+
+
+def _end_heavy(step):
+    """Take down the stack a session that ended left standing (docs/commands/ship.md, *Step 2: a whole stack*). A
+    failure is said and stops nothing: the lock then stays, and the next wake tries again."""
+    # Here, since heavy_work.py imports this module.
+    import heavy_work
+    try:
+        said = step(heavy_work)
+    except (Refusal, OSError) as error:
+        said = f"heavy work: {error}"
+    if said:
+        print(said, file=sys.stderr)
 
 
 def _runs_over(root, pr, by):
@@ -4326,7 +4350,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                 return "stop file: yes"
             if not running and refused_at is None:
                 return "running: none"
-            pairs = state.get("pairs")
+            # Heavy work that ends gives its seats back, which reads as the raise it is.
+            pairs = shared_pairs(state)
             if _number(pairs):
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
@@ -4381,6 +4406,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
     """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
+    # An executor whose `run` died with it has nobody else to take its stack down.
+    _end_heavy(lambda work: work.sweep())
     try:
         return _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
                      owned_source, red_source)
@@ -4409,7 +4436,7 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         # A relaunch keeps its read status while its new executor runs, so the pid file's time finds the live one.
         live = transcript_path(str(worktree), None, _launch_time(directory, gid, entry))
         out.append(f"transcript {gid}: {live or 'none yet'}")
-    pairs = state.get("pairs")
+    pairs = shared_pairs(state)
     if not _number(pairs):
         raise Refusal(f"{directory / 'state.json'} has no whole number of pairs")
     slots = max(0, pairs - len(active))

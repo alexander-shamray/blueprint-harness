@@ -1475,6 +1475,13 @@ still can, and a `run` already held to fewer cores takes no slot. Off Windows,
 on a processor of one class of core or of fewer than eight fast ones, and
 where any of the calls fails, `run` starts the executor as it did.
 
+**Heavy work holds seats of its own.** A whole Compose stack or a load run
+takes one lock for the machine, which counts as two more seats while it is
+held: `wake` and `watch` read the night's `pairs` less those, never under one,
+and a conducted night leaves them to its conductor. `run` takes down the stack
+its executor left once the session has exited, and `wake` one whose `run` died
+too (`docs/commands/ship.md`, *Step 2: a whole stack*).
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the
@@ -1538,9 +1545,9 @@ the payload's suites run one after another used 0.32 at their least over half
 a minute, and the shard runner runs eight workers.
 
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
-watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
-quarter, so Claude Code's own limit always ends it first. A background command
-is never judged so: its session is free.
+watch`, `run-local-suites`, `heavy_work.py take`, any `--watch`) is judged only
+past two hours and a quarter, so Claude Code's own limit always ends it first.
+A background command is never judged so: its session is free.
 
 **A background wait on checks is ended once it outlives its runs.** A session
 whose turn ended on one waits for its exit alone, and one stood half an hour

@@ -22,6 +22,7 @@ from unittest import mock
 
 import dispatch_board as db
 import dispatch_run as dr
+import heavy_work
 from test_dispatch_board import FIXTURE, OWNED, NO_BRANCH, REMAINING_ROWS, line, stub, tasks_of
 from test_link_skips import skip_only_without_links
 
@@ -227,10 +228,61 @@ class InRoot(unittest.TestCase):
         temp = mock.patch.object(dr, "TEMP_ROOT", str(self.root / "system-temp"))
         temp.start()
         self.addCleanup(temp.stop)
+        # Nor is the machine's own heavy work, which another session may hold as this runs.
+        heavy = mock.patch.object(heavy_work, "HOME", self.root / "home" / "heavy-work")
+        heavy.start()
+        self.addCleanup(heavy.stop)
         # The owner's own headless settings file is no case's: one names it where it means to.
         settings = mock.patch.object(dr, "HEADLESS_SETTINGS", self.root / "home" / "headless-settings.json")
         settings.start()
         self.addCleanup(settings.stop)
+
+
+class HeavyWorkTests(InRoot):
+    """A stack an executor raised goes with its session, by whichever of the two ends that one had."""
+
+    PROJECT = "harness-heavy-0123456789ab"
+
+    def holds(self, **fields):
+        heavy_work.HOME.mkdir(parents=True, exist_ok=True)
+        (heavy_work.HOME / "state.json").write_text(json.dumps({"waiting": {}, "holder": {
+            "id": "a", "kind": "stack", "who": "r S1", "since": NOW.isoformat(), "pid": os.getpid(), "started": 1.0,
+            "project": self.PROJECT, "result": None, **fields}}), encoding="utf-8")
+
+    def docker(self):
+        """Each project taken down, by a docker that takes down nothing."""
+        downs = []
+        for patch in (mock.patch.object(heavy_work, "path_which", lambda name: name),
+                      mock.patch.object(heavy_work, "run_bounded",
+                                        lambda argv, *rest: downs.append(argv[3]) or (0, b"", b""))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return downs
+
+    def test_the_end_of_a_run_takes_down_what_its_executor_raised_however_it_exited(self):
+        downs = self.docker()
+        for code in (0, 1):
+            with self.subTest(code=code):
+                self.holds(result=dr._result_path(self.root.resolve() / WORKTREE, RUN, "S1").as_posix())
+                run_fake_claude(code=code)
+                self.assertEqual([self.PROJECT] * (code + 1), downs)
+                self.assertEqual([], heavy_work.lines())
+
+    def test_a_wake_takes_down_what_a_dead_session_left_and_nothing_a_live_one_holds(self):
+        downs = self.docker()
+        record(RUN, "S1", status="week", resets_at="2099-01-01T00:00:00+00:00")
+
+        def wake():
+            (self.root / "todo.md").write_text(FIXTURE, encoding="utf-8")
+            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                           body_source=lambda n: "", open_source=set, branch_source=NO_BRANCH)
+        me = heavy_work.hang_watch.processes()[os.getpid()]
+        self.holds(started=me.started)
+        self.assertIn("free slots: 0", wake())
+        self.assertEqual([], downs)
+        self.holds()
+        self.assertIn(f"{self.PROJECT} taken down", wake())
+        self.assertEqual([self.PROJECT], downs)
 
 
 class PathWhichTests(InRoot):
