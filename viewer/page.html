@@ -44,6 +44,7 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
 .shares [data-part="date"] { background: repeating-linear-gradient(90deg, currentColor 0 2px, var(--bg) 2px 4px); }
 .shares [data-part="files"] { background: repeating-linear-gradient(0deg, currentColor 0 2px, var(--bg) 2px 4px); }
 .shares [data-part="main"] { background: repeating-linear-gradient(45deg, currentColor 0 2px, var(--bg) 2px 6px); }
+.shares [data-part="conductor"] { background: repeating-linear-gradient(0deg, currentColor 0 1px, var(--bg) 1px 3px); }
 .shares [data-part="unplaced"] { background: repeating-linear-gradient(90deg, currentColor 0 1px, var(--bg) 1px 6px); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 .chip { padding: 1px 8px; border-color: var(--edge); font-size: 12px; cursor: pointer; } .chip:is(.own, .bad) { border-color: currentColor; }
@@ -57,6 +58,11 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
   .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num :is(b, small) { display: block; } .repo > .num small::before { content: none; }
 } }
 .parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
+/* What waits for the owner stands over the runs: a decision is one line until it is opened. */
+#mine.own { border-color: currentColor; font-weight: 600; } #yours:focus { outline: none; }
+.ask { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: 6px; background: var(--card); overflow-wrap: anywhere; } .ask a { color: var(--run); }
+.what { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .what[aria-expanded="true"] { white-space: normal; }
+.owed { display: flex; gap: 8px; align-items: center; margin-top: 4px; } .owed code { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 12px ui-monospace, Consolas, monospace; user-select: all; }
 nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--run); }
@@ -123,10 +129,11 @@ mark { background: var(--hit); color: inherit; }
 </style>
 </head>
 <body>
-<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><button id="seeker" type="button">Поиск</button><span id="sum"></span>
+<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><button id="seeker" type="button">Поиск</button><button id="mine" type="button" hidden></button>
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
+  <section id="yours" tabindex="-1" aria-label="Ждёт вас"></section>
   <div id="runs"></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
@@ -181,7 +188,7 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
   returned: ["↩", "wait", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
   window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
-  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано вам"], unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
+  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: ["◆", "wait", "ждёт оркестратора"], unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
   yielded: ["⏳", "wait", "ждёт"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
@@ -338,6 +345,7 @@ const figure = ({ name, sign, cls, n, word, today }, tag = "span") => { const ce
 // The parts of what stands: the state of the graph that gives each its sign and colour, its word, and what is in it. The
 // server gives them the most first. LOUDEST alone are coloured whole.
 const PARTS = { owner: ["owner", "Ждут вас", "Нужно ваше решение"], stopped: ["error", "Остановлены", "Ночь не справилась или main красный"],
+  conductor: ["conductor", "Ответ нужен оркестратору", "Их вернули из-за раннера, сети или проверки, или не сказано, что вам решать"],
   answered: ["answered", "Ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"],
   tasks: ["tasks", "Ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"], date: ["date", "Ждут даты", "Их черёд придёт в названный день"],
   files: ["files", "Ждут файлов", "Их файлы держит идущая группа, или неизвестно, какие они тронут"], main: ["main", "Ждут зелёного main", "main красный, и запускается только его починка"],
@@ -347,7 +355,9 @@ const LOUDEST = ["owner", "stopped"];
 const ASIDE = { tracking: "отслеживаются", syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
 // The tasks of these ids, each with its reason and, where it is paused, what its list says it is to be taken up on.
 const taskItems = (ids, about) => ids.map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
-  li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : ""); if (t.resume) li.append(el("div", "dim", resumes(t))); return li; });
+  li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : "", ...lateFor(t)); if (t.resume) li.append(el("div", "dim", resumes(t))); return li; });
+// How long the conductor has let one of its own stand, once that is too long.
+const lateFor = t => t.late ? [" ", el("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
 const resumes = t => `Вернуть в работу, когда: ${t.resume}`;
 // A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is.
 function opens(button, key, box, fill) {
@@ -394,7 +404,44 @@ function ending(started, counts, words, whole) {
   return [day(started), ...numbered(counts).map(({ n, word }) => `${n} ${word}`), [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
 }
 
-function conductPart(c, about) {
+// What waits for the owner, as the server has judged and ordered it: a line for each thing to decide, what it is about, since
+// when, what it holds, the way to it and the command owed. The page only shows it: the answer goes by Telegram or the terminal.
+const since = at => /^\d{4}-\d\d-\d\d$/.test(at) ? new Date(`${at}T00:00`).toLocaleDateString("ru") : day(at);
+const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
+function askItem(item) {
+  const box = el("div", "ask"), what = el("button", "what", item.what), key = `ask/${item.id}`, about = el("small");
+  const show = () => what.setAttribute("aria-expanded", String(unfolded.has(key)));
+  what.type = "button"; what.dataset.key = key; what.title = item.what; what.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); show(); }; show();
+  const name = [item.id === item.question ? "" : item.id, item.title].filter(Boolean).join(" ");
+  const parts = [name && (item.url ? leads(name, item.url) : name), item.pr && leads(`PR #${item.pr.number}`, item.pr.url), item.question,
+    item.day ? since(item.day) : item.since && `с ${since(item.since)}`, item.holds && `держит ${item.holds} ${plural(item.holds, "задачу", "задачи", "задач")}`,
+    item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`].filter(Boolean);
+  about.append(...parts.flatMap((part, at) => at ? [" · ", part] : [part])); box.append(what, about);
+  if (item.command) {
+    const row = el("div", "owed"), code = el("code", "", item.command), copy = el("button", "", "Скопировать");
+    copy.type = "button"; copy.dataset.key = `copy/${item.id}`;
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(item.command); copy.textContent = "Скопировано"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Выделено"; } };
+    row.append(code, copy); box.append(row);
+  }
+  return box;
+}
+const NOTHING = "От вас ничего не нужно";
+function showYours(yours) {
+  const button = $("mine"), n = yours?.now.length;
+  // A server started before the page was changed sends no list, and its number is not known.
+  button.hidden = $("yours").hidden = !yours;
+  if (!yours) return;
+  button.textContent = n ? `Ждёт вас ${n}` : NOTHING; button.className = n ? "own" : "dim";
+  const rows = [el("h2", n ? "own" : "dim", button.textContent), ...yours.now.map(askItem)];
+  if (yours.dated.length) {
+    const fold = el("details"), head = el("summary", "dim", `К дате: ${yours.dated.length}`), key = "yours/dated";
+    head.dataset.key = key; fold.open = unfolded.has(key); fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
+    fold.append(head, ...yours.dated.map(askItem)); rows.push(fold);
+  }
+  $("yours").replaceChildren(...rows);
+}
+
+function conductPart(c, about, back = []) {
   const box = el("section", "total"), head = el("div", "head"), h = el("h2", "", "Общий запуск ");
   const rest = c.steps.filter(s => !FINISHED.includes(s.status) && !s.superseded);
   h.append(el("small", "", c.open ? `${day(c.started)} · открыт` : ending(c.started, c.counts, rest.map(s => state(s.status)[2]), "все шаги сделаны")));
@@ -407,8 +454,8 @@ function conductPart(c, about) {
   box.append(task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
-  for (const q of c.questions.filter(q => q.answer == null))
-    box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
+  const late = c.open ? back.filter(b => b.late) : [];
+  if (late.length) box.append(el("p", "bad", `⚠ Оркестратор долго не отвечает: ${late.map(b => `${b.repo}#${b.number} (${b.minutes} мин)`).join(", ")}`));
   if (c.open) {
     const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
     const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length, asked = running("ask");
@@ -598,26 +645,16 @@ async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
     $("net").textContent = "";
-    const groups = all.nights.filter(n => n.open).flatMap(n => n.groups);
-    const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
-    const count = (...names) => groups.filter(g => names.includes(g.status)).length;
-    // An executor runs while its process does; a sync refused before its launch asks nothing while its night is open.
-    const executors = groups.filter(g => g.status === "running" && g.alive !== false).length;
-    const yours = count("handed-back", "returned", "stopped", "crash-hand-back") + waiting
-      + groups.filter(g => g.status === "crashed-before-launch" && !g.sync).length;
-    $("sum").textContent = groups.length || waiting
-      ? `Открытые запуски: исполнителей ${executors}, готово ${count(...FINISHED)}, ждут вас ${yours}`
-      : "Сейчас ничего не идёт";
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
-      const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks));
+      const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks, all.yours?.conductor));
       const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks));
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
       showRed(all.red);
-      showResources(all);
+      showResources(all); showYours(all.yours);
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
@@ -1041,14 +1078,15 @@ split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.r
 // the counts over an island, the card, the legend and the journal's chips read, so none of them can show a state otherwise.
 // What asks for a hand comes right after what is in work.
 const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], owner: ["?", "own", "ждёт вас", "нужно ваше решение"],
-  error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
+  error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"],
+  conductor: ["◆", "wait", "ждёт оркестратора", "её вернули из-за раннера, сети, проверки или синхронизации, или не сказано, что вам решать"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
   answered: ["✓", "wait", "ответ получен", "вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
   tasks: ["⛓", "wait", "ждёт задач", "её держит другая задача, группа или иное условие, кроме даты"], date: ["◷", "wait", "ждёт даты", "её черёд придёт в названный день"],
   files: ["▤", "wait", "ждёт файлов", "её файлы держит идущая группа, или неизвестно, какие она тронет"], main: ["⚑", "wait", "ждёт зелёного main", "main красный, и запускается только его починка"],
   unplaced: ["◌", "wait", "не размещена", "волну и группу ей выберет ночь"],
   paused: ["‖", "rest", "на паузе", "отложена до дня, до условия или вами без срока"], tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
 // The server has one state for all that waits, and the part of what stands says for what.
-const HELD = ["answered", "tasks", "date", "files", "main", "unplaced"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
+const HELD = ["conductor", "answered", "tasks", "date", "files", "main", "unplaced"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
 const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
 // A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
 const SYNC = ["■", "text", "синхронизация harness", "квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
@@ -1308,7 +1346,7 @@ function ink(name) {
 
 // How strong a task or an edge is drawn while one is chosen: the chosen and the next level full, each further paler.
 const FAINT = 0.13, strength = level => level === undefined ? FAINT : Math.max(0.4, 1 - 0.17 * Math.max(0, level - 1));
-const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, answered: 9, tasks: 9, date: 9, files: 9, main: 9, unplaced: 9, paused: 7, tracking: 7 };
+const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, conductor: 9, answered: 9, tasks: 9, date: 9, files: 9, main: 9, unplaced: 9, paused: 7, tracking: 7 };
 
 // The way of the edges from one island to another: out into the gap between the shelves, along it, past the shelves between
 // by the nearest gap in each, and in. Edges of one pair of islands go as one line, and each pair has a lane of its own.
@@ -1537,7 +1575,7 @@ function card() {
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
   if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.note) rows.push(el("p", "", t.note));
-  if (t.why) rows.push(el("p", "", t.why));
+  if (t.why) { const why = el("p", "", t.why); why.append(...lateFor(t)); rows.push(why); }
   if (t.resume) rows.push(el("p", "", resumes(t)));
   if (t.cause) rows.push(el("p", "dim", `Почему отложена: ${t.cause}`));
   if (t.reason) rows.push(el("p", "bad", t.reason));
@@ -1701,6 +1739,7 @@ function turnTo(to) {
 }
 $("view").onclick = () => turnTo(showing() ? "log" : "graph");
 $("seeker").onclick = () => turnTo(place() === "search" ? "log" : "search");
+$("mine").onclick = () => { turnTo("log"); listAt = null; $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
 // that holds every word; the page says and marks by them what was found.

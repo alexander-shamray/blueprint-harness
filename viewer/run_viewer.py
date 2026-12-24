@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,8 +28,8 @@ sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 import conduct_board  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
-from dispatch_board import Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
-from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
+from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
+from dispatch_run import (ACTIVE, HANDBACKS, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           _created, _held_why, _parts, _superseded, alive, project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
@@ -99,6 +100,16 @@ def count(value):
 def awaited(reason, repo, pr):
     """The issue a sync's hand-back waits for: the first its reason names that is no pull request, its own included."""
     return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] not in (f"#{pr}", f"{repo}#{pr}")), None)
+
+
+# A command as a hand-back's reason spells it for the owner to paste: `!`, bash or py, a script and its numbers.
+COMMAND = re.compile(r"!\s*((?:bash|py -3\.12) [\w./:()-]*[\w)](?: (?:[0-9a-f]{40}|\d+)\b)*)")
+
+
+def command(script):
+    """The line that runs a script in the owner's terminal, "" where it is of no kind they are given."""
+    runner = {".sh": "bash", ".py": "py -3.12"}.get(Path(script).suffix)
+    return f"! {runner} {script}" if runner else ""
 
 
 # How a night's record says that a group gave its seat up over a claim: the rendered dispatch_run.py this file imports
@@ -366,7 +377,8 @@ UNSEEN = {"error": "нет в списке", "syncs": 0, "syncing": 0, "unread":
 
 
 class Unasked:
-    """Stands in for `Pulls` where nothing may wait for GitHub or start a reading of it."""
+    """Stands in for `Pulls` where nothing may wait for GitHub or start a reading of it. A sync is then known only by the
+    newest night, and shown only where that left it to be answered for."""
 
     @staticmethod
     def of(_root, _path, _slug):
@@ -473,6 +485,9 @@ class Runs:
             status = "unmerged" if waits else status
         elif status == YIELDED:
             waits = awaited_paths(entry.get("waits"))
+        if status == "handed-back" and (entry.get("kind") == "sync"
+                                        or task_graph.CONDUCTORS.fullmatch(str(entry.get("reason") or ""))):
+            status = "conductor"
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": self._title(gid, entry),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
@@ -518,9 +533,11 @@ class Runs:
             return None
 
     def _lists(self):
-        """({repository: what the graph says of its tasks}, {task: its node}): the headings take their numbers from it."""
+        """({repository: what the graph says of its tasks}, {task: its node}, what waits for the owner): every number of
+        the journal and of `status` comes from here."""
         graph = self.graph()
-        return {repo["name"]: repo for repo in graph["repos"]}, {node["id"]: node for node in graph["nodes"]}
+        return ({repo["name"]: repo for repo in graph["repos"]}, {node["id"]: node for node in graph["nodes"]},
+                graph["yours"])
 
     def _work(self, path, runs):
         """(`task_graph.Work` of these nights of one repository, the oldest first; the issues they left standing). A sync
@@ -725,7 +742,7 @@ class Runs:
     def overview(self, limit, recent=False):
         """The newest `limit` runs of each repository, any older one still open and, where `recent`, each one the search
         may lead to."""
-        # Judged once for all the headings of this answer, and not at all where none of them says what is left.
+        # Judged once for all the numbers of this answer.
         nights, lists = [], functools.cache(self._lists)
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
@@ -744,13 +761,12 @@ class Runs:
         # What the parts of the headings name, once however many of them do.
         tasks = {key: {"title": node["title"], "url": node["url"],
                        "why": "; ".join(filter(None, (node["why"], node["reason"]))),
-                       **({"resume": node["resume"]} if node.get("resume") else {})}
-                 for key, node in lists()[1].items() if node["part"]} if lists.cache_info().currsize else {}
-        # With nothing open no list was read, and nothing waits on a red `main`.
-        red = [each for repo in lists()[0].values() for each in repo["red"]] if lists.cache_info().currsize else []
+                       **{name: node[name] for name in ("resume", "since", "late") if node.get(name)}}
+                 for key, node in lists()[1].items() if node["part"]}
+        red = [each for repo in lists()[0].values() for each in repo["red"]]
         weekly_limit.record(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "red": red, "limits": weekly_limit.limits(self.root)}
+                "yours": lists()[2], "red": red, "limits": weekly_limit.limits(self.root)}
 
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
@@ -789,11 +805,30 @@ class Runs:
         left = _held_why(read_json(directory / "state.json").get("groups") or {}, entry, int(key[1:])) \
             if entry.get("status") == "done" and re.fullmatch(r"#\d+", key) else None
         past = {"past": True} if (directory / "report.md").is_file() else {}
-        return task_graph.End(alive, self._ended(entry) in HANDED, entry.get("status") in ("returned", "closed"),
-                              cut(str(entry.get("reason") or "")), task_graph.group_labels(entry, key),
+        failed, whole = self._ended(entry) in HANDED, {}
+        if failed:
+            # The night's record keeps a long reason cut, and the executor's own file whole.
+            whole = read_json(directory / f"{gid}.json")
+        script = self._script(path, entry) if failed else ""
+        asks = COMMAND.search(str(whole.get("reason") or entry.get("reason") or "")) if failed and not script else None
+        pr = entry.get("pr") or whole.get("pr")
+        return task_graph.End(alive, failed, entry.get("status") in ("returned", "closed"),
+                              cut(str(entry.get("reason") or "")), task_graph.group_cell(entry, key),
                               {"repo": path.name, "run": directory.name, "group": gid, **past} if log else None,
                               str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key),
-                              cut(re.sub(r"^#\d+ left open: *", "", left or "")))
+                              cut(re.sub(r"^#\d+ left open: *", "", left or "")),
+                              read_json(directory / f"{gid}.session.json").get("ended") or entry.get("absorbed"),
+                              (path.name, directory.name, gid), pr if type(pr) is int and failed else None,
+                              command(script) if script else f"! {asks[1]}" if asks else "",
+                              task_graph.group_cell(entry, key, DEPENDS))
+
+    @staticmethod
+    def _script(path, entry):
+        """The script the hand-back of this group left for the owner, by the repository's record, which a corrected one
+        replaces in; "" where it left none or a later launch has spent it."""
+        record = read_json(path / HANDBACKS).get(entry.get("worktree"))
+        script = record.get("script") if isinstance(record, dict) and record.get("issues") == entry.get("issues") else None
+        return f"{(path / entry['worktree']).as_posix()}/{script}" if isinstance(script, str) else ""
 
     def _holds(self, path, tasks):
         """What keeps each ready row of the list from starting: what the repository's newest night says, while it is
@@ -873,6 +908,53 @@ class Runs:
                 found[name] = {**read, "issues": issues}
         return found
 
+    def _questions(self):
+        """{id: what the page shows of it} of the open conductor run's questions that have no answer yet."""
+        base, found, blocks = self.root / "artifacts" / "conduct", {}, Counter()
+        run = read_text(base / "open").strip()
+        if not RUN_NAME.fullmatch(run):
+            return {}
+        for step in read_json(base / run / "plan.json", list):
+            if isinstance(step, dict) and step.get("status") == "pending" and isinstance(step.get("blocked_by"), list):
+                blocks.update(each for each in step["blocked_by"] if isinstance(each, str))
+        for qid, asked in read_json(base / run / "questions.json").items():
+            if not isinstance(asked, dict) or asked.get("answered") is not None:
+                continue
+            stood = re.fullmatch(r"([\w.-]+)#(\d+)@.*", str(asked.get("stood") or ""))
+            script = str(asked.get("script") or "") if asked.get("kind") == "script" else ""
+            # The conductor's own script is named from the main checkout, and a night's in full.
+            script = script and (self.root / script).as_posix()
+            found[qid] = {"kind": asked.get("kind"), "text": asked.get("prompt") or asked.get("text") or "",
+                          "repo": stood[1] if stood else asked.get("repo"), "issue": asked.get("issue"),
+                          "pr": int(stood[2]) if stood else asked.get("pr"), "since": asked.get("asked") or asked.get("added"),
+                          "command": command(script), "steps": blocks[qid]}
+        return found
+
+    def _turned(self):
+        """{repository: {issue: when it last became the owner's}} by the news of the open conductor run."""
+        base, found = self.root / "artifacts" / "conduct", {}
+        run = read_text(base / "open").strip()
+        for record in read_json(base / run / "news.json", list) if RUN_NAME.fullmatch(run) else ():
+            repo, _, number = str(record.get("issue") if isinstance(record, dict) else "").rpartition("#")
+            if not number.isdecimal():
+                continue
+            if record.get("class") == "owner":
+                found.setdefault(repo, {}).setdefault(int(number), record.get("at"))
+            else:
+                found.get(repo, {}).pop(int(number), None)
+        return found
+
+    def _left_sync(self, path, held):
+        """The newest night's last sync as GitHub would name it, where that night left it for a person: for a reading that
+        asks GitHub nothing."""
+        base = path / "artifacts" / "dispatch"
+        night = next((base / run for run in self._names(base) if "kind" not in read_json(base / run / "state.json")), None)
+        numbers = [int(key[1:]) for key, (directory, _, entry) in held.items() if entry.get("kind") == "sync"
+                   and directory == night and re.fullmatch(r"#\d+", key) and self._ended(entry) in HANDED
+                   # Its pull request is closed, so the next sync brings what it did.
+                   and not str(entry.get("reason") or "").startswith("closed unmerged")]
+        return {"number": max(numbers), "commit": ""} if numbers else None
+
     def _asked(self):
         """{(repository, issue): its questions in the open conductor run, as (id, record), in the order asked}."""
         base, found = self.root / "artifacts" / "conduct", {}
@@ -904,6 +986,8 @@ class Runs:
         if not spent and (asked.get("kind") == "answer" or said != "no"):
             found.answered, found.holds = qid, said if asked.get("holds") else ""
             found.merge = asked.get("kind") == "merge"
+        elif not spent:
+            found.refused = qid
         return found
 
     def graph(self):
@@ -912,7 +996,7 @@ class Runs:
             return self._graph()
 
     def _graph(self):
-        survey, questions, repos = self._survey(), self._asked(), []
+        survey, questions, turned, repos = self._survey(), self._asked(), self._turned(), []
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
             held, repairs = self._held(path)
@@ -920,7 +1004,7 @@ class Runs:
             slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
             pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
             today = pulls.get("today")
-            sync = self._sync(path, pulls.get("sync"), held)
+            sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
             tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in held
@@ -946,8 +1030,8 @@ class Runs:
                                          frozenset(pulls.get("approved", ())),
                                          # The last reading may be of the day before.
                                          today if today and today["day"] == date.today().isoformat() else None,
-                                         self._now(name, path)))
-        return task_graph.build(repos, date.today())
+                                         self._now(name, path), turned.get(name, {})))
+        return task_graph.build(repos, date.today(), self._questions())
 
     def _conductor(self, run):
         sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")
