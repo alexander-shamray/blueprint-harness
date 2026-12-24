@@ -796,7 +796,8 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     depends = _without_owner(cell) if berserk else cell
     if UNPLACED in depends:
         return "unplaced: no session has chosen its wave and group"
-    if any(_unread_part(part) for part, judged in _split_depends(depends) if judged) or not depends.strip(" ;"):
+    parts = _split_depends(depends)
+    if not parts or not _is_form(parts[0][0]) or any(_unread_part(part) for part, judged in parts if judged):
         # Never judged here; `reconcile` names such a cell, and step 0 mends it.
         return "depends on text the helper cannot judge"
     depends = _judged(depends)
