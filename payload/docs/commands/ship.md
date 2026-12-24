@@ -1583,10 +1583,11 @@ on every pull request there (#51). A *Ship checks* naming no required check
 fails the wait rather than passing it, because an empty list is exactly the
 `CONFLICTING` case above: nothing to look for reads as nothing failing.
 
-**The task only waits.** It decides nothing: a red check is this session's to
-answer, repaired or the stop as *Step 6: the gates* says, and a verdict it
-cannot reach — no exit in the task's result — is the gate not having run, which
-stops the chain like any helper that did not.
+**The task only waits**, but for a red the runner made, which it answers itself
+(*Step 6: the runner*). It decides nothing else: any other red check is this
+session's to answer, repaired or the stop as *Step 6: the gates* says, and a
+verdict it cannot reach — no exit in the task's result — is the gate not having
+run, which stops the chain like any helper that did not.
 
 ## Step 6: the network
 
