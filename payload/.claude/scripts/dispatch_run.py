@@ -154,8 +154,10 @@ RED_MAIN = re.compile(r"main is red: #([1-9]\d*) \S")
 CHECKS = "checks:"
 REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
 # The word by which an answer sends a group back to a check its own change broke (docs/commands/dispatch.md, *An
-# answered stop goes on red*). Only the answer is read for it, never the question, and not where it says not to.
-REPAIR = re.compile(r"(?<!not )(?<!no )(?<!never )(?<!without )\brepair(?:s|ed)?\b", re.IGNORECASE)
+# answered stop goes on red*), and what in the same sentence makes it say no such thing.
+REPAIR = re.compile(r"\brepair(?:s|ed)?\b", re.IGNORECASE)
+NEGATED = re.compile(r"\b(?:no|not|never|nobody|nothing|neither|nor|without|cannot|cant|dont)\b|n['\u2019]t\b",
+                     re.IGNORECASE)
 # A line of `pr-checks.sh --whose` naming a workflow file a red run came from.
 WORKFLOW = re.compile(r"workflow: (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml)")
 # What of two reasons may differ while they say the same: a commit, a run's or a job's number, a time.
@@ -425,7 +427,8 @@ def looped(root, run, gid, reason):
     if before is None or not _same_reason(before, reason, entry.get("checks_stop")):
         return None
     answers = _new_decisions(before.get("decided"), {int(n): d for n, d in _decided(directory, entry).items()})
-    if not answers:
+    # One that holds the row keeps it the owner's, and marked.
+    if not answers or holds(answers[-1]):
         return None
     earlier = before.get("loops") if isinstance(before.get("loops"), dict) else {}
     times = earlier["times"] if _count(earlier.get("times")) else 0
@@ -460,7 +463,8 @@ def loop_holds(root, candidates, resumed, body_source):
         loop = last.get("loops") if last and last.get("status") == "returned" else None
         if not isinstance(loop, dict) or not _count(loop.get("times")) or not isinstance(loop.get("why"), str):
             continue
-        if not _new_decisions(last.get("decided"), {n: _decisions(body_source(n)) for n in sorted(own)}):
+        new = _new_decisions(last.get("decided"), {n: _decisions(body_source(n)) for n in sorted(own)})
+        if not new or any(map(holds, new[-1:])):
             found[group.id] = loops_text(loop["times"], one_line(loop["why"], 200))
     return found
 
@@ -2620,6 +2624,13 @@ def _answers_since(sent, group, body_source):
     return _new_decisions(sent.get("decided"), {n: _decisions(body_source(n)) for n in sorted(_own_issues(group))})
 
 
+def _asks_repair(lines):
+    """Whether the newest of the decisions `lines` tells to repair the check, in a sentence that denies nothing. Only
+    the answer is read, never the question; what it does not say plainly launches nothing, and the loop says so."""
+    said = re.split(r"[.;!?]", lines[-1].split(" A: ", 1)[1]) if lines else []
+    return any(REPAIR.search(each) and not NEGATED.search(each) for each in said)
+
+
 def _changed_workflow(tree, workflows):
     """(the commit, the file) of the newest change `origin/main` holds and `tree`'s head lacks to one of `workflows`."""
     for path in workflows:
@@ -2653,7 +2664,7 @@ def read_red(root, group, sent, body_source):
     said = [text.strip() for text in err.splitlines()]
     mended = _changed_workflow(Path(root) / worktree, [m[1] for m in map(WORKFLOW.fullmatch, said) if m])
     why = ("main" if mended else "runner" if code == 9
-           else "repair" if any(REPAIR.search(line.split(" A: ", 1)[1]) for line in answers) else None)
+           else "repair" if _asks_repair(answers) else None)
     if why is None:
         named = next((text for text in said if text.startswith("the red is the change's")), "the red is the change's")
         raise StillRed(f"PR #{pr} is red, and no answer says to repair it: {one_line(named, 200)}")
