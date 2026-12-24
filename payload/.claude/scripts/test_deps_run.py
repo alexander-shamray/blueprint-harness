@@ -121,7 +121,7 @@ class EachStateHasOneAction(unittest.TestCase):
 
     def test_the_action_table(self):
         table = {"green": "merge", "red-first": "rerun", "red": "repair", "red-main": "report",
-                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "report"}
+                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "prepare"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -584,7 +584,7 @@ class OnePass(unittest.TestCase):
         self.assertEqual(["list"], tools.log)
         self.assertEqual([(7, "report", "foreign: the head is in another repository")], facts(events))
 
-    def test_a_held_pull_request_is_reported_and_never_written_to(self):
+    def test_a_held_pull_request_is_prepared_and_never_written_to(self):
         # Green, red, red after its rerun and stale alike: each would otherwise merge, rerun, repair or rebase.
         rows = [pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
                 red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10),
@@ -592,10 +592,14 @@ class OnePass(unittest.TestCase):
         rows[2]["title"] = "Bump the nuget group with 3 updates"
         tools = FakeTools(rows, hold=("MassTransit*", "nuget"))
         repaired = []
+
+        class Repair(deps.NoRepair):
+            def __call__(self, run_pass, reds):
+                repaired.extend(reds)
         self.state = night_state()
         self.state["deps"]["rerun"] = [OID]
         with contextlib.redirect_stdout(io.StringIO()):
-            deps.one_pass(self.state, tools, lambda run, reds: repaired.extend(reds), False)
+            deps.one_pass(self.state, tools, Repair(), False)
         events = self.state["deps"]["events"]
         self.assertEqual([("merge", 10, OID)], tools.writes)
         self.assertEqual([], repaired)
@@ -608,7 +612,7 @@ class OnePass(unittest.TestCase):
 
     def test_a_held_pull_request_is_held_in_a_dry_run_too(self):
         self.go(FakeTools([pr(7, title="Bump left-pad from 1 to 2")], hold=("left-pad",)), dry=True)
-        self.assertEqual("#7 held -> report  Bump left-pad from 1 to 2\n", self.printed)
+        self.assertEqual("#7 held -> prepare  Bump left-pad from 1 to 2\n", self.printed)
 
     def test_a_hold_that_cannot_be_read_merges_nothing(self):
         tools = FakeTools([pr(7)], hold=deps.Unread("could not read .harness/config.json: no such file"))
