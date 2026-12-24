@@ -1,6 +1,7 @@
 """Tests for the target config loader."""
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,6 +101,18 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaises(ConfigError) as ctx:
                     self.load({**MINIMAL, "runner_steps": value})
                 self.assertIn("runner_steps", str(ctx.exception))
+
+    def test_each_runner_step_of_this_repository_is_a_step_its_workflows_have(self) -> None:
+        # One a rename left behind matches nothing, and what it named is the change's red again with no word of it.
+        root, found = Path(__file__).resolve().parents[2], set()
+        for path in (root / ".github" / "workflows").glob("*.yml"):
+            for key, value in re.findall(r"^ {6,8}(?:- )?(name|uses): (.+?)(?: # .*)?$", path.read_text(encoding="utf-8"), re.M):
+                found.update((value,) if key == "name" else (f"Run {value}", f"Post Run {value}"))
+        named = load_config(root / ".harness" / "config.json").runner_steps
+        self.assertTrue(named)
+        for step in named:
+            with self.subTest(step):
+                self.assertTrue(any(each.startswith(step[:-1]) if step.endswith("*") else each == step for each in found))
 
     def test_non_object_top_level(self) -> None:
         with self.assertRaises(ConfigError):
