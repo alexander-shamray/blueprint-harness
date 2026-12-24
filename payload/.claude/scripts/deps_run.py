@@ -1773,6 +1773,9 @@ class Repairs:
         elif verb == "back" and words[2:3] == [runs.YIELDED]:
             said = entry.get("reason") if isinstance(entry, dict) else None
             self.gave_way(record, board.one_line(said) if isinstance(said, str) else line)
+        elif verb == "back" and words[2:3] == ["handed-back"] and record.get("held"):
+            said = entry.get("reason") if isinstance(entry, dict) else None
+            self.asked(record, board.one_line(said) if isinstance(said, str) else line)
         elif verb in ("launch", "back"):
             # A half-launched repair is not forked again: its row goes back as a failed one's does.
             self.fail(cause, record, line.partition(": ")[2] or line)
