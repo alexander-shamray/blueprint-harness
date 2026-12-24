@@ -19,6 +19,10 @@ EVENTS='["push", "schedule", "workflow_dispatch"]'
 # The label that keeps a night from launching a fix for an issue.
 NO_FIX=agent-skip
 
+# Bounds every call below: `gh` never gives up on a connection that stalls, and one would hold the wait to the job's
+# limit. A call ended so is a failed one, and `-v` names it in the log.
+gh() { timeout -v 60 gh "$@"; }
+
 # Whether a red job is the runner's, by the steps GitHub records: `.claude/scripts/gh-checks-rerun.sh` owns the rule and
 # its reasons, and this file is run alone, so it holds a copy, which test_main_red_retry.py keeps equal.
 RUNNER_STEPS='["Set up job", "Initialize containers"]'

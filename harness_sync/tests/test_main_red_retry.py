@@ -115,6 +115,11 @@ else:
 GH = r'''#!/usr/bin/env bash
 set -o pipefail
 filter=''
+# The first call STALLED names never answers.
+if [ -n "${STALLED:-}" ] && [[ "$*" == "$STALLED"* ]] && [ ! -e "$STUBS/stalled" ]; then
+  : > "$STUBS/stalled"
+  exec tail -f /dev/null
+fi
 args=("$@")
 while [ $# -gt 0 ]; do [ "$1" != --jq ] || filter=$2; shift; done
 if [ -n "$filter" ]; then "$PY" "$SIM" gh "${args[@]}" | jq -r "$filter" | tr -d '\r'
@@ -135,8 +140,9 @@ def issue(number: int = 7, title: str = "main is red: Compose", login: str = "ap
 class Simulated(unittest.TestCase):
     """The outage never ends and the clock stands at the red attempt's end, unless a case says otherwise."""
 
-    def start(self, *args: str, state: dict | None = None, **changes) -> dict:
-        """The state `retry.sh` left, its exit in `exit` and its output in `out`; a state it left may be passed in."""
+    def start(self, *args: str, state: dict | None = None, stalled: str = "", **changes) -> dict:
+        """The state `retry.sh` left, its exit in `exit` and its output in `out`; a state it left may be passed in. The
+        first call that opens as `stalled` never answers, and then a call's bound is one a test can wait out."""
         bash = find_bash()
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
@@ -157,12 +163,17 @@ class Simulated(unittest.TestCase):
             for name, text in stubs.items():
                 (home / name).write_text(text, encoding="utf-8", newline="\n")
                 (home / name).chmod(0o755)
-            env = {**os.environ, "STUBS": home.as_posix(), "GH_REPO": "o/r",
+            script = SCRIPT
+            if stalled:
+                script = home / "retry.sh"
+                script.write_text(SCRIPT.read_text(encoding="utf-8").replace("timeout -v 60 ", "timeout -v 5 "),
+                                  encoding="utf-8", newline="\n")
+            env = {**os.environ, "STUBS": home.as_posix(), "GH_REPO": "o/r", "STALLED": stalled,
                    "PY": Path(sys.executable).as_posix(), "SIM": (home / "sim.py").as_posix(),
                    "STATE": (home / "state.json").as_posix()}
             # The stubs go first inside bash: Git for Windows' launcher puts its own `date` and `sleep` ahead of PATH.
             launch = 'PATH="$(cd "$STUBS" && pwd):$PATH" exec bash "$0" "$@"'
-            done = subprocess.run([bash, "-c", launch, SCRIPT.as_posix(), *args], capture_output=True, text=True,
+            done = subprocess.run([bash, "-c", launch, script.as_posix(), *args], capture_output=True, text=True,
                                   encoding="utf-8", env=env, stdin=subprocess.DEVNULL, timeout=600)
             left = json.loads((home / "state.json").read_text(encoding="utf-8"))
         return {**left, "exit": done.returncode, "out": done.stdout + done.stderr}
@@ -559,6 +570,16 @@ class WhatItTries(Simulated):
                 self.assertEqual(1, left["exit"], left["out"])
                 self.assertEqual([], left["reruns"])
                 self.assertIn("::error::", left["out"])
+
+    def test_a_call_that_stalls_is_ended_and_the_wait_goes_on(self) -> None:
+        # The list of issues, and a read of one: each look that stalls is a failed one, and the next look tries.
+        for call in ("issue list", "api repos/o/r/issues/7/comments"):
+            with self.subTest(call=call):
+                left = self.start("--wait", stalled=call, outage_ends=RED_AT)
+                self.assertIn("sending signal", left["out"], "the log names the stall")
+                self.assertEqual(0, left["exit"], left["out"])
+                self.assertEqual(1, len(left["reruns"]), left["out"])
+                self.assertIn("Cause: ", left["closed"])
 
     def test_a_cut_issue_list_tries_nothing(self) -> None:
         left = self.start(now=self.LATE, issues=[issue(number) for number in range(1, 1001)])
