@@ -1070,13 +1070,12 @@ print `approved <repo>#<n>: stands, <why>` for each issue labelled
 `agent-merge-ok` that the night's last `wake` launched nothing for, from the
 `approvals_held` it keeps (`docs/commands/dispatch.md`, *An approved pull
 request*). Such an issue is not `unasked`, named by a question or not: the
-label is the owner's answer. Some stand until somebody acts: a worktree gone or
-not clean, no pull request open or several, no run that sent the group back,
-checks that failed, a row that waits on a person or on text no helper can
-judge. The session mends such a one where it can and tells the owner in
-Telegram where it cannot. Any other it leaves, since a later wake or night
-finds it clear: no slot, an overlap, a red `main`, a sync, a refused launch, a
-read GitHub dropped, checks still running, an open issue or a date
+label is the owner's answer. The session leaves one that a later wake or night
+may find clear, and these are all of them: no slot, an overlap, a red `main`,
+a sync, a refused launch, a read GitHub dropped, checks still running, an open
+issue, a date to come. Any other it looks into, mends where it can and tells
+the owner of in Telegram where it cannot, such as a worktree gone, not clean
+or at another head than the pull request's, or checks that failed
 (blueprint-harness#1373).
 
 **A row a running night holds is said while it runs.** A repository is not
