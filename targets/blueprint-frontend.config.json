@@ -33,5 +33,24 @@
   "shared_documents": [
     "docs/client-architecture.md",
     "docs/FEATURES.md"
+  ],
+  "runner_steps": [
+    "Run actions/checkout@*",
+    "Run actions/setup-java@*",
+    "Run actions/setup-node@*",
+    "Run actions/setup-python@*",
+    "Run actions/upload-artifact@*",
+    "Run github/codeql-action/init@*",
+    "Post Run *",
+    "Install actionlint",
+    "Install jq on Windows",
+    "Install jq on macOS",
+    "Start the platform",
+    "Wait for the gateway",
+    "Run docker compose -f deploy/compose/docker-compose.yml logs *",
+    "Mark every gate pending on the head",
+    "Post each gate's verdict on the head",
+    "Every slice passed",
+    "The decision ran, and every shard it asked for passed"
   ]
 }
