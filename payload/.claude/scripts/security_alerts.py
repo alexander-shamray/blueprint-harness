@@ -146,16 +146,12 @@ def judge(cause, issues, repo, now, recent):
     names, keys = {issue["number"]: names_of(repo, issue) for issue in issues}, {alert.key for alert in cause.alerts}
     tracking = [issue for issue in issues if issue["state"] == "OPEN"
                 and (names[issue["number"]] & keys or tracks(issue, cause))]
-    if tracking:
-        # The one that names the most of them, and of two the older, takes what none names yet.
-        best = min(tracking, key=lambda issue: (-len(names[issue["number"]] & keys), issue["number"]))["number"]
-        named = set().union(*(names[issue["number"]] for issue in tracking))
-        fresh = tuple(alert for alert in cause.alerts if alert.key not in named)
-        if fresh:
-            return [Step("comment", f"named on #{best} {said}: {numbers(fresh)}", cause, fresh, best)]
-        return [Step(None, f"tracked #{best} {said}: {numbers(cause.alerts)}", cause)]
+    named = set().union(*(names[issue["number"]] for issue in tracking))
+    held = [alert for alert in cause.alerts if alert.key in named]
     steps, new, back = [], [], []
     for alert in cause.alerts:
+        if alert in held:
+            continue
         closed = [issue for issue in issues if issue["state"] != "OPEN" and alert.key in names[issue["number"]]]
         if not closed:
             new.append(alert)
@@ -169,9 +165,16 @@ def judge(cause, issues, repo, now, recent):
             back.append((number, alert))
         else:
             steps.append(Step(None, f"waits #{number} {said}: {numbers([alert])}, not scanned since it closed", cause))
-    if back:
+    again = (*(alert for _, alert in back), *new)
+    if tracking:
+        # The one that names the most of them, and of two the older, takes what none names yet.
+        best = min(tracking, key=lambda issue: (-len(names[issue["number"]] & keys), issue["number"]))["number"]
+        if again:
+            steps.append(Step("comment", f"named on #{best} {said}: {numbers(again)}", cause, again, best))
+        elif held:
+            steps.append(Step(None, f"tracked #{best} {said}: {numbers(held)}", cause))
+    elif back:
         number = max(number for number, _ in back)
-        again = (*(alert for _, alert in back), *new)
         steps.append(Step("reopen", f"reopened #{number} {said}: {numbers(again)}", cause, again, number))
     elif new:
         steps.append(Step("file", f"filed {said}: {numbers(new)}", cause, tuple(new)))

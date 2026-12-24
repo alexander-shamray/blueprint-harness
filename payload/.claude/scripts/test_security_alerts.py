@@ -252,6 +252,18 @@ class AnAlertThatStands(InMemory):
         self.assertEqual(([f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the "
                            "owner's"], []), (self.place(), self.acts))
 
+    def test_an_issue_the_cause_has_open_takes_no_alert_the_owner_left_or_a_scan_has_yet_to_judge(self):
+        self.closed(reason="NOT_PLANNED")
+        self.issue(8, address(62), state="CLOSED", reason="COMPLETED", closed=ago(minutes=5))
+        self.alert(61, minutes=90)
+        self.alert(62, minutes=90)
+        self.alert(70, minutes=90)
+        standing = [f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the owner's",
+                    f"waits #8 `{RULE}` high: alert 62, not scanned since it closed"]
+        self.assertEqual([*standing, f"filed #9 `{RULE}` high: alert 70"], self.place())
+        self.assertEqual([*standing, f"tracked #9 `{RULE}` high: alert 70"], self.place())
+        self.assertEqual(1, len(self.issues[2]["texts"]))
+
     def test_the_last_issue_to_close_is_the_one_that_counts(self):
         self.closed(reason="NOT_PLANNED")
         self.issue(9, address(61), state="CLOSED", reason="COMPLETED", closed=ago(hours=2))
