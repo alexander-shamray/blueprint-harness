@@ -2071,6 +2071,9 @@ class GraphPageTests(ScriptCase):
         before, after = self.drive(LATE_DRIVER, [first, late])
         self.assertEqual([[0, []], [1, ["⇡ 1", "✗ PR не читаются"]]], [before[:2], after[:2]])
         self.assertEqual(before[2], after[2])
+        # They do not go with a task list that cannot be read.
+        late["repos"][0]["error"] = "список задач не читается"
+        self.assertEqual(after, self.drive(LATE_DRIVER, [first, late])[1])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
