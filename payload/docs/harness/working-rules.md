@@ -237,17 +237,17 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   workflow goes, and leaves a dispatched run that a newer commit's run followed.
   Where each red job is green at the same commit in another run, the retry says
   so on the issue and labels it `agent-skip`, so no night launches a fix or a
-  revert for it, until a run of another event is red. The retry leaves a green try's close to the owner while a run
-  of another event of that workflow is red, or a `Red again` comment on the
-  issue names one. Three tries an issue are all there are, so a red that stays
-  is not hidden: the rerun and the close are then the owner's, as they are for a
-  green no try made. A session reruns no run of `main` on a night, since a
-  second caller would spend the same tries faster and a grant to rerun is one to
-  hide a red with. The issue is answered meanwhile as above, its fix launched
-  without waiting for a try. A green try is recorded on the issue it closes, not
-  on the flaky tests tracker. A private target has the tries only where
-  `CI_RUNS_ON` names a runner of its own, and there only when GitHub starts the
-  workflow, so they can come hours late.
+  revert for it, until a run of another event is red. The retry leaves a green
+  try's close to the owner while a run of another event of that workflow is red,
+  or a `Red again` comment on the issue names one. Three tries an issue are all
+  there are, so a red that stays is not hidden: the rerun and the close are then
+  the owner's, as they are for a green no try made. A session reruns no run of
+  `main` on a night, since a second caller would spend the same tries faster and
+  a grant to rerun is one to hide a red with. The issue is answered meanwhile as
+  above, its fix launched without waiting for a try. A green try is recorded on
+  the issue it closes, not on the flaky tests tracker. A private target has the
+  tries only where `CI_RUNS_ON` names a runner of its own, and there only when
+  GitHub starts the workflow, so they can come hours late.
 - **A red `main` closes on its cause, and a cause that recurs is removed.**
   Each `main is red` filing is a record on the open `Red main tracker`
   issue, where the target's main-red job keeps one. Whoever closes it states
