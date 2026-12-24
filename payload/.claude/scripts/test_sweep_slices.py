@@ -23,27 +23,32 @@ GIT_ID = "-c user.name=t -c user.email=t@example.invalid"
 
 # The clone's HEAD becomes the tree `$R` holds: what differs from its HEAD and what is untracked and not ignored, the
 # paths `suite_select.changed` reads. The index, the objects and the commit are the clone's, and `diff-index` refreshes
-# no index as `git diff` does, so `$R` is only read.
+# no index as `git diff` does, so `$R` is only read. No `git clone`: from a shallow source it packs every object the
+# commits reach, and a kept partial checkout lacks the blobs only its merge commit's parents hold. The clone borrows
+# `$R`'s objects instead, and its commit has no parent.
 SNAPSHOT = r"""
 set -euo pipefail
-git clone -q --shared --no-checkout "$R" "$C"
+git init -q "$C"
 cd "$R"
+git rev-parse --path-format=absolute --git-path objects > "$C/.git/objects/info/alternates"
+head=$(git rev-parse HEAD)
 git diff-index --name-only --no-renames -z HEAD > "$C.paths"
 git ls-files --others --exclude-standard -z >> "$C.paths"
 in_clone() { git --git-dir="$C/.git" --work-tree=. "$@"; }
-in_clone read-tree HEAD
+in_clone read-tree "$head"
 in_clone update-index --add --remove --replace -z --stdin < "$C.paths"
 tree=$(in_clone write-tree)
-commit=$(in_clone $GIT_ID commit-tree -p HEAD -m "the tree as it stands" "$tree")
+commit=$(in_clone $GIT_ID commit-tree -m "the tree as it stands" "$tree")
 in_clone update-ref HEAD "$commit"
 """
 
 
 def own_clone(case, source=REPO):
-    """A shared clone of `source`, this checkout by default, whose HEAD holds its uncommitted and untracked files too,
-    and a temp root of its own. A run before the commit, as `/ship` makes where *Ship checks* names the suite, would
-    pass over the files a change adds in a clone of HEAD alone. A detach drops the repository's day-old sweeps from the
-    temp root, so one run against the checkout itself could drop a real sweep, or race one."""
+    """A clone of `source`, this checkout by default, that borrows its objects and whose one commit holds its
+    uncommitted and untracked files too, and a temp root of its own. A run before the commit, as `/ship` makes where
+    *Ship checks* names the suite, would pass over the files a change adds in a clone of HEAD alone. A detach drops the
+    repository's day-old sweeps from the temp root, so one run against the checkout itself could drop a real sweep, or
+    race one."""
     root = temp_root(case)
     clone = f"{root}/checkout"
     made = run_bash(SNAPSHOT, R=source, C=clone, GIT_ID=GIT_ID)
@@ -422,6 +427,35 @@ class ASmallRepository(unittest.TestCase):
         result = Sweep(self, clone, root, self.script).slices("bug", "full")
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertIn("no row owns: unstaged/new.py", result.stderr)
+
+    def test_a_clone_of_a_kept_partial_checkout_needs_no_blob_the_checkout_lacks(self):
+        # A pull request and its base each change one file, so the merge commit CI checks out holds a third version,
+        # and the shallow partial checkout never fetched the two its parents hold.
+        lines = [f"line = {n}\n" for n in range(9)]
+        self.commit("tools/both.py", "".join(lines))
+        git(self.repo, "checkout -q -b pull")
+        self.commit("tools/both.py", "".join(["head = 0\n", *lines[1:]]))
+        git(self.repo, "checkout -q main")
+        self.commit("tools/both.py", "".join([*lines[:-1], "base = 8\n"]))
+        git(self.repo, "merge -q --no-edit pull")
+        git(self.repo, "config uploadpack.allowFilter true")
+        kept = Path(self.repo).parent / "kept"
+        made = run_bash('git clone -q --depth 2 --filter=blob:none "$URL" "$K"',
+                        URL=Path(self.repo).as_uri(), K=str(kept))
+        self.assertEqual(0, made.returncode, made.stderr)
+        missing = git(str(kept), "rev-list --objects --missing=print HEAD").splitlines()
+        for parent in ("HEAD^1", "HEAD^2"):
+            self.assertIn("?" + git(self.repo, f"rev-parse {parent}:tools/both.py"), missing, "the premise")
+        # Out of reach, so a fetch of one fails rather than hiding that it was needed.
+        git(str(kept), "remote set-url origin ./gone")
+
+        (kept / "tools" / "new.py").write_text("x\n")
+        clone, root = own_clone(self, str(kept))
+        self.assertEqual(sorted({*SMALL_TREE, "tools/both.py", "tools/new.py"}),
+                         sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
+        result = Sweep(self, clone, root, self.script).slices("bug", "full")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("tools/both.py", listed(parse(result.stdout)[1]))
 
     def test_the_slices_go_with_the_worktree(self):
         sweep = self.sweep()
