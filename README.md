@@ -320,12 +320,29 @@ launches by, the rest of its group included:
 | waits on the owner | `OWNER`, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
+The newest open harness sync of a repository, the harness's own included, stands
+on its island too, square where the tasks are round, with a box of its own among
+the filters. It has no row, so its state comes from the newest night that took
+it: in work; ready, where it waits for an executor; waiting, with a line from
+each open issue its hand-back names, or for a newer sync, where only that brings
+the fix; waiting on the owner; or an error. A line leads from it to each task
+whose *Depends on* names its number or a sync. Its card says which harness
+commit it brings and how many commits of `payload/` the repository is behind,
+and leads to the pull request and to the log, after its night as well. An older
+sync is not drawn, and one that landed goes at the next reading. Dependabot's
+open pull requests are a number over the island, `⇡`, and a click lists them,
+each with the task a night repairs or holds it under and whether an executor is
+on it.
+
 A task no night has held in a group wears a dot until it is in work; a paused or
 tracked one never does. An open issue that is in no list comes from
 the survey the open conductor run keeps, whose age the page gives; with no such
 survey the page says that these are not shown. Between two surveys a label
-changed or an issue closed on GitHub is not seen, since the page never asks
-GitHub. A list that cannot be read is said so under the
+changed or an issue closed on GitHub is not seen, since the page asks GitHub
+for the open pull requests alone: every two minutes for each repository while
+the graph is open, by `gh` and in the background. Where that fails the island is
+outlined in red and says so, the reason is under the scene, and what the last
+reading gave stays. A list that cannot be read is said so under the
 scene, or on its island where the page has drawn it before. From the main
 checkout:
 
@@ -334,7 +351,8 @@ py -3.12 viewer/run_viewer.py
 ```
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
-lists, the conductor's survey and the sessions' transcripts: an answer goes
+lists, the conductor's survey, the sessions' transcripts and the open pull
+requests: an answer goes
 through Telegram or the terminal, and so does a stop. A log can hold a secret a
 command printed, so the server listens on this machine alone, refuses a request
 made under another host name, and sends no header that lets another site read
