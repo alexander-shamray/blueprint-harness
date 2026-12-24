@@ -6831,16 +6831,26 @@ class AnsweredRedTests(StoppedByACheck):
             (state_dir(run) / "bodies" / "1712.txt").unlink(missing_ok=True)
 
     def stopped(self, **fields):
-        """The stop, its issue's text read with no decision on it, and a conducted night after."""
+        """The stop, its issue's text read with no decision on it, `main` moved since, and a conducted night after."""
         self.woke(RUN)
         self.stops(**fields)
         self.assertEqual("OWNER", self.row().cells[db.DEPENDS])
         self.night()
         dr.save_state(state_dir(NEXT), {**dr.load_state(state_dir(NEXT)), "conducted": True})
+        self.moves_main("src/z/one.cs")
 
     def moves_main(self, path):
         self.commit(path, gid="A1")
         self.git("update-ref", "refs/remotes/origin/main", "feat/a1")
+
+    def test_a_runners_red_waits_for_main_to_move_or_a_rerun(self):
+        self.stopped()
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.answers(self.GO)
+        self.assertNotIn("B1", self.woke()[-1])
+        self.assertIn("main has not moved, so only a rerun gives them anew", self.loops()["1712"])
+        self.moves_main("src/z/two.cs")
+        self.assertEqual("launch: B1", self.woke()[-1])
 
     def loops(self):
         return dr.load_state(state_dir(NEXT))["loops"]
