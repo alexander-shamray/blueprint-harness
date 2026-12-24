@@ -1219,9 +1219,9 @@ addEventListener("popstate", () => {
   const { page, task, run } = named(); go("replaceState");
   if (page && (page === "graph") !== showing()) turnTo(page === "graph");
   if (task != null && task !== (picked ?? "")) {
-    const lacks = task && tasks.size && !tasks.has(task);
-    pick(lacks ? null : task || null); linked = !!picked && !tasks.size;
-    if (lacks) lose("task", `Задачи ${task} в графе больше нет`);
+    pick(task || null);
+    // Whether one the page does not hold is gone is for a new reading to say.
+    if (picked && !tasks.has(picked)) { linked = true; graphed = ""; graph(); }
   }
   if (run != null && run !== (chosen?.key ?? "")) { lose("run"); if (run) seek(run); else leave(); }
 });
