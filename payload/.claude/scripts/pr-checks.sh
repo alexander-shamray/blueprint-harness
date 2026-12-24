@@ -121,6 +121,7 @@ pr_workflows() {
 last="{}"
 quiet=0
 blocked=0
+unjudged=0
 while :; do
   if [ "$watch" -eq 1 ]; then
     state=$(merge_state) || { read_again "$?"; continue; }
@@ -160,7 +161,14 @@ while :; do
   if [ "$rerun" -eq 1 ] && [ "$code" -eq 1 ]; then
     code=0
     rerun_runner "$repo" "$pr" "$oid" "$checks" $((limit - (SECONDS - started))) || code=$?
-    if [ "$code" -eq 3 ]; then read_again 3; continue; fi
+    if [ "$code" -eq 3 ]; then
+      # Counted apart: each pass reads the checks first, whose answer starts the watch's own count over.
+      unjudged=$((unjudged + 1))
+      missed=$((unjudged - 1))
+      read_again 3
+      continue
+    fi
+    unjudged=0
     [ "$code" -eq 0 ] || break
     code=8
   fi

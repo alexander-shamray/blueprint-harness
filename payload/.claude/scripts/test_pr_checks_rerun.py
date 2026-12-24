@@ -175,6 +175,15 @@ class TheRunnersRedIsRerun(Reruns):
         self.assertIn("GitHub refused to rerun run 1", r.stderr)
         self.assertNotIn("issue comment", self.called())
 
+    def test_a_read_only_the_rerun_makes_that_keeps_failing_ends_the_wait_and_a_wide_pull_request_does_not(self):
+        # The checks are read whole on every pass, so their answer must not start this count over.
+        (self.bin / "FILES").unlink()
+        r = self.rerun([DOWNLOAD], PR_CHECKS_FAILED_READS="3")
+        self.assertEqual((3, 3), (r.returncode, self.called().count("pulls/7/files")), r.stderr)
+        self.files(*(f"src/{'a' * 60}/{number}.py" for number in range(700)))
+        self.green_after_one()
+        self.assertEqual(0, self.rerun([DOWNLOAD]).returncode)
+
     def test_a_plain_watch_and_a_single_read_rerun_nothing(self):
         for flag in (("--watch",), ()):
             r = self.checks(*flag, runs=[red_run()], jobs={1: [DOWNLOAD]}, cwd=self.repo)

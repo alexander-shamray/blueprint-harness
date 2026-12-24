@@ -78,10 +78,12 @@ red_of() {
     [ -n "$id" ] || continue
     jobs=$(gh_read api "repos/$repo/actions/runs/$id/jobs?per_page=100" --paginate) ||
       { echo "cannot read the jobs of run $id" >&2; return 3; }
-    one=$(printf '%s\n' "$jobs" | jq -cs --argjson named "$named" --argjson files "$files" \
+    # The files on stdin, since a wide pull request's are longer than Windows lets one argument be.
+    one=$(printf '%s\n%s\n' "$files" "$jobs" | jq -cs --argjson named "$named" \
             --argjson run "$(printf '%s\n' "$runs" | jq -c --argjson id "$id" '.[] | select(.id == $id)')" \
             "$ACTIONS_KNOWN$RERUN_JUDGE"'
-      if length == 0 or .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
+      .[0] as $files | .[1:]
+      | if length == 0 or .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
       | [.[].jobs[] | select(settled | . != "pending" and (passing | not)) | judged($named)] as $jobs
       | $run + {jobs: $jobs, why:
           (([$files[] | . as $file | select($run.path == $file or any($run.called[]; endswith("/" + $file)))] | first)
