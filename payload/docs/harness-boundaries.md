@@ -2423,7 +2423,7 @@ section requires and which `dispatch_board.py sync-launch` and `run` compare
 before a `--dispatched` run starts in it, and runs each path `local-suites`
 derives from `.harness/config.json` and `git ls-files` as `py -3.12 -m
 unittest discover -s <dir> -p <file>`, but those a CI job the config names
-passed at that oid (`docs/commands/ship.md`, *A sync pull request is reviewed
+passed or failed at that oid (`docs/commands/ship.md`, *A sync pull request is reviewed
 once, for this target*). That claim is the target's own file, which a sync does
 not write, and `test_ci_suites.py` holds it to the workflow. A target's *Ship checks* that runs the
 whole `.claude/scripts` suite runs `shard-harness-suite.py`, granted with no
