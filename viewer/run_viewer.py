@@ -516,8 +516,9 @@ class Runs:
         # An issue that is listed again was left open by its group's merge.
         again = {row.key for row in (*tasks.remaining, *tasks.tracking, *tasks.paused)}
         again |= {row.key for row in tasks.in_progress} - closing
-        # An open issue in no list yet is among what is left too.
-        again |= {f"#{node['number']}" for node in lists()[1].values() if node["repo"] == path.name and node["part"]}
+        # An open issue in no list yet is in one of the other numbers too.
+        again |= {f"#{node['number']}" for node in lists()[1].values()
+                  if node["repo"] == path.name and (node["part"] or node["state"] in ("paused", "tracking"))}
         return {"done": len(done - running - again), **shown, "left": sum(map(len, read["parts"].values())),
                 "parts": read["parts"] or None, "paused": read["counts"]["paused"] or None,
                 "tracking": read["counts"]["tracking"] or None}
