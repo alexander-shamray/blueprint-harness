@@ -588,6 +588,20 @@ class Runs:
                 "today": {"came": sum(each["came"] for each in known), "gone": sum(each["gone"] for each in known),
                           "without": [name for name, each in today.items() if not each]} if known else None}
 
+    @staticmethod
+    def _minutes(directory):
+        """What the page shows of the run's last reading of the Actions minutes, None before the first."""
+        read = read_json(directory / "minutes.json")
+        if not read:
+            return None
+        runners = read.get("runners") if isinstance(read.get("runners"), dict) else {}
+        queues = [q for q in runners.values() if isinstance(q, dict)]
+        known = [q for q in queues if "why" not in q]
+        return {**{key: read.get(key) for key in ("at", "left", "included", "ends", "advice", "why")},
+                "unread": len(queues) - len(known), "queued": sum(count(q.get("queued")) for q in known),
+                "running": sum(count(q.get("running")) for q in known),
+                "wait": max((q["wait"] for q in known if isinstance(q.get("wait"), (int, float))), default=None)}
+
     def conduct(self, run, until, lists):
         directory = self.root / "artifacts" / "conduct" / run
         state, questions = read_json(directory / "state.json"), read_json(directory / "questions.json")
@@ -603,6 +617,7 @@ class Runs:
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "activity": last_write(log) if is_open and log else None,
                 "counts": self._total(run, until, names, is_open, lists) if names else None,
+                "minutes": self._minutes(directory) if is_open else None,
                 "steps": [{**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")},
                            "superseded": str(s.get("id")) in superseded} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
