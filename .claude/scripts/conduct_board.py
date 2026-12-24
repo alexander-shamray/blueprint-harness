@@ -2269,18 +2269,19 @@ def move_ceilings(directory, steps, entries, moves, over=None):
     """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
     holds by then, but while the machine is `over` its limit or heavy work holds seats. (A line for each that moved,
     how many executors the pool gave out that a night had begun to run meanwhile and no raise here went without.)"""
-    lines, short, over = {}, 0, over or heavy_work.seats()
+    lines, short, heavy = {}, 0, heavy_work.seats()
     moved = [night for night in holding(directory, steps, entries) if night.sid in moves]
     # The lowered first, since what one of them did not give up no other may be raised by.
     for night in sorted(moved, key=lambda each: moves[each.sid] > each.ceiling):
         with state_lock(night.path):
             state = load_state(night.path)
-            was, to = state.get("pairs"), max(moves[night.sid], 0 if over else _live(state), 1)
+            live = _live(state)
+            was, to = state.get("pairs"), max(moves[night.sid], 0 if over or heavy else live, 1)
             if moves[night.sid] > night.ceiling:
                 less = min(short, to - night.held)
                 to, short = to - less, short - less
             elif not over:
-                short += to - moves[night.sid]
+                short += max(0, live - moves[night.sid])
             if _number(was) and was != to:
                 save_state(night.path, {**state, "pairs": to})
                 lines[night.sid] = f"pool {night.sid} {night.repo}: {was} to {to}"
