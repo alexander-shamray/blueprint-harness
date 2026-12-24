@@ -387,7 +387,8 @@ class Index:
                            (self.pieces + 1, last, number, entry["kind"], nth, place, part,
                             zlib.compress(text.encode(), 1)))
                 # A word of one or two letters is found by the parts it begins, so the last ones need what follows.
-                padded = text + "\n\n"
+                # The tokenizer of an older SQLite ends a text at its first zero.
+                padded = text.replace("\0", " ") + "\n\n"
                 for at in range(0, len(text), PIECE):
                     self.pieces += 1
                     texts.setdefault(day, []).append((self.pieces, padded[at:at + PIECE + OVERLAP]))
