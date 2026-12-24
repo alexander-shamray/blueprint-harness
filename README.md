@@ -85,7 +85,9 @@ with and why, each line with its owner.
   open the managed `.github/workflows/main-red-retry.yml` runs
   `.github/main-red/retry.sh`, which reruns the failed jobs again on a bounded
   back-off and closes the issue on a green try, or, where the runner alone
-  made a push run red, on a newer push run of the same workflow that is green
+  made a push run red, on a newer push run of the same workflow that is green;
+  it runs the rendered copy on `main`, so a change to the payload's, that
+  second way included, is live here once a sync renders it
   (`docs/harness/working-rules.md`, *CI*; its cases are in
   `harness_sync/tests/test_main_red_retry.py`). Each filing, and
   not a comment on one already open, is then a comment on the open
