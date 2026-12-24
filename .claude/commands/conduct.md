@@ -132,9 +132,9 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
-   | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing, and where the question was sent, tell Telegram it is closed; the second stays the owner's (why: docs/commands/conduct.md, *Approvals*) |
+   | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing; a question sent, tell Telegram it is closed; the second stays the owner's |
    | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
-   | `loops <repo>#<n>: answered <n> times, still <why>` | Yours, not the owner's: `conduct_checks.py read` its pull request and do what the table in step 5 says; the same answer again moves nothing (why: docs/commands/conduct.md, *A red check outside the change*) |
+   | `loops <repo>#<n>: …` | Yours: read its checks, as step 5 says |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
    | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing |
@@ -195,10 +195,8 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      |---|---|
      | `green` | `survey --repos <repo>`: a `ready` issue is a night, as above; else the merge question, below |
      | `pending` | A `checks-green` wait, its `number` the pull request, then step 4; as `green` once it is `done`, this again once `failed` |
-     | `red`, and each failed run's log shows a cause outside the change: a network failure, a refused download, a container that never started | Write one line a run, `<run id> <a part of the log line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
-     | `rerun: …`, a cancelled job | As the row above, the line's words after `rerun: ` the part quoted |
-     | `needs main: <commit> …` | No rerun helps: `question add` the issue and `question answer` it yourself, to go on with `main` taken in, then a `run` as the row below |
-     | `a night's`, a cause in the change, one you cannot tell, or a refusal that names the limit of two | Work for a night: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and what its log says, with the word `repair` where the change broke the check, then a `run` whose `trigger` names `Q<k>` where no night runs there |
+     | `rerun: …`, or a log that shows a cause outside the change: the network, a download, a container that never started | Write one line a run, `<run id> <a part of the line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
+     | `needs main`, `a night's`, a cause in the change, one you cannot tell, or the limit of two | A night's: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and its log, and `repair` where the change broke it, then a `run` its `trigger` naming `Q<k>`, where no night runs |
 
      Never rerun a check any other way. Step 6's summary names each rerun.
      (why: docs/commands/conduct.md, *A red check outside the
