@@ -1099,7 +1099,7 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 
 GROW_DRIVER = r"""
 take(given[0]); size = [1000, 600]; home(); const [x, , z] = isle("shed");
-Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321, still: false }); take(given[1]);
+Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321, still: false, put: true }); take(given[1]);
 const [nx, , nz] = isle("shed");
 process.stdout.write(JSON.stringify([nx !== x || nz !== z, Math.round(cam.x - nx), Math.round(cam.z - nz), cam.yaw, cam.dist]));
 """
@@ -1121,14 +1121,16 @@ const inside = all.every(p => p.x > 0 && p.x < 1000 && p.y > 0 && p.y < 600);
 const under = [cam.x, cam.y, cam.z]; shift(cam, 90, 40);
 const before = flat(under); zoom(0.5, before.x, before.y); const zoomed = near(before, flat(under));
 const from = { ...cam }; space.setPointerCapture = () => {}; space.getBoundingClientRect = () => ({ left: 0, top: 0 });
-const act = (dx, more) => { space.onpointerdown({ button: 0, clientX: 0, clientY: 0, pointerId: 1, ...more });
-  space.onpointermove({ clientX: dx, clientY: 0 }); space.onpointerup({ clientX: dx, clientY: 0 }); };
+const act = (dx, more = {}) => { space.onpointerdown({ button: 0, clientX: 0, clientY: 0, pointerId: 1, ...more });
+  space.onpointermove({ clientX: dx, clientY: 0 }); held.space.seen = space.className; space.onpointerup({ clientX: dx, clientY: 0 }); };
 shown = [{ t: tasks.get("shop#1"), x: 0, y: 0, r: 9 }];
-act(0); const clicked = picked; act(80); const turned = cam.yaw !== from.yaw && cam.x === from.x, still = picked;
-const yaw = cam.yaw; act(80, { shiftKey: true }); const moved = cam.yaw === yaw && cam.x !== from.x;
+act(0); const clicked = picked; act(80); const moved = cam.yaw === from.yaw && cam.x !== from.x && !held.space.seen, still = picked;
+const turned = [{ shiftKey: true }, { button: 2 }].every(more => { const { x, yaw } = cam; act(80, more); return cam.yaw !== yaw && cam.x === x && held.space.seen === "turns"; });
 const camera = { ...cam }; take(given); const same = JSON.stringify(camera) === JSON.stringify(cam) && picked === still;
-shown = []; act(0);
-process.stdout.write(JSON.stringify({ inside, zoomed, clicked, turned, kept: still, moved, same, cleared: picked }));
+shown = []; act(0); const { yaw, pitch } = cam; space.ondblclick({ clientX: 0, clientY: 0 });
+const whole = stands().seen === 1 && cam.yaw === yaw && cam.pitch === pitch;
+level = true; const x = cam.x; act(80); const slid = cam.x !== x; act(80, { shiftKey: true }); const lies = slid && cam.yaw === yaw && !held.space.seen;
+process.stdout.write(JSON.stringify({ inside, zoomed, clicked, turned, kept: still, moved, same, cleared: picked, whole, lies }));
 """
 # A canvas that writes down what is drawn in what colour, with letters somewhat wider than the page's own.
 CANVAS = r"""
@@ -1139,6 +1141,27 @@ globalThis.getComputedStyle = node => ({ color: node.style.color }); globalThis.
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 $("tip").style = {}; space.getContext = () => canvas; space.getBoundingClientRect = () => ({ left: 0, top: 0 });
 const look = (wide, high) => { $("scene").clientWidth = wide; $("scene").clientHeight = high; inked.length = 0; draw(); };
+"""
+STAY_DRIVER = CANVAS + r"""
+take(given.steps[0]); look(1580, 880);
+if (given.act.startsWith("turned")) turn3(0.9, -0.3);
+if (given.act.endsWith("shoved")) shift(cam, 60 * cam.dist / lens(), 0), placed();
+if (["in", "out"].includes(given.act)) space.onwheel({ preventDefault() {}, deltaY: given.act === "in" ? -100 : 100, clientX: 790, clientY: 440 });
+const { yaw, pitch } = cam, seen = [], note = () => seen.push([Math.round(stands().seen * 1e6) / 1e6, cam.yaw === yaw && cam.pitch === pitch]);
+note();
+for (const all of given.steps.slice(1)) { take(all); look(1580, 880); note(); }
+for (const [wide, high] of [[700, 900], [2400, 700]]) { innerWidth = wide; look(wide, high); note(); }
+process.stdout.write(JSON.stringify(seen));
+"""
+NEAR_DRIVER = CANVAS + r"""
+take(given[0]); look(1000, 600); const [x, , z] = isle("shed"), seen = [];
+Object.assign(cam, { x: x + 5, z: z + 3, yaw: 1, dist: 321, still: false, put: true });
+const note = () => { const [x, , z] = isle("shed"); seen.push([Math.round(cam.x - x), Math.round(cam.z - z)]); };
+take(given[1]); look(1000, 600); note(); innerWidth = 1400; look(1400, 700); note();
+process.stdout.write(JSON.stringify(seen));
+"""
+HOW_DRIVER = r"""
+process.stdout.write(JSON.stringify([$("how").textContent]));
 """
 VIEW_DRIVER = CANVAS + r"""
 take(given.graph);
@@ -1604,7 +1627,29 @@ class GraphPageTests(ScriptCase):
     def test_the_camera_turns_moves_and_zooms_to_the_pointer(self):
         shown = self.drive(CAMERA_DRIVER, self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}))
         self.assertEqual({"inside": True, "zoomed": True, "clicked": "shop#1", "turned": True, "kept": "shop#1",
-                          "moved": True, "same": True, "cleared": None}, shown)
+                          "moved": True, "same": True, "cleared": None, "whole": True, "lies": True}, shown)
+
+    def test_a_moved_view_keeps_the_graph_in_the_window_as_the_backlog_and_the_window_change(self):
+        # Islands grow, shrink, come and go, so the shelves are packed anew at each step.
+        steps = [self.graph({f"{name}#{n}": [] for k, name in enumerate(("shop", "shed", "yard", "barn"))
+                             for n in range(1, 2 + (step * (7 + 4 * k) + 5 * k) % 23) if (step + k) % 5}, ("shop", "shed", "yard", "barn"))
+                 for step in range(21)]
+        for flat in (False, True):
+            for act in ("out", "in", "shoved") if flat else ("turned", "out", "in", "shoved", "turned and shoved"):
+                with self.subTest(flat=flat, act=act):
+                    seen = self.drive(STAY_DRIVER, {"steps": steps, "act": act, "flat": flat})
+                    self.assertEqual((23, True), (len(seen), all(kept for _, kept in seen)))
+                    self.assertGreaterEqual(min(part for part, _ in seen[1:]), 1 if act in ("turned", "out") else 0.75)
+
+    def test_a_view_brought_near_stays_over_its_island_in_a_window_of_another_size(self):
+        few, many = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (3, 90))
+        self.assertEqual([[5, 3], [5, 3]], self.drive(NEAR_DRIVER, [few, many]))
+
+    def test_what_a_drag_does_stays_in_sight_while_a_task_is_chosen(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('<footer id="foot">'), page.index('<span id="how"'))
+        self.assertEqual(["двигает", "вращает"], re.findall("двигает|вращает", self.drive(HOW_DRIVER, {})[0]))
+        self.assertEqual(["двигает"], re.findall("двигает|вращает", self.drive(HOW_DRIVER, {"flat": True})[0]))
 
     def test_an_island_that_outgrows_its_room_leaves_the_camera_over_the_same_one(self):
         few, many = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (3, 90))

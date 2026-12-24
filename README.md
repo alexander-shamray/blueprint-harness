@@ -272,9 +272,13 @@ its tasks. A task stands on a terrace under what its *Depends on* cell names,
 and one that waits on itself through others is marked as an error of the list.
 The first view fits every island into the window, with no island, mark or label
 over another; *Исходный вид* lays the tasks out anew and returns to it. A drag
-turns the scene, the wheel zooms to the pointer, a drag with the right button or
-Shift moves it. *Плоский вид* shows the same layout straight on, and the browser
-keeps the choice.
+moves the scene, the wheel zooms to the pointer, a drag with the right button or
+Shift turns it. When the tasks or the window change, a view that was moved keeps
+its turn, and its distance while the graph fits, and gets the graph back where
+it has gone out of the window; one brought near stays over its island. *Весь
+граф*, or a double click on empty ground, brings all of it into the window
+without losing the turn. *Плоский вид* shows the same layout straight on, and
+the browser keeps the choice.
 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 

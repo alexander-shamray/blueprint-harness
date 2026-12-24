@@ -60,7 +60,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 #bare { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 #scene { position: relative; min-width: 0; overflow: hidden; }
 #space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
-#space:active { cursor: grabbing; } #space:focus-visible { outline-offset: -2px; }
+#space:active { cursor: grabbing; } #space.turns, #space.turns:active { cursor: ew-resize; } #space:focus-visible { outline-offset: -2px; }
 #tip { position: absolute; pointer-events: none; max-width: 320px; padding: 4px 8px; background: var(--card);
   border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 #card { width: 340px; overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -96,13 +96,13 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   <div id="sift">
     <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
     <input id="find" list="tasks" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу"><datalist id="tasks"></datalist>
-    <button id="reset" type="button">Исходные фильтры</button><button id="home" type="button">Исходный вид</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
+    <button id="reset" type="button">Исходные фильтры</button><button id="home" type="button">Исходный вид</button><button id="centre" type="button" title="Показать весь граф, не меняя поворота">Весь граф</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
     <small id="told" role="status"></small>
   </div>
   <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
     <div id="tip" hidden></div></div>
   <aside id="card" aria-label="Выбранная задача" aria-live="polite"></aside>
-  <footer id="foot"><details id="legend"><summary>Обозначения</summary><ul id="signs"></ul></details><span id="bare" aria-label="Репозитории, которым нечего показать"></span></footer>
+  <footer id="foot"><details id="legend"><summary>Обозначения</summary><ul id="signs"></ul></details><span id="how" class="dim"></span><span id="bare" aria-label="Репозитории, которым нечего показать"></span></footer>
 </section>
 <script nonce="NONCE">
 "use strict";
@@ -619,11 +619,36 @@ function lay(anew) {
   return !same;
 }
 
+// How the graph stands in the window: how many windows wide or high it is, whichever is more, and how much of it is seen.
+// One that reaches behind the camera has no size, and none of it counts as seen.
+const MOST = 0.75, NEAR = 1.25;
+function stands() {
+  const at = [...plan.isles.keys()].flatMap(corners).map(flat);
+  if (!at.length || at.includes(null)) return { big: Infinity, seen: 0 };
+  const [x, y] = ["x", "y"].map((key, n) => { const all = at.map(p => p[key]), [from, to] = [Math.min(...all), Math.max(...all)];
+    return { big: (to - from) / size[n], seen: Math.max(0, Math.min(to, size[n]) - Math.max(from, 0)) / (to - from) }; });
+  return { big: Math.max(x.big, y.big), seen: x.seen * y.seen };
+}
+// Whether the owner has brought the view nearer than all of the graph was last shown from, by more than a step of the wheel.
+// A turn alone can make the graph wider than the window, and is no reason to let it go.
+const neared = () => cam.dist * NEAR < cam.whole;
+// A view somebody has moved, after the layout or the window changed from how it stood in `was`. One brought near to read a
+// part is left where it is while the graph has no room in the window; any other gets the graph back when it has gone out.
+function keep(was) {
+  const now = stands(), out = now.seen < MOST;
+  if (neared() ? now.big <= 1 && out : now.seen < 1 && (out || was.seen === 1 || !cam.put)) frameAll(cam.dist);
+}
+
 // The first view: every island in the window, as large as it lets them stand.
 function fit() {
   cam = { yaw: 0, pitch: level ? 0 : TILT, dist: 1, still: true };
+  frameAll();
+}
+// Every island in the window by the turn the camera has, from no nearer than `least`.
+function frameAll(least = 0) {
+  if (!plan.isles.size) return;
   [cam.x, cam.y, cam.z] = solid(plan.w / 2, plan.h / 2);
-  const all = [...plan.isles.keys()].flatMap(corners), nearest = lens() / 2.4;
+  const all = [...plan.isles.keys()].flatMap(corners), nearest = Math.max(least, lens() / 2.4);
   // From afar, each step centres the corners and comes as near as still holds them all.
   cam.dist = 8 * Math.max(plan.w, plan.h, 400);
   for (let i = 0; i < 30 && all.length; i++) {
@@ -633,18 +658,22 @@ function fit() {
     shift(cam, (l + r - size[0]) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
     cam.dist = Math.max(nearest, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 32), (b - t) / Math.max(100, size[1] - 24)));
   }
-  cam.first = lens() / cam.dist;
+  cam.first = lens() / cam.dist; cam.whole = cam.dist;
 }
 function home() { lay(true); fit(); }
+// All of the graph again, by the turn it has.
+function centre() { if (cam) { frameAll(); cam.put = false; redraw(); } }
 
-// The layout after the tasks or the filters changed. A view nobody has moved is fitted again; one that was moved goes with
-// the island it is over, and keeps its turn and its distance.
+// The layout after the tasks or the filters changed. A view nobody has moved is fitted again; one that was moved keeps
+// its turn and goes with the middle of the graph, or, brought near, with the island it is over.
 function settle(anew) {
   const far = name => { const [x, y, z] = isle(name), i = plan.isles.get(name); return Math.hypot(x + i.w / 2 - cam.x, y - cam.y, z - cam.z); };
-  const near = cam && !cam.still && [...plan.isles.keys()].sort((a, b) => far(a) - far(b))[0], from = near && isle(near);
+  const was = cam && !cam.still && stands(), held = was && neared() && [...plan.isles.keys()].sort((a, b) => far(a) - far(b))[0];
+  const base = () => held ? isle(held) : solid(plan.w / 2, plan.h / 2), from = was && base();
   if (lay(anew) && cam) {
-    const to = near && isle(near);
-    if (cam.still) fit(); else if (to) [cam.x, cam.y, cam.z] = [cam.x + to[0] - from[0], cam.y + to[1] - from[1], cam.z + to[2] - from[2]];
+    const to = was && base();
+    if (cam.still) fit(); else if (!to) frameAll(cam.dist);
+    else { [cam.x, cam.y, cam.z] = [cam.x + to[0] - from[0], cam.y + to[1] - from[1], cam.z + to[2] - from[2]]; keep(was); }
   }
   redraw();
 }
@@ -700,15 +729,16 @@ function fold(g, text, room, most) {
 }
 
 function draw() {
-  const box = $("scene"), ratio = devicePixelRatio || 1, was = size;
-  size = [box.clientWidth, box.clientHeight];
-  if (!size[0] || !size[1]) return;
+  const box = $("scene"), ratio = devicePixelRatio || 1, next = [box.clientWidth, box.clientHeight];
+  if (!next[0] || !next[1]) return;
+  const resized = next.join() !== size.join(), was = resized && cam && !cam.still && stands();
+  size = next;
   if (space.width !== Math.round(size[0] * ratio) || space.height !== Math.round(size[1] * ratio))
     [space.width, space.height] = size.map(n => Math.round(n * ratio));
   // A new window is laid out anew. A row or the card that has grown only leaves the scene less room, so the tasks keep
-  // their places and an unmoved view is fitted again.
+  // their places and an unmoved view is fitted again. A moved one keeps its tasks' places in either.
   const old = frame; frame = `${innerWidth}x${innerHeight}`;
-  if (!cam || cam.still && old !== frame) home(); else if (cam.still && was.join() !== size.join()) fit();
+  if (!cam || cam.still && old !== frame) home(); else if (cam.still && resized) fit(); else if (was) keep(was);
   const g = space.getContext("2d");
   // A view of nothing is no view: what comes later is fitted, however the pointer has moved until then.
   if (!plan.isles.size) cam = null;
@@ -851,8 +881,7 @@ function pick(id) {
 // The chosen task beside the scene: what holds it, what it holds, and the way to its issue and its log.
 function card() {
   const t = tasks.get(picked), box = $("card");
-  if (!t) { box.replaceChildren(el("p", "dim", `Щёлкните по задаче: загорится всё, что от неё зависит. ${level ? "Перетаскивание двигает"
-    : "Перетаскивание вращает, правая кнопка или Shift двигают"}, колесо приближает.`)); return; }
+  if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит.")); return; }
   const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
   const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state];
     li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), el("small", cls, ` ${sign} ${is}`)); return li; };
@@ -955,46 +984,54 @@ function turnTo(on) {
 }
 $("view").onclick = () => turnTo(!showing());
 $("home").onclick = () => { cam = null; redraw(); };
+$("centre").onclick = centre;
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
-const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид"; };
+const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид";
+  $("how").textContent = `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф.`; };
 $("flat").onclick = () => { level = !level; localStorage.setItem("flat", level ? "1" : "0"); if (cam) fit(); lie(); card(); redraw(); };
 lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
 $("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };
 
 const turn3 = (yaw, pitch) => { if (level) return; cam.still = false; cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-0.3, cam.pitch + pitch)); };
+// A view put where it stands by hand: moved or brought nearer, and not only turned.
+const placed = () => { cam.still = false; cam.put = true; };
 // Nearer or farther about a point of the view, which stays where it is.
 function zoom(by, x = size[0] / 2, y = size[1] / 2) {
   const dist = Math.min(6e4, Math.max(60, cam.dist * by)), moved = (cam.dist - dist) / lens();
-  shift(cam, (x - size[0] / 2) * moved, (size[1] / 2 - y) * moved); cam.dist = dist; cam.still = false; redraw();
+  shift(cam, (x - size[0] / 2) * moved, (size[1] / 2 - y) * moved); cam.dist = dist; placed(); redraw();
 }
 let drag = null;
+// The left button moves the scene, as on a map; the right one or Shift turns it, where there is depth, and the cursor says so.
+const turns = e => !level && (e.button === 2 || e.shiftKey), grip = on => { space.className = on ? "turns" : ""; };
 space.oncontextmenu = e => e.preventDefault();
 space.onpointerdown = e => { if (e.button === 1 || drag) return;
-  drag = { x: e.clientX, y: e.clientY, far: false, move: level || e.button === 2 || e.shiftKey, button: e.button }; space.setPointerCapture(e.pointerId); };
+  drag = { x: e.clientX, y: e.clientY, far: false, move: !turns(e), button: e.button }; grip(!drag.move); space.setPointerCapture(e.pointerId); };
 space.onpointermove = e => {
   if (!cam) return;
-  if (!drag) { const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
+  if (!drag) { grip(turns(e)); const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
     if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? `, ${FRESH[2]}` : ""}`;
       $("tip").style.left = `${Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 330))}px`; $("tip").style.top = `${e.clientY - box.top + 14}px`; }
     $("tip").hidden = !t; if (id !== over) { over = id; redraw(); } return; }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.far && Math.hypot(dx, dy) < 5) return;
   drag.far = true; $("tip").hidden = true; [drag.x, drag.y] = [e.clientX, e.clientY];
-  if (drag.move) { shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); cam.still = false; } else turn3(-dx * 0.006, dy * 0.006);
+  if (drag.move) { shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); placed(); } else turn3(-dx * 0.006, dy * 0.006);
   redraw();
 };
-space.onpointerup = e => { const was = drag; drag = null; if (was && !was.far && was.button === 0) pick(hit(e)); };
-space.onpointercancel = () => { drag = null; };
+space.onpointerup = e => { const was = drag; drag = null; grip(!level && e.shiftKey); if (was && !was.far && was.button === 0) pick(hit(e)); };
+space.onpointercancel = () => { drag = null; grip(false); };
+space.ondblclick = e => { if (!hit(e)) centre(); };
 space.onpointerleave = () => { $("tip").hidden = true; if (over) { over = null; redraw(); } };
 space.onwheel = e => { e.preventDefault(); if (!cam) return; const box = space.getBoundingClientRect();
   zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0015), e.clientX - box.left, e.clientY - box.top); };
 space.onkeydown = e => {
   const by = { ArrowLeft: [0.1, 0], ArrowRight: [-0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key], near = { "+": 0.85, "=": 0.85, "-": 1.18 }[e.key];
   if (!cam || !by && !near) return;
-  e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); cam.still = false; } else turn3(...by); redraw(); } else zoom(near);
+  e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); placed(); } else turn3(...by); redraw(); } else zoom(near);
 };
 addEventListener("keydown", e => { if (e.key === "Escape" && showing() && picked) pick(null); });
+for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
 addEventListener("resize", redraw);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
 if (location.hash === "#graph") turnTo(true);
