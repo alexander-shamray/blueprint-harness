@@ -2313,16 +2313,17 @@ rewritten origin; 12 origin's URLs, origin or the pull requests could not be
 read. A push origin refuses, a lease that no longer holds among them, exits with
 git's own status.
 
-**The checks wait writes two things, and only under `--rerun`.** `Bash(bash
+**The checks wait writes three things, and only under `--rerun`.** `Bash(bash
 .claude/scripts/pr-checks.sh:*)` admits a read of a pull request's checks, and
-with that flag `gh run rerun` on the failed runs of that pull request's head
-and one comment on the flaky tests tracker. It spells both itself, from the
-number it was given: no caller names a run, a repository or a text. It starts
-none where one failure is the change's own, by the steps GitHub records and a
-list read from `main`, nor a third on one head (`docs/commands/ship.md`, *Step
-6: the runner*). A rerun runs the same commit again, so it can turn no red the
-change made into a green one but a flaky test's, which is why a failed test is
-never rerun.
+with that flag `gh run rerun` on the failed runs of that pull request's head,
+one comment on the flaky tests tracker, and one issue at `high`, through
+`gh-issue-hand.sh`, for a step those comments show failing three times in a day.
+It spells each itself, from the number it was given: no caller names a run, a
+repository or a text. It starts none where one failure is the change's own, by
+the steps GitHub records and a list read from `main`, nor a third on one head
+(`docs/commands/ship.md`, *Step 6: the runner*). A rerun runs the same commit
+again, so it can turn no red the change made into a green one but a flaky
+test's, which is why a failed test is never rerun.
 
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.12 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff

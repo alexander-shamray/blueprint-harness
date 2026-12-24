@@ -1,7 +1,6 @@
-"""pr-checks.sh --rerun: a head red for the runner or the network alone is rerun, twice at most, and no other red is.
-
-Over test_pr_checks.py's stub `gh`, which here answers for each rerun: `RUNS.r<n>.json` and `JOBS.<id>.r<n>.json` are
-what GitHub shows once the n-th was asked for. The steps are what GitHub records for a job.
+"""pr-checks.sh --rerun: a head red for the runner or the network alone is rerun, twice at most, and no other red is; a
+cause that recurs becomes an issue. Over test_pr_checks.py's stub `gh`, which here answers for each rerun:
+`RUNS.r<n>.json` and `JOBS.<id>.r<n>.json` are what GitHub shows once the n-th was asked for, steps included.
 """
 
 import json
@@ -29,7 +28,19 @@ case "$1 $2" in
     case "${STUB_RERUN-}$*" in refused*) echo "HTTP 403: Resource not accessible" >&2; exit 1 ;;
       failed-refused*--failed*) echo "This workflow run cannot be retried" >&2; exit 1 ;; esac
     echo $((n + 1)) > "$STUB_DIR/reruns"; exit ;;
-  "issue list") echo "$*" >> "$STUB_CALLS"; printf '%s' "${STUB_TRACKER-55}"; exit ;;
+  "issue list") echo "$*" >> "$STUB_CALLS"
+    case "$*" in
+      *"--label flaky"*) printf '%s' "${STUB_TRACKER-55}" ;;
+      *"--state closed"*) cat "$STUB_DIR/CLOSED.json" 2> /dev/null || echo '[]' ;;
+      *) [ -z "${STUB_BUGS_EXIT-}" ] || exit "$STUB_BUGS_EXIT"
+        cat "$STUB_DIR/BUGS.json" 2> /dev/null || echo '[]' ;;
+    esac; exit ;;
+  "issue create") printf '%s\n' "$*" >> "$STUB_CALLS"; cat > "$STUB_DIR/filed"
+    echo "https://github.com/acme/widgets/issues/77"; exit "${STUB_CREATE_EXIT:-0}" ;;
+  "label list") printf '%s\n' bug high code; exit ;;
+  "repo view") case "$*" in *visibility*) echo PRIVATE; exit ;; esac ;;
+  "api repos/"*"/issues/55/comments?since="*) echo "$*" >> "$STUB_CALLS"
+    cat "$STUB_DIR/MET.json" 2> /dev/null || echo '[]'; exit ;;
   "issue comment") printf '%s\n' "$*" >> "$STUB_CALLS"; exit "${STUB_COMMENT_EXIT:-0}" ;;
   "pr view") case "$*" in *mergeable*) ;; *) if [ "$n" = 0 ] && [ -e "$STUB_DIR/moves" ]; then
     if [ -e "$STUB_DIR/asked" ]; then echo "$STUB_MOVED"; exit; fi; : > "$STUB_DIR/asked"; fi ;; esac ;;
@@ -103,7 +114,7 @@ class Reruns(StubbedChecks):
     def rerun(self, jobs, runs=None, flag="--rerun", **more):
         jobs = jobs if isinstance(jobs, dict) else {1: jobs}
         return self.checks(flag, runs=runs or [red_run()], jobs=jobs, cwd=self.repo,
-                           **{"PR_CHECKS_RERUN_PAUSES": "0 0", "STUB_MOVED": OTHER, "PR_CHECKS_WATCH_SECONDS": "600", **more})
+                           **{"PR_CHECKS_RERUN_PAUSES": "0 0", "HARNESS_DISPATCHED": "1", "STUB_MOVED": OTHER, "PR_CHECKS_WATCH_SECONDS": "600", **more})
 
     def judged(self, shapes):
         """{name: the runner's step each job ended at, or None}, by the helper's own judge and in one call of it."""
@@ -188,6 +199,94 @@ class TheRunnersRedIsRerun(Reruns):
         for flag in (("--watch",), ()):
             r = self.checks(*flag, runs=[red_run()], jobs={1: [DOWNLOAD]}, cwd=self.repo)
             self.assertEqual((1, []), (r.returncode, self.started()))
+
+
+class ACauseThatRecurs(Reruns):
+    TITLE = "A runner's failure recurs: Install the tools"
+
+    def met(self, *prs, step="Install the tools", login="acme", ago=600):
+        """The day's reruns on the tracker, one for each pull request of `prs`."""
+        self.put("MET", [{"user": {"login": login}, "created_at": stamp(time.time() - ago), "body":
+                          f"Rerun 1 of 2 for pull request #{pr} at ccccccc, by `/ship`: x\n\n"
+                          f"- lint cancelled at `{step}`, https://github.com/acme/widgets/actions/runs/{pr}"} for pr in prs])
+
+    def issue(self, login="acme", **fields):
+        return {"title": self.TITLE, "author": {"login": login}, **fields}
+
+    def test_a_strangers_issue_under_the_title_is_neither_the_cause_nor_its_close(self):
+        self.met(7, 8, 9)
+        self.put("BUGS", [self.issue("mallory", number=66)])
+        self.put("CLOSED", [self.issue("mallory", closedAt=stamp(time.time() - 60))])
+        self.assertEqual("77", self.asked().stdout.strip())
+        self.assertEqual(1, len(self.filed()))
+
+    def asked(self, **more):
+        """`cause_issue` alone on the download's red, with no wait around it."""
+        self.calls.write_text("", encoding="utf-8")
+        red = [{"url": "u", "jobs": [{"name": "lint", "conclusion": "cancelled", "step": "Install the tools"}]}]
+        r = subprocess.run([BASH, "-o", "pipefail", "-c", '. "$HERE/gh-read-bound.sh"; . "$HERE/gh-checks-rerun.sh"; cause_issue acme/widgets "$1"',
+                            "_", json.dumps(red)], capture_output=True, text=True, encoding="utf-8", cwd=self.repo,
+                           env={**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "GH_READ_PAUSES": "",
+                                "HERE": SCRIPTS.as_posix(), "STUB_DIR": self.bin.as_posix(), "HARNESS_DISPATCHED": "1",
+                                "STUB_CALLS": self.calls.as_posix(), **more})
+        self.assertEqual(0, r.returncode, r.stderr)
+        return r
+
+    def one_rerun(self, **more):
+        self.after(1, [red_run(2, "success")], {1: [GREEN]})
+        r = self.rerun([DOWNLOAD], **more)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return r
+
+    def filed(self):
+        return [line for line in self.called().splitlines() if line.startswith("issue create")]
+
+    def test_three_reruns_in_a_day_file_one_issue_at_high_that_names_each(self):
+        self.met(7, 8, 9)
+        r = self.one_rerun()
+        self.assertIn("filed #77: the runner failed at `Install the tools` 3 times in a day", r.stderr)
+        self.assertEqual(1, len(self.filed()))
+        for kept in (f"--title {self.TITLE} ", "--label bug", "--label high", "--label code"):
+            self.assertIn(kept, self.filed()[0])
+        body = (self.bin / "filed").read_text(encoding="utf-8")
+        for pr in (7, 8, 9):
+            self.assertIn(f"- lint cancelled at `Install the tools`, https://github.com/acme/widgets/actions/runs/{pr}, "
+                          f"for #{pr}", body)
+
+    def test_fewer_another_step_a_strangers_or_those_before_a_close_file_nothing(self):
+        for name, more in {"two": {"prs": (7, 8)}, "another step": {"step": "Set up job"}, "a stranger's": {"login": "x"},
+                           "a day ago": {"ago": 90000}}.items():
+            with self.subTest(name):
+                self.met(*more.pop("prs", (7, 8, 9)), **more)
+                self.asked()
+                self.assertEqual([], self.filed())
+        self.met(7, 8, 9)
+        self.put("CLOSED", [self.issue(closedAt=stamp(time.time() - 60))])
+        self.asked()
+        self.assertEqual([], self.filed(), "the closed issue answered these")
+
+    def test_past_the_tries_the_line_names_the_causes_open_issue_and_files_no_second(self):
+        now = time.time()
+        self.tried(now - 4000, now - 2000)
+        self.met(7, 8, 9)
+        self.put("BUGS", [self.issue(number=70), self.issue(number=3, title=self.TITLE + " x")])
+        r = self.rerun([DOWNLOAD], runs=[red_run(3)])
+        self.assertEqual((9, []), (r.returncode, self.filed()), r.stderr)
+        self.assertRegex(r.stderr, rf"(?m)^runner: .*, after 2 reruns of {SHA}; its cause is #70$")
+
+    def test_a_count_or_a_filing_that_fails_costs_the_wait_nothing(self):
+        self.met(7, 8, 9)
+        self.assertIn("could not be read whole", self.asked(STUB_BUGS_EXIT="1").stderr)
+        self.assertIn("no issue could be filed for it", self.asked(STUB_CREATE_EXIT="1").stderr)
+        (self.bin / "MET.json").write_text("<html>", encoding="utf-8")
+        self.assertIn("did not arrive whole", self.asked().stderr)
+
+    def test_the_title_is_the_one_a_night_puts_first(self):
+        import dispatch_board
+        text = (SCRIPTS / "gh-checks-rerun.sh").read_text(encoding="utf-8")
+        self.assertIn(f'RECURS_TITLE="{dispatch_board.RUNNER_RECURS}"\n', text)
+        self.assertGreater(int(text.split("RECURS_TIMES=")[1].split()[0]), int(text.split("RERUN_TRIES=")[1].split()[0]),
+                           "one head's reruns alone make no issue")
 
 
 class TheChangesRedIsNot(Reruns):
