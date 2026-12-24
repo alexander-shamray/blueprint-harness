@@ -47,7 +47,7 @@ def value(step, key):
     return "\n".join(line[indent:].rstrip() for line in lines)
 
 
-def always(condition, leg):
+def always(condition, leg, steps=()):
     """Whether a step under this `if:` runs in every green job of the leg, on a head a pull request or a push tests."""
     text = " ".join((condition or "").split())
     text = re.sub(r"^\$\{\{ (.*) \}\}$", r"\1", text)
@@ -56,7 +56,11 @@ def always(condition, leg):
         other = re.fullmatch(r"matrix\.os (==|!=) '([\w.-]+)'", term)
         if other and leg:
             return (other[2] == leg) == (other[1] == "==")
-        return (term in ("", "!cancelled()", "!inputs.ref") or re.fullmatch(r"steps\.\w+\.outcome == 'success'", term)
+        earlier = re.fullmatch(r"steps\.([\w-]+)\.outcome == 'success'", term)
+        if earlier:
+            # A step its own condition skipped has another outcome, and leaves the job as green.
+            return any(value(step, "id") == earlier[1] and always(value(step, "if"), leg) for step in steps)
+        return (term in ("", "!cancelled()", "!inputs.ref")
                 or term == "runner.os == 'Linux'" and leg.startswith("ubuntu"))
     return any(all(holds(term) for term in either.split(" && ")) for either in text.split(" || "))
 
@@ -84,11 +88,11 @@ def runs(job, leg):
     if re.search(r"^    continue-on-error:", job, re.M):
         return []
     whole = not re.search(rf"^ +- os: {re.escape(leg)}\n +slice:", job, re.M) if leg else False
-    found = []
-    for step in re.split(r"^(?=      - )", job + "\n", flags=re.M)[1:]:
+    found, steps = [], re.split(r"^(?=      - )", job + "\n", flags=re.M)[1:]
+    for step in steps:
         script, directory = value(step, "run"), value(step, "working-directory") or "."
         forgiven = value(step, "continue-on-error")
-        if script and "${{" not in directory and not forgiven and always(value(step, "if"), leg):
+        if script and "${{" not in directory and not forgiven and always(value(step, "if"), leg, steps):
             found += [each for line in script.split("\n") if (each := discovered(line, directory, whole))]
     return found
 
@@ -152,6 +156,15 @@ jobs:
             python -m unittest discover -s inside
           fi
           python -m unittest discover -s last -p "test_o*.py"
+      - id: setup
+        uses: actions/setup-python@v7
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python -m unittest discover -s after
+      - id: maybe
+        if: hashFiles('x') != ''
+        run: echo x
+      - if: steps.maybe.outcome == 'success'
+        run: python -m unittest discover -s perhaps
   legs:
     name: legs (${{ matrix.os }})
     strategy:
@@ -177,7 +190,7 @@ jobs:
 
     def test_a_suite_an_unconditional_line_runs_is_held(self):
         for job, path in (("plain", "tools/test_a.py"), ("plain", ".github/a-gate/test_a.py"),
-                          ("plain", "last/test_one.py"), ("legs (ubuntu-latest)", ".claude/scripts/test_a.py"),
+                          ("plain", "last/test_one.py"), ("plain", "after/test_a.py"), ("legs (ubuntu-latest)", ".claude/scripts/test_a.py"),
                           ("legs (ubuntu-latest)", "own/test_a.py")):
             with self.subTest(path):
                 self.assertEqual([], self.judged(job, path))
@@ -186,6 +199,7 @@ jobs:
         for job, path in (("plain", "elsewhere/test_a.py"), ("plain", "tools/sub/test_a.py"),
                           ("plain", "sometimes/test_a.py"), ("plain", "forgiven/test_a.py"),
                           ("plain", "ignored/test_a.py"), ("plain", "inside/test_a.py"), ("plain", "last/test_two.py"),
+                          ("plain", "perhaps/test_a.py"),
                           ("legs (windows-latest)", ".claude/scripts/test_a.py"),
                           ("legs (windows-latest)", "own/test_a.py")):
             with self.subTest(path, job=job):
