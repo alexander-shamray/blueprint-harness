@@ -403,10 +403,11 @@ Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
 lists, the conductor's survey and questions, the sessions' transcripts, the open
 pull requests, that label, the issues changed today and the usage reading, and
 writes one file, `artifacts/viewer/usage-history.json`, which keeps the week's
-reading at most once an hour, for two weeks, for the pace above. An answer goes through Telegram
-or the terminal, and so does a stop. A log can hold a secret a command printed,
-so the server listens on this machine alone, refuses a request made under
-another host name, and sends no header that lets another site read it.
+reading at most once an hour, for two weeks, for the pace above. An answer goes
+through Telegram or the terminal, and so does a stop. A log can hold a secret a
+command printed, so the server listens on this machine alone, refuses a request
+made under another host name, and sends no header that lets another site read
+it.
 
 ## Counting lines
 
