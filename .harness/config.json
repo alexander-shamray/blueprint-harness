@@ -2,6 +2,17 @@
   "repo": "alexander-shamray/blueprint-harness",
   "task_list": ".todo/blueprint-harness.md",
   "shared_documents": ["docs/FEATURES.md"],
+  "runner_steps": [
+    "Run actions/checkout@*",
+    "Run actions/setup-python@*",
+    "Run github/codeql-action/init@*",
+    "Post Run *",
+    "Install actionlint",
+    "Keep the run's timings",
+    "Mark every gate pending on the head",
+    "Post each gate's verdict on the head",
+    "Every slice passed"
+  ],
   "settings": {
     "env": {},
     "allow": [],
