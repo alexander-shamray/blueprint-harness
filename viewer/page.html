@@ -14,6 +14,7 @@
 body { margin: 0; height: 100vh; display: grid;
   grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+#limits { display: flex; flex-wrap: wrap; gap: 2px 16px; } #limits progress { width: 80px; margin-right: 6px; accent-color: currentColor; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; } .tally { display: block; }
@@ -76,6 +77,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 </head>
 <body>
 <header><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
+  <span id="limits"></span>
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <nav id="list" aria-label="Запуски и задачи">
   <div id="runs"></div>
@@ -330,10 +332,21 @@ function nightPart(n, about) {
   return box;
 }
 
+// A server started before the page was changed sends none. A part with no reading has no bar, which would read as 0.
+function showLimits(parts = []) {
+  $("limits").replaceChildren(...parts.map(({ level, text, left }) => {
+    const part = el("span", level);
+    if (left != null) { const bar = el("progress"); bar.max = 100; bar.value = left; bar.ariaHidden = "true"; part.append(bar); }
+    part.append(text);
+    return part;
+  }));
+}
+
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
     $("net").textContent = "";
+    showLimits(all.limits);
     const groups = all.nights.filter(n => n.open).flatMap(n => n.groups);
     const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
     const count = (...names) => groups.filter(g => names.includes(g.status)).length;

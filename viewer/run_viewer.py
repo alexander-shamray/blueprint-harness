@@ -1,7 +1,7 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads: runs, task lists, transcripts and, for the graph or an open run, GitHub's pull requests and issues.
+It only reads, bar its history of usage limits: runs, task lists, transcripts and, for the graph or an open run, GitHub.
 """
 
 import argparse
@@ -28,7 +28,7 @@ from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # 
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           _created, _held_why, _parts, _superseded, alive, project_slug)
 from harness_sync import private  # noqa: E402
-from viewer import task_graph  # noqa: E402
+from viewer import task_graph, weekly_limit  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -630,7 +630,9 @@ class Runs:
         tasks = {key: {"title": node["title"], "url": node["url"],
                        "why": "; ".join(filter(None, (node["why"], node["reason"])))}
                  for key, node in lists()[1].items() if node["part"]} if lists.cache_info().currsize else {}
-        return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks}
+        weekly_limit.record(self.root)
+        return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
+                "limits": weekly_limit.limits(self.root)}
 
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync

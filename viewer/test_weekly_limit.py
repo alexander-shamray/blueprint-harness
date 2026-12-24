@@ -1,0 +1,193 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+from viewer import run_viewer as rv, weekly_limit as wl  # run_viewer puts dispatch_board on the path
+
+DAY, HOUR = 86400, 3600
+# A Thursday noon by the machine's own clock, and a reset three and a half days on.
+NOW = datetime(2026, 1, 15, 12).timestamp()
+RESET = NOW + 3.5 * DAY
+
+
+def clock(at):
+    return datetime.fromtimestamp(at).strftime("%d.%m %H:%M")
+
+
+class LimitCase(unittest.TestCase):
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.root = Path(held.name).resolve()
+        self.file = self.root / "usage.json"
+        patch = mock.patch.object(wl, "FILE", str(self.file))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def put(self, path, text):
+        # Two writes of one length within the clock's tick would read as no change.
+        wl.READ.clear()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def reads(self, left=40, at=NOW, reset=RESET, **others):
+        windows = {} if left is None else {"seven_day": {"percent_left": left, "resets_at": reset}}
+        for name, (percent, ends) in others.items():
+            windows[name] = {"percent_left": percent, "resets_at": ends}
+        self.put(self.file, json.dumps({"at": datetime.fromtimestamp(at).astimezone().isoformat(), "windows": windows}))
+
+    def kept(self, *records, reset=RESET):
+        self.put(self.root / wl.HISTORY,
+                 json.dumps([{"at": at, "left": left, "resets_at": reset} for at, left in records]))
+
+    def history(self):
+        return [(each["at"], each["left"]) for each in json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))]
+
+    def line(self, now=NOW):
+        return wl.line(self.root, now)
+
+
+class ReadingTests(LimitCase):
+    def test_one_window_is_the_week_alone_and_a_second_stands_beside_it(self):
+        self.kept((NOW - DAY, 45))
+        self.reads()
+        week = f"✓ неделя: осталось 40 %, сброс {clock(RESET)}, хватит до сброса"
+        self.assertEqual([{"level": "ok", "left": 40, "text": week}], wl.limits(self.root, NOW))
+        self.reads(five_hour=(62.5, NOW + HOUR))
+        self.assertEqual(f"{week} · ✓ 5 часов: осталось 62,5 %, сброс {clock(NOW + HOUR)}", self.line())
+        self.reads(left=None, five_hour=(62.5, NOW + HOUR))
+        self.assertTrue(self.line().startswith("? неделя: нет данных: в замере её нет · ✓ 5 часов: осталось 62,5 %"))
+
+    def test_a_reading_older_than_fifteen_minutes_says_its_age(self):
+        for age, said in ((15 * 60, None), (16 * 60, "16 мин"), (3 * HOUR + 300, "3 ч 5 мин"), (50 * HOUR, "2 д 2 ч")):
+            with self.subTest(age=age):
+                self.reads(at=NOW - age)
+                self.assertEqual("" if said is None else f", замер {said} назад", self.line().partition(")")[2])
+
+    def test_what_gives_no_reading_says_why_and_never_a_percent(self):
+        week = {"percent_left": 40, "resets_at": RESET}
+        whole = {"at": "2026-01-15T11:59:00", "windows": {"seven_day": week}}
+
+        def shaped(**fields):
+            return json.dumps({**whole, "windows": {"seven_day": {**week, **fields}}})
+        cases = {"нет": [None], "записан не целиком или повреждён": ["", json.dumps(whole)[:-9], "\0" * 40],
+                 "не того вида": ["[]", "{}", json.dumps({**whole, "at": 5}), json.dumps({**whole, "windows": []}),
+                                  json.dumps({**whole, "at": "2026-01-16T12:00:00"}), shaped(percent_left=None),
+                                  shaped(percent_left=True), shaped(percent_left=-1), shaped(percent_left=101),
+                                  shaped(percent_left=float("nan")), shaped(resets_at=0), shaped(resets_at="soon"),
+                                  shaped(resets_at=RESET * 1000)]}
+        for why, texts in cases.items():
+            for text in texts:
+                with self.subTest(why=why, text=text):
+                    self.file.unlink(missing_ok=True)
+                    if text is not None:
+                        self.put(self.file, text)
+                    [part] = wl.limits(self.root, NOW)
+                    self.assertEqual(("dim", None), (part["level"], part["left"]))
+                    self.assertTrue(part["text"].startswith("? неделя: нет данных: файл"), part)
+                    self.assertTrue(part["text"].endswith(f"{self.file} {why}"), part)
+                    wl.record(self.root, NOW)
+                    self.assertFalse((self.root / wl.HISTORY).exists())
+
+    def test_a_reading_past_its_reset_is_not_this_weeks(self):
+        self.reads(at=NOW - DAY, reset=NOW, five_hour=(80, NOW + 60))
+        week, five = wl.limits(self.root, NOW)
+        self.assertEqual(("dim", None, f"? неделя: нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
+                         (week["level"], week["left"], week["text"]))
+        self.assertEqual(80, five["left"])
+
+    def test_the_files_path_is_a_key_of_the_settings_and_no_other_file_is_opened(self):
+        other = self.root / "elsewhere.json"
+        self.reads(left=70)
+        self.file.rename(other)
+        settings = self.root / ".harness" / "conduct.json"
+        self.put(settings, json.dumps({"repos": ["shop"], wl.KEY: str(other)}))
+        self.kept((NOW - DAY, 80))
+        opened, read = [], Path.read_text
+        with mock.patch.object(Path, "read_text", lambda path, **how: opened.append(path) or read(path, **how)):
+            self.assertIn("осталось 70 %", self.line())
+        self.assertEqual({settings, other, self.root / wl.HISTORY}, set(opened))
+        with mock.patch.object(Path, "read_text", side_effect=AssertionError("opened again")):
+            self.assertIn("осталось 70 %", self.line())
+        for broken in ("[]", '{"usage_file": 5}', "{"):
+            self.put(settings, broken)
+            self.assertIn(f"файла {self.file} нет", self.line())
+
+
+class PaceTests(LimitCase):
+    def test_the_last_days_pace_says_whether_the_week_lasts(self):
+        # Ten percent a day leaves four days of forty; twenty leave two.
+        for before, level, said in ((50, "ok", "хватит до сброса"), (60, "wait", f"хватит до {clock(NOW + 2 * DAY)}"),
+                                    (40, "ok", "хватит до сброса"), (35, "ok", "хватит до сброса")):
+            with self.subTest(before=before):
+                self.kept((NOW - 3 * DAY, 99), (NOW - DAY, before), (NOW - HOUR, 41))
+                self.reads()
+                [part] = wl.limits(self.root, NOW)
+                self.assertEqual((level, said), (part["level"], part["text"].rpartition(", ")[2]))
+
+    def test_under_six_hours_of_this_weeks_history_the_weeks_mean_is_used_and_said(self):
+        # Sixty percent went in three and a half days, so forty go in two and a third.
+        mean = f", хватит до {clock(NOW + 3.5 * DAY * 40 / 60)} (по среднему за неделю)"
+        self.reads()
+        self.assertTrue(self.line().endswith(mean), self.line())
+        self.kept((NOW - 5 * HOUR, 41))
+        self.assertTrue(self.line().endswith(mean))
+        self.kept((NOW - 20 * HOUR, 41), reset=RESET - 7 * DAY)
+        self.assertTrue(self.line().endswith(mean))
+        self.kept((NOW - 6 * HOUR, 41), reset=RESET + 2)
+        self.assertTrue(self.line().endswith(", хватит до сброса"))
+        self.reads(left=80)
+        self.put(self.root / wl.HISTORY, "[{")
+        self.assertTrue(self.line().endswith(", хватит до сброса (по среднему за неделю)"))
+
+    def test_under_ten_percent_is_red_whatever_the_pace_and_nothing_left_has_no_forecast(self):
+        self.kept((NOW - DAY, 9))
+        self.reads(left=9)
+        [part] = wl.limits(self.root, NOW)
+        self.assertEqual(("bad", f"✗ неделя: осталось всего 9 %, сброс {clock(RESET)}, хватит до сброса"),
+                         (part["level"], part["text"]))
+        self.kept((NOW - DAY, 60))
+        self.assertEqual("bad", wl.limits(self.root, NOW)[0]["level"])
+        self.reads(left=0)
+        self.assertEqual(f"✗ неделя: осталось всего 0 %, сброс {clock(RESET)}", self.line())
+        self.reads(left=10)
+        self.assertEqual("wait", wl.limits(self.root, NOW)[0]["level"])
+
+    def test_an_old_readings_end_that_has_passed_is_not_promised(self):
+        self.kept((NOW - 2 * DAY, 60))
+        self.reads(left=10, at=NOW - DAY)
+        self.assertIn(f"хватало до {clock(NOW - 0.8 * DAY)}, замер 1 д 0 ч назад", self.line())
+
+
+class HistoryTests(LimitCase):
+    def test_a_new_reading_is_kept_an_hour_apart_for_two_weeks(self):
+        self.kept((NOW - 15 * DAY, 90), (NOW - 13 * DAY, 80))
+        for at, left in ((NOW, 40), (NOW, 40), (NOW + HOUR - 1, 39), (NOW + HOUR, 39)):
+            self.reads(left, at)
+            wl.record(self.root, at)
+        self.assertEqual([(NOW - 13 * DAY, 80), (NOW, 40), (NOW + HOUR, 39)], self.history())
+
+    def test_a_damaged_history_starts_again_and_a_reading_of_no_week_is_not_kept(self):
+        self.reads(left=None, five_hour=(50, NOW + HOUR))
+        wl.record(self.root, NOW)
+        self.assertFalse((self.root / wl.HISTORY).exists())
+        for damaged in ("[{", '{"at": 1}', "[1]", '[{"at": "x", "left": 1, "resets_at": 1}]'):
+            self.put(self.root / wl.HISTORY, damaged)
+            self.reads()
+            wl.record(self.root, NOW)
+            with self.subTest(damaged=damaged):
+                self.assertEqual([(NOW, 40)], self.history())
+
+    def test_the_viewer_keeps_the_reading_it_shows(self):
+        now = datetime.now().timestamp()
+        self.reads(at=now, reset=now + 3 * DAY)
+        shown = rv.Runs(self.root, self.root / "projects", object()).overview(5)["limits"]
+        self.assertEqual(wl.line(self.root), " · ".join(part["text"] for part in shown))
+        self.assertEqual([40], [left for _, left in self.history()])
+
+
+if __name__ == "__main__":
+    unittest.main()

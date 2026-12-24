@@ -44,6 +44,9 @@ class Case(unittest.TestCase):
         base = Path(held.name).resolve()
         self.root, self.repo, self.projects = base / "harness", base / "shop", base / "projects"
         self.put(self.root / ".harness" / "conduct.json", {"repos": ["shop", "absent"]})
+        usage = mock.patch.object(rv.weekly_limit, "FILE", str(base / "usage.json"))
+        usage.start()
+        self.addCleanup(usage.stop)
         self.night = self.repo / "artifacts" / "dispatch" / RUN
         self.entry = {"status": "done", "issues": [7], "worktree": ".claude/worktrees/a", "session_id": SESSION,
                       "rows": ["| 1 | A1 | 7 | A title | bug | none | Opus | none |"], "pr": None,
@@ -1544,6 +1547,17 @@ fetch = async () => ({ ok: true, json: async () => given });
   process.stdout.write(JSON.stringify(seen));
 })();
 """
+LIMITS_DRIVER = r"""
+const seen = [];
+(async () => {
+  for (const all of given) {
+    fetch = async () => ({ ok: true, json: async () => all });
+    await runs();
+    seen.push($("limits").kids.map(part => [part.className, part.textContent, ...part.kids.filter(kid => kid.tag).map(bar => [bar.tag, bar.value, bar.max])]));
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 FOLD_DRIVER = r"""
 const find = (node, tag) => node.tag === tag ? node : (node.kids || []).map(kid => find(kid, tag)).find(Boolean);
 fetch = async () => ({ ok: true, json: async () => given });
@@ -1815,6 +1829,15 @@ class LayoutTests(ScriptCase):
             for name in names:
                 self.assertIn(name, shown[here])
                 self.assertNotIn(name, shown[there])
+
+    def test_the_header_shows_each_limit_with_its_colour_and_words_and_a_bar_only_for_a_reading(self):
+        limits = [{"level": "wait", "left": 40, "text": "⚠ неделя: осталось 40 %"},
+                  {"level": "dim", "left": None, "text": "? 5 часов: нет данных"}]
+        none = {"conducts": [], "nights": []}
+        # The last is a server started before the page was changed, which sends none.
+        shown = self.drive(LIMITS_DRIVER, [{**none, "limits": limits}, {**none, "limits": [{**limits[0], "left": 0}]}, none])
+        self.assertEqual([[["wait", "⚠ неделя: осталось 40 %", ["progress", 40, 100]], ["dim", "? 5 часов: нет данных"]],
+                          [["wait", "⚠ неделя: осталось 40 %", ["progress", 0, 100]]], []], shown)
 
     def test_a_list_with_nothing_open_says_so_above_the_archive(self):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})
