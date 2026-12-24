@@ -1512,6 +1512,19 @@ const find = node => node.tag === "button" && node.textContent.startsWith("#1 ")
 take(given.held); pick("shop#2"); find($("card")).onclick(); seen.chose = picked; seen.signs = $("signs").textContent;
 process.stdout.write(JSON.stringify(seen));
 """
+SYNC_DRIVER = CANVAS + r"""
+let squares = 0; pen.rect = () => { squares++; };
+const seen = {}, at = (x, y) => { space.setPointerCapture = () => {}; space.onpointerdown({ button: 0, clientX: x, clientY: y, pointerId: 1 }); space.onpointerup({ clientX: x, clientY: y }); };
+const dial = text => $("states").kids.find(kid => kid.textContent.trim().endsWith(text)), names = () => [...tasks.values()].filter(listedNow).map(t => t.id);
+take(given); look(1580, 880);
+seen.squares = squares; seen.text = inked.map(([text]) => text).filter(Boolean); seen.signs = $("signs").textContent; seen.bare = $("bare").textContent;
+const box = badges[0].box; at((box[0] + box[2]) / 2, (box[1] + box[3]) / 2); seen.list = $("card").textContent; seen.links = $("card").toString();
+pick("shop#90"); seen.card = $("card").textContent;
+const label = dial("синхронизации"), check = label.kids[0]; seen.first = [check.checked, names()];
+label.onclick({ target: label }); check.checked = false; check.onchange(); seen.hidden = [names(), picked];
+pick("shop#90"); seen.sought = names(); synced = false; $("reset").onclick(); seen.reset = names();
+process.stdout.write(JSON.stringify(seen));
+"""
 CARD_DRIVER = r"""
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 take(given); const told = survey(), text = id => { pick(id); return $("card").textContent; };
@@ -1968,6 +1981,10 @@ class GraphPageTests(ScriptCase):
         self.assertEqual("shop#2", first[0])
         self.assertEqual([first, first], [unread, again])
         self.assertEqual([None, None, None], closed)
+        # A sync that comes while the list is unread has no place among those kept, and is given one.
+        late = self.graph({"shop#2": [], "shed#1": []}, **{"shop#2": {"sync": True}})
+        late["repos"][0]["error"] = "список задач не читается"
+        self.assertIsNotNone(self.drive(BLINK_DRIVER, [self.graph({"shop#1": []}), late])[1][2])
 
     def test_the_card_names_both_ends_of_a_tie(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": ["shop#2"], "shop#3": [], "shop#4": ["shop#4"]},
@@ -2012,6 +2029,30 @@ class GraphPageTests(ScriptCase):
         self.assertIn("Зависят от неё: 1 ", cards["shop#1"])
         self.assertEqual("shop#1", seen["chose"])
         self.assertIn("не раньше, чем эта группа закончит", seen["signs"])
+
+    def test_a_sync_is_square_and_dependabots_pull_requests_are_a_number_with_a_list(self):
+        graph = self.graph({"shop#7": [], "shop#90": ["shop#7"], "shed#1": []},
+                           **{"shop#90": {"sync": True, "state": "waits", "note": "Приносит коммит harness abc1234",
+                                          "url": "https://github.com/own/shop/pull/90"}})
+        graph["repos"][0].update(bumps=[{"number": n, "title": f"bump {n}", "url": f"https://github.com/own/shop/pull/{n}",
+                                         "issue": issue, "work": issue == 7} for n, issue in ((30, 7), (31, None))])
+        graph["repos"][1]["unread"] = "HTTP 502"
+        seen = self.drive(SYNC_DRIVER, graph)
+        # The other marks are round.
+        self.assertEqual(1, seen["squares"])
+        self.assertIn("⇡ 2", seen["text"])
+        self.assertIn("✗ PR не читаются", seen["text"])
+        self.assertIn("shed: pull request'ы не читаются: HTTP 502", seen["bare"])
+        for said in ("■ синхронизация harness", "⇡ обновления от Dependabot"):
+            self.assertIn(said, seen["signs"])
+        self.assertIn("#30 bump 30 ● в работе задача #7#31 bump 31", seen["list"])
+        self.assertIn("<a https://github.com/own/shop/pull/31>", seen["links"])
+        self.assertIn("Приносит коммит harness abc1234", seen["card"])
+        self.assertIn("Pull request на GitHub", seen["card"])
+        every = ["shop#7", "shop#90", "shed#1"]
+        self.assertEqual([True, every], seen["first"])
+        self.assertEqual([["shop#7", "shed#1"], None], seen["hidden"])
+        self.assertEqual([every, every], [seen["sought"], seen["reset"]])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"

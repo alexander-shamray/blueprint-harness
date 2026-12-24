@@ -466,6 +466,10 @@ const TASKS = { work: ["●", "run", "в работе", "её ведёт ноч�
   waits: ["…", "wait", "ждёт", "её держит другая задача, дата или группа"], paused: ["‖", "rest", "на паузе", "отложена до условия"],
   tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
 const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
+// A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
+const SYNC = ["■", "text", "синхронизация harness", "квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
+const BUMPS = ["⇡", "dim", "обновления от Dependabot", "число над островом: открытые pull request'ы Dependabot; щелчок по нему откроет их список"];
+const UNREAD = "✗ PR не читаются";
 // The states named in the first view, and those drawn hollow and small.
 const LOUD = ["work", "error", "owner", "ready"], PALE = ["paused", "tracking"];
 // An island is a table of cells of UNIT by ROW: a named task takes WIDE cells, so that its label has room. Each level of a
@@ -560,6 +564,7 @@ function shift(cam, right, up) {
 }
 
 const space = $("space"), off = new Set(["tracking"]), gone = new Set(), rooms = new Map();
+let synced = true, bumped = null, badges = [];
 let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = null, chain = null, only = false, over = null;
 let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], frame = "", level = localStorage.getItem("flat") === "1";
 const showing = () => !$("graph").hidden;
@@ -568,7 +573,7 @@ const solid = (x, v, deep = 0) => level ? [x, -v - deep * STEP, 0] : [x, -deep *
 const isle = name => { const i = plan.isles.get(name); return i && solid(i.x, i.v); };
 const point = id => { const t = tasks.get(id), i = plan.isles.get(t.repo), o = rooms.get(t.repo).at.get(id), b = i.bands.get(o.band);
   return solid(i.x + PAD + o.u * i.unit + UNIT * 0.45, i.v + CROWN + (b.from + o.row + 0.5) * ROW, b.deep); };
-const listedNow = t => !off.has(t.state) && !gone.has(t.repo) && (!only || t.new)
+const listedNow = t => !off.has(t.state) && !gone.has(t.repo) && (!only || t.new) && (synced || !t.sync)
   && (!chain || t.id === chain || chain in t.ahead || chain in t.behind);
 const lens = () => Math.min(...size) * 3.2;
 const flat = p => { const [x, y, z] = facing(cam, p), s = lens() / (z + cam.dist);
@@ -594,6 +599,10 @@ function outline(points) {
   return [...half(at), ...half(at.toReversed())];
 }
 
+// What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests].
+const heading = r => r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
+  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+
 // Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
 // each keeps its own, and the islands move only when one has grown. Answers whether they moved.
 function lay(anew) {
@@ -603,10 +612,11 @@ function lay(anew) {
   const shapes = new Map();
   for (const r of isles) {
     const own = list.filter(t => t.repo === r.name), held = rooms.get(r.name);
-    // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept.
-    if (r.error && held) { shapes.set(r.name, [measure(held)]); continue; }
+    // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept, but for
+    // a sync that has no place yet.
+    if (r.error && held && own.every(t => held.at.has(t.id))) { shapes.set(r.name, [measure(held)]); continue; }
     if (!own.length) continue;
-    const told = Object.keys(TASKS).filter(s => r.counts[s]).length + (r.new ? 1 : 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told * 36) / UNIT));
+    const told = heading(r).reduce((sum, [text]) => sum + Math.max(36, text.length * 9), 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told) / UNIT));
     const most = Math.max(least, Math.min(40, own.length * WIDE)), widths = held ? [held.cols] : Array.from({ length: most - least + 1 }, (_, i) => least + i);
     shapes.set(r.name, widths.map(cols => measure(seat(cols, own, tied, held))));
   }
@@ -749,6 +759,7 @@ function draw() {
   // A view of nothing is no view: what comes later is fitted, however the pointer has moved until then.
   if (!plan.isles.size) cam = null;
   g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round"; g.textBaseline = "alphabetic";
+  badges = [];
   if (!cam) { [shown, labels] = [[], []]; return; }
   const root = picked && tasks.get(picked), depth = id => id === picked ? 0 : root?.behind[id];
   const line = points => { g.beginPath(); points.forEach(p => g.lineTo(p.x, p.y)); };
@@ -781,7 +792,7 @@ function draw() {
   const seen = [...plan.isles].map(([name, i]) => ({ name, i, r: isles.find(r => r.name === name), ring: outline(corners(name)) })).filter(o => o.ring);
   for (const { i, r, ring } of seen) {
     line(ring); g.closePath(); g.globalAlpha = 0.7; g.fillStyle = ink("card"); g.fill(); g.globalAlpha = 1;
-    g.lineWidth = 1; g.strokeStyle = ink(r.error ? "bad" : "line"); g.stroke();
+    g.lineWidth = 1; g.strokeStyle = ink(r.error || r.unread ? "bad" : "line"); g.stroke();
     for (const b of i.bands.values()) {
       if (!b.deep) continue;
       const v = i.v + CROWN + b.from * ROW, step = [solid(i.x, v - 4, b.deep), solid(i.x + i.w, v - 4, b.deep)].map(flat);
@@ -813,7 +824,8 @@ function draw() {
   for (const p of shown) {
     const { t, r } = p, [mark, color] = TASKS[t.state], step = depth(t.id), pale = PALE.includes(t.state);
     const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
-    g.globalAlpha = 1; g.fillStyle = ink("bg"); disc(p.x, p.y, r); g.fill();
+    const body = r => { if (!t.sync) disc(p.x, p.y, r); else { g.beginPath(); g.rect(p.x - r * 0.92, p.y - r * 0.92, r * 1.84, r * 1.84); } };
+    g.globalAlpha = 1; g.fillStyle = ink("bg"); body(r); g.fill();
     g.globalAlpha = root ? strength(step) : 1; g.fillStyle = g.strokeStyle = ink(color);
     if (pale) { g.lineWidth = 1.25; g.stroke(); } else g.fill();
     if (r >= 5) { g.font = `700 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
@@ -823,7 +835,7 @@ function draw() {
       g.fillStyle = ink(FRESH[1]); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36)); g.fill(); }
     if (step > 0) { const small = Math.max(7, r * 0.6); g.fillStyle = ink("text"); disc(p.x - r * 0.8, p.y - r * 0.8, small); g.fill();
       g.font = `700 ${Math.round(small * 1.4)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = ink("bg"); g.fillText(step, p.x - r * 0.8, p.y - r * 0.8 + 1); }
-    if (t.id === picked || t.cycle || t.id === over) { disc(p.x, p.y, r + 3); g.lineWidth = 2; g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
+    if (t.id === picked || t.cycle || t.id === over) { body(r + 3); g.lineWidth = 2; g.strokeStyle = ink(t.cycle ? "bad" : "text"); g.stroke(); }
     g.globalAlpha = 1;
   }
 
@@ -832,8 +844,7 @@ function draw() {
   const free = ([l, t, r, b]) => [...taken, ...labels].every(({ box }) => box[0] >= r || box[2] <= l || box[1] >= b || box[3] <= t);
   for (const { name, i, r, ring } of seen) {
     const s = flat(solid(i.x, i.v))?.s ?? cam.first, big = Math.min(26, Math.max(11, 14.5 * s)), small = Math.min(22, Math.max(10, 12 * s)), room = i.w * s - 2 * PAD * s;
-    const counts = r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
-      ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []];
+    const counts = heading(r);
     // The counts are left out where the island is too small for them in the window.
     g.font = `600 ${small}px ${FONT}`; const apart = small * 0.7, widths = counts.map(([text]) => g.measureText(text).width);
     const told = CROWN * s >= big * 1.2 + small * 1.5 + 6 && widths.reduce((sum, w) => sum + w + apart, -apart) <= room ? counts : [], spans = widths.slice(0, told.length);
@@ -845,7 +856,7 @@ function draw() {
     labels.push({ name, box: at }); g.lineWidth = 3; g.strokeStyle = ink("card");
     g.font = `600 ${big}px ${FONT}`; g.fillStyle = ink("text"); g.strokeText(title, at[0], at[1] + big); g.fillText(title, at[0], at[1] + big);
     g.font = `600 ${small}px ${FONT}`; let x = at[0];
-    told.forEach(([text, color], n) => { g.fillStyle = ink(color); g.strokeText(text, x, at[1] + high + small); g.fillText(text, x, at[1] + high + small); x += spans[n] + apart; });
+    told.forEach(([text, color, lists], n) => { if (lists) badges.push({ name, box: [x - 3, at[1] + high - 2, x + spans[n] + 3, at[1] + high + deep + 2] }); g.fillStyle = ink(color); g.strokeText(text, x, at[1] + high + small); g.fillText(text, x, at[1] + high + small); x += spans[n] + apart; });
   }
   const close = lens() / cam.dist > 1.5 * cam.first, order = Object.keys(TASKS), first = p => p.t.id === picked ? -2 : p.t.id === over ? -1 : depth(p.t.id) ?? 99;
   const named = shown.filter(p => first(p) < 99 || !root && (LOUD.includes(p.t.state) || close));
@@ -883,16 +894,32 @@ const hit = e => { const box = space.getBoundingClientRect(), x = e.clientX - bo
   const mark = shown.filter(p => far(p) < Math.max(10, p.r + 3)).sort((a, b) => far(a) - far(b))[0];
   return mark?.t.id ?? labels.find(({ id, box: [l, t, r, b] }) => id && x >= l && x <= r && y >= t && y <= b)?.id ?? null; };
 
+const badge = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+  return badges.find(({ box: [l, t, r, b] }) => x >= l && x <= r && y >= t && y <= b)?.name ?? null; };
+
 // A task found by the search or named on a card may be one the filters hide, so they let it through.
 function pick(id) {
-  picked = id; const t = tasks.get(id);
-  if (t && !listedNow(t)) { off.delete(t.state); gone.delete(t.repo); only &&= t.new; if (!listedNow(t)) chain = null; sieve(); }
+  picked = id; bumped = null; const t = tasks.get(id);
+  if (t && !listedNow(t)) { synced ||= !!t.sync; off.delete(t.state); gone.delete(t.repo); only &&= t.new; if (!listedNow(t)) chain = null; sieve(); }
   card(); redraw();
+}
+
+const leads = (text, url) => { const a = el("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noreferrer"; return a; };
+// Dependabot's open pull requests of one repository, each with the task a night repairs or holds it under.
+function list(name) { picked = null; bumped = name; card(); redraw(); }
+function bumps(r) {
+  const ul = el("ul");
+  ul.append(...r.bumps.map(b => { const li = el("li"), id = `${r.name}#${b.issue}`; li.append(leads(`#${b.number} ${b.title}`, b.url));
+    if (b.work) li.append(el("small", TASKS.work[1], ` ${TASKS.work[0]} ${TASKS.work[2]}`));
+    if (tasks.has(id)) { const to = el("button", "", `задача #${b.issue}`); to.type = "button"; to.onclick = () => pick(id); li.append(" ", to); }
+    return li; }));
+  return [el("h2", "", `${r.name}: ${BUMPS[2]}, ${r.bumps.length}`), ul];
 }
 
 // The chosen task beside the scene: what holds it, what it holds, and the way to its issue and its log.
 function card() {
-  const t = tasks.get(picked), box = $("card");
+  const t = tasks.get(picked), box = $("card"), r = !t && isles.find(r => r.name === bumped);
+  if (r?.bumps?.length) { box.replaceChildren(...bumps(r)); return; }
   if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит.")); return; }
   const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
   const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state];
@@ -900,14 +927,16 @@ function card() {
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
   if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
+  if (t.note) rows.push(el("p", "", t.note));
   if (t.why) rows.push(el("p", "", t.why));
   if (t.reason) rows.push(el("p", "bad", t.reason));
   if (t.last) rows.push(el("p", "dim", t.last));
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
   rows.push(el("p", "dim", [t.severity, t.group && `группа ${t.group}`].filter(Boolean).join(" · ")));
   const ways = el("p");
-  if (t.url) { const a = el("a", "", "Задача на GitHub"); a.href = t.url; a.target = "_blank"; a.rel = "noreferrer"; ways.append(a, " "); }
-  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group } = t.log; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
+  if (t.url) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
+  // A finished night is in the archive, and past the newest few only on demand; the log goes with its line there.
+  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
   rows.push(ways, ...list("Ждёт", t.waits), ...list("Её держит группа задач", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
@@ -940,18 +969,22 @@ function boxes() {
     b.type = "button"; b.onclick = () => { if (set.size) set.clear(); else keys.forEach(key => set.add(key)); sieve(); }; dials.push(say); say(); return b; };
   const states = Object.keys(TASKS), names = isles.map(r => r.name), hint = "Щелчок с Ctrl или Shift оставит только это";
   $("states").replaceChildren(...states.map(key => box(() => !off.has(key), flip(off, states, key), TASKS[key][1], `${TASKS[key][0]} ${TASKS[key][2]}`, `${TASKS[key][3]}. ${hint}`)),
-    every(off, states, "состояния"), box(() => only, on => { only = on; }, FRESH[1], `${FRESH[0]} только новые`, FRESH[3]));
+    every(off, states, "состояния"), box(() => synced, on => { synced = on; }, SYNC[1], `${SYNC[0]} синхронизации`, SYNC[3]), box(() => only, on => { only = on; }, FRESH[1], `${FRESH[0]} только новые`, FRESH[3]));
   $("islands").replaceChildren(...names.map(name => box(() => !gone.has(name), flip(gone, names, name), "", name, hint)), every(gone, names, "репозитории"));
 }
-$("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); only = false; chain = null; sieve(); card(); };
+$("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); only = false; synced = true; chain = null; sieve(); card(); };
 
 // A repository with nothing to draw takes a line under the scene and no island.
 function bare() {
   const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", "bad", `✗ ${r.name}: ${r.error}`)
     : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
+  for (const r of isles) if (!gone.has(r.name)) {
+    if (r.unread) rows.push(el("span", "bad", `✗ ${r.name}: pull request'ы не читаются: ${r.unread}`));
+    if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
+  }
   $("bare").replaceChildren(...rows);
 }
-$("signs").replaceChildren(...[...Object.values(TASKS), FRESH].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
+$("signs").replaceChildren(...[...Object.values(TASKS), FRESH, SYNC, BUMPS].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
   el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
   el("li", "", "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"));
 $("legend").open = localStorage.getItem("legend") !== "closed";
@@ -1026,16 +1059,16 @@ space.onpointermove = e => {
   if (!drag) { grip(turns(e)); const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
     if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? `, ${FRESH[2]}` : ""}`;
       $("tip").style.left = `${Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 330))}px`; $("tip").style.top = `${e.clientY - box.top + 14}px`; }
-    $("tip").hidden = !t; if (id !== over) { over = id; redraw(); } return; }
+    $("tip").hidden = !t; space.style.cursor = !t && badge(e) ? "pointer" : ""; if (id !== over) { over = id; redraw(); } return; }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.far && Math.hypot(dx, dy) < 5) return;
   drag.far = true; $("tip").hidden = true; [drag.x, drag.y] = [e.clientX, e.clientY];
   if (drag.move) { shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); placed(); } else turn3(-dx * 0.006, dy * 0.006);
   redraw();
 };
-space.onpointerup = e => { const was = drag; drag = null; grip(!level && e.shiftKey); if (was && !was.far && was.button === 0) pick(hit(e)); };
+space.onpointerup = e => { const was = drag; drag = null; grip(!level && e.shiftKey); if (was && !was.far && was.button === 0) { const id = hit(e), name = badge(e); if (!id && name) list(name); else pick(id); } };
 space.onpointercancel = () => { drag = null; grip(false); };
-space.ondblclick = e => { if (!hit(e)) centre(); };
+space.ondblclick = e => { if (!hit(e) && !badge(e)) centre(); };
 space.onpointerleave = () => { $("tip").hidden = true; if (over) { over = null; redraw(); } };
 space.onwheel = e => { e.preventDefault(); if (!cam) return; const box = space.getBoundingClientRect();
   zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0015), e.clientX - box.left, e.clientY - box.top); };
@@ -1044,7 +1077,7 @@ space.onkeydown = e => {
   if (!cam || !by && !near) return;
   e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); placed(); } else turn3(...by); redraw(); } else zoom(near);
 };
-addEventListener("keydown", e => { if (e.key === "Escape" && showing() && picked) pick(null); });
+addEventListener("keydown", e => { if (e.key === "Escape" && showing() && (picked || bumped)) pick(null); });
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
 addEventListener("resize", redraw);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
