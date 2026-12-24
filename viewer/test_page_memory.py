@@ -45,9 +45,14 @@ def given():
     says = [{"kind": "tool", "tool": "Bash", "title": f"command {n}", "text": "output\n" * 3} if n % 5 == 0 else
             {"kind": "say", "title": "", "text": f"line {n}"} for n in range(150)]
     steps = [{"id": "S1", "status": "done", "kind": "run", "repo": "shop"}]
+    # The executors of the made-up run, with a move for the button that opens the day's.
+    pool = {"working": 1, "limit": 2, "range": [1, 4], "free": 1, "kept": False, "mode": "speed", "moves": [
+                {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
+            "idle": [], "machine": None, "day": [], "gap": 25, "at": "2026-01-01T12:00:00+00:00"}
     counts = {"done": 1, "running": 1, "left": 2, "parts": {"tasks": ["shop#2"], "ready": ["shed#1"]}}
     tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
-    return {"runs": {"tasks": tasks, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts}],
+    return {"runs": {"tasks": tasks, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
+                                               "pool": pool}],
                      "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
                                       group("D1", "finished", "done")),
                                 night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
@@ -79,7 +84,10 @@ class Runs:
                 "more": start < after < len(self.given["log"]), "entries": self.given["log"][start:after]}
 
 
-STORAGE = {"off": 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("off", "SecurityError"); } });',
+# What a page asked for with the word does before its own script: its storage fails, or its runs come last.
+STORAGE = {"late": 'const answer = window.fetch; window.fetch = async path => { if (path.startsWith("/api/runs")) '
+                   'await new Promise(done => setTimeout(done, 600)); return answer(path); };',
+           "off": 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("off", "SecurityError"); } });',
            "full": 'Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };'}
 
 
@@ -170,6 +178,9 @@ const KEPT = {
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
   "#runs .chip": { set: () => $("#runs .chip + .chip").click(),
     read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
+  "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
+  "#resources .chip": { set: () => $("#resources .chip").click(),
+    read: () => [$("#resources .chip").getAttribute("aria-expanded"), $("#resources .parts").textContent] },
   "#archive > summary": { set: () => $("#archive > summary").click(), read: () => $("#archive").open },
   "#all": { set: () => $("#all").click(), read: () => [$("#all").checked, $$("#past .task").length], late: () => $$("#past .task").length === 2 },
   "#split": { set: () => key($("#split"), "ArrowRight"), read: () => $("#list").offsetWidth },
@@ -334,6 +345,11 @@ cases["a camera that shows no island falls to the whole"] = async () => {
   await open(); await moved(); const view = win.snap(); view.by = view.by.map(n => n + 1e5); await open("/", { page: "graph", cam: view }); await pause(60);
   const now = win.snap(); same([now.yaw, now.put, now.held, Math.abs(now.dist / now.whole - 1) < 0.01], [view.yaw, false, "", true], "the view");
 };
+cases["a moved view is as it was however late the panel over it is filled"] = async () => {
+  await open(); await moved(); const was = camera(); win.write(); const kept = localStorage.viewer;
+  await away(); frame.src = "/?late"; await until(() => frame.contentDocument.querySelector("#rows .res"), "the panel"); win = frame.contentWindow; doc = frame.contentDocument;
+  localStorage.setItem("viewer", kept); await ready(); await pause(3 * POLL); same(camera(), was, "the view");
+};
 cases["a filter value of another day starts on, and what is hidden is counted"] = async () => {
   await open("/", { page: "graph", off: ["tracking", "a state of old"], gone: ["a repository of old"], kind: "a kind of old" });
   same([$$("#states input").slice(0, 9).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
@@ -391,8 +407,8 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 25),
-         "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !name.startsWith("kept: ")', 22)}
+PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 27),
+         "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !name.startsWith("kept: ")', 23)}
 
 
 def browse(only):
