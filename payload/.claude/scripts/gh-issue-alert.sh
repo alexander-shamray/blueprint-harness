@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # `comment` on one of this repository's issues, or `reopen` it and then comment, the text on stdin: how
-# `security_alerts.py` names an alert on the issue that tracks its cause. No command is granted it. Exit 2 is an
-# argument or an empty text, 5 a text naming a private target, 3 a failed call; the reopening is first, so where
-# the comment then fails the issue is open, and the next read comments only the alerts it does not name. Why: docs/commands/dispatch.md, *Security alerts*.
+# `security_alerts.py` names an alert on its cause's issue. No command is granted it. Exit 2 is an argument or an empty
+# text, 5 a text naming a private target, 3 a failed call; where only the comment fails, the issue is open, and the next
+# read comments only the alerts it does not name. Why: docs/commands/dispatch.md, *Security alerts*.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
