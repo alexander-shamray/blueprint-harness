@@ -122,6 +122,8 @@ GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CL
                      r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
 # How a night's result names, in `decisions`, the head its last round reviewed.
 REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
+# How many seconds one repository's alerts may take, all read side by side: within the ten minutes a `survey` is given.
+ALERTS_TIMEOUT = 480
 # How many seconds a merge question is read again for while GitHub does not answer: as it is added, and at each wake
 # after, for all such questions together.
 ASKED_WAIT, WAKE_WAIT = 180, 30
@@ -1034,16 +1036,21 @@ def read_each(repos, read):
         return dict(zip((repo.name for repo in repos), pool.map(lambda repo: read(repo, today), repos)))
 
 
+def _in_scope(directory, names):
+    """`names`, or every repository of the run with none; a Refusal where one is not the run's."""
+    inside = load(directory, "state.json").get("repos")
+    outside = [name for name in names or () if name not in inside]
+    if outside:
+        raise Refusal(f"{', '.join(outside)} is not in this run's scope")
+    return names or inside
+
+
 def survey(directory=None, names=None, told=True):
     """Read the run's repositories, or the `names` among them, move each row whose `paused` or `tracking` label was
     lifted, and keep what was read and what changed since the last read; with no run, keep and move nothing. What
     changed is news to the session but where it is `told` by these lines."""
     if directory is not None:
-        inside = load(directory, "state.json").get("repos")
-        outside = [name for name in names or () if name not in inside]
-        if outside:
-            raise Refusal(f"{', '.join(outside)} is not in this run's scope")
-        names = names or inside
+        names = _in_scope(directory, names)
     repos = repositories(names)
     read = read_each(repos, read_repo)
     if directory is not None:
@@ -1059,6 +1066,37 @@ def survey(directory=None, names=None, told=True):
             save(directory, "survey.json", {name: found for name, found in {**before, **fresh}.items()
                                             if name in inside})
     return [line for name, found in read.items() for line in survey_lines(name, found)]
+
+
+def _alerts(repo, action):
+    """What the repository's own `security_alerts.py` says of its open alerts, as `place` files an issue a cause or as
+    `read` only tells. One that cannot say is named unread: silence would read as a repository with no alert."""
+    unread = f"unread: the alerts of {repo.name}, not known to be clean: "
+    script = repo.path / ".claude" / "scripts" / "security_alerts.py"
+    if repo.held or not script.is_file():
+        return [unread + (repo.held or "its helper comes with a harness sync")]
+    env = {key: value for key, value in os.environ.items() if key != DISPATCHED}
+    try:
+        code, out, err = run_bounded([sys.executable, str(script), action], repo.path, ALERTS_TIMEOUT, env)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [unread + one_line(error, 200)]
+    lines = [one_line(line, 400) for line in out.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    # Its 3 names on a line of its own what it did not read or write; any other failure printed no such line.
+    return lines if code in (0, 3) and lines else [
+        unread + f"exit {code}: {one_line(err.decode('utf-8', errors='replace'), 200)}"]
+
+
+def alerts(directory=None, names=None):
+    """Each repository's alerts, its issues placed before the survey that then reads them; a dry run places none. Only
+    the `survey` command asks: the listener's own surveys, minutes apart, would read every scan again each time."""
+    repos = repositories(names)
+    with ThreadPoolExecutor(max(1, len(repos))) as pool:
+        said = dict(zip((repo.name for repo in repos),
+                        pool.map(lambda repo: _alerts(repo, "read" if directory is None else "place"), repos)))
+    if directory is not None:
+        with state_lock(directory):
+            save(directory, "alerts.json", {**load(directory, "alerts.json"), **said})
+    return [f"{name} {line}" for name, lines in said.items() for line in lines]
 
 
 # News: what changed in the scope between two reads
@@ -4364,6 +4402,9 @@ def report(directory):
     rerun = [rerun_line(record) for record in load(directory, RERUNS, list)]
     if rerun:
         lines += ["", "## Failed checks run again", "", *rerun]
+    security = [f"- {name}: {line}" for name, said in load(directory, "alerts.json").items() for line in said
+                if not line.startswith("tracked ")]
+    lines += ["", "## Security alerts", "", *(security or ["- not read: no survey ran"])]
     appeared = appeared_lines(read, load(directory, "news.json", list))
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
@@ -4569,7 +4610,8 @@ def main(argv=None):
             print(name)
             return 3 if existed else 0
         if args.command == "survey" and args.dry_run:
-            print("\n".join(survey(names=_list(args.repos) or None)))
+            said = alerts(names=_list(args.repos) or None)
+            print("\n".join(survey(names=_list(args.repos) or None) + said))
             return 0
         directory = run_dir(args.run)
         if args.command == "sleep" and args.switch != "check" and not args.by:
@@ -4578,7 +4620,9 @@ def main(argv=None):
                 args.command == "sleep" and args.switch != "check"):
             held_here(directory)
         if args.command == "survey":
-            print("\n".join(survey(directory, _list(args.repos) or None)))
+            names = _in_scope(directory, _list(args.repos) or None)
+            said = alerts(directory, names)
+            print("\n".join(survey(directory, names) + said))
         elif args.command == "status":
             print("\n".join(status_lines(directory)))
         elif args.command == "stop-group":

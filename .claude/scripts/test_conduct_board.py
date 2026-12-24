@@ -114,6 +114,7 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "open_issues", self.open_issues),
                       mock.patch.object(cb, "_held_issues", held_issues),
                       mock.patch.object(cb, "sync_row", self.sync_row),
+                      mock.patch.object(cb, "_alerts", lambda repo, action: self.alerts(repo, action)),
                       mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
                       mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1"})):
             patch.start()
@@ -146,6 +147,10 @@ class Workspace(unittest.TestCase):
             moved, _ = db.settle(repo.tasks.read_text(encoding="utf-8"), issue, owned=self.owners(repo.path))
             if moved is not None:
                 self.put(repo.tasks, moved)
+
+    def alerts(self, repo, action):
+        """What `_alerts` says of a repository: nothing, for the cases that are not about it."""
+        return []
 
     def owners(self, path):
         return frozenset(self.owned.get(path.name, ()))
@@ -270,6 +275,64 @@ class TheRun(Workspace):
         self.assertLessEqual(len(lines), 12)
         for line in ("done: s1", "failed: s2", "open questions: Q1", "live: none"):
             self.assertIn(line, lines)
+
+
+class TheAlerts(Workspace):
+    """What a survey asks of each repository's own security_alerts.py, a stand-in here that says how it was run."""
+
+    alerts = staticmethod(cb._alerts)
+
+    def setUp(self):
+        super().setUp()
+        self.stand_in(BACKEND, "print('alerts o/x: code scanning 1 open'); print('tracked #1 r'); print(sys.argv[1:])")
+
+    def stand_in(self, name, code):
+        self.put(self.parent / name / ".claude" / "scripts" / "security_alerts.py", f"import os, sys\n{code}\n")
+
+    def said(self, *argv):
+        code, said = self.main("survey", *argv)
+        self.assertEqual(0, code, said)
+        return [line for line in said.splitlines() if line.startswith((BACKEND, ADMIN))]
+
+    def test_a_survey_places_and_a_dry_run_only_reads(self):
+        self.start()
+        self.assertIn(f"{BACKEND} ['place']", self.said("--run", self.run_name, "--repos", BACKEND))
+        self.assertIn(f"{BACKEND} ['read']", self.said("--dry-run", "--repos", BACKEND))
+
+    def test_a_repository_whose_alerts_cannot_be_read_is_named(self):
+        self.start()
+        unread = "unread: the alerts of {}, not known to be clean: "
+        self.assertEqual([f"{ADMIN} {unread.format(ADMIN)}its helper comes with a harness sync"],
+                         self.said("--run", self.run_name, "--repos", ADMIN))
+        for code, why in (("sys.exit('refused: no list')", "exit 1: refused: no list"), ("sys.exit(0)", "exit 0:")):
+            with self.subTest(code=code):
+                self.stand_in(BACKEND, code)
+                self.assertEqual([f"{BACKEND} {unread.format(BACKEND)}{why}"],
+                                 [line.strip() for line in self.said("--run", self.run_name, "--repos", BACKEND)])
+        # Its own 3 has named what it could not read.
+        self.stand_in(BACKEND, "print('unread: code scanning'); sys.exit(3)")
+        self.assertEqual([f"{BACKEND} unread: code scanning"], self.said("--run", self.run_name, "--repos", BACKEND))
+
+    def test_it_runs_in_its_own_checkout_as_no_executor(self):
+        self.start()
+        self.stand_in(BACKEND, f"print(os.path.basename(os.getcwd()), {cb.DISPATCHED!r} in os.environ)")
+        with mock.patch.dict(os.environ, {cb.DISPATCHED: "1"}):
+            self.assertEqual([f"{BACKEND} {BACKEND} False"], self.said("--run", self.run_name, "--repos", BACKEND))
+
+    def test_one_outside_the_scope_is_not_asked(self):
+        self.start(6, "--repos", ADMIN)
+        with mock.patch.object(cb, "alerts", self.fail):
+            self.assertEqual(2, self.main("survey", "--run", self.run_name, "--repos", BACKEND)[0])
+
+    def test_the_report_says_how_many_are_open_in_each_repository(self):
+        self.start()
+        self.said("--run", self.run_name, "--repos", BACKEND)
+        self.said("--run", self.run_name, "--repos", ADMIN)
+        self.main("report", "--run", self.run_name)
+        report = (self.run_dir / "report.md").read_text(encoding="utf-8")
+        section = report.split("## Security alerts\n\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual([f"- {BACKEND}: alerts o/x: code scanning 1 open", f"- {BACKEND}: ['place']"], section[:2])
+        self.assertIn(f"- {ADMIN}: unread", section[2])
 
 
 class TheSurvey(Workspace):
