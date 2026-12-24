@@ -262,7 +262,7 @@ const TALLY = { done: "выполнено", running: "в работе", nights: 
 // word, and what is in it.
 const PARTS = { ready: ["ready", "готовы", "Их ничто не держит"], tasks: ["waits", "ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"],
   date: ["waits", "ждут даты", "Их черёд придёт в названный день"], owner: ["owner", "ждут вас", "Нужно ваше решение"],
-  answered: ["waits", "ответ получен", "Вы ответили, и их возьмёт следующая ночь"], stopped: ["error", "остановлены", "Ночь не справилась или main красный"] };
+  answered: ["waits", "ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"], stopped: ["error", "остановлены", "Ночь не справилась или main красный"] };
 const SYNCS = { one: "синхронизация", few: "синхронизации", many: "синхронизаций" }, PLURAL = new Intl.PluralRules("ru");
 // A running sync has no issue, so it is named beside the number of issues, and alone where no issue runs.
 const counted = (counts, key, word) => {
