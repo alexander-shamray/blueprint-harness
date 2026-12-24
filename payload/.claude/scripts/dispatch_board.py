@@ -1858,7 +1858,7 @@ def settle_depends(text, sections, slug, is_open=lambda _ref: True):
 
 def odd_depends(tasks, today):
     """A line for each row whose *Depends on* a session has to settle: one that is none of the known forms, and one
-    whose date to look again on has come, which `board` calls ready with nobody having looked."""
+    whose date to look again on has come, which no longer holds the row though nobody has looked."""
     found = []
     for row in tasks.remaining + tasks.tracking:
         cell = row.cells[DEPENDS]
@@ -1869,8 +1869,8 @@ def odd_depends(tasks, today):
         dates, reason = DATE.findall(_judged(cell)), depends_reason(cell)
         if (row.section == "Remaining" and dates and reason and not OWNER.search(cell) and OWNERS_LABEL not in _labels(row)
                 and all(date.fromisoformat(text) <= today for text in dates)):
-            found.append(f"{row.key}'s date to look again on, {max(dates)}, has come: {reason}; set the next date, or none "
-                         "where that wait is over")
+            found.append(f"{row.key}'s date to look again on, {max(dates)}, has come: {reason}; set the next date, or take "
+                         "this one out where that wait is over")
     return found
 
 
