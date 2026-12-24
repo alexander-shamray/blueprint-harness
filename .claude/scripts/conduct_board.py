@@ -38,9 +38,8 @@ from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LA
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
                           save_state, state_lock)
-from harness_sync import private
+from harness_sync import private, weekly_limit
 from heavy_work import machine, overload
-from viewer import weekly_limit
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)

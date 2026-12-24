@@ -27,8 +27,8 @@ from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           _created, _held_why, _parts, _superseded, alive, project_slug)
-from harness_sync import private  # noqa: E402
-from viewer import task_graph, weekly_limit  # noqa: E402
+from harness_sync import private, weekly_limit  # noqa: E402
+from viewer import task_graph  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
