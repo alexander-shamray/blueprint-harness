@@ -212,6 +212,10 @@ class DriftGateParity(unittest.TestCase):
                  *({**good, "shared_documents": value} for value in (
                      [], ["docs/adr.md", "README.md"], "docs/adr.md", [1], [""], ["docs/*.md"], ["/docs/adr.md"],
                      ["docs\\adr.md"], ["docs/"], ["./docs/adr.md"], ["docs/../adr.md"])),
+                 *({**good, "local_suites": value} for value in (
+                     {}, {"ci": {}}, {"ci": {"test": ["a/**"]}, "alone": ["b/test_x.py"]}, [], None, {"jobs": {}},
+                     {"ci": []}, {"ci": {"test": []}}, {"ci": {" ": ["a"]}}, {"ci": {"test": "a"}},
+                     {"ci": {"test": [1]}}, {"ci": {"test": ["/a"]}}, {"alone": "a"}, {"alone": ["a\\b"]})),
                  *({**good, "runner_steps": value} for value in (
                      [], ["Install the tools", "Run actions/checkout@*"], "Install", [1], [""], [" "], ["*"], ["**"],
                      ["Install *", "* tools"], ["Install **"]))]

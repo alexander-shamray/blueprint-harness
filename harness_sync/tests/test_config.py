@@ -102,6 +102,17 @@ class ConfigTests(unittest.TestCase):
                     self.load({**MINIMAL, "runner_steps": value})
                 self.assertIn("runner_steps", str(ctx.exception))
 
+    def test_local_suites_are_globs_by_job_and_those_that_run_alone(self) -> None:
+        self.assertEqual(self.load(MINIMAL).local_suites, {})
+        named = {"ci": {"sync-tool": ["measure/test_*.py"]}, "alone": ["viewer/test_a.py"]}
+        self.assertEqual(self.load({**MINIMAL, "local_suites": named}).local_suites, named)
+        for value in ([], {"jobs": {}}, {"ci": []}, {"ci": {"sync-tool": []}}, {"ci": {"": ["a"]}},
+                      {"ci": {"sync-tool": "a"}}, {"alone": ["/a"]}, {"alone": "a"}):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "local_suites": value})
+                self.assertIn("local_suites", str(ctx.exception))
+
     def test_each_runner_step_of_this_repository_is_a_step_its_workflows_have(self) -> None:
         # One a rename left behind matches nothing, and what it named is the change's red again with no word of it.
         root, found = Path(__file__).resolve().parents[2], set()

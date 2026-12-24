@@ -1,7 +1,7 @@
 """Load and validate a target's .harness/config.json (schema: shared-harness spec 5.2)."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness_sync.render import RenderError, validate_settings
@@ -9,7 +9,7 @@ from harness_sync.render import RenderError, validate_settings
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents", "runner_steps")
+             "shared_documents", "runner_steps", "local_suites")
 
 
 class ConfigError(Exception):
@@ -27,6 +27,7 @@ class Config:
     own_words: tuple[str, ...] = ()
     shared_documents: tuple[str, ...] = ()
     runner_steps: tuple[str, ...] = ()
+    local_suites: dict = field(default_factory=dict)
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -70,6 +71,18 @@ def _runner_steps(value: object) -> list[str]:
         if not step.rstrip("*").strip() or "*" in step[:-1]:
             raise ConfigError(f"'runner_steps' entry {step!r} must be a step's name, or its opening and one last '*'")
     return steps
+
+
+def _local_suites(value: object) -> dict:
+    # sync_pr.py skips a suite whose job passed, so a job with no glob, or a key it does not read, is a claim lost.
+    if not isinstance(value, dict) or set(value) - {"ci", "alone"}:
+        raise ConfigError("'local_suites' must be an object of 'ci' and 'alone' alone")
+    jobs = value.get("ci", {})
+    if not isinstance(jobs, dict) or not all(job.strip() and globs for job, globs in jobs.items()):
+        raise ConfigError("'local_suites' 'ci' must map a job's name to the globs of the suites it runs")
+    for globs in (*jobs.values(), value.get("alone", [])):
+        _globs("local_suites", globs)
+    return value
 
 
 def _own_words(value: object) -> list[str]:
@@ -120,4 +133,5 @@ def load_config(path: Path) -> Config:
         own_words=tuple(_own_words(raw.get("own_words", []))),
         shared_documents=tuple(_shared_documents(raw.get("shared_documents", []))),
         runner_steps=tuple(_runner_steps(raw.get("runner_steps", []))),
+        local_suites=_local_suites(raw.get("local_suites", {})),
     )
