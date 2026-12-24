@@ -1035,6 +1035,12 @@ class GraphTests(Case):
         self.assertEqual({"title": "T", "why": "ждёт #2", "url": "https://github.com/own/shop/issues/3"}, shown["tasks"]["shop#3"])
         self.assertIn("ночь записала: Run the script", shown["tasks"]["shop#6"]["why"])
 
+    def test_an_issue_its_merge_left_open_with_no_row_yet_is_left_and_not_done(self):
+        self.held("#12", "#13", status="done")
+        self.survey((12, "ready", ""))
+        counts = self.runs.overview(5)["nights"][0]["counts"]
+        self.assertEqual((1, {"ready": ["shop#12"]}), (counts["done"], counts["parts"]))
+
     def test_a_task_its_group_or_the_night_holds_waits_for_tasks(self):
         self.tasks(self.row(1), self.row(2, "2099-01-01"), self.row(3, group="B1"))
         with mock.patch.object(self.runs, "_holds", return_value={"#3": task_graph.Hold("держит A9")}):
