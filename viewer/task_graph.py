@@ -12,7 +12,7 @@ import dispatch_board
 from conduct_board import _class, _group_class
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
                             _row, _rows, _touch, group_claim)
-from dispatch_run import ACTIVE, PRE_LAUNCH
+from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH
 
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
 depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
@@ -28,6 +28,10 @@ UNREAD = re.compile(r"depends on text .*")
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+# A *Depends on* cell that waits for a sync in words, as `after the harness sync`, and not a file named for one.
+SYNC_WORD = re.compile(r"(?<![\w./-])syncs?\b(?!\.\w)", re.IGNORECASE)
+# An issue as a sync's hold names it: with its repository, with that one's name alone, or bare.
+ISSUE = re.compile(r"([\w./-]*)#(\d+)")
 # The rule's reasons in the page's language; one not here is shown as it is.
 REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"depends on open (.+)", "ждёт {}"),
@@ -109,6 +113,20 @@ class Hold:
 
 
 @dataclass
+class Sync:
+    """The newest open harness sync of a repository, a pull request that is in no list and has no issue."""
+    number: int
+    # The harness commit it brings, as its branch names it, and how many the repository is behind, None where unknown.
+    commit: str
+    behind: int | None = None
+    # How the newest night that held it left it, "" where none did or a closed night left it running.
+    status: str = ""
+    # The issues its hand-back waits for, none where that is the owner, and whether only a newer sync ends the wait.
+    issues: list = field(default_factory=list)
+    replaced: bool = False
+
+
+@dataclass
 class Repo:
     name: str
     slug: str | None
@@ -121,6 +139,10 @@ class Repo:
     finished: frozenset = frozenset()
     ends: dict = field(default_factory=dict)
     holds: dict = field(default_factory=dict)
+    sync: Sync | None = None
+    # Its open Dependabot pull requests, as the page lists them, and why its pull requests cannot be read.
+    bumps: list = field(default_factory=list)
+    unread: str = ""
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -132,6 +154,9 @@ class Repo:
         self.open = (listed | {issue["number"] for issue in self.outside}) - {None}
         self.seen = {int(number) for number in self.survey.get("updated", ()) if number.isdecimal()}
         self.newest = max(self.seen | self.open, default=0)
+        # GitHub numbers pull requests with the issues, so a row that names the sync waits on it as on an open issue.
+        if self.sync:
+            self.open.add(self.sync.number)
 
 
 def group_labels(entry, key):
@@ -223,20 +248,22 @@ def holds(tasks, state, text):
     return found
 
 
+def _foreign(repos, slug, number):
+    other = repos.get(slug.casefold())
+    if other is None or other.tasks is None:
+        return "its list is not read"
+    # An issue filed after everything read there may be open.
+    return "OPEN" if number in other.open else "CLOSED" if number <= other.newest else "not read yet"
+
+
 def _judged(repo, repos, today):
     """{row key: (class, why)} of the *Remaining* rows, by the rules a night launches by."""
-    def foreign(slug, number):
-        other = repos.get(slug.casefold())
-        if other is None or other.tasks is None:
-            return "its list is not read"
-        # An issue filed after everything read there may be open.
-        return "OPEN" if number in other.open else "CLOSED" if number <= other.newest else "not read yet"
     remaining = repo.tasks.remaining
     known = None
     if repo.seen:
         later = {number for row in remaining for _, number in _refs(row.cells[DEPENDS], repo.key) if number > repo.newest}
         known = repo.seen | repo.open | later
-    open_set = OpenIssues(repo.open, known=known, foreign=foreign)
+    open_set = OpenIssues(repo.open, known=known, foreign=lambda slug, number: _foreign(repos, slug, number))
     owned = {number for number in repo.open if repo.said.get(number, {}).get("why") != NOT_OWNERS}
     judged = {}
     for row in remaining:
@@ -288,8 +315,44 @@ def _node(repo, key, number, title, state, why, **more):
             "held": [], **more}
 
 
+def _sync_state(repo, repos):
+    """(state, why, the tasks it waits on) of the repository's sync."""
+    sync, end = repo.sync, repo.ends.get(f"#{repo.sync.number}")
+    if end and end.alive or sync.status in (*ACTIVE, "merged-claimed"):
+        return "work", "", []
+    if sync.status == "handed-back" and sync.issues:
+        named = {each.name.casefold(): each.key for each in repos.values()}
+        waits, still = [], []
+        for issue in sync.issues:
+            place, number = ISSUE.fullmatch(issue).groups()
+            slug = named.get(place.casefold(), place.casefold()) if place else repo.key
+            state = _foreign(repos, slug, int(number))
+            if state != "CLOSED":
+                still.append(issue.rpartition("/")[2])
+            if state == "OPEN":
+                waits.append(f"{repos[slug].name}#{number}")
+        if still:
+            return "waits", f"ждёт {', '.join(still)}", sorted(waits)
+        if sync.replaced:
+            return "waits", "ждёт следующей синхронизации: исправление принесёт только она", []
+    elif sync.status in HANDED:
+        return ("owner", "ждёт вас", []) if sync.status == "handed-back" else ("error", "", [])
+    return "ready", "ждёт свободного исполнителя", []
+
+
+def _sync_node(repo, repos):
+    sync, key = repo.sync, f"#{repo.sync.number}"
+    state, why, waits = _sync_state(repo, repos)
+    late = plural(sync.behind, "коммит", "коммита", "коммитов") if sync.behind else ""
+    behind = f"; репозиторий отстаёт на {late} в payload" if late else ""
+    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True,
+                 note=f"Приносит коммит harness {sync.commit}{behind}",
+                 url=f"https://github.com/{repo.slug}/pull/{sync.number}",
+                 log=repo.ends[key].log if key in repo.ends else None)
+
+
 def _nodes(repo, repos, today):
-    judged = _judged(repo, repos, today)
+    judged = _judged(repo, repos, today) if repo.tasks else {}
     for row in repo.rows:
         end = repo.ends.get(row.key)
         title = row.cells[TASK_AT[row.section]].replace("\\|", "|")
@@ -303,6 +366,8 @@ def _nodes(repo, repos, today):
         waits = sorted(f"{repos[slug].name}#{number}" for slug, number in _refs(depends, repo.key)
                        if slug in repos and number in repos[slug].open)
         state, held = _state(row.section, title, end, kind, depends), []
+        if repo.sync and state != "ready" and SYNC_WORD.search(depends):
+            waits = sorted({*waits, _id(repo, f"#{repo.sync.number}")})
         if row.section == "Remaining" and OWN_WAIT.fullmatch(why):
             why = waits_for(why, depends.replace("\\|", "|"), today)
         if state == "ready" and (hold := repo.holds.get(row.key)):
@@ -314,6 +379,8 @@ def _nodes(repo, repos, today):
         title, key = str(issue.get("title") or ""), f"#{issue['number']}"
         state = _state("", title, repo.ends.get(key), issue["class"])
         yield _node(repo, key, issue["number"], title, state, str(issue.get("why") or ""), outside=True)
+    if repo.sync:
+        yield _sync_node(repo, repos)
 
 
 def levels(start, following):
@@ -331,7 +398,7 @@ def build(repos, today):
     `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
     hold it, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
-    nodes = [node for repo in repos if repo.tasks for node in _nodes(repo, by_key, today)]
+    nodes = [node for repo in repos for node in _nodes(repo, by_key, today)]
     waits, holds = {node["id"]: node["waits"] for node in nodes}, {}
     for each, others in waits.items():
         for other in others:
@@ -352,5 +419,5 @@ def build(repos, today):
         own = [node for node in nodes if node["repo"] == repo.name]
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
-                      "counts": Counter(node["state"] for node in own)})
+                      "counts": Counter(node["state"] for node in own), "bumps": repo.bumps, "unread": repo.unread})
     return {"repos": shown, "nodes": nodes}
