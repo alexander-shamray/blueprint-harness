@@ -10,7 +10,7 @@
   --run: light-dark(#3a5ac7, #4686fa); --ok: light-dark(#0f8165, #66fdbf); --bad: light-dark(#8f0913, #fd4560);
   --wait: light-dark(#995e01, #fbac03); --pick: light-dark(#e6effc, #263449);
   --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90);
-  --edge: light-dark(#7f8691, #737c8b); }
+  --edge: light-dark(#7f8691, #737c8b); --hit: light-dark(#ffe28a, #6b5200); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
@@ -86,6 +86,12 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
 #sift > span { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; } #sift span button { padding: 0 8px; }
 #sift input { max-width: 100%; }
+mark { background: var(--hit); color: inherit; }
+::highlight(found) { background-color: var(--hit); }
+/* Fixed, since the row of the filters scrolls and would cut it off. */
+#found { position: fixed; z-index: 2; overflow: auto; width: min(560px, 100vw - 16px); padding: 4px; background: var(--card); border: 1px solid var(--edge); border-radius: 6px; }
+#found small { display: block; padding: 2px 8px; } #found small:empty { display: none; } #finds { margin: 0; padding: 0; list-style: none; }
+#finds li { padding: 4px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; } #finds li:is(:hover, [aria-selected="true"]) { background: var(--pick); }
 #foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 6px 12px; border-top: 1px solid var(--line);
   max-height: 30vh; overflow: auto; font-size: 12px; } #legend summary { cursor: pointer; }
 #signs { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 4px 0 0; padding: 0; list-style: none; }
@@ -121,14 +127,15 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
       <option value="">всё</option><option value="say prompt pr">сообщения</option>
       <option value="tool">команды</option><option value="error">ошибки</option></select>
     <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
-    <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span>
+    <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span><small id="alike" role="status"></small>
   </div>
   <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
 </main>
 <section id="graph" aria-label="Граф задач" hidden>
   <div id="sift">
     <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
-    <input id="find" list="tasks" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу"><datalist id="tasks"></datalist>
+    <input id="find" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="finds" autocomplete="off" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу">
+    <div id="found" hidden><small id="foundsaid" role="status"></small><ul id="finds" role="listbox" aria-label="Найденные задачи"></ul></div>
     <button id="reset" type="button">Исходные фильтры</button><small id="hid"></small><button id="home" type="button">Исходный вид</button><button id="centre" type="button" title="Показать весь граф, не меняя поворота">Весь граф</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
     <small id="told" role="status"></small>
   </div>
@@ -646,12 +653,159 @@ function markdown(box, lines, depth = 0) {
   return box;
 }
 
+// What a search finds and marks: README.md, *What a search finds*, owns the rules, and both searches of the page go by these.
+// A key of the English layout stands over the same key of the Russian one, first as it is and then with Shift.
+const LATIN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~{}:<>", RUSSIAN = "ёйцукенгшщзхъфывапролджэячсмитьбюёхъжбю";
+const retype = (word, from, to) => Array.from(word, c => to[from.indexOf(c)] ?? c).join("");
+// A text as it is compared, which is as long as it was, so that a place in one is the same place in the other.
+function plain(text) {
+  const low = text.toLowerCase(), small = c => c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+  return (low.length === text.length ? low : Array.from(text, small).join("")).replaceAll("ё", "е");
+}
+// How many edits a word is forgiven.
+const forgiven = word => word.length < 5 || /[\p{N}#/\\_.]/u.test(word) ? 0 : word.length < 9 ? 1 : 2;
+// The words of a plain text that a similar one may be, each with its place: no word with a digit, none too short to be
+// one, and each part of a hyphened one with what follows it. The beginning of a longer one than LONGEST is enough.
+const LONGEST = 64;
+function* wordsIn(text) {
+  for (const { 0: run, index } of text.matchAll(/[\p{L}\p{M}\p{N}]+(?:-[\p{L}\p{M}\p{N}]+)*/gu)) {
+    let at = index + run.length + 1, tail = "";
+    for (const part of run.split("-").reverse()) {
+      at -= part.length + 1;
+      tail = /\p{N}/u.test(part) ? "" : (tail ? `${part}-${tail}` : part).slice(0, LONGEST);
+      if (tail.length > 3) yield [at, tail];
+    }
+  }
+}
+// The words of all that one search is over, each by its number, so that one in a thousand entries is compared once.
+const lexicon = () => ({ numbers: new Map(), words: [] });
+// What can be found: its text, and the numbers of its distinct words, taken from it once.
+function findable(text, known, rest) {
+  const low = plain(text), own = new Set();
+  for (const [, word] of wordsIn(low)) { let n = known.numbers.get(word); if (n === undefined) { known.numbers.set(word, n = known.words.length); known.words.push(word); } own.add(n); }
+  return { ...rest, text: low, known, words: [...own] };
+}
+// The fewest edits that make `word` the beginning of `other`, or one more than `most` where they are more. Two neighbouring
+// letters swapped are one edit.
+function edits(word, other, most) {
+  const far = most + 1, long = Math.min(other.length, word.length + most);
+  if (long < word.length - most) return far;
+  // An edit brings in one letter at most, so a word with more letters that the other lacks is told without the count.
+  let lacks = 0;
+  for (let i = 0; i < word.length; i++) { const at = other.indexOf(word[i]); if ((at < 0 || at >= long) && ++lacks > most) return far; }
+  let two = null, one = Array.from({ length: long + 1 }, (_, j) => Math.min(j, far));
+  for (let i = 1; i <= word.length; i++) {
+    const row = new Array(long + 1).fill(far); row[0] = Math.min(i, far);
+    for (let j = Math.max(1, i - most); j <= Math.min(long, i + most); j++) {
+      row[j] = Math.min(far, one[j] + 1, row[j - 1] + 1, one[j - 1] + (word[i - 1] !== other[j - 1]));
+      if (i > 1 && j > 1 && word[i - 1] === other[j - 2] && word[i - 2] === other[j - 1]) row[j] = Math.min(row[j], two[j - 2] + 1);
+    }
+    if (Math.min(...row) > most && Math.min(...one) > most) return far;
+    [two, one] = [one, row];
+  }
+  return Math.min(...one);
+}
+const ALIKE = "точных совпадений нет, показаны похожие";
+// One search. `over` judges some more of what there is, a thing at a step, and `found` holds what it found so far: each with
+// how it has every word, by which layout and with how many edits.
+function searchFor(query = "") {
+  const terms = Array.from(query.toLowerCase().matchAll(/"([^"]*)"?|[^\s"]+/g), ([word, piece]) => {
+    if (piece !== undefined) return piece.trim() ? [{ text: plain(piece), most: 0 }] : [];
+    const latin = /[a-z]/.test(word), russian = /[а-яё]/.test(word), most = forgiven(word), own = { text: plain(word), most };
+    if (latin === russian) return [own];
+    const other = latin ? retype(word, LATIN, RUSSIAN) : retype(word, RUSSIAN, LATIN);
+    return [own, { text: plain(other), said: other, most: Math.min(most, forgiven(other)) }];
+  }).filter(term => term.length);
+  // The nearest reading of a term to a word, or null; and the same by the word's number, compared once.
+  const nearest = (term, word) => term.reduce((best, form, at) => { const off = form.most ? edits(form.text, word, form.most) : 1; return off <= form.most && !(best?.off <= off) ? { at, off } : best; }, null);
+  const near = terms.map(() => []), away = (n, { words }, number) => { const had = near[n][number]; return had !== undefined ? had : near[n][number] = nearest(terms[n], words[number]); };
+  const judge = (thing, alike) => {
+    const how = [];
+    for (let n = 0; n < terms.length; n++) {
+      let best = null;
+      const at = terms[n].findIndex(form => thing.text.includes(form.text));
+      if (at >= 0) best = { at, off: 0 };
+      else if (alike && terms[n][0].most) for (const number of thing.words) { const one = away(n, thing.known, number); if (one && !(best?.off <= one.off)) best = one; }
+      if (!best) return null;
+      how.push(best);
+    }
+    return how;
+  };
+  const exact = new Map(), similar = new Map(), found = () => exact.size ? exact : similar;
+  function* over(things) {
+    for (const thing of things) { const how = judge(thing, false); if (how) exact.set(thing, how); yield; }
+    if (!exact.size) for (const thing of things) { const how = judge(thing, true); if (how) similar.set(thing, how); yield; }
+  }
+  const places = function* (text, form) { for (let at = text.indexOf(form.text); at >= 0; at = text.indexOf(form.text, at + form.text.length)) yield [at, at + form.text.length]; };
+  const inWord = (text, at) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(Math.max(0, at - 1), at + 1));
+  return { terms, found, over, isExact: () => exact.size > 0,
+    said() {
+      const all = [...found().values()], others = terms.filter((_, n) => all.length && all.every(how => how[n].at === 1)).map(term => term[1].said);
+      return [similar.size && !exact.size && ALIKE, others.length && `искали также: ${others.join(", ")}`].filter(Boolean).join(" · ");
+    },
+    // The best first: the fewest edits, then the most whole words, then the layout it was typed in.
+    best() {
+      const cost = (thing, how) => how.reduce((sum, { at, off }, n) => sum + 4 * off + at
+        + (off || [...places(thing.text, terms[n][at])].some(([from, to]) => !inWord(thing.text, from) && !inWord(thing.text, to)) ? 0 : 2), 0);
+      return Array.from(found(), ([thing, how]) => [thing, cost(thing, how)]).sort(([, a], [, b]) => a - b).map(([thing]) => thing);
+    },
+    // Where in a text that was found stands what found it, from and to, in order and none over another.
+    marks(text) {
+      const low = plain(text), all = [];
+      for (const term of terms) {
+        const here = term.flatMap(form => [...places(low, form)]);
+        if (!here.length && !exact.size) for (const [at, word] of wordsIn(low)) { const one = nearest(term, word); if (one) {
+          const form = term[one.at], end = word.indexOf("-", form.text.length - form.most); here.push([at, at + (end < 0 ? word.length : end)]); } }
+        all.push(...here);
+      }
+      return all.sort(([a], [b]) => a - b).reduce((kept, [from, to]) => { const last = kept.at(-1);
+        if (last && from <= last[1]) last[1] = Math.max(last[1], to); else kept.push([from, to]); return kept; }, []);
+    } };
+}
+// The search of one field over `things()`: it starts once the keys rest, gives way to the page every SLICE milliseconds of
+// work, and is ended by a newer key. `show` is handed the whole answer.
+const REST = 150, SLICE = 10;
+// The page's own work comes between, with none of the milliseconds a browser adds to a timer set again and again.
+const breath = () => new Promise(done => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); done(); }; port2.postMessage(0); });
+function searcher(field, things, show) {
+  let later = 0, turn = 0, owed = false;
+  const stop = () => { clearTimeout(later); owed = false; return ++turn; };
+  const all = (quest, some) => { for (const _ of quest.over(some)); return quest; };
+  async function work(mine) {
+    const quest = searchFor(field.value), had = new Set(things());
+    let from = performance.now();
+    for (const _ of quest.over([...had])) if (performance.now() - from >= SLICE) {
+      await breath();
+      if (mine !== turn) return;
+      from = performance.now();
+    }
+    owed = false;
+    // What has come in while it worked.
+    show(all(quest, things().filter(thing => !had.has(thing))));
+  }
+  return { stop, soon(wait = REST) { const mine = stop(); owed = true; later = setTimeout(() => work(mine), wait); },
+    // The answer owed is given at once; says whether one was.
+    now() { if (!owed) return false; stop(); show(all(searchFor(field.value), things())); return true; } };
+}
+
+// The text under a node and where each piece of it starts. What is not in the line of its neighbour is apart from it, so
+// that no word runs over the edge of a block.
+const INLINED = ["A", "CODE", "DEL", "EM", "SPAN", "STRONG"];
+function pieces(node, all = { text: "", at: [] }) {
+  if (node.nodeType === 3) { all.at.push([all.text.length, node]); all.text += node.data; return all; }
+  for (const kid of node.childNodes ?? []) pieces(kid, all);
+  if (!INLINED.includes(node.tagName)) all.text += "\n";
+  return all;
+}
+
+// What the search has of each entry drawn, and the words of the log that is open.
+const drawnRows = new WeakMap();
+let spoken = lexicon();
 function entryRow(e) {
   const row = el("div", "entry"); row.dataset.kind = e.kind;
-  row.dataset.text = `${e.tool || ""} ${e.title} ${e.text}`.toLowerCase();
   // The search finds the text as it was written and as it is shown.
-  const shown = (cls, text) => { const box = markdown(el("div", cls), text.split("\n"));
-    row.dataset.text += ` ${box.textContent.toLowerCase()}`; return box; };
+  let text = `${e.tool || ""} ${e.title} ${e.text}`;
+  const shown = (cls, written) => { const box = markdown(el("div", cls), written.split("\n")); text += `\n${pieces(box).text}`; return box; };
   let body;
   if (e.kind === "say" || e.kind === "pr") body = shown(`say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
   else {
@@ -665,14 +819,39 @@ function entryRow(e) {
     } else { body = el("div"); body.append(el("span", cls, `${name} `), first || "пусто"); }
   }
   row.append(el("span", "dim", clock(e.at)), body);
+  drawnRows.set(row, findable(text, spoken));
   return row;
 }
 
-function sift(rows) {
-  const kinds = $("kind").value.split(" ").filter(Boolean), want = $("search").value.trim().toLowerCase();
-  for (const row of rows) row.hidden = kinds.length && !kinds.includes(row.dataset.kind) || !row.dataset.text.includes(want);
-  const all = $("log").querySelectorAll(".entry");
-  $("count").textContent = `${[...all].filter(r => !r.hidden).length} из ${all.length}`;
+// The answer the log shows, to which new entries are judged as they come.
+let quest = searchFor(""), lamp = null;
+const ofKind = rows => { const kinds = $("kind").value.split(" ").filter(Boolean); return [...rows].filter(row => !kinds.length || kinds.includes(row.dataset.kind)).map(row => drawnRows.get(row)); };
+const hunt = searcher($("search"), () => ofKind($("log").querySelectorAll(".entry")), next => { quest = next; tell(); save(); });
+function sift(rows) { for (const _ of quest.over(ofKind(rows))); tell(); }
+function tell() {
+  const all = [...$("log").querySelectorAll(".entry")], found = quest.found(), rows = [];
+  for (const row of all) { const out = !found.has(drawnRows.get(row)); if (row.hidden !== out) row.hidden = out; if (!out) rows.push(row); }
+  $("count").textContent = `${rows.length} из ${all.length}`; $("alike").textContent = quest.said();
+  light(rows);
+}
+// The log is another's: what is typed is looked for in it from the start.
+function anew() { hunt.stop(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); }
+// What was found is marked over the text and not in it, and in an entry only as it comes near the window.
+function light(rows) {
+  lamp?.disconnect(); lamp = null;
+  if (!globalThis.Highlight) return;
+  if (!quest.terms.length || !rows.length) { CSS.highlights.delete("found"); return; }
+  const marks = new Highlight(), { marks: places } = quest;
+  lamp = new IntersectionObserver((seen, own) => {
+    for (const { isIntersecting, target } of seen) if (isIntersecting) {
+      own.unobserve(target);
+      const { text, at } = pieces(target.lastChild), piece = (to, last) => { const [from, node] = at.findLast(([start]) => last ? start < to : start <= to); return [node, Math.min(node.length, to - from)]; };
+      for (const [from, to] of places(text)) { const [[startContainer, startOffset], [endContainer, endOffset]] = [piece(from), piece(to, true)];
+        marks.add(new StaticRange({ startContainer, startOffset, endContainer, endOffset })); }
+    }
+    CSS.highlights.set("found", marks);
+  }, { root: $("log"), rootMargin: "100% 0px" });
+  rows.forEach(row => lamp.observe(row));
 }
 
 function agents(list, shown) {
@@ -691,7 +870,7 @@ async function log() {
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
-    if (got.reset) { $("log").replaceChildren(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
+    if (got.reset) { $("log").replaceChildren(); anew(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
     if (guest && guest !== got.agent) lose("run", GUEST);
     guest = ""; full = !got.more;
     [cursor, session] = [got.next, got.session];
@@ -741,10 +920,10 @@ function leave() {
   buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
   clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false; go("replaceState");
-  $("agent").replaceChildren(); $("count").textContent = "";
+  $("agent").replaceChildren(); $("count").textContent = ""; anew();
   $("log").replaceChildren(el("p", "dim", "Выберите задачу слева."));
 }
-function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
+function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(); $("count").textContent = ""; anew(); log(); }
 // With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
 function choose(next, kept = {}) {
   chosen = next; missed = 0; listed = ""; sought = widened = false; guest = kept.agent || ""; readAt = kept.follow ? null : kept.read ?? null;
@@ -767,7 +946,8 @@ function reveal() {
 // A toggle does not bubble, so the list hears its folds on the way down. A fold drawn open sends one too.
 $("list").addEventListener("toggle", e => { if (!e.target.open && away()) leave(); }, true);
 $("agent").onchange = () => { readAt = null; restart(); };
-$("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
+$("search").oninput = () => hunt.soon();
+$("kind").onchange = () => hunt.soon(0);
 $("all").onchange = () => { drawn = ""; };
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
@@ -1366,13 +1546,60 @@ function take(all) {
   if (!kept(chain)) chain = null;
   for (const t of all.nodes) owners.set(t.id, t.repo);
   if (names !== isles.map(r => r.name).join()) boxes();
-  $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
+  const said = lexicon(); targets = all.nodes.map(({ id, title }) => findable(`${id} ${title}`, said, { id, title }));
+  if (!$("found").hidden) finder.soon(0);
   const t = tasks.get(picked);
   if (t && !listedNow(t)) { if (linked) admit(t); else { lose("task", `Задачу ${picked} скрыли фильтры`); picked = null; } dials.forEach(sync => sync()); }
   linked &&= !!picked && !t; go("replaceState");
   $("whole").hidden = !chain; settle(false); card();
 }
 const owners = new Map();
+
+// The search over the tasks shows its answer in a list under its field, whose best is aimed at from the start.
+const LISTED = 50;
+let targets = [], aimed = null;
+const options = () => [...$("finds").childNodes];
+const finder = searcher($("find"), () => targets, found => {
+  if (!found.terms.length) { shut(); return; }
+  const best = found.best(), shown = best.slice(0, LISTED);
+  $("foundsaid").textContent = [!best.length && "ничего не найдено", found.said(), best.length > LISTED && `показаны ${LISTED} из ${best.length}`].filter(Boolean).join(" · ");
+  $("finds").replaceChildren(...shown.map(({ id, title }, n) => {
+    const li = el("li"), text = `${id} ${title}`; let from = 0;
+    li.id = `find-${n}`; li.role = "option"; li.dataset.id = id; li.onclick = () => settleOn(id);
+    for (const [start, end] of found.marks(text)) { li.append(text.slice(from, start), el("mark", "", text.slice(start, end))); from = end; }
+    li.append(text.slice(from)); return li; }));
+  $("found").hidden = false; $("find").ariaExpanded = "true"; beneath();
+  choice(Math.max(0, shown.findIndex(t => t.id === aimed)));
+  sure = found.isExact();
+});
+let sure = false;
+function choice(n) {
+  const all = options(), li = all[(n + all.length) % all.length];
+  all.forEach(each => { each.ariaSelected = String(each === li); });
+  aimed = li?.dataset.id ?? null;
+  if (li) { $("find").setAttribute("aria-activedescendant", li.id); li.scrollIntoView({ block: "nearest" }); } else $("find").removeAttribute("aria-activedescendant");
+}
+function beneath() {
+  const { left, bottom } = $("find").getBoundingClientRect(), { style } = $("found");
+  style.left = `${Math.max(8, Math.min(left, innerWidth - $("found").offsetWidth - 8))}px`; style.top = `${bottom + 2}px`; style.maxHeight = `${Math.max(80, innerHeight - bottom - 12)}px`;
+}
+function shut() { finder.stop(); $("found").hidden = true; $("finds").replaceChildren(); $("find").ariaExpanded = "false"; $("find").removeAttribute("aria-activedescendant"); aimed = null; }
+function settleOn(id) { $("find").value = ""; shut(); pick(id); }
+$("find").oninput = () => { aimed = null; finder.soon(); };
+$("find").onfocus = () => { if ($("find").value.trim()) finder.soon(0); };
+$("find").onblur = shut;
+$("find").onkeydown = e => {
+  const open = !$("found").hidden, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (e.isComposing) return;
+  if (e.key === "Enter") {
+    // One similar to what was typed is taken only once the reader has seen it named.
+    if (finder.now() ? sure && aimed : open && aimed) settleOn(aimed); else if (!open) finder.soon(0);
+  } else if (step) { e.preventDefault(); if (open) choice(options().findIndex(li => li.dataset.id === aimed) + step); else finder.soon(0); }
+  else if (e.key === "Escape" && open) { e.stopPropagation(); e.preventDefault(); shut(); }
+};
+// A press on the list leaves the focus in the field.
+$("found").onmousedown = e => e.preventDefault();
+$("sift").onscroll = () => { if (!$("found").hidden) beneath(); };
 
 function survey() {
   const read = isles.filter(r => r.read), blind = isles.filter(r => !r.read && !r.error).map(r => r.name);
@@ -1410,7 +1637,6 @@ const lie = () => { $("flat").textContent = level ? "Объёмный вид" : 
 $("flat").onclick = () => { level = !level; camAt = null; if (cam) fit(); lie(); card(); redraw(); };
 lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
-$("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };
 
 const turn3 = (yaw, pitch) => { if (level) return; cam.still = false; cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-0.3, cam.pitch + pitch)); };
 // A view put where it stands by hand: moved or brought nearer, and not only turned.
@@ -1451,7 +1677,7 @@ space.onkeydown = e => {
 };
 addEventListener("keydown", e => { if (e.key === "Escape" && showing() && (picked || bumped)) pick(null); });
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
-addEventListener("resize", redraw);
+addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
 // Back, forward, or an address typed over this one.
 addEventListener("popstate", () => {
