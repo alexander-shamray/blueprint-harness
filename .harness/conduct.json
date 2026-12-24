@@ -1,5 +1,10 @@
 {
   "private": true,
+  "actions": {
+    "included_minutes": 2000,
+    "reserve_minutes": 200,
+    "overflow_wait_minutes": 10
+  },
   "repos": [
     "blueprint-harness",
     "blueprint-backend",
