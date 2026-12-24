@@ -1406,6 +1406,10 @@ checkout counts towards it. The setting and the count are files the
 `automerge`: a session that wrote them would route round the prompt, which the
 rules forbid and no guard prevents.
 
+**The issues of security alerts are outside it**: `survey` files and reopens
+them whatever the setting says, and they count towards no day's fifty, since
+their text is the helper's and not the session's (*The survey*).
+
 **Without the setting a filing is an approval, `approve-issue`.** The same
 options file one issue at the owner's prompt, which carries its title: with the
 setting off, on a stopped run, or past the day's fifty. The two are two
