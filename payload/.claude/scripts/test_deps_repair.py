@@ -1062,7 +1062,8 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
 
     def test_an_untaken_issue_the_owner_must_answer_is_not_launched(self):
         for name, cells, labels in (("an OWNER row", {"depends": "OWNER"}, []), ("a label", {}, [{"name": "Paused"}]),
-                                    ("a label and no row", None, [{"name": "question"}])):
+                                    ("a label and no row", None, [{"name": "question"}]),
+                                    ("an agent's no and no row", None, [{"name": "agent-skip"}])):
             with self.subTest(name=name):
                 self.setUp()
                 self.given()

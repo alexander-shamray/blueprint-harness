@@ -30,9 +30,10 @@ from pathlib import Path
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
                             FOREIGN_REF, MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
-                            OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
-                            CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
-                            _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
+                            OpenIssues, OWNERS_LABEL, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child,
+                            _every_text, CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues,
+                            _own_slug, _read, _row, _unmarked, _without_owner, _write, clashes, extract_paths,
+                            fresh_groups, git, runnable, unshared,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
@@ -369,11 +370,11 @@ def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
     and a line for each answered row its newest decision or a hand-back still holds. A freed issue is open, with neither
     `question` nor `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did
-    not, the newest not marked as one that holds."""
+    not, the newest not marked as one that holds. No answer frees a row labelled `agent-skip`, in its cell or live."""
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
-    answers = [row.number for row in held
-               if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
-               and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
+    answers = [row.number for row in held if listed.labels.get(row.number) is not None
+               and not listed.labels[row.number] & {"question", "paused", OWNERS_LABEL}
+               and not _row_labels(row) & {"paused", OWNERS_LABEL} and _decisions(bodies[row.number])]
     newest = {n: _decisions(bodies[n])[-1] for n in answers}
     kept = {n: f"held #{n}: its newest decision, of {line[2:12]}, keeps it the owner's"
             for n, line in newest.items() if holds(line)}
@@ -1980,8 +1981,7 @@ def _lifted(cells, current):
 
 
 def _without_sent_back(cell):
-    parts = [part.strip() for part in cell.replace(SENT_BACK, "").split(";")]
-    return "; ".join(part for part in parts if part) or "none"
+    return _unmarked(cell, re.escape(SENT_BACK))
 
 
 def restored(found):
@@ -2979,7 +2979,7 @@ def _branch_merged(root, entry):
 
 def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
     """Why a relaunch may not start, as a launch reads its issues: one no longer open, or labelled to hold a launch;
-    `flag` is --berserk, which lifts `question` as it does for a launch. An issue the group's own merged PR closed
+    `flag` is --berserk, which lifts `question` as it does for a launch, and never `agent-skip`. An issue the group's own merged PR closed
     holds nothing: the relaunch's /ship reads that merge and reports it, where a hold would send it back unread."""
     held = []
     closed_by_merge = None
@@ -2990,6 +2990,8 @@ def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
                 closed_by_merge = merged()
             if not closed_by_merge:
                 held.append(f"#{number} is no longer open")
+        elif OWNERS_LABEL in labels:
+            held.append(f"#{number} is labelled {OWNERS_LABEL}")
         elif not flag and "question" in labels:
             held.append(f"#{number} is labelled question")
         else:

@@ -938,7 +938,7 @@ LEAVE = "leave"
 GIVEN = "given to /dispatch run {run}: #{issue}"
 RUN_OVER = "the /dispatch run open as the night began has ended, and a later night takes it up unless a run does first"
 # A live label that holds an issue from any session, whatever its row says.
-HELD_LABELS = {"question", "paused", "tracking"}
+HELD_LABELS = {"question", board.OWNERS_LABEL, *board.HOLDING_LABELS}
 # What `dispatch_board._blocker` says of a row marked `OWNER`.
 HUMAN = "waits on a human"
 

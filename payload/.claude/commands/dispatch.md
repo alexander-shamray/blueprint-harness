@@ -98,7 +98,14 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       as step 5 does, since its `reconcile` refuses that list.
    5. `py -3.12 .claude/scripts/dispatch_board.py tasks reconcile` applies
       GitHub's state; report each row it leaves, and settle at the re-cut
-      each reference it says a row and its issue disagree on. Under the run's
+      each reference it says a row and its issue disagree on. Settle there too
+      each *Depends on* it says is `written the old way`, in the form it names,
+      keeping its words after the `;`, or the `tasks rewrite` is refused; and
+      each `date to look again on` that has come: look whether what its reason
+      waits for is there, by the issue and what this session may read, and set
+      `none`, or the next date with the reason where it is not or cannot be
+      told. (why: docs/harness/task-list.md, *Placing a row in Remaining*)
+      Under the run's
       `--conducted`, then free the rows the conductor's answers settle:
 
       ```bash
@@ -369,7 +376,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red:` or
    `Dependabot held:` issue, a `/deps` night's, takes `none`. One whose body
-   says `Depends on <owner>/<repo>#<n>` takes that, not `OWNER`. One that needs
+   says `Depends on <owner>/<repo>#<n>` takes that, not `OWNER`. A wait on
+   what no issue tracks takes a date to look again on and its reason,
+   `<yyyy-mm-dd>; <reason>`: `place` refuses words alone. One that needs
    a human, or that a low batch left open, keeps `depends` at `OWNER`; it, a
    `heavy:` one, to split, and `waits on the owner` from `place` go in the
    report.
