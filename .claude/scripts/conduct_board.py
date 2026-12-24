@@ -40,6 +40,7 @@ from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LA
                           save_state, state_lock)
 from harness_sync import private
 from heavy_work import machine, overload
+from viewer import weekly_limit
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -2886,7 +2887,7 @@ def status_lines(directory):
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *heavy_work.lines()]
+             *heavy_work.lines(), weekly_limit.line(ROOT)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.

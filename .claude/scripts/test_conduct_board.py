@@ -110,6 +110,7 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "machine", lambda: {"at": cb.stamp(), **self.load}),
                       mock.patch.object(cb, "FRESH", 0),
                       mock.patch.object(heavy_work, "HOME", self.parent / "heavy-work"),
+                      mock.patch.object(cb.weekly_limit, "FILE", str(self.parent / "usage.json")),
                       mock.patch.object(conduct_watch, "created", self.table.get),
                       mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
                       mock.patch.object(cb, "owned_issues", self.owners),
@@ -264,6 +265,20 @@ class TheRun(Workspace):
         (self.root / ".git").rmdir()
         (self.root / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
         self.assertIn("not the main checkout", self.main("start")[1])
+
+    def test_status_says_the_limits_the_viewers_header_does(self):
+        self.start()
+        limits = cb.weekly_limit
+        self.assertIn(f"? неделя: нет данных: файла {limits.FILE} нет",
+                      self.main("status", "--run", self.run_name)[1].splitlines())
+        at = cb.now().timestamp()
+        self.put(self.parent / "usage.json", json.dumps({"at": cb.stamp(), "windows": {
+            "seven_day": {"percent_left": 41.5, "resets_at": at + 3 * 86400},
+            "five_hour": {"percent_left": 8, "resets_at": at + 3600}}}))
+        said = " · ".join(part["text"] for part in limits.limits(self.root))
+        self.assertIn("осталось 41,5 %", said)
+        self.assertIn("осталось всего 8 %", said)
+        self.assertIn(said, self.main("status", "--run", self.run_name)[1].splitlines())
 
     def test_status_is_twelve_lines_at_most(self):
         self.start()
