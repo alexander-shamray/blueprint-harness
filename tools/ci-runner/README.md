@@ -165,8 +165,8 @@ runner keeps them (#1400):
   Gradle distribution, a checkout or an SDK goes whole. A .NET runtime stays
   while an SDK that runs on it does.
 - **What it does not delete**: Gradle's own bookkeeping, which Gradle cleans,
-  and the few files of the .NET directory that belong to no version. They count
-  towards the 20 GB.
+  and what of the .NET directory follows no runtime's version: its own files,
+  `sdk-manifests` and the .NET Standard pack. They count towards the 20 GB.
 
 ## Reaching a container a job starts
 

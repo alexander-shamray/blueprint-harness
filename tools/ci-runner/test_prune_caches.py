@@ -42,7 +42,7 @@ class PruneTest(unittest.TestCase):
 
     def test_a_path_goes_whole_once_nothing_in_it_was_read_for_thirty_days(self):
         for cache, unit in ((NUGET, "pkg/1.0.0"), (GRADLE, "wrapper/dists/gradle-8/h"),
-                            (GRADLE, "caches/modules-2/files-2.1/g/a/1"), (GRADLE, "caches/8.1"),
+                            (GRADLE, "caches/modules-2/files-2.1/g/a/1"), (GRADLE, "caches/8.1"), (GRADLE, "jdks/temurin"),
                             (CHECKOUTS, "git/" + "a" * 40), (DOTNET, "sdk/10.0.1")):
             with self.subTest(unit=unit):
                 old = [self.file(cache, f"{unit}/{name}", 31) for name in ("one", "lib/two")]

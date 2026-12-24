@@ -26,7 +26,7 @@ CACHES = {
     "/root/.nuget/packages": ("*/*",),
     "/root/.npm": (f"{NPM_CONTENT}/*/*/*/*", NPM_INDEX, "_cacache/tmp/*", "_logs/*", "_npx/*"),
     "/root/.gradle": ("wrapper/dists/*/*", "caches/modules-2/files-2.1/*/*/*", "caches/[0-9]*", "caches/jars-*/*",
-                      "caches/build-cache-*/*", "caches/transforms-*/*", "daemon/*"),
+                      "caches/build-cache-*/*", "caches/transforms-*/*", "jdks/*", "daemon/*"),
     "/root/.cache/docker-compose": ("git/*", "oci/*", ".part.*"),
     DOTNET: ("sdk/*",),
 }
