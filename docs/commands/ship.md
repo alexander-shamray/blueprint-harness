@@ -1328,6 +1328,12 @@ one of those two, with the `bug` label the read filters on. Exit 3 names every
 open one and is the CI-not-green stop; 2 is a listing it could not take, cut or
 read, and a read that cannot say `main` is green has not said so.
 
+**Under `--dispatched` exit 3 is a hand-back that asks nobody.** The change is
+reviewed and green, and what stands in its way is an issue somebody else closes.
+Its `reason` is the helper's lines and nothing before them, by which the
+dispatcher tells it from a human's decision and launches the group again once
+they close (`docs/commands/dispatch.md`, *A session a red main held*).
+
 It runs after the checks wait rather than before it, because that wait lasts
 minutes and `main` can turn red inside it. Two residues are accepted: the
 seconds between this read and the merge, and the signal's own lag, since the
@@ -1349,7 +1355,7 @@ dispatched run whose leading tag holds that number and no other is that
 argument too: `/dispatch` launches a group on a red `main` only when the one
 open issue is all it holds, so its tag is the issue's own number given by the
 code that chose it, and no row beside it lands under the exemption
-(`docs/commands/dispatch.md`, *A red main*). Any other dispatched run stops.
+(`docs/commands/dispatch.md`, *A red main*). Any other dispatched run hands back.
 
 **`MERGEABLE` is GitHub's answer about a merge commit, and the step below asks
 for a rebase**, which replays each commit and can conflict where merging the
@@ -2094,11 +2100,13 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
-Three more hand it back and put no question to the owner, each stated by its own
+Five more hand it back and put no question to the owner, each stated by its own
 rule: a stop for a check alone, once that check has passed
 (`docs/commands/dispatch.md`, *A stop for a check alone*), a yield, whose
 `reason` names the holder (`docs/commands/dispatch.md`, *When a held group
-yields*), and a session the network ended (*Step 6: the network*). A `held` that
+yields*), and a session that the network ended (*Step 6: the network*), the
+runner did (*Step 6: the runner*) or a red `main` held (*Step 6: the gates*). A
+`held` that
 could not say, its exit 2, where the change needs the path, is a plain
 hand-back: it names no holder to wait for, so its row is marked `OWNER` like any
 other.
