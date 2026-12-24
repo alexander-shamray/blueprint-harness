@@ -388,6 +388,21 @@ class ARunNoPushStarted(Simulated):
         later = self.start(state=left)
         self.assertEqual((2, len(left["comments"])), (len(later["labels"]), len(later["comments"])), "once")
 
+    def test_a_test_red_after_the_last_try_takes_the_label_off_too(self) -> None:
+        nightly = run(event="schedule")
+        said = self.start(runs=[nightly, run(50, "success")], jobs_of={"41": self.PULL, "50": self.GREEN})
+        bodies = [f"Try {n} of 3: https://github.com/o/r/actions/runs/41 after attempt {n} ended" for n in (1, 2, 3)]
+        spent = [{"user": BOT, "created_at": "2027-01-15T08:00:01Z",
+                  "body": f"{body}\n\nCommented by .github/main-red/retry.sh."} for body in (*bodies, "No try left: x")]
+        state = {**said, "comments": [*said["comments"], *spent]}
+        still = self.start(state=state)
+        self.assertEqual((1, len(state["comments"])), (len(still["labels"]), len(still["comments"])), still["out"])
+        left = self.start(state=state, runs=[run(60, sha="def456", event="schedule"), *said["runs"]],
+                          jobs_of={**said["jobs_of"], "60": self.TEST})
+        self.assertEqual(["--remove-label", "agent-skip"], left["labels"][-1], left["out"])
+        self.assertTrue(self.written(left)[-1].startswith("Left open: "))
+        self.assertEqual([], left["reruns"])
+
     def test_a_label_that_fails_is_red_and_costs_no_try(self) -> None:
         left = self.start(now=self.DUE, runs=[run(event="schedule"), run(50, "success")], fail=["issue edit"],
                           jobs_of={"41": self.PULL, "50": self.GREEN})
