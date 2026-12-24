@@ -84,7 +84,8 @@ with and why, each line with its owner.
   does not start files it from the rerun workflow instead. While that issue is
   open the managed `.github/workflows/main-red-retry.yml` runs
   `.github/main-red/retry.sh`, which reruns the failed jobs again on a bounded
-  back-off and closes the issue on a green try
+  back-off and closes the issue on a green try, or, where the runner alone
+  made a push run red, on a newer push run of the same workflow that is green
   (`docs/harness/working-rules.md`, *CI*; its cases are in
   `harness_sync/tests/test_main_red_retry.py`). Each filing, and
   not a comment on one already open, is then a comment on the open
