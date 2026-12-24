@@ -3851,7 +3851,11 @@ body on 2026-12-22 (#1259), above which the recorder writes the names of the
 jobs no runner took, their time in the queue, the names, conclusions and
 attempts of those that failed before, a commit and fixed text, and the same,
 with the run's link, in the comment `record.sh --beside` writes on an issue
-already open. Held:
+already open. Admitted on 2026-12-24 (#1354): blueprint-harness's
+`Action pins are behind their newest release`, which its `action-pins.yml`
+files with the paths, action names and tags its own workflows hold, a commit,
+a run link and a release tag of `v` and three numbers, the one text read from
+an action's repository. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.

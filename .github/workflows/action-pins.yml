@@ -1,0 +1,39 @@
+name: Action pins
+
+# Compares every action pin under `payload/` and in this repository's own workflows with the action's newest release,
+# and files one issue naming those behind, which `/dispatch` lands (`docs/harness-local.md`, *Residuals*).
+on:
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  pins:
+    # A dispatch from another branch would file that branch's pins.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, so two runs never both see no open issue.
+    concurrency:
+      group: action-pins
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: File the pins behind their newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -m harness_sync action-pins --file "$RUN_URL"

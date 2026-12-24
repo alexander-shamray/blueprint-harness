@@ -54,23 +54,25 @@ issue adds it and removes it.
 
 Beyond `docs/harness-boundaries.md`'s own, two:
 
-- **The action pins move by hand.** The workflows under
+- **The action pins move by an issue, not by Dependabot.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/` name
   `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
   by commit SHA, `.github/workflows/codeql.yml` names `github/codeql-action`'s
   `init` and `analyze` so too, and `payload/.github/workflows/setup-site.yml`
   names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
-  with its tag in a trailing comment (#715), and no Dependabot or
-  Renovate config moves them: a `/` entry would edit the rendered root
-  workflows, which the drift gate refuses, and a
-  `/payload` entry did not reach `payload/.github/workflows/`. They are moved
-  at each security sweep of this repository, and whenever an advisory names
-  one of those actions, by one pull request that moves every copy of a pin
-  but the rendered root workflows, which the next sync renders from the
-  payload's (#724).
-- **The jscpd pin moves by hand too.**
+  with its tag in a trailing comment (#715). `.github/workflows/action-pins.yml`
+  compares each with its action's newest release every Monday, by `py -3.12 -m
+  harness_sync action-pins`, and files the ones behind as one issue, which
+  `/dispatch` may launch and which it rewrites while open; a target's night
+  files the bump it met first (`docs/commands/deps.md`, *A bump of managed
+  files is the harness's*). One pull request moves every copy of a pin but the
+  rendered root workflows, which the next sync renders from the payload's
+  (#724). A Dependabot entry could read `/payload/.github/workflows`, but its
+  pull requests could not land: GitHub gives Dependabot's runs no repository
+  secret, so the required `rulesets` check is red on each (#1354).
+- **The jscpd pin moves by hand.**
   `payload/.github/duplication-gate/package-lock.json` names jscpd and
-  everything it pulls in, and it is moved with the action pins, or when an
+  everything it pulls in, and it is moved at each security sweep, or when an
   advisory names a package in it. A new jscpd may count differently, so each
   target's baseline is recorded again after the sync that carries it.
   `payload/.github/setup-gate/site-requirements.txt`, the setup site's MkDocs
