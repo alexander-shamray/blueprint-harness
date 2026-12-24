@@ -140,6 +140,20 @@ class TheLock(Machine):
                 self.assertIsNone(self.holder())
                 self.assertEqual([], hw.lines())
 
+    def test_a_lock_freed_as_it_is_looked_at_is_not_taken_with_the_load_unread(self):
+        self.raised()
+        self.as_session("two")
+        self.load = FULL
+
+        def freed_meanwhile(holder):
+            hw._end(holder)
+            return False
+        with mock.patch.object(hw, "_dead", freed_meanwhile):
+            holder, why = hw._try(hw._session(), "stack", "two")
+        self.assertIsNone(holder)
+        self.assertIn("the machine is overloaded", why)
+        self.assertIsNone(self.holder())
+
     def test_it_starts_once_the_load_has_passed_and_where_no_load_can_be_read(self):
         self.load = FULL
         self.on_sleep = [lambda: setattr(self, "load", EASY)]
