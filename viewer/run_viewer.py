@@ -645,8 +645,8 @@ class Runs:
             sync.replaced = hold.get("until") == "superseded" and bool(sync.issues or open_hold(entry))
             if open_hold(entry) == "closed":
                 sync.status = ""
-        elif sync.status in ACTIVE and (directory / "report.md").is_file():
-            # Its night closed without reading how it ended, so nobody runs it.
+        elif sync.status in (*ACTIVE, "merged-claimed") and (directory / "report.md").is_file():
+            # Its night closed without reading how it ended or whether it merged, so nobody runs it.
             sync.status = ""
         return sync
 
