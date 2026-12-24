@@ -121,6 +121,8 @@ class Asked:
     # The id of the newest answer, where no night has begun on the issue since, and its text where it holds the row.
     answered: str = ""
     holds: str = ""
+    # Whether that answer approved a pull request, which is of the row's whole group.
+    merge: bool = False
 
 
 @dataclass
@@ -286,8 +288,12 @@ def _answer(repo, row):
     if asked.open or not OWNER.search(row.cells[DEPENDS]) \
             or repo.said.get(row.number, {}).get("why") == f"labelled {OWNERS_LABEL}":
         return ""
-    return f"ответ получен ({asked.answered})" if asked.answered else (
-        "слияние одобрено" if row.number in repo.approved else "")
+    if asked.answered:
+        return f"ответ получен ({asked.answered})"
+    # One approval sends the whole group to its merge, whichever of its issues carries it.
+    group = [mate.number for mate in repo.tasks.remaining if mate.group == row.group]
+    given = next((each.answered for each in map(repo.asked.get, group) if each and each.merge and not each.open), "")
+    return f"ответ получен ({given})" if given else "слияние одобрено" if repo.approved & {*group} else ""
 
 
 def _judged(repo, repos, today):
