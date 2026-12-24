@@ -1,3 +1,4 @@
+import itertools
 import json
 import tempfile
 import unittest
@@ -35,6 +36,17 @@ class LimitCase(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def reads(self, left=40, at=NOW, reset=RESET, **others):
+        """The first reading ever of its windows: what an earlier one left in the history is forgotten."""
+        history = self.root / wl.HISTORY
+        if history.is_file():
+            try:
+                points = [each for each in json.loads(history.read_text(encoding="utf-8")) if "window" not in each]
+                self.put(history, json.dumps(points))
+            except (ValueError, TypeError):
+                pass
+        self.writes(left, at, reset, **others)
+
+    def writes(self, left=40, at=NOW, reset=RESET, **others):
         windows = {} if left is None else {"seven_day": {"percent_left": left, "resets_at": reset}}
         for name, (percent, ends) in others.items():
             windows[name] = {"percent_left": percent, "resets_at": ends}
@@ -45,7 +57,8 @@ class LimitCase(unittest.TestCase):
                  json.dumps([{"at": at, "left": left, "resets_at": reset} for at, left in records]))
 
     def history(self):
-        return [(each["at"], each["left"]) for each in json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))]
+        return [(each["at"], each["left"]) for each in json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))
+                if "window" not in each]
 
     def line(self, now=NOW):
         return wl.line(self.root, now)
@@ -121,11 +134,92 @@ class ReadingTests(LimitCase):
             self.assertIn(f"файла {self.file} нет", self.line())
 
 
+class IdleSessionTests(LimitCase):
+    """Every open session writes the one file, an idle one the percent of hours ago under the present time."""
+
+    def seen(self, now=NOW):
+        return [part["left"] for part in wl.limits(self.root, now)]
+
+    def test_the_readings_of_two_sessions_give_the_lowest_in_any_order(self):
+        for order in itertools.permutations((38, 38, 41)):
+            with self.subTest(order=order):
+                (self.root / wl.HISTORY).unlink(missing_ok=True)
+                for after, left in enumerate(order):
+                    self.writes(left, NOW + after)
+                    shown = self.seen(NOW + after)
+                    wl.record(self.root, NOW + after)
+                    self.assertEqual([min(order[:after + 1])], shown)
+                self.assertEqual([38], self.seen(NOW + 3))
+
+    def test_two_sessions_writing_in_turn_give_one_steady_number_also_from_another_process(self):
+        said = set()
+        for minute in range(0, 180):
+            now = NOW + minute * 60
+            self.writes(41 if minute % 2 else 38, now, five_hour=(70 if minute % 2 else 55, NOW + 4 * HOUR))
+            wl.record(self.root, now)
+            # The conductor's status is a process of its own, with nothing in memory.
+            wl.READ.clear()
+            said.add(tuple(self.seen(now)))
+            self.assertNotIn("замер", self.line(now))
+        self.assertEqual({(38, 55)}, said)
+        self.assertEqual([(NOW, 38), (NOW + HOUR, 38), (NOW + 2 * HOUR, 38)], self.history())
+
+    def test_a_percent_is_kept_with_when_it_was_first_and_last_seen(self):
+        for minute, left in ((0, 40), (1, 38), (2, 41), (3, 38), (4, 41)):
+            self.writes(left, NOW + minute * 60)
+            self.seen(NOW + minute * 60)
+        [kept] = json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))
+        self.assertEqual({"at": NOW + 180, "since": NOW + 60, "left": 38, "resets_at": RESET, "window": "seven_day"},
+                         kept)
+
+    def test_a_file_fed_by_idle_sessions_alone_is_told_as_old(self):
+        self.writes(38)
+        self.seen()
+        self.writes(41, NOW + 2 * HOUR)
+        self.assertIn("осталось 38 %", self.line(NOW + 2 * HOUR))
+        self.assertTrue(self.line(NOW + 2 * HOUR).endswith("замер 2 ч 0 мин назад"))
+        wl.record(self.root, NOW + 2 * HOUR)
+        wl.record(self.root, NOW + 2 * HOUR)
+        self.assertEqual([(NOW, 38)], self.history())
+
+    def test_a_new_reset_starts_anew_and_an_earlier_one_is_passed_over(self):
+        self.writes(5)
+        self.assertEqual([5], self.seen())
+        after = RESET + 60
+        self.writes(100, after, RESET + 7 * DAY)
+        self.assertEqual([100], self.seen(after))
+        self.writes(3, after + 60, RESET)
+        self.assertEqual([100], self.seen(after + 60))
+        # One reset a few seconds apart is one window.
+        self.writes(100, after + 120, RESET + 7 * DAY + 5)
+        self.writes(99, after + 180, RESET + 7 * DAY - 5)
+        self.assertEqual([99], self.seen(after + 180))
+
+    def test_a_reading_from_ahead_of_the_clock_does_not_outlive_the_true_ones(self):
+        ahead = NOW + 30 * DAY
+        self.writes(90, ahead, ahead + DAY)
+        self.assertEqual([90], self.seen(ahead))
+        self.writes(40)
+        self.assertEqual([40], self.seen())
+        # As far ahead as a reading may be, in its time and its reset both.
+        self.writes(39, NOW + wl.STALE, NOW + wl.STALE + 8 * DAY)
+        self.assertEqual([39], self.seen())
+
+    def test_a_history_holding_a_rise_is_read_by_its_running_minimum(self):
+        # Fifty was seen before the day began, so ten went in it and the forty left last four days, not two and a half.
+        self.kept((NOW - DAY - HOUR, 50), (NOW - DAY, 56), (NOW - HOUR, 41))
+        self.reads()
+        self.assertTrue(self.line().endswith("хватит до сброса"), self.line())
+        self.kept((NOW - HOUR, 38), (NOW - 60, 41))
+        self.reads(41)
+        self.assertEqual([38], self.seen())
+
+
 class PaceTests(LimitCase):
     def test_the_last_days_pace_says_whether_the_week_lasts(self):
         # Ten percent a day leaves four days of forty; twenty leave two.
         for before, level, said in ((50, "ok", "хватит до сброса"), (60, "wait", f"хватит до {clock(NOW + 2 * DAY)}"),
-                                    (40, "ok", "хватит до сброса"), (35, "ok", "хватит до сброса")):
+                                    (40, "ok", "хватит до сброса")):
             with self.subTest(before=before):
                 self.kept((NOW - 3 * DAY, 99), (NOW - DAY, before), (NOW - HOUR, 41))
                 self.reads()
@@ -177,7 +271,7 @@ class HistoryTests(LimitCase):
     def test_a_damaged_history_starts_again_and_a_reading_of_no_week_is_not_kept(self):
         self.reads(left=None, five_hour=(50, NOW + HOUR))
         wl.record(self.root, NOW)
-        self.assertFalse((self.root / wl.HISTORY).exists())
+        self.assertEqual([], self.history())
         for damaged in ("[{", '{"at": 1}', "[1]", '[{"at": "x", "left": 1, "resets_at": 1}]'):
             self.put(self.root / wl.HISTORY, damaged)
             self.reads()
