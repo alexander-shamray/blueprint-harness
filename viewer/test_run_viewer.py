@@ -1133,6 +1133,15 @@ class GraphTests(Case):
             with self.subTest((launched, decided)):
                 self.assertEqual(state, self.states()["shop#4"])
 
+    def test_the_same_words_said_to_an_earlier_question_do_not_spend_an_answer(self):
+        self.tasks(self.row(4, "OWNER"))
+        self.asked((4, "yes", 1), (4, "yes", 5, {"text": "And the rest?"}))
+        for line, state in (("Q: May #4 go on? A: yes", "waits"), ("Q: And the rest? A: yes", "error")):
+            self.held("#4", status="returned", closed_from="handed-back", reason="no key", launched="2026-01-02T04:00:00+00:00",
+                      decided={"4": [f"- 2026-01-02: {line}"]})
+            with self.subTest(line):
+                self.assertEqual(state, self.states()["shop#4"])
+
     def test_what_else_holds_an_answered_task_still_does(self):
         self.tasks(self.row(4, "OWNER; #5"), self.row(5, group="B1"), self.row(6, "OWNER", group="B2"),
                    self.row(7, "OWNER", group="B2"), self.row(8, "OWNER", group="B3"), self.row(9, group="B3"),

@@ -697,7 +697,7 @@ class Runs:
         known = decided.get(f"{asked['issue']}")
         spent = (entry.get("launched") and not launched_after(asked["answered"], entry["launched"])
                  or asked.get("kind") == "answer" and isinstance(known, list)
-                 and any(str(line).endswith(f" A: {said}") for line in known))
+                 and any(str(line).endswith(f": Q: {asked.get('text')} A: {said}") for line in known))
         # A merge or a script answered `no` frees nothing.
         if not spent and (asked.get("kind") == "answer" or said != "no"):
             found.answered, found.holds = qid, said if asked.get("holds") else ""
