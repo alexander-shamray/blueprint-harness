@@ -1241,7 +1241,9 @@ class GraphTests(Case):
                            ("another row lands and the owner removes the paused label", "отложена до условия"),
                            ("A domain exists", "ждёт домена, которого ещё нет"), ("a build reaches a device", "ждёт устройства, которого ещё нет"),
                            ("a deployed realm exists", "ждёт развёрнутой среды, которой ещё нет"),
-                           ("A provider sandbox exists", "ждёт того, чего ещё нет"), ("Decided 2026-11-03 to wait", "отложена до условия")):
+                           ("A provider sandbox exists", "ждёт того, чего ещё нет"), ("Decided 2026-11-03 to wait", "отложена до условия"),
+                           ("decided on 2026-11-03 to wait until a domain exists", "ждёт домена, которого ещё нет"),
+                           ("Decided on 2026-11-03: not before 2027-02-01", "отложена до 01.02.2027")):
             with self.subTest(cell):
                 self.assertEqual(said, task_graph.paused_for(cell, date(2026, 12, 1)))
 
