@@ -172,13 +172,20 @@ its alerts. The issue is a `security` one at the highest severity among its
 alerts, a rule with no security severity counting `error` as `medium` and the
 rest as `low`, and it names each alert by its address and its place.
 
+Each alert is judged by the first of these that fits it:
+
 | What stands | What the read does |
 |---|---|
-| An open `security` issue of the owner's names the alert, holds the cause's line, or names the scanner in its title and quotes the rule | Nothing, or a comment naming the alerts none names yet |
-| The issue that named the alert closed, and a scan since shows it open | Reopens it |
-| The same, with no such scan yet | Says `waits`: the merge that closed it is still to be scanned |
-| It closed as not planned or as a duplicate | Says `left`: dismissing an alert is the owner's |
-| None of these | Files an issue |
+| An open `security` issue of the owner's names it | Nothing |
+| The last issue that named it closed as not planned or as a duplicate | Says `left`: dismissing an alert is the owner's |
+| That issue closed as done, and no scan has judged the alert since | Says `waits`: the merge that closed it is still to be scanned |
+| That issue closed as done, and a scan since shows the alert open | It came back |
+| No issue names it | It is new |
+
+What came back or is new goes, in one comment, on the cause's open issue: one
+that names another of its alerts, holds the cause's line, or names the scanner
+in its title and quotes the rule. With none open, an alert that came back
+reopens its issue, which takes the new ones too, and new ones alone file one.
 
 A scan since is one of `main`'s head, or one an hour after the close, since a
 scan of an older commit can end after the merge; Dependabot gives no such
