@@ -1714,8 +1714,19 @@ class TheMachine(Workspace):
         self.heavy()
         steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
         # The pool gave these out while s1 ran two.
-        self.assertEqual(0, cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2, "s2": 3})[1])
+        said = cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2, "s2": 3}, {"s1": 2, "s2": 1})
+        self.assertEqual(0, said[1])
         self.assertEqual((2, 2), (self.ceiling(backend), self.ceiling(admin)))
+
+    def test_what_the_pool_knew_a_lowered_night_ran_costs_no_start(self):
+        self.start(pairs=8)
+        self.planned(step("s1"))
+        self.wake()
+        self.dispatched("s1", BACKEND, 4, running=3)
+        self.heavy()
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        self.assertEqual(([f"pool s1 {BACKEND}: 4 to 1"], 0),
+                         cb.move_ceilings(self.run_dir, steps, entries, {"s1": 1}, {"s1": 3}))
 
     def test_no_night_starts_on_the_seats_heavy_work_holds(self):
         self.start(pairs=2)
@@ -2250,7 +2261,7 @@ class ASleepingNight(Later):
         # The raise is named first, and s1 runs its second by the time it is lowered.
         moves = {"s2": 3, "s1": 1}
         self.dispatched("s1", HARNESS, 2, running=1, moved=1)
-        self.assertEqual(([], 0), cb.move_ceilings(self.run_dir, steps, entries, moves))
+        self.assertEqual(([], 0), cb.move_ceilings(self.run_dir, steps, entries, moves, {"s1": 1, "s2": 1}))
         self.assertEqual(4, self.held())
 
     def test_status_names_how_long_each_executor_has_been_held_unused(self):
