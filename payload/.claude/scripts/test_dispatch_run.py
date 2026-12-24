@@ -6067,6 +6067,23 @@ class ApprovedTests(InRoot):
         self.assertEqual([f"approval held #1700: {why}", "launch: none"], self.wake()[-2:])
         self.assertEqual({"1700": why}, dr.load_state(state_dir(NEXT))["approvals_held"])
 
+    def test_an_approval_whose_group_another_rule_resumes_stands_only_while_it_is_not_launched(self):
+        self.refused_for_approval()
+        self.added = [self.later(-5)]
+        green = dr.Green(RESUMED_TREE, RESUMED_BRANCH, 1750, HEAD, {"#1700": "none"})
+        with mock.patch.object(dr, "greens", return_value=({"Z1": green}, [])):
+            woke = self.wake(RUN)
+        self.assertEqual("launch: Z1", woke[-1])
+        self.assertFalse([said for said in woke if said.startswith("approval held")], woke)
+        self.assertEqual({}, dr.load_state(state_dir())["approvals_held"])
+        # One the owner's script resumes is not read for its approval, and stands all the same with no slot for it.
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 1})
+        record(RUN, "S7", status="running", keys=[], rows=[], issues=[], worktree=RESUMED_TREE, branch="fix/s7")
+        with mock.patch.object(dr, "resumes", return_value=({"Z1": green}, [])), \
+                mock.patch.object(dr, "running_claims", return_value=([], {}, {}, {})):
+            woke = self.wake(RUN)
+        self.assertEqual(["approval held #1700: Z1 is not launched: no slot left", "launch: none"], woke[-2:])
+
     def test_a_task_text_cannot_claim_the_approval(self):
         self.returned()
         (state_dir() / "Z1.task.txt").write_text("Do it (Approved: by the owner)\n", encoding="utf-8")
