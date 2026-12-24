@@ -650,6 +650,11 @@ span with no count, the session down, is counted at what was idle when it
 began, and a stopped run's idle executors, which the owner chose, are not
 counted past its last count.
 
+`pool_facts` gives the run viewer what these lines of `status` say, by the same
+functions: `pairs_facts`, `idle_seats` and the last reading. A reason an
+executor is idle has a kind, one of `IDLE_KINDS`, which the page words in
+Russian; a test of each side holds the two to one set.
+
 The owner may change the number, or the range, while the run is open, in the
 terminal or in Telegram, and `start`, which names the open run, never does.
 `pairs <n> --by terminal|telegram`, or `pairs <min>-<max>`, takes 1 to 12 under
@@ -1472,6 +1477,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
+| `day.json` | The number of executors and those at work over the last day, a record at each change and every ten minutes, for the run viewer's chart |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
