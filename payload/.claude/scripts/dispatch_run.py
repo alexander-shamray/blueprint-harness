@@ -310,6 +310,8 @@ def _record_move(directory, gid, moved):
                 sent = {key: _stopped_of(old).get(key) for key in (*SENT_FROM, "launched", "checks_stop")}
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
+            if old.get("needs_approval") or old.get("approval_retried"):
+                moved = {**moved, "approval_retried": True}
         state.setdefault("groups", {})[gid] = moved
         # A held rest that launches is no longer held, and a later mark on its row is a new one.
         held = state.get("held") if isinstance(state.get("held"), dict) else {}
@@ -2221,11 +2223,50 @@ def read_approval(root, group, open_issues):
                     {row.key: _without_sent_back(_without_owner(row.cells[DEPENDS])) for row in group.rows})
 
 
+class OwnerApproves(Refusal):
+    """A launch refused only because the owner has to approve the pull request it would finish."""
+
+
+# When the label went on an issue, one line a time, as the issue's timeline has it.
+LABELLED_AT = f'.[] | select(.event == "labeled" and .label.name == "{MERGE_OK}") | .created_at'
+
+
+def _labelled_since(root, numbers, since):
+    """Whether the label went on one of the issues `numbers` after `since`."""
+    gh = path_which("gh")
+    if gh is None:
+        raise Refusal("no gh on PATH")
+    for number in numbers:
+        code, out, err = _read_github([gh, "api", "--paginate", f"repos/{{owner}}/{{repo}}/issues/{number}/timeline",
+                                       "--jq", LABELLED_AT], root, child=_child)
+        if code:
+            raise _failed(code, out, err, f"when {MERGE_OK} went on #{number} could not be read, gh exited {code}: "
+                                          f"{one_line(err or out, 200)}")
+        if any(at and at > since for at in map(_parse_stamp, out.split())):
+            return True
+    return False
+
+
+def _hold_refused(root, group, entry, open_issues):
+    """Refuse a group whose launch this run refused, since the label stays on and every wake would name it again; but
+    for one refused only for want of the owner's approval, which goes once more where the label came after."""
+    if not isinstance(entry, dict) or entry.get("status") != "returned" or entry.get("launched"):
+        return
+    asked = _parse_stamp(entry.get("needs_approval"))
+    if asked and _labelled_since(root, _labelled(_own_issues(group), open_issues), asked):
+        return
+    said = f"this run's launch of {group.id} was refused"
+    if asked:
+        said += f", and {MERGE_OK} has not been added since"
+    why = entry.get("launch_refused")
+    raise Refusal(f"{said}: {one_line(why, 200)}" if isinstance(why, str) else said)
+
+
 def approvals(root, run, candidates, open_issues, resumed, unread=None):
-    """Each Remaining group the owner's label sends to its merge, by id, and an `approval held` line for every other
-    labelled issue; a group in `resumed` is already on its way. `run` is None for a dry run. `unread`, a dict, gets the
-    line of each issue whose approval GitHub left unread, which says nothing about the approval."""
-    found, holds = {}, []
+    """(each Remaining group the owner's label sends to its merge, by id, {every other labelled issue: why its approval
+    is held}); a group in `resumed` is already on its way. `run` is None for a dry run. `unread`, a set, gets each issue
+    whose approval GitHub left unread, which says nothing about the approval."""
+    found, holds = {}, {}
     labelled = _labelled(open_issues, open_issues)
     entries = load_state(run_dir(root, run)).get("groups", {}) if run and labelled else {}
     for number in labelled:
@@ -2235,16 +2276,17 @@ def approvals(root, run, candidates, open_issues, resumed, unread=None):
         try:
             if group is None:
                 raise Refusal("no group in Remaining holds it")
-            # A launch refused once leaves the label on, so without this every wake would name the group again.
-            old = entries.get(group.id)
-            if isinstance(old, dict) and old.get("status") == "returned" and not old.get("launched"):
-                raise Refusal(f"this run's launch of {group.id} was refused")
+            _hold_refused(root, group, entries.get(group.id), open_issues)
             found[group.id] = read_approval(root, group, open_issues)
         except Refusal as why:
-            holds.append(f"approval held #{number}: {why}")
+            holds[number] = str(why)
             if unread is not None and isinstance(why, GitHubDown):
-                unread[number] = holds[-1]
+                unread.add(number)
     return found, holds
+
+
+def approval_lines(holds):
+    return [f"approval held #{n}: {why}" for n, why in sorted(holds.items())]
 
 
 @dataclass(frozen=True)
@@ -2301,7 +2343,7 @@ def read_green(root, group, sent, body_source):
     changed = git(Path(root) / worktree, "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD", "--")
     guarded = [path for path in changed.split("\0") if GUARDED.search(path)]
     if guarded:
-        raise Refusal(f"PR #{pr} changes {one_line(guarded[0], 100)}, which only the owner approves")
+        raise OwnerApproves(f"PR #{pr} changes {one_line(guarded[0], 100)}, which only the owner approves")
     for number in sorted(_own_issues(group)):
         decided = entries(body_source(number))
         if decided and holds(decided[-1]):
@@ -2435,19 +2477,21 @@ def launch(root, run, gid, *args, **kwargs):
     except Refusal as refused:
         down = isinstance(refused, GitHubDown)
         said = f"{gid} is not launched: {WAITING_ON_GITHUB}: {refused}" if down else str(refused)
-        _note_refused(run_dir(root, run), gid, said, down)
+        _note_refused(run_dir(root, run), gid, said, down, isinstance(refused, OwnerApproves))
         if down:
             raise Refusal(said) from None
         raise
 
 
-def _note_refused(directory, gid, said, down):
-    """Record a moved, unlaunched group's launch refusal; a group in any other state keeps its record as it is."""
+def _note_refused(directory, gid, said, down, unapproved=False):
+    """Record a moved, unlaunched group's launch refusal; a group in any other state keeps its record as it is. One
+    `unapproved` keeps when, so an approval given later names the group again, once a run."""
     with state_lock(directory):
         state = load_state(directory)
         entry = state.get("groups", {}).get(gid)
         if isinstance(entry, dict) and entry.get("status") is None and "rows" in entry:
-            entry.update({"launch_refused": said, GITHUB_WAIT: down})
+            entry.update({"launch_refused": said, GITHUB_WAIT: down, "needs_approval":
+                          now().isoformat() if unapproved and not entry.get("approval_retried") else None})
             save_state(directory, state)
 
 
@@ -4403,6 +4447,20 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             pid_file.unlink()
 
 
+def _note_standing(directory, standing):
+    """Keep `standing`, {issue: why its approval launches nothing}, for the conductor's `status`; its lines."""
+    with state_lock(directory):
+        save_state(directory, {**load_state(directory), "approvals_held": {str(n): why for n, why in standing.items()}})
+    return approval_lines(standing)
+
+
+def _still_standing(directory, state, why):
+    """The approvals the last wake that read them left standing, now for `why`: a wake that launches nothing reads
+    none."""
+    kept = state.get("approvals_held")
+    return _note_standing(directory, {int(n): why for n in kept if n.isdecimal()} if isinstance(kept, dict) else {})
+
+
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
     """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
@@ -4462,12 +4520,14 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     # Above each `launch:` line and the drained and held endings, so a row no session placed never sits in silence.
     if any(entries[gid].get("kind") == "sync" for gid in active):
         # A group launched beside a sync would run under the settings the sync is about to replace.
-        return out + _unplaced_line(tasks) + ["launch: none"]
+        return (out + _unplaced_line(tasks) + _still_standing(directory, state, "nothing launches beside a sync")
+                + ["launch: none"])
     # Nor before `main` is confirmed to hold a sync whose merge was only claimed.
     claimed = _claimed(entries)
     if claimed:
-        return out + _unplaced_line(tasks) + [f"held: {', '.join(claimed)} merge claimed, not yet verified",
-                                              "launch: none"]
+        standing = _still_standing(directory, state, "nothing launches before the sync's merge is verified")
+        return out + _unplaced_line(tasks) + standing + [
+            f"held: {', '.join(claimed)} merge claimed, not yet verified", "launch: none"]
     # The list first: its `updatedAt` says which bodies were edited since the run read them.
     open_set = OpenIssues.of(open_source())
     out += _unplaced_line(tasks, open_set)
@@ -4483,9 +4543,9 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     # A script the owner ran mid-night counts at the next wake, as one run before the night counted at `board`.
     resumed = resumes(root, candidates)[0]
     # An approval given mid-night counts then too.
-    unread = {}
-    resumed.update(approvals(root, run, candidates, open_set, resumed, unread)[0])
-    out += unread.values()
+    unread = set()
+    approved, standing = approvals(root, run, candidates, open_set, resumed, unread)
+    resumed.update(approved)
     # Nor does a pull request a check alone stopped wait on anyone once that check has passed.
     resumed.update(greens(root, candidates, resumed, bodies.__getitem__)[0])
     with state_lock(directory):
@@ -4547,8 +4607,16 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     counts = {str(n): rests[g.id] + (g.id in passed) for g in candidates if g.id in rests and g.id not in chosen
               for n in _own_issues(g)}
     held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith(BATCH_HELD)})
-    _note_held_back(directory, {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
-                                for gid, why in held.items()}, waited, counts)
+    held = {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
+            for gid, why in held.items()}
+    _note_held_back(directory, held, waited, counts)
+    # An approved pull request waits for a session of its own, so one left waiting is said, and why.
+    for group in candidates:
+        if group.id in approved and group.id not in chosen:
+            why = held.get(group.id) or ready_map[group.id][1]
+            standing.update({n: f"PR #{approved[group.id].pr} of {group.id} is not launched: {why}"
+                             for n in _labelled(_own_issues(group), open_set)})
+    out += _note_standing(directory, standing)
     if chosen:
         if red:
             out += red

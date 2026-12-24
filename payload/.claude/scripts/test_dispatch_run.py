@@ -5970,6 +5970,103 @@ class ApprovedTests(InRoot):
         self.assertEqual("end: drained", self.wake()[-1])
         self.assertEqual(self.LINE, self.board()[-1], "a later night takes it")
 
+    def refused_for_approval(self):
+        """RUN launched Z1, whose pull request a check alone had stopped, and was refused: only the owner approves it.
+        The timeline then has the label at each of `self.added`."""
+        self.returned()
+        self.added = []
+        child = self.child
+
+        def timeline(argv, cwd):
+            if argv[:2] != ["gh", "api"]:
+                return child(argv, cwd)
+            self.assertIn("repos/{owner}/{repo}/issues/1700/timeline", argv)
+            return self.unlabel, "".join(f"{at}\n" for at in self.added), "HTTP 404" if self.unlabel else ""
+        patcher = mock.patch.object(dr, "_child", timeline)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.refuse()
+
+    WHY = "PR #1750 changes src/ruleset/one.json, which only the owner approves"
+
+    def refuse(self):
+        self.assertEqual("", self.move(RUN))
+        with mock.patch.object(dr, "_green_at", side_effect=dr.OwnerApproves(self.WHY)):
+            self.assertIn(self.WHY, self.launch(RUN))
+        self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, "Z1"]))
+
+    def later(self, minutes):
+        return (dr.now() + timedelta(minutes=minutes)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def test_an_approval_given_after_a_launch_refused_for_it_is_launched_by_the_same_run(self):
+        self.refused_for_approval()
+        self.added = [self.later(-60), self.later(5)]
+        self.assertEqual([self.LINE, "launch: Z1"], self.wake(RUN)[-2:])
+        self.assertEqual({}, dr.load_state(state_dir())["approvals_held"])
+        self.assertEqual("", self.move(RUN))
+        self.assertEqual("", self.launch(RUN, "--approved"))
+        self.assertEqual(1750, group_state(RUN, "Z1")["approved"])
+
+    def test_an_approval_there_before_the_refusal_waits_for_a_later_night_and_is_said(self):
+        self.refused_for_approval()
+        self.added = [self.later(-5)]
+        why = f"this run's launch of Z1 was refused, and {dr.MERGE_OK} has not been added since: {self.WHY}"
+        self.assertEqual([f"approval held #1700: {why}", "end: drained"], self.wake(RUN)[-2:])
+        self.assertEqual({"1700": why}, dr.load_state(state_dir())["approvals_held"])
+        self.night()
+        self.assertEqual("launch: Z1", self.wake()[-1])
+
+    def test_a_second_refusal_waits_for_a_later_night_whatever_label_follows(self):
+        for name in ("by its checks", "for the approval again"):
+            with self.subTest(name):
+                self.setUp()
+                self.refused_for_approval()
+                self.added = [self.later(5)]
+                self.assertEqual("launch: Z1", self.wake(RUN)[-1])
+                if name == "by its checks":
+                    self.assertEqual("", self.move(RUN))
+                    self.checks = 8
+                    self.assertIn("checks are not green", self.launch(RUN, "--approved"))
+                    self.assertEqual("", run_cli(["tasks", "back", "--tasks", "todo.md", "--run", RUN, "Z1"]))
+                    self.checks = 0
+                else:
+                    self.refuse()
+                self.added.append(self.later(10))
+                self.assertEqual("end: drained", self.wake(RUN)[-1])
+                self.night()
+                self.assertEqual("launch: Z1", self.wake()[-1])
+
+    def test_a_timeline_that_does_not_read_holds_the_approval(self):
+        self.refused_for_approval()
+        self.unlabel = 1
+        woke = self.wake(RUN)
+        self.assertEqual("end: drained", woke[-1])
+        self.assertIn(f"approval held #1700: when {dr.MERGE_OK} went on #1700 could not be read, gh exited 1: HTTP 404",
+                      woke)
+
+    def test_an_approved_pull_request_goes_before_new_work_and_one_that_stands_is_said(self):
+        self.returned()
+        # New work of the same weight, above it in the list and in the one slot's way.
+        text = Path("todo.md").read_text(encoding="utf-8")
+        row = next(each for each in text.splitlines() if "| 1700 |" in each)
+        new = line(number=1701, gid="A1")
+        Path("todo.md").write_text(text.replace(row, f"{new}\n{row}"), encoding="utf-8", newline="")
+        self.night()
+        state = dr.load_state(state_dir(NEXT))
+        dr.save_state(state_dir(NEXT), {**state, "pairs": 1})
+        self.assertEqual("launch: Z1", self.wake()[-1])
+        record(NEXT, "S7", status="running", keys=[], rows=[], issues=[], worktree=RESUMED_TREE, branch="fix/s7")
+        why = "PR #1750 of Z1 is not launched: no slot left"
+        with mock.patch.object(dr, "running_claims", return_value=([], {}, {}, {})):
+            woke = self.wake()
+        self.assertEqual([f"approval held #1700: {why}", "launch: none"], woke[-2:])
+        self.assertEqual({"1700": why}, dr.load_state(state_dir(NEXT))["approvals_held"])
+        record(NEXT, "S7", kind="sync", status="running", keys=[], rows=[], issues=[], worktree=RESUMED_TREE,
+               branch="fix/s7")
+        why = "nothing launches beside a sync"
+        self.assertEqual([f"approval held #1700: {why}", "launch: none"], self.wake()[-2:])
+        self.assertEqual({"1700": why}, dr.load_state(state_dir(NEXT))["approvals_held"])
+
     def test_a_task_text_cannot_claim_the_approval(self):
         self.returned()
         (state_dir() / "Z1.task.txt").write_text("Do it (Approved: by the owner)\n", encoding="utf-8")
@@ -6617,8 +6714,9 @@ class StateLockTests(InRoot):
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
         self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
-                          "_note_released", "_note_split", "_record_move", "_unrecorded", "_wake", "absorb", "new_run", "record_stop", "resume",
-                          "save_notes", "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
+                          "_note_released", "_note_split", "_note_standing", "_record_move",
+                          "_unrecorded", "_wake", "absorb", "new_run", "record_stop", "resume", "save_notes",
+                          "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
         source = ("def bare(directory):\n    state = load_state(directory)\n    save_state(directory, state)\n"

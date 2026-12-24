@@ -2244,7 +2244,16 @@ label at that launch too, or it would approve what that executor pushes next.
 The issue's timeline keeps who added it and when.
 
 **A launch refused before the label is taken off leaves it**, and that run does
-not name the group again; a later night does. A launch refused waiting on
+not name the group again; a later night does. One refusal is the exception:
+where the launch was refused only because the owner approves what the pull
+request changes, and the label went on after that refusal, by the issue's
+timeline, the same run names the group again, once. Its state keeps when it was
+refused as `needs_approval` and that it had its second try as
+`approval_retried`. A label that was there before the refusal, and any second
+refusal, wait for a later night. Until then the refusal that asked for the
+approval outlived it: on 2026-12-24 an approved, green pull request stood while
+its night launched two other groups (blueprint-harness#1373). A timeline that
+does not read holds the approval. A launch refused waiting on
 GitHub is named again by the same run's next wake (*A GitHub outage*). Every
 check comes before that, and three failures after it refuse the launch with a
 label already gone:
@@ -2257,11 +2266,25 @@ label already gone:
 - a `state.json` that cannot be written refuses any launch with both spent, and
   the owner is asked again.
 
+**An approved pull request goes before new work**, whatever either weighs: it
+needs a short session and frees what waits on it. It is launched as a resumed
+group is, first among those that can start, and still only beside what its
+claim does not meet.
+
+**One that stands is said.** `wake` prints `approval held #<n>: <why>` for each
+labelled issue it launches nothing for: the misses above, no free slot, what it
+overlaps, a red `main`, or a sync, beside which it reads no label and repeats
+what the wake before it left. `state.json` keeps them as `approvals_held`, from
+which the conductor's `wake` and `status` print
+`approved <repo>#<n>: stands, <why>`. An approval given since the last `wake`
+is in neither until the next.
+
 Putting a label back was rejected: it is a second write that can fail as the
 first did, and no helper here adds the label, or a night could approve its own.
 
-**What is accepted.** Nothing reads when the label was added or by whom, so one
-put on an issue before its pull request existed counts for it once. Only an
+**What is accepted.** But for the second try above, nothing reads when the label
+was added, and nothing by whom, so one put on an issue before its pull request
+existed counts for it once. Only an
 account with triage access can add it, which is the owner and the owner's own
 sessions, and no helper a night or its executors run does. An executor that
 labelled its own issue would buy one more launch, through the same review and

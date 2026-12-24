@@ -3007,7 +3007,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
             gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from)
             green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__)
-            found, holds = {**gone_on, **found, **approved, **green}, holds + unapproved + stranded + red
+            found, holds = ({**gone_on, **found, **approved, **green},
+                            holds + dispatch_run.approval_lines(unapproved) + stranded + red)
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)
