@@ -648,17 +648,20 @@ function fit() {
 function frameAll(least = 0) {
   if (!plan.isles.size) return;
   [cam.x, cam.y, cam.z] = solid(plan.w / 2, plan.h / 2);
-  const all = [...plan.isles.keys()].flatMap(corners), nearest = Math.max(least, lens() / 2.4);
-  // From afar, each step centres the corners and comes as near as still holds them all.
-  cam.dist = 8 * Math.max(plan.w, plan.h, 400);
-  for (let i = 0; i < 30 && all.length; i++) {
+  const all = [...plan.isles.keys()].flatMap(corners);
+  // Each step centres the corners and comes as near as still holds them all.
+  const step = nearest => {
     const at = all.map(flat);
-    if (at.includes(null)) { cam.dist *= 1.5; continue; }
+    if (at.includes(null)) { cam.dist *= 1.5; return; }
     const [xs, ys] = [at.map(p => p.x), at.map(p => p.y)], [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     shift(cam, (l + r - size[0]) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
     cam.dist = Math.max(nearest, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 32), (b - t) / Math.max(100, size[1] - 24)));
-  }
+  };
+  cam.dist = 8 * Math.max(plan.w, plan.h, 400);
+  for (let i = 0; i < 30; i++) step(lens() / 2.4);
+  // What counts as near goes by where the graph fits, and not by how far off the owner had gone.
   cam.first = lens() / cam.dist; cam.whole = cam.dist;
+  if (least > cam.dist) { cam.dist = least; for (let i = 0; i < 8; i++) step(least); }
 }
 function home() { lay(true); fit(); }
 // All of the graph again, by the turn it has.
