@@ -116,7 +116,8 @@ own call, such as `tasks done --run`, read from its `state.json`.
   or `OWNER` for an owner's decision, and after a `;` a reason in words,
   which is kept and never judged: `OWNER; the owner rewrites it by hand`.
   A part after a `;` that opens on an issue, a date or `OWNER` is another
-  wait and no reason. A wait on something no issue list holds, a release
+  wait and no reason, and a reason may not hold the word `OWNER`, which
+  marks the row wherever it stands. A wait on something no issue list holds, a release
   or a supplier, is a date to look again on with its reason,
   `2026-01-31; the supplier's release`, never words with no end: on that
   day step 0.5 of the night, or the session that owns the list, looks and
