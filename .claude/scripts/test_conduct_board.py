@@ -371,6 +371,15 @@ class TheSurvey(Workspace):
         self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("owner",) * 3 + ("blocked",), 1)],
                          [line for line in self.survey() if line.endswith(" Title")])
 
+    def test_an_answer_on_an_agent_skip_issue_is_no_work_for_a_night(self):
+        self.start()
+        self.issue(BACKEND, 1, "agent-skip")
+        self.issue(BACKEND, 2, "question")
+        self.tasks(BACKEND, task_row(1, "OWNER; by hand"), task_row(2, "OWNER"))
+        self.survey("--repos", BACKEND)
+        read = {BACKEND: cb.load(self.run_dir, "survey.json")[BACKEND]}
+        self.assertEqual([f"{BACKEND}#2"], cb.movable(read, {}, {f"{BACKEND}#1", f"{BACKEND}#2"}))
+
     def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work_and_moved(self):
         # A label lifted on GitHub by anyone: the row left under Paused idled a running night until its next step 0.
         self.start()
