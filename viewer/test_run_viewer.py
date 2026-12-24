@@ -2747,8 +2747,9 @@ class SearchTests(ScriptCase):
         self.assertEqual([["saerch"], ["saerch", "serch"], ["search"], ["search"]], [each["all"] for each in rounds])
         self.assertEqual([ALIKE, ALIKE, "", ""], [each["said"] for each in rounds])
 
-    def test_a_word_that_was_typed_well_beside_a_wrong_one_is_held_to_the_letter(self):
-        self.finds(("main serach", ["main search"], ["mian search", "main church"]),
+    def test_beside_a_similar_word_any_other_may_be_similar_but_one_that_never_is(self):
+        self.finds(("panel serach", ["panel search", "pnael search"], ["panel church"]),
+                   ("main serach", ["main search"], ["mian search", "main church"]),
                    ('serach "red panel"', ["search red panel"], ["search red penal"]))
 
     def test_a_short_word_or_one_with_a_digit_or_a_sign_is_never_similar(self):
