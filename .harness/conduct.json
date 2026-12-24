@@ -1,7 +1,7 @@
 {
   "private": true,
   "actions": {
-    "included_minutes": 2000,
+    "included_minutes": 3000,
     "reserve_minutes": 200,
     "overflow_wait_minutes": 10
   },
