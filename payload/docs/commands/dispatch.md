@@ -671,9 +671,10 @@ otherwise says `green held <worktree>: <why>`:
 - the group is ready once the mark `tasks back` made is lifted. A row edited
   since keeps the edit, and a mark it had before the launch stands.
 
-`launch` takes no flag for it. It reads all of this again, refuses a group no
-longer green in that worktree, and refuses another worktree while it is green,
-since a fresh fork would leave the work behind.
+`launch` takes no flag for it. It reads all of this again, refuses a group in
+that worktree that is neither green nor sent on red (*An answered stop goes on
+red*), and refuses another worktree while it is either, since a fresh fork
+would leave the work behind.
 
 **The session goes on at the merge gates.** The launcher's `(checks green: …)`
 clause names the pull request and the reviewed head, so `/ship` runs no round
