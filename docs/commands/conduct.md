@@ -951,8 +951,10 @@ cost a group.
 
 ### A red check outside the change
 
-A night hands back a pull request whose check is red, and `/ship` reruns
-nothing: a session that may rerun its own checks can hide a red with it. On
+A night hands back a pull request whose check is red. `/ship` reruns only a head
+whose every red ended at a step that tests nothing of the change, by GitHub's
+record of the steps (`docs/commands/ship.md`, *Step 6: the runner*); a session
+that may rerun any other of its own checks can hide a red with it. On
 2026-12-23 one stood an hour for two failures that had nothing to do with it, a
 database container that crashed as the tests started and a TLS timeout, though
 the executor had named the reruns that would clear them (#1319). So the
@@ -975,7 +977,7 @@ refuses unless:
   hides a defect; and
 - the head was rerun fewer than twice, by the records of every run of this
   checkout, `reruns.json`, and by GitHub's own count of each run's attempts,
-  which a rerun by hand moves too.
+  which a rerun by hand moves too, and one `/ship` made.
 
 One call is one try whatever number of runs failed, since they are one head's
 red. The record is written before GitHub is asked, and stays where the answer
