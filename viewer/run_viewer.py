@@ -27,7 +27,7 @@ sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 import conduct_board  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
-from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
+from dispatch_board import Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           _created, _held_why, _parts, _superseded, alive, project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
@@ -361,7 +361,29 @@ class Progress:
 # Runs
 
 # What a heading takes for a repository that went out of `.harness/conduct.json` while the page was being answered.
-UNSEEN = {"error": "нет в списке", "syncs": 0, "unread": "", "today": None}
+UNSEEN = {"error": "нет в списке", "syncs": 0, "syncing": 0, "unread": "", "today": None,
+          "summary": task_graph.summary([], task_graph.Work(), False)}
+
+
+class Unasked:
+    """Stands in for `Pulls` where nothing may wait for GitHub or start a reading of it."""
+
+    @staticmethod
+    def of(_root, _path, _slug):
+        return {}, ""
+
+
+def scoped(state):
+    """The repositories a conductor run's state names."""
+    return {name for name in state["repos"] if isinstance(name, str)} if isinstance(state.get("repos"), list) else set()
+
+
+def ended_today(at):
+    """Whether an executor's session ended since this day's local midnight."""
+    try:
+        return datetime.fromisoformat(at).astimezone().date() == date.today()
+    except (TypeError, ValueError):
+        return False
 
 
 class Runs:
@@ -369,7 +391,7 @@ class Runs:
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
         self.filler = filler
         self.pulls = pulls or Pulls()
-        self.nights, self.pooled = {}, {}
+        self.nights, self.pooled, self.claims = {}, {}, {}
 
     def repos(self):
         conduct = read_json(self.root / ".harness" / "conduct.json")
@@ -496,50 +518,74 @@ class Runs:
             return None
 
     def _lists(self):
-        """({repository: what the graph says of its tasks}, {task: its node}): a heading counts what is left from it."""
+        """({repository: what the graph says of its tasks}, {task: its node}): the headings take their numbers from it."""
         graph = self.graph()
         return {repo["name"]: repo for repo in graph["repos"]}, {node["id"]: node for node in graph["nodes"]}
 
-    def _counts(self, path, nights, is_open, lists):
-        """How many issues these nights of one repository finished and, where `is_open`, how many run, and what `lists`,
-        the reading all headings of one answer share, holds of the rest: `parts` are the ids of the tasks left, by part,
-        and `left` is their number; `unread` names the repository where its list cannot be read. A night is
-        what `_night` gives, the oldest first. A sync has no keys, so it is in none of these: the running ones are counted
-        beside them, and the open ones are `syncs`."""
-        done, running, closing, syncing = set(), set(), set(), 0
-        for directory, _, night_open, groups in nights:
-            for entry, shown in groups:
+    def _work(self, path, runs):
+        """(`task_graph.Work` of these nights of one repository, the oldest first; the issues they left standing). A sync
+        has no keys, so it is in none of the sets."""
+        done, today, running, closing, left, syncing = set(), set(), set(), set(), set(), 0
+        for directory in (path / "artifacts" / "dispatch" / run for run in runs):
+            groups = read_json(directory / "state.json").get("groups")
+            for gid, entry in groups.items() if isinstance(groups, dict) else ():
+                if not isinstance(entry, dict):
+                    continue
                 keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                 keys = {key for key in keys if isinstance(key, str)}
-                if shown["status"] in FINISHED:
-                    done |= keys
-                if shown["alive"]:
+                if self._ended(entry) in FINISHED:
+                    done, left = done | keys, left - keys
+                    today |= keys if ended_today(read_json(directory / f"{gid}.session.json").get("ended")) else set()
+                else:
+                    left |= keys
+                if self._working(directory, gid, entry):
                     running |= keys
                     syncing += entry.get("kind") == "sync"
                 # A merged group's rows stay in In progress until the dispatcher closes it. A night can end before that.
                 if entry.get("status") == "verified":
                     closing |= keys
-            if not night_open:
+            if (directory / "report.md").is_file():
                 # What was still open as the night ended, whichever night merged it. An older one left no such file.
                 result = read_json(directory / NIGHT_RESULT)
                 named = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
-                done -= {f"#{i.get('issue')}" for held in named for i in held if isinstance(i, dict)}
-        if not is_open:
-            return {"done": len(done)}
-        tasks, read = self._tasks(path), lists()[0].get(path.name, UNSEEN)
-        shown = {"running": len(running), "syncing": syncing or None, "syncs": read["syncs"] or None,
-                 "blind": [path.name] if read["unread"] else None}
-        if tasks is None or read["error"]:
-            return {"done": len(done - running), **shown, "left": None, "unread": [path.name]}
-        # An issue that is listed again was left open by its group's merge.
-        again = {row.key for row in (*tasks.remaining, *tasks.tracking, *tasks.paused)}
-        again |= {row.key for row in tasks.in_progress} - closing
-        # An open issue in no list yet is in one of the other numbers too.
-        again |= {f"#{node['number']}" for node in lists()[1].values()
-                  if node["repo"] == path.name and (node["part"] or node["state"] in ("paused", "tracking"))}
-        return {"done": len(done - running - again), **shown, "left": sum(map(len, read["parts"].values())),
-                "parts": read["parts"] or None, "paused": read["counts"]["paused"] or None,
-                "tracking": read["counts"]["tracking"] or None}
+                still = {f"#{i['issue']}" for held in named for i in held if isinstance(i, dict) and type(i.get("issue")) is int}
+                done, left = done - still, left | still
+        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing), left - done
+
+    def _began(self, run, until, name, path, state, children):
+        """The nights of a repository that a conductor run counts, the oldest first: every one begun from its start to
+        `until`, when it closed or the next began, the owner's as well, and an older one it went on with while the step
+        that did still names it: a step launched again forgets it. None where the run neither holds the repository nor
+        had a night there."""
+        base = path / "artifacts" / "dispatch"
+        resumed = [child.get("run") for child in children.values() if isinstance(child, dict) and child.get("repo") == name]
+        # The conductor keeps its answers in a run directory, and /deps opens one too: neither is a /dispatch night.
+        began = [night for night in reversed(self._names(base)) if (run <= night < until or night in resumed)
+                 and "kind" not in read_json(base / night / "state.json")]
+        return began if began or name in scoped(state) else None
+
+    def _now(self, name, path):
+        """`_work` over the nights a repository's numbers go by now, wherever they are shown: the open conductor run's,
+        and with none, or none that counts it, those of its own that are open."""
+        directory = self.root / "artifacts" / "conduct"
+        run, began = read_text(directory / "open").strip(), None
+        if RUN_NAME.fullmatch(run) and scoped(state := read_json(directory / run / "state.json")):
+            began = self._began(run, "~", name, path, state, read_json(directory / run / "children.json"))
+        if began is None:
+            base = path / "artifacts" / "dispatch"
+            began = [night for night in reversed(self._names(base)) if (base / night / "state.json").is_file()
+                     and not (base / night / "report.md").is_file()]
+        return self._work(path, began)[0]
+
+    @staticmethod
+    def _heading(repos, absent=()):
+        """`task_graph.total` of these repositories as the graph has them, with what a heading says beside it: the syncs,
+        and the names of those whose list, or whose pull requests, cannot be read."""
+        return {**task_graph.total([repo["summary"] for repo in repos]),
+                "syncing": sum(repo["syncing"] for repo in repos) or None,
+                "syncs": sum(repo["syncs"] for repo in repos) or None,
+                "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
+                "blind": [repo["name"] for repo in repos if repo["unread"]] or None}
 
     def _night(self, path, run):
         """A night's directory, its state, whether it is open, and its groups as (record, what the page is given)."""
@@ -566,45 +612,47 @@ class Runs:
 
     def night(self, name, run, lists):
         path = self._repo(name)
-        night = _, state, is_open, groups = self._night(path, run)
+        _, state, is_open, groups = self._night(path, run)
+        if is_open:
+            counts = self._heading([lists()[0].get(name) or {**UNSEEN, "name": name}])
+        else:
+            work, left = self._work(path, [run])
+            counts = {"done": len(work.done), "standing": len(left)}
         return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
-                "open": is_open, "counts": self._counts(path, [night], is_open, lists),
+                "open": is_open, "counts": counts,
                 "groups": [shown for _, shown in groups]}
 
-    def _total(self, run, until, names, is_open, lists):
-        """A conductor run's counts from every night begun from its start to `until`, when it closed or the next began,
-        the owner's as well, and an older one it went on with while the step that did still names it: a step launched
-        again forgets it. Each repository the run holds or such a night ran in adds its list, and one whose list cannot
-        be read is named in `unread` and adds nothing. An issue of two nights is one."""
-        children = read_json(self.root / "artifacts" / "conduct" / run / "children.json").values()
-        resumed = [(child.get("repo"), child.get("run")) for child in children if isinstance(child, dict)]
-        counts, held = [], []
-        for name, path in self.repos().items():
-            base = path / "artifacts" / "dispatch"
-            # The conductor keeps its answers in a run directory, and /deps opens one too: neither is a /dispatch night.
-            began = [night for night in reversed(self._names(base))
-                     if (run <= night < until or (name, night) in resumed)
-                     and "kind" not in read_json(base / night / "state.json")]
-            if name in names or began:
-                counts.append(self._counts(path, [self._night(path, night) for night in began], is_open, lists))
-                held.append(name)
-
-        def total(key):
-            return sum(c.get(key) or 0 for c in counts)
-        if not is_open:
-            return {"done": total("done")}
-        parts = {}
-        for name, ids in (each for c in counts for each in (c.get("parts") or {}).items()):
-            parts[name] = parts.get(name, []) + ids
-        today = {name: lists()[0].get(name, UNSEEN)["today"] for name in held}
-        known = [each for each in today.values() if each]
-        return {"done": total("done"), "running": total("running"),
-                **{key: total(key) or None for key in ("syncing", "paused", "tracking", "syncs")},
-                "left": total("left") if any(c["left"] is not None for c in counts) else None, "parts": parts or None,
-                "unread": sorted({*names - self.repos().keys(), *(n for c in counts for n in c.get("unread") or ())}) or None,
-                "blind": [n for c in counts for n in c["blind"] or ()] or None,
+    def totals(self, run, lists=None):
+        """The numbers of an open conductor run, of every repository it holds or a night of it ran in, for its heading
+        and for `conduct_board.py status`: one whose list cannot be read is named in `unread` and adds only what its
+        nights did. None where the run names no repository."""
+        directory, found = self.root / "artifacts" / "conduct" / run, (lists or self._lists)()[0]
+        state, children = read_json(directory / "state.json"), read_json(directory / "children.json")
+        if not scoped(state):
+            return None
+        held = [found.get(name) or {**UNSEEN, "name": name} for name, path in self.repos().items()
+                if self._began(run, "~", name, path, state, children) is not None]
+        known = [repo["today"] for repo in held if repo["today"]]
+        return {**self._heading(held, scoped(state) - self.repos().keys()),
                 "today": {"came": sum(each["came"] for each in known), "gone": sum(each["gone"] for each in known),
-                          "without": [name for name, each in today.items() if not each]} if known else None}
+                          "without": [repo["name"] for repo in held if not repo["today"]]} if known else None}
+
+    def _closed(self, run, until):
+        """What a closed conductor run says: how many issues it finished, and how many it left standing, by the survey it
+        ended on, or, in a run that kept none, by its nights. An issue of two nights is one."""
+        directory, done, standing = self.root / "artifacts" / "conduct" / run, 0, 0
+        state, children, survey = (read_json(directory / name) for name in ("state.json", "children.json", "survey.json"))
+        for name, path in self.repos().items():
+            began = self._began(run, until, name, path, state, children)
+            if began is None:
+                continue
+            work, left = self._work(path, began)
+            issues = survey[name].get("issues") if isinstance(survey.get(name), dict) else None
+            if isinstance(issues, list):
+                left = {f"#{issue.get('number')}" for issue in issues if isinstance(issue, dict)
+                        and issue.get("class") != "tracking"} - work.done
+            done, standing = done + len(work.done), standing + len(left)
+        return {"done": done, "standing": standing}
 
     @staticmethod
     def _minutes(directory):
@@ -652,7 +700,6 @@ class Runs:
         state, questions = read_json(directory / "state.json"), read_json(directory / "questions.json")
         steps = [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)]
         is_open = read_text(directory.parent / "open").strip() == run
-        names = {n for n in state["repos"] if isinstance(n, str)} if isinstance(state.get("repos"), list) else set()
         # A run's report is written as it closes, and a night's name is the local time it began.
         ended = None if is_open else modified(directory / "report.md")
         if ended:
@@ -661,7 +708,7 @@ class Runs:
         superseded = superseded_steps(steps, read_json(directory / "children.json"))
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "activity": last_write(log) if is_open and log else None,
-                "counts": self._total(run, until, names, is_open, lists) if names else None,
+                "counts": self.totals(run, lists) if is_open else self._closed(run, until) if scoped(state) else None,
                 "minutes": self._minutes(directory) if is_open else None,
                 "pool": self._pool(directory) if is_open else None,
                 "steps": [{**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")},
@@ -696,7 +743,8 @@ class Runs:
         conducts = [self.conduct(run, until, lists) for run, until in zip(runs, ["~", *runs])]
         # What the parts of the headings name, once however many of them do.
         tasks = {key: {"title": node["title"], "url": node["url"],
-                       "why": "; ".join(filter(None, (node["why"], node["reason"])))}
+                       "why": "; ".join(filter(None, (node["why"], node["reason"]))),
+                       **({"resume": node["resume"]} if node.get("resume") else {})}
                  for key, node in lists()[1].items() if node["part"]} if lists.cache_info().currsize else {}
         # With nothing open no list was read, and nothing waits on a red `main`.
         red = [each for repo in lists()[0].values() for each in repo["red"]] if lists.cache_info().currsize else []
@@ -748,14 +796,46 @@ class Runs:
                               cut(re.sub(r"^#\d+ left open: *", "", left or "")))
 
     def _holds(self, path, tasks):
-        """What the repository's newest night, while it is open, says keeps each ready row of the list from starting."""
+        """What keeps each ready row of the list from starting: what the repository's newest night says, while it is
+        open, and paths no text names, by the texts the newest night that kept any read."""
         base = path / "artifacts" / "dispatch"
         states = ((base / run, read_json(base / run / "state.json")) for run in self._names(base))
         # The conductor's answers and /deps have run directories of their own, which hold no group.
         night, state = next(((night, state) for night, state in states if "kind" not in state), (None, {}))
-        if tasks is None or night is None or (night / "report.md").is_file():
+        if tasks is None:
             return {}
-        return task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
+        found = {}
+        if night and not (night / "report.md").is_file():
+            found = task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
+        bodies = next((base / run / "bodies" for run in self._names(base) if (base / run / "bodies").is_dir()), None)
+        for key, hold in self._pathless(path, tasks, bodies).items() if bodies else ():
+            if key not in found or not found[key].waits:
+                found[key] = hold
+        return found
+
+    def _pathless(self, path, tasks, bodies):
+        """{row key: Hold} of the groups whose texts under `bodies` name no path. One with a text missing there is left
+        out: the next wake reads it. Which words are directories is read from the repository's own checkout, a walk of
+        it, so what a group's texts said is kept while they are the same."""
+        waiting, found, kept = {}, {}, self.claims.get(path, {})
+        for row in tasks.remaining:
+            waiting.setdefault(row.group, []).append(row)
+        self.claims[path] = {}
+        for gid, rows in waiting.items():
+            texts = {row.number: read_text(bodies / f"{row.number}.txt") for row in rows if row.number is not None}
+            said = [tuple(row.cells) for row in rows], texts
+            if not texts or not all(texts.values()):
+                continue
+            if gid in kept and kept[gid][0] == said:
+                unknown = kept[gid][1]
+            else:
+                with conduct_board.paths_of(path):
+                    unknown = group_claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).unknown
+            self.claims[path][gid] = said, unknown
+            if unknown:
+                hold = task_graph.held_for(task_graph.UNKNOWN_HOLD)
+                found.update((row.key, hold) for row in rows)
+        return found
 
     def _sync(self, path, pull, held):
         """The open sync `pull` as the graph takes it, None once a night has landed it."""
@@ -863,7 +943,8 @@ class Runs:
                                          self._holds(path, tasks), sync, bumps, unread, asked,
                                          frozenset(pulls.get("approved", ())),
                                          # The last reading may be of the day before.
-                                         today if today and today["day"] == date.today().isoformat() else None))
+                                         today if today and today["day"] == date.today().isoformat() else None,
+                                         self._now(name, path)))
         return task_graph.build(repos, date.today())
 
     def _conductor(self, run):

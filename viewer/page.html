@@ -32,22 +32,29 @@ header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; ali
 #red { flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; } .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
-.figures { display: flex; flex-wrap: wrap; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
+.figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
 .num b { color: var(--text); font-size: 18px; line-height: 1.2; } .total .num b { font-size: 26px; } .num, .chip b, .today { font-variant-numeric: tabular-nums; }
+/* What can start now leads, and what is done asks for nothing. */
+.num.lead b { font-size: 24px; } .total .num.lead b { font-size: 34px; } .num.quiet b { color: var(--dim); font-weight: normal; } .num small::before { content: ","; }
+button.num { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; } button.num::after { content: " ▾"; } button.num[aria-expanded="true"]::after { content: " ▴"; }
+.aside { display: block; margin: 6px 0; }
 .shares { display: flex; gap: 1px; height: 8px; margin: 6px 0; border-radius: 4px; overflow: hidden; } .shares span { flex-basis: 0; min-width: 3px; background: currentColor; }
-/* These three have one colour, so their pieces are told apart by a hatching. */
+/* These have one colour, so their pieces are told apart by a hatching. */
 .shares [data-part="answered"] { background: repeating-linear-gradient(135deg, currentColor 0 4px, var(--bg) 4px 6px); }
 .shares [data-part="date"] { background: repeating-linear-gradient(90deg, currentColor 0 2px, var(--bg) 2px 4px); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; } .chips small { margin-left: auto; }
+.shares [data-part="files"] { background: repeating-linear-gradient(0deg, currentColor 0 2px, var(--bg) 2px 4px); }
+.shares [data-part="main"] { background: repeating-linear-gradient(45deg, currentColor 0 2px, var(--bg) 2px 6px); }
+.shares [data-part="unplaced"] { background: repeating-linear-gradient(90deg, currentColor 0 1px, var(--bg) 1px 6px); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 .chip { padding: 1px 8px; border-color: var(--edge); font-size: 12px; cursor: pointer; } .chip:is(.own, .bad) { border-color: currentColor; }
 .chip[aria-expanded="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip[aria-expanded="true"] span { color: inherit; }
 .chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
 /* A repository is a card where there is no room for a row, and otherwise a row of the one grid whose columns all of them share. */
-.repo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; } .repo > h2 { margin: 0; } .fault { display: block; }
+.repo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; align-self: baseline; } .repo > h2 { margin: 0; } .fault { display: block; }
 @media (min-width: 701px) { @container (min-width: 380px) {
-  .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, max-content); column-gap: 16px; }
-  .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num b { display: block; }
+  .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, max-content); column-gap: 14px; }
+  .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num :is(b, small) { display: block; } .repo > .num small::before { content: none; }
 } }
 .parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
 nav { overflow: auto; padding: 0 12px 16px; }
@@ -314,41 +321,65 @@ function stepLine(s) {
   return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
-// The numbers that lead a heading. A server started before the page was changed sends none, and a list it could not read
-// leaves out what is left, whose place in the row stays.
-const NUMBERS = { done: "выполнено", running: "в работе", left: "осталось" };
-const figures = counts => Object.entries(NUMBERS).map(([name, word]) => { const cell = el("span", "num");
-  if (counts[name] != null) cell.append(el("b", "", String(counts[name])), ` ${word}`);
-  return cell; });
-// The parts of what is left, by what asks for a hand first: the state of the graph that gives each its sign and colour, its
-// word, and what is in it. LOUDEST alone are coloured whole.
+// The four numbers of a run, a repository, an island and a closed run, in the order of what can be acted on: the sign, its
+// colour, and the word after one and after any other number. A server started before the page was changed sends none, and a
+// list it could not read leaves out what it holds. Every place takes them from `summed`, the narrow ones without the words.
+const NUMBERS = { ready: ["▸", "ok", "готова", "готовы"], running: ["●", "run", "в работе", "в работе"],
+  standing: ["⊘", "wait", "стоит", "стоят"], done: ["☑", "dim", "выполнено", "выполнено"] };
+const summed = counts => Object.entries(NUMBERS).map(([name, [sign, cls, one, many]]) => { const n = counts?.[name];
+  return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, today: name === "done" ? counts?.done_today : 0 }; });
+const numbered = counts => summed(counts).filter(({ n }) => n != null);
+const figure = ({ name, sign, cls, n, word, today }, tag = "span") => { const cell = el(tag, `num${{ ready: " lead", done: " quiet" }[name] ?? ""}`), mark = el("span", cls, sign);
+  // One that is not known keeps its place in the row.
+  if (n == null) return cell;
+  mark.ariaHidden = "true"; cell.append(el("b", "", String(n)), " ", mark, ` ${word}`);
+  if (today) cell.append(el("small", "", ` сегодня ${today}`));
+  return cell; };
+// The parts of what stands: the state of the graph that gives each its sign and colour, its word, and what is in it. The
+// server gives them the most first. LOUDEST alone are coloured whole.
 const PARTS = { owner: ["owner", "Ждут вас", "Нужно ваше решение"], stopped: ["error", "Остановлены", "Ночь не справилась или main красный"],
-  ready: ["ready", "Готовы", "Их ничто не держит"], answered: ["answered", "Ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"],
-  tasks: ["tasks", "Ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"], date: ["date", "Ждут даты", "Их черёд придёт в названный день"] };
+  answered: ["answered", "Ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"],
+  tasks: ["tasks", "Ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"], date: ["date", "Ждут даты", "Их черёд придёт в названный день"],
+  files: ["files", "Ждут файлов", "Их файлы держит идущая группа, или неизвестно, какие они тронут"], main: ["main", "Ждут зелёного main", "main красный, и запускается только его починка"],
+  unplaced: ["unplaced", "Не размещены", "Волну и группу им выберет ночь"], paused: ["paused", "На паузе", "Отложены до дня, до условия или вами без срока"] };
 const LOUDEST = ["owner", "stopped"];
-// What is told beside the parts, since none of it is left to do now. A sync has no issue, so it is in no other number.
-const ASIDE = { paused: "на паузе", tracking: "отслеживаются", syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
-// What is left, as a bar of its shares and a chip for each part, which opens the list of its tasks under all the chips. What
-// was opened is kept by key, as a fold is. A part this page does not know yet is told by its name, or the sum would not hold.
-function shares(counts, key, about = {}) {
-  const parts = counts.parts ?? {}, bar = el("div", "shares"), row = el("div", "chips"), lists = [];
+// What is told beside the numbers and is in none of them: a sync has no issue, and a tracked issue is not taken into work.
+const ASIDE = { tracking: "отслеживаются", syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
+// The tasks of these ids, each with its reason and, where it is paused, what its list says it is to be taken up on.
+const taskItems = (ids, about) => ids.map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
+  li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : ""); if (t.resume) li.append(el("div", "dim", resumes(t))); return li; });
+const resumes = t => `Вернуть в работу, когда: ${t.resume}`;
+// A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is.
+function opens(button, key, box, fill) {
+  const show = () => { const on = unfolded.has(key); button.setAttribute("aria-expanded", String(on)); box.hidden = !on; box.replaceChildren(...on ? fill() : []); };
+  button.type = "button"; button.dataset.key = key; button.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); show(); };
+  show();
+}
+// The numbers of an open run or repository, and what stands under them: the first and the third open what they count.
+function summary(counts, key, about = {}) {
+  const boxes = [], cells = summed(counts).map(one => {
+    const fill = { ready: () => taskItems(counts.able, about), standing: () => shares(counts.parts, key, about) }[one.name];
+    if (!one.n || !fill || !counts.parts) return figure(one);
+    const cell = figure(one, "button"), box = el(one.name === "ready" ? "ul" : "div", one.name === "ready" ? "dim parts" : "reasons");
+    opens(cell, `sum/${key}/${one.name}`, box, fill); boxes.push(box); return cell; });
+  const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
+  const faults = [counts.unread && `✗ список задач не читается: ${counts.unread.join(", ")}`, counts.blind && `${UNREAD}: ${counts.blind.join(", ")}`];
+  return { cells, rest: [...boxes, ...aside ? [el("small", "aside", aside)] : [], ...faults.filter(Boolean).map(text => el("small", "bad fault", text))] };
+}
+// What stands, as a bar of its shares and a chip for each part, which opens the list of its tasks under all the chips. A part
+// this page does not know yet is told by its name, or the sum would not hold.
+function shares(parts, key, about) {
+  const bar = el("div", "shares"), row = el("div", "chips"), lists = [];
   bar.ariaHidden = "true";
-  for (const name of Object.keys({ ...PARTS, ...parts }).filter(name => parts[name]?.length)) {
+  for (const name of Object.keys(parts).filter(name => parts[name].length)) {
     const [is, word, means] = PARTS[name] || ["", name, ""], [sign, cls] = TASKS[is] || ["…", "dim"], own = `part/${key}/${name}`, n = parts[name].length;
     const piece = el("span", cls), b = el("button", LOUDEST.includes(name) ? `chip ${cls}` : "chip"), mark = el("span", cls, sign), ul = el("ul", "dim parts");
     piece.dataset.part = name; piece.style.flexGrow = n; piece.title = `${word}: ${n}`; mark.ariaHidden = "true";
     b.append(mark, ` ${word} `, el("b", "", String(n)));
-    const show = () => { const on = unfolded.has(own); b.setAttribute("aria-expanded", String(on)); ul.hidden = !on;
-      ul.replaceChildren(...on ? parts[name].map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
-        li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : ""); return li; }) : []); };
-    b.type = "button"; b.dataset.key = own; b.title = means;
-    b.onclick = () => { unfolded[unfolded.has(own) ? "delete" : "add"](own); show(); };
-    show(); bar.append(piece); row.append(b); lists.push(ul);
+    b.title = means; opens(b, own, ul, () => taskItems(parts[name], about));
+    bar.append(piece); row.append(b); lists.push(ul);
   }
-  const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
-  if (aside) row.append(el("small", "", aside));
-  const faults = [counts.unread && `✗ список задач не читается: ${counts.unread.join(", ")}`, counts.blind && `${UNREAD}: ${counts.blind.join(", ")}`];
-  return [...lists.length ? [bar] : [], ...lists.length || aside ? [row] : [], ...lists, ...faults.filter(Boolean).map(text => el("small", "bad fault", text))];
+  return [bar, row, ...lists];
 }
 function todayLine({ came, gone, without }) {
   const line = el("small", "today", `сегодня +${came} −${gone}`);
@@ -356,11 +387,11 @@ function todayLine({ came, gone, without }) {
   line.setAttribute("role", "img"); line.setAttribute("aria-label", line.title);
   return line;
 }
-// A closed run in one line: how many it finished, and what it left, by the words of the states.
+// A closed run in one line: what it left standing, how many it finished, and how it ended, by the words of the states.
 function ending(started, counts, words, whole) {
   const left = new Map();
   for (const word of words) left.set(word, (left.get(word) ?? 0) + 1);
-  return [day(started), counts && `выполнено ${counts.done}`, [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
+  return [day(started), ...numbered(counts).map(({ n, word }) => `${n} ${word}`), [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
 }
 
 function conductPart(c, about) {
@@ -370,8 +401,8 @@ function conductPart(c, about) {
   head.append(h); box.append(head);
   if (c.open && c.counts) {
     if (c.counts.today) head.append(todayLine(c.counts.today));
-    const row = el("div", "figures"); row.append(...figures(c.counts));
-    box.append(row, ...shares(c.counts, `conduct/${c.run}`, about));
+    const row = el("div", "figures"), { cells, rest: under } = summary(c.counts, `conduct/${c.run}`, about); row.append(...cells);
+    box.append(row, ...under);
   }
   box.append(task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
@@ -399,7 +430,7 @@ function nightPart(n, about) {
   const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
   h.append(el("small", "", n.open ? `${day(n.started)} · открыт` : ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")));
   box.append(h);
-  if (n.open && n.counts) box.append(...figures(n.counts), ...shares(n.counts, `night/${n.repo}/${n.run}`, about));
+  if (n.open && n.counts) { const { cells, rest: under } = summary(n.counts, `night/${n.repo}/${n.run}`, about); box.append(...cells, ...under); }
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
@@ -1013,9 +1044,11 @@ const TASKS = { work: ["●", "run", "в работе", "её ведёт ноч�
   error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
   answered: ["✓", "wait", "ответ получен", "вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
   tasks: ["⛓", "wait", "ждёт задач", "её держит другая задача, группа или иное условие, кроме даты"], date: ["◷", "wait", "ждёт даты", "её черёд придёт в названный день"],
-  paused: ["‖", "rest", "на паузе", "отложена до условия"], tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
-// The server has one state for all that waits, and the part of what is left says for what.
-const HELD = ["answered", "tasks", "date"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
+  files: ["▤", "wait", "ждёт файлов", "её файлы держит идущая группа, или неизвестно, какие она тронет"], main: ["⚑", "wait", "ждёт зелёного main", "main красный, и запускается только его починка"],
+  unplaced: ["◌", "wait", "не размещена", "волну и группу ей выберет ночь"],
+  paused: ["‖", "rest", "на паузе", "отложена до дня, до условия или вами без срока"], tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
+// The server has one state for all that waits, and the part of what stands says for what.
+const HELD = ["answered", "tasks", "date", "files", "main", "unplaced"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
 const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
 // A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
 const SYNC = ["■", "text", "синхронизация harness", "квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
@@ -1114,7 +1147,7 @@ function shift(cam, right, up) {
   cam.x += right * ca + up * sa * sb; cam.y += up * cb; cam.z += up * ca * sb - right * sa;
 }
 
-// A kept filter of a state the page no longer has is dropped, but for the one that has become three, and one of a repository it has not been told of hides nothing.
+// A kept filter of a state the page no longer has is dropped, but for the one that has become several, and one of a repository it has not been told of hides nothing.
 const space = $("space"), off = new Set(mem.off.flatMap(key => key === "waits" ? HELD : key).filter(key => key in TASKS)), gone = new Set(mem.gone), rooms = new Map();
 let synced = mem.synced, bumped = mem.bumped || null, badges = [];
 let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = mem.task || null, chain = mem.chain || null, only = mem.only, over = null;
@@ -1154,7 +1187,8 @@ function outline(points) {
 }
 
 // What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests].
-const heading = r => [...r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
+const heading = r => [...r.error ? [[`✗ ${r.error}`, "bad"]] : [...numbered(r.summary).map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
+  ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : [],
   ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []], ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
 
 // Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
@@ -1274,7 +1308,7 @@ function ink(name) {
 
 // How strong a task or an edge is drawn while one is chosen: the chosen and the next level full, each further paler.
 const FAINT = 0.13, strength = level => level === undefined ? FAINT : Math.max(0.4, 1 - 0.17 * Math.max(0, level - 1));
-const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, answered: 9, tasks: 9, date: 9, paused: 7, tracking: 7 };
+const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, answered: 9, tasks: 9, date: 9, files: 9, main: 9, unplaced: 9, paused: 7, tracking: 7 };
 
 // The way of the edges from one island to another: out into the gap between the shelves, along it, past the shelves between
 // by the nearest gap in each, and in. Edges of one pair of islands go as one line, and each pair has a lane of its own.
@@ -1504,6 +1538,8 @@ function card() {
   if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.note) rows.push(el("p", "", t.note));
   if (t.why) rows.push(el("p", "", t.why));
+  if (t.resume) rows.push(el("p", "", resumes(t)));
+  if (t.cause) rows.push(el("p", "dim", `Почему отложена: ${t.cause}`));
   if (t.reason) rows.push(el("p", "bad", t.reason));
   if (t.last) rows.push(el("p", "dim", t.last));
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
