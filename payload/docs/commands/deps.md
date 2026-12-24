@@ -40,8 +40,8 @@ The night is a run under `artifacts/dispatch/<run>/` whose state says
 `"kind": "deps"`. Every action is an event in that state, saved as it is
 made, so a killed night leaves what it did; a pass that finds what the
 last one found records it once. `report.md` puts each pull request the
-night listed under one of *Merged*, *Repaired*, *Still waiting* and *Needs
-a human*; one that left the list without the night merging it, closed by
+night listed under one of *Merged*, *Repaired*, *Handed over*, *Still
+waiting* and *Needs a human*; one that left the list without the night merging it, closed by
 Dependabot or landed by hand, is named in a line above them, being
 neither. The report is what ends the run: a night that finds an earlier run with
 no report resumes it, with the heads it had already asked about. The
@@ -132,6 +132,33 @@ runs may not have started. After three passes of that it is reported
 under *Needs a human* and stops counting as waiting: a repository whose
 Dependabot branches start no check would otherwise hold the night, and
 the machine, to the cutoff.
+
+## A bump of managed files is the harness's
+
+A file named in `.harness/manifest.json` is rendered from blueprint-harness's
+`payload/`, and the drift gate refuses any other edit of it. So a bump that
+changes managed files alone can never turn green here: a rerun changes
+nothing, a repair would be refused the same way, and closing it by hand only
+makes room for the next version's (blueprint-harness#1354). It is made in the
+payload and reaches this repository with a sync.
+
+The night therefore reads each head's files once, `pr-dependabot-files.sh`,
+and where all of them are in the manifest it hands the bump over, before any
+other rule, the hold included. `gh-issue-harness.sh` files `Dependabot
+managed: <cause>` in blueprint-harness, or comments on the open issue of that
+title, so targets that raise one bump share an issue; one whose text names a
+private target is filed again without the name. Then
+`gh-pr-dependabot-hand.sh` closes the pull request with a comment naming the
+issue. Dependabot does not raise a version it was closed on again, only a newer
+one. A filing that fails closes nothing, and a close that fails is tried once a
+head and reported under *Needs a human*.
+
+A bump that changes a file of this repository's own as well is sorted as any
+other. Red on the drift gate, it is repaired: the executor makes the bump in
+the repository's own files, and what Dependabot's rebase leaves is managed
+files alone, handed over on the next pass. Files that could not be read leave
+the pull request waiting. A manifest that cannot be read is an unread pass, as
+a hold is.
 
 ## A held dependency is a person's
 

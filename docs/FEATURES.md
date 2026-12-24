@@ -37,7 +37,8 @@ A command with much to argue keeps its runbook in
   [`sweep-slices.sh`](../payload/.claude/scripts/sweep-slices.sh)).
 - **`/deps`** lands Dependabot pull requests by a script, not a session: it
   merges the green, asks for a rebase of the stale, reruns the red once, hands
-  a lasting failure to an executor and leaves a held dependency to a person
+  a lasting failure to an executor, leaves a held dependency to a person and
+  sends a bump of files the harness manages to the harness
   ([`deps.md`](../payload/docs/commands/deps.md)).
 - **`/style-pass`** applies one code-style form across the corpus and records
   it in the style guide and `.editorconfig`

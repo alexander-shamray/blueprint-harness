@@ -23,7 +23,8 @@ from dispatch_board import Refusal
 GREEN_STATES = {"success", "skipped", "neutral"}
 FAILED_STATES = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale", "error"}
 
-ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait", "held": "prepare"}
+ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait", "held": "prepare",
+           "managed": "hand", "untold": "wait"}
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
 GROUP_TITLE = re.compile(r"bump the \S+ group\b")
@@ -70,7 +71,8 @@ def classify_pr(pr: dict, main_checks: dict[str, str], rerun_heads: set[str], as
 
 
 def action_for(state: str, pr: dict, asked_heads: set[str]) -> str:
-    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `prepare`, `report` or `wait`."""
+    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `prepare`, `hand`, `report` or
+    `wait`."""
     if state == "stale":
         return "wait" if pr["headRefOid"] in asked_heads else "rebase"
     return ACTIONS.get(state, "report")
@@ -129,6 +131,24 @@ def read_hold(root) -> tuple[str, ...]:
     if problem:
         raise Unread(f"{CONFIG.as_posix()} {problem}")
     return tuple(value)
+
+
+# The files a harness sync renders here, read from `.harness/manifest.json`: a bump of those alone can never land in
+# this repository (docs/commands/deps.md, *A bump of managed files is the harness's*).
+MANIFEST = Path(".harness") / "manifest.json"
+HARNESS = "blueprint-harness"
+
+
+def read_managed(root) -> frozenset:
+    """The paths the harness manages in this checkout; a manifest it cannot read is an unread pass."""
+    try:
+        raw = json.loads((Path(root) / MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Unread(f"could not read {MANIFEST.as_posix()}: {error}") from None
+    files = raw.get("files") if isinstance(raw, dict) else None
+    if not isinstance(files, dict) or not files:
+        raise Unread(f"{MANIFEST.as_posix()} names no managed files")
+    return frozenset(files)
 
 
 # A run, the preflight, the power request and the chain.
@@ -350,8 +370,8 @@ class Tools:
     def __init__(self, root):
         self.root = root
 
-    def _read(self, script, limit=board.CHILD_TIMEOUT):
-        code, out, err = self.call(script, limit=limit)
+    def _read(self, script, limit=board.CHILD_TIMEOUT, args=()):
+        code, out, err = self.call(script, *args, limit=limit)
         if code:
             raise Unread(f"{script} exited {code}: {_last_line(err or out)}")
         try:
@@ -384,6 +404,31 @@ class Tools:
 
     def hold(self) -> tuple[str, ...]:
         return read_hold(self.root)
+
+    def managed(self) -> frozenset:
+        return read_managed(self.root)
+
+    def changed(self, pr: int) -> list[str]:
+        names = self._read("pr-dependabot-files.sh", args=(str(pr),))
+        if not names or not all(isinstance(name, str) for name in names):
+            raise Unread("pr-dependabot-files.sh did not print a list of names")
+        return names
+
+    def repo(self) -> str:
+        """This checkout's repository, `owner/name` as its config gives it."""
+        try:
+            return str(json.loads((Path(self.root) / CONFIG).read_text(encoding="utf-8"))["repo"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise Refusal(f"{CONFIG.as_posix()} names no repository: {error}") from None
+
+    def file_in_harness(self, text: str) -> tuple[int, str]:
+        """The exit and last line of the helper that files an issue in the harness, or comments on the open one."""
+        code, out, err = self.call("gh-issue-harness.sh", "bug", SEVERITY, "code", stdin=text)
+        return code, _last_line(err or out) if code else _last_line(out)
+
+    def hand(self, pr: int, oid: str, issue: int) -> tuple[int, str]:
+        code, out, err = self.call("gh-pr-dependabot-hand.sh", str(pr), oid, str(issue), limit=board.CHILD_TIMEOUT)
+        return code, _last_line(err or out) if code else ""
 
     def main_red(self) -> list[str]:
         try:
@@ -523,6 +568,7 @@ class _Pass:
         self.red_lines = []
         self.main = None
         self.hold = ()
+        self.managed, self.untold = frozenset(), {}
 
     def record(self, pr, state, action, outcome):
         number = pr["number"] if pr else None
@@ -554,6 +600,12 @@ class _Pass:
     def state_of(self, pr):
         if pr["isCrossRepository"]:
             return "foreign"
+        # Ahead of the hold, since a held bump of these alone could no more land here than any other.
+        only = self.only_managed(pr)
+        if only is None:
+            return "untold"
+        if only:
+            return "managed"
         # Before any check is read: a held pull request is a person's whatever its checks say, so nothing is written.
         if held_by(pr["title"], self.hold):
             return "held"
@@ -561,6 +613,41 @@ class _Pass:
         if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and failed_checks(pr):
             self.main = self.tools.main_checks()
         return classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
+
+    def only_managed(self, pr):
+        """Whether every file a head changes is the harness's, read once a head; None where the read did not say."""
+        known, oid = self.deps.setdefault("managed", {}), pr["headRefOid"]
+        if oid not in known and oid not in self.untold:
+            try:
+                known[oid] = set(self.tools.changed(pr["number"])) <= self.managed
+            except Unread as error:
+                self.untold[oid] = str(error)
+        return known.get(oid)
+
+    def hand(self, prs):
+        """Bumps of managed files alone, a cause at a time: one harness issue, named on each as it is closed. Each
+        head is tried once a night, since the comment lands before a close that fails."""
+        handed, tried = self.deps.setdefault("handed", {}), self.deps.setdefault("hand_tried", [])
+        for cause, rows in causes(prs).items():
+            rows = [pr for pr in rows if pr["headRefOid"] not in tried and self.may_write(pr, "managed")]
+            if not rows:
+                continue
+            if cause not in handed:
+                try:
+                    handed[cause] = file_managed(cause, rows, self.tools)
+                except Refusal as error:
+                    for pr in rows:
+                        self.record(pr, "managed", "report", f"not handed to {HARNESS}: {error}")
+                    continue
+                self.saved()
+            issue = handed[cause]
+            for pr in rows:
+                if self.halted():
+                    self.record(pr, "managed", "wait", ENDED)
+                    continue
+                tried.append(pr["headRefOid"])
+                self.write(pr, "managed", "hand", lambda number, oid: self.tools.hand(number, oid, issue),
+                           f"{HANDED}{HARNESS}#{issue}")
 
     def may_write(self, pr, state):
         """Whether a write to this pull request may go ahead, recording why not when it may not."""
@@ -645,7 +732,7 @@ class _Pass:
                 and "success" in checks and all(word in GREEN_STATES for word in checks))
 
     def rest(self, prs, repair):
-        reds, held = [], []
+        reds, held, managed = [], [], []
         for pr in prs:
             state = self.state_of(pr)
             action = action_for(state, pr, set(self.deps["asked"]))
@@ -656,6 +743,8 @@ class _Pass:
                 reds.append(pr)
             elif action == "prepare":
                 held.append(pr)
+            elif action == "hand":
+                managed.append(pr)
             elif action == "rebase":
                 if self.may_write(pr, state):
                     self.write(pr, state, action, self.tools.rebase, "asked Dependabot to rebase",
@@ -669,6 +758,8 @@ class _Pass:
                 self.record(pr, state, "report", UNANSWERED)
             else:
                 self.record(pr, state, action, self.why(pr, state))
+        if managed:
+            self.hand(managed)
         if reds:
             repair(self, reds)
         if held:
@@ -698,6 +789,8 @@ class _Pass:
         if state == "held":
             return (f"held: {held_by(pr['title'], self.hold)} is on this repository's {HOLD_KEY}, "
                     "so a person lands it")
+        if state == "untold":
+            return f"the files it changes could not be read: {self.untold.get(pr['headRefOid'])}"
         if state == "red-main":
             return "red on main too: " + ("; ".join(self.red_lines) or ", ".join(failed_checks(pr)))
         if state == "stale":
@@ -722,6 +815,7 @@ def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None, sle
     run = _Pass(state, tools, dry, halted, saved, sleep)
     try:
         run.hold = tuple(tools.hold())
+        run.managed = frozenset(tools.managed())
         run.red_lines = list(tools.main_red())
         run.rest(run.merges(run.listed()), repair)
         run.deps["unread"] = 0
@@ -817,6 +911,17 @@ HELD_WHY = ("This repository's `deps_hold` names this dependency, so its landing
             "option of a run lifts it. Nothing waits on the owner before the pull request is open and green. Merge it "
             "only once an entry under `## Owner decisions` here says yes. Say in the question what the new version "
             "changes that a check cannot judge.")
+# A bump of managed files alone, filed where it can be made. `gh-issue-harness.sh` comments on the open issue of this
+# title, so targets raising one bump share an issue.
+MANAGED_TITLE = "Dependabot managed: {cause}"
+MANAGED_HOW = ("Make the bump under `payload/`, every copy of the pin there and in this repository's own files together, "
+               "and never at the rendered root; a sync brings it to each target. Where `payload/` already carries it, "
+               "close this as done.")
+HARNESS_URL = re.compile(r"https://github\.com/alexander-shamray/blueprint-harness/issues/([1-9]\d*)"
+                         r"(?:#issuecomment-\d+)?")
+# `gh-issue-harness.sh`'s exit for a text that names a private target.
+PRIVATE_NAME = 5
+HANDED = "handed to "
 REPAIRED = "repaired: "
 LIMIT = "usage limit: resumes next night"
 UNCONFIRMED = "a repair's merge could not be confirmed in main"
@@ -924,6 +1029,29 @@ def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[
         return "open", max(still)
     named = [i["number"] for i in found if set(causes(prs)) & set(i["title"][len(prefix):].split(JOIN))]
     return ("closed", max(named)) if named else ("new", None)
+
+
+def managed_text(cause: str, sources: list[str]) -> str:
+    """What `gh-issue-harness.sh` reads for a bump of managed files: the pull requests that raised it, then the task."""
+    return "\n".join([MANAGED_TITLE.format(cause=cause), "", f"Severity: {SEVERITY}.", "",
+                      "Every file this Dependabot bump changes is managed here, so it cannot land in the target that "
+                      "raised it:", "", *(f"- {source}" for source in sources), "", MANAGED_HOW, "",
+                      "Found by the `/deps` night, which compared the pull request's files with the target's "
+                      "manifest and closed it.", "", ROUTE, ""])
+
+
+def file_managed(cause: str, prs: list[dict], tools) -> int:
+    """File a bump of managed files in the harness, or comment on its open issue there, and return the number. The
+    harness is public, so a private target's pull requests go unnamed."""
+    code, line = tools.file_in_harness(managed_text(cause, [f"{tools.repo()}#{pr['number']}" for pr in prs]))
+    if code == PRIVATE_NAME:
+        code, line = tools.file_in_harness(managed_text(cause, ["a private target's pull request"]))
+    if code:
+        raise Refusal(f"gh-issue-harness.sh exited {code}: {line}")
+    url = HARNESS_URL.fullmatch(line)
+    if not url:
+        raise Refusal("gh-issue-harness.sh printed no issue URL")
+    return int(url.group(1))
 
 
 def file_cause(text: str, tools) -> int:
@@ -1659,7 +1787,7 @@ class Repairs:
 
 # The report: every pull request the night listed, under the one heading its last event puts it.
 
-SECTIONS = ("Merged", "Repaired", "Still waiting", "Needs a human", "Usage")
+SECTIONS = ("Merged", "Repaired", "Handed over", "Still waiting", "Needs a human", "Usage")
 WAITING = ("wait", "rebase", "rerun")
 NO_USAGE = "no executor ran, so the night spent no model usage"
 
@@ -1673,6 +1801,8 @@ def section_of(events_for_pr: list[dict]) -> str:
         return last["outcome"].capitalize()
     if last["outcome"].startswith(REPAIRED):
         return "Repaired"
+    if last["outcome"].startswith(HANDED):
+        return "Handed over"
     return "Still waiting" if last["action"] in (*WAITING, LEAVE) else "Needs a human"
 
 
@@ -1734,7 +1864,8 @@ def write_report(root, run: str, usage_lines: list[str]) -> Path:
         events = [event for event in notes["events"] if event["pr"] == int(number)]
         section = section_of(events)
         # Closed by Dependabot or landed by hand mid-night: neither waiting nor anyone's to act on.
-        if still_open is not None and int(number) not in still_open and section not in ("Merged", "Repaired"):
+        done = section in ("Merged", "Repaired", "Handed over")
+        if still_open is not None and int(number) not in still_open and not done:
             gone.append(f"#{number} {titles[number]}")
             continue
         why = events[-1]["outcome"] if events else "listed, and nothing was done about it"
