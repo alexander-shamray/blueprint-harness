@@ -1070,8 +1070,13 @@ print `approved <repo>#<n>: stands, <why>` for each issue labelled
 `agent-merge-ok` that the night's last `wake` launched nothing for, from the
 `approvals_held` it keeps (`docs/commands/dispatch.md`, *An approved pull
 request*). Such an issue is not `unasked`, named by a question or not: the
-label is the owner's answer. The session does nothing about the line, since
-its night, or the next, launches the group (blueprint-harness#1373).
+label is the owner's answer. A later wake or the next night clears a missing
+slot, an overlap, a red `main`, a sync and a refused launch, so the session
+leaves those. No night clears any other: a worktree gone or not clean, no
+pull request open or several, no run that sent the group back, checks that are
+not green, a row that waits on something else. The session mends such a one
+where it can and tells the owner in Telegram where it cannot
+(blueprint-harness#1373).
 
 **A row a running night holds is said while it runs.** A repository is not
 surveyed again until its night ends, so a row that night marks for the owner
