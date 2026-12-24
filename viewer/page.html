@@ -186,7 +186,7 @@ const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"),
 let going = "";
 function go(how) {
   if (!going) queueMicrotask(() => { const to = address(), by = going; going = "";
-    if (to !== location.hash) { history[by](null, "", to); save(); } });
+    if (to !== location.hash) { history[by](null, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
   if (going !== "replaceState") going = how;
 }
 // What the page had to let go of, said until another is chosen.

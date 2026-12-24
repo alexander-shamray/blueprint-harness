@@ -332,6 +332,11 @@ cases["another tab moves nothing here"] = async () => {
   await until(() => other.contentDocument.querySelector("#islands label"), "the other"); [win, doc] = [other.contentWindow, other.contentDocument]; await ready();
   key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[6]], [was, false], "this one"); other.remove();
 };
+cases["a tab nobody is in leaves the record to the one in use"] = async () => {
+  await open(); await toGraph(); pick("shop#1"); await pause(400); doc.hasFocus = () => false; localStorage.setItem("viewer", "another's");
+  await post("/given", { graph: { ...given.graph, nodes: [] } }); await until(() => part("task") === "", "the task gone");
+  await pause(400); same(localStorage.viewer, "another's", "the record");
+};
 for (const how of ["off", "full"]) cases[`storage that is ${how} loses the memory alone`] = async () => {
   await open(`/?${how}`); await run(); await toGraph(); pick("shop#1"); $("#flat").click(); win.write(); await pause(60);
   same([part("task"), $("#net").textContent, $("#flat").textContent], ["shop#1", "", "Объёмный вид"], "the page");
