@@ -1795,8 +1795,8 @@ closes on its green run. The dispatcher does none of it: it holds no grant for
 `gh run rerun` or for raw `gh issue close`, and nothing the night does widens a
 grant (*Grants*), while a revert is a landing only the fix's executor makes.
 `main-red-retry.yml` makes the rerun instead, within the bound that document
-gives, and closes the issue on a green try, and the next `wake` launches what
-was held. It does not wake a night: one that ended first leaves the held groups
+gives, and closes the issue on a green try, or on a newer green push run where
+the runner alone made the red, and the next `wake` launches what was held. It does not wake a night: one that ended first leaves the held groups
 to the next.
 
 It was written for blueprint-backend#2810: on 2026-12-15 Maven Central did not
@@ -1816,9 +1816,10 @@ with; a fix launched before that label is the one residue.
 
 What is left is the owner's: a red that outlasts the tries, a dispatched run a
 newer commit's run followed, and a green no try made, since a later push can
-skip the job that was red. The owner reruns the failed jobs with `gh run rerun
-<run id> --failed`, comments on the flaky tests tracker and closes the issue on
-a green run, or reverts, and the next `wake` launches.
+skip the job that was red, but for the newer push run that shows it did not.
+The owner reruns the failed jobs with `gh run rerun <run id> --failed`,
+comments on the flaky tests tracker and closes the issue on a green run, or
+reverts, and the next `wake` launches.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is
