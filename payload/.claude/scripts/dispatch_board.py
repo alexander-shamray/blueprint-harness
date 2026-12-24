@@ -904,11 +904,13 @@ def _items(count):
 
 
 def ready_groups(candidates, owned, open_issues, today, berserk=False, kept=frozenset(), restored=None, first=(),
-                 mode="economy"):
+                 mode="economy", waiting=None):
     """{group id: (whether it may launch, why not)}: `runnable` of each, and then a small `Low findings batch` held
     while any other group is ready. One in `first`, which the owner's script or approval resumed, is never held so, nor
-    is any in `speed`, where a free pair goes to whatever can start."""
+    is any in `speed`, where a free pair goes to whatever can start. `waiting` is {group id: why} for each that waits on
+    the runner, which no row says."""
     found = {g.id: runnable(g, owned, open_issues, today, berserk, kept, restored) for g in candidates}
+    found.update({gid: (False, why) for gid, why in (waiting or {}).items() if gid in found and found[gid][0]})
     small = {g.id: why for g in candidates if mode != "speed" and found[g.id][0] and g.id not in first
              and (why := _small_batch(g, open_issues, today))}
     if any(ok for gid, (ok, _) in found.items() if gid not in small):
@@ -2285,7 +2287,7 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
 
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None,
-          yielded=None, mode="economy"):
+          yielded=None, mode="economy", waiting=None):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
     `resumed`, `approved` or `green` line for each such group that is ready and a `resume held` or like line for each
@@ -2294,7 +2296,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
-    ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode)
+    ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode, waiting)
     for group in groups(tasks):
         # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
         claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()), group.id in (yielded or {}))
@@ -3016,6 +3018,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
                         narrow=narrow, running=running, yielded=dispatch_run.yielded_claims(found),
+                        waiting=dispatch_run.runner_waits(found),
                         mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)

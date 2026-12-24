@@ -417,7 +417,7 @@ class Retake(Bound):
         self.write_result({**SYNC_HANDED, "filed": [], "decisions": [], "reason": "network: pr-state.sh got no answer"})
         self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
         self.assertEqual("", run_cli(["sync-close", RUN, GID]))
-        self.assertEqual("waits on the network, and a night takes it again", dr._waits(group_state(RUN, GID), set()))
+        self.assertEqual("waits on the network or the runner, and a night takes it again", dr._waits(group_state(RUN, GID), set()))
         self.assertEqual("", self.sync_launch())
 
     def test_what_a_hand_back_says_holds_it(self):

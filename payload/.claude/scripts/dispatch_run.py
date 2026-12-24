@@ -138,6 +138,11 @@ WAITS_FOR = re.compile(rf"waits for ({_HOLDER}(?:, {_HOLDER})*): (\S.*)")
 # How /ship opens the `reason` of a hand-back it made because GitHub's reads went unanswered for its whole wait: nobody
 # is asked anything, so the group goes on as one that yielded does, waiting on the network and not on a group.
 NETWORK = "network:"
+# How it opens one it made because its pull request's checks stayed red for the runner past their reruns. The group goes
+# on as well, once a launch can find something new: its head has no rerun left (docs/commands/dispatch.md, *A session
+# the runner ended*). It waits this long first, a choice and not a measurement.
+RUNNER = "runner:"
+RUNNER_WAIT = timedelta(minutes=30)
 # How it opens the `reason` of a stop that its checks wait alone made, and how it names in `decisions` the head its last
 # round reviewed: with both, a later launch lands the pull request once every check on that head has passed
 # (docs/commands/dispatch.md, *A stop for a check alone*).
@@ -843,7 +848,12 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
                    "saying the owner applied them from that script, and carry on to the merge")
         left = f" (resumed: {did}){left}"
     waited = _waits_of(entry.get("goes_on"))
-    if waited == ON_NETWORK:
+    if waited and waited.get("runner"):
+        left = (f" (yielded: the previous session ended because the runner or the network failed the checks of PR "
+                f"#{waited['runner']['pr']} past their reruns, and nothing in the change did; its work is on this branch. "
+                "Run step 6's rebase helper with start, which gives the head reruns of its own where main has moved, "
+                f"then what is still owed, and carry on to the merge){left}")
+    elif waited == ON_NETWORK:
         left = (" (yielded: the previous session ended because GitHub's reads went unanswered, and nothing else stopped "
                 "it; its work is on this branch. Read the pull request, run what is still owed and carry on to the "
                 f"merge){left}")
@@ -1154,7 +1164,8 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
     resumed = _going_on(main, run, candidates, listed, body_source, branch_source)
     kept_claims = yielded_claims(resumed)
     mode = mode_of(state)
-    ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed, mode)
+    ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed, mode,
+                             runner_waits(resumed))
     ready = [g for g in candidates if ready_map[g.id][0]]
 
     def copy(number):
@@ -2006,13 +2017,15 @@ class Yielded:
     """A group whose last session gave its seat up, over a claim or the network, and whose worktree holds its branch."""
     worktree: str
     branch: str
-    # {"holders": [group], "paths": [path]}, as that session named them, or ON_NETWORK.
+    # {"holders": [group], "paths": [path]}, as that session named them, ON_NETWORK or `_on_runner`'s.
     waits: dict
     count: int
     # What it claims while it waits beside what its texts name: those paths, and what its branch has made its own.
     claim: frozenset = frozenset()
     # Its rows went back unmarked, so there is no *Depends on* to lift.
     cells: dict = field(default_factory=dict)
+    # Why it does not go on yet, though nothing it needs is held: the runner alone.
+    held: str | None = None
 
 
 def yield_waits(decisions):
@@ -2034,12 +2047,47 @@ def _on_network(result):
     return isinstance(result, Result) and (result.reason or "").startswith(NETWORK)
 
 
+def _on_runner(result, at):
+    """The wait of a session the runner ended, on its pull request and since `at`; None where it ended otherwise."""
+    if not (isinstance(result, Result) and (result.reason or "").startswith(RUNNER) and _number(result.pr)):
+        return None
+    return {"holders": [], "paths": [], "runner": {"pr": result.pr, "at": at.isoformat()}}
+
+
+def _runner_of(waits):
+    """The pull request and stamp of a wait on the runner whole in shape, else None."""
+    runner = waits.get("runner") if isinstance(waits, dict) else None
+    held = (isinstance(runner, dict) and set(waits) == {"holders", "paths", "runner"} and waits["holders"] == []
+            and waits["paths"] == [] and _number(runner.get("pr")) and _parse_stamp(runner.get("at")))
+    return runner if held else None
+
+
+def _still_on_runner(root, worktree, waits):
+    """Why a group whose head has spent its reruns does not go on yet, or None. It goes on once a rebase onto
+    `origin/main` would give it a head of its own, or its checks are no longer red; launched before, it would only
+    read the same red again and spend one of its yields."""
+    runner = _runner_of(waits)
+    if runner is None:
+        return None
+    until = _parse_stamp(runner["at"]) + RUNNER_WAIT
+    if now() < until:
+        return f"{waits_text(waits)}, until {until.astimezone(now().tzinfo):%H:%M} at least"
+    if int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main").strip()):
+        return None
+    code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(runner["pr"])], root, child=_child)
+    if code in (0, 8):
+        return None
+    if code == 1:
+        return f"{waits_text(waits)}, whose head is red still with no rerun left, and main has not moved"
+    return f"{waits_text(waits)}, whose checks could not be read: {one_line(err or out, 200)}"
+
+
 def _waits_of(value):
     """`value` where it is a wait whole in shape, each holder and path checked, else None."""
     holders, paths = (value.get(key) if isinstance(value, dict) else None for key in ("holders", "paths"))
     held = (_texts(holders) and holders and all(re.fullmatch(_HOLDER, holder) for holder in holders)
             and _texts(paths) and 0 < len(paths) <= WAITED_PATHS and all(map(WAITED_PATH.fullmatch, paths)))
-    return value if held or value == ON_NETWORK else None
+    return value if held or value == ON_NETWORK or _runner_of(value) else None
 
 
 def _waited_text(waits):
@@ -2049,6 +2097,8 @@ def _waited_text(waits):
 def waits_text(waits):
     if waits == ON_NETWORK:
         return "waits on the network"
+    if _runner_of(waits):
+        return f"waits on the runner for PR #{waits['runner']['pr']}"
     return f"waits for {', '.join(waits['holders'])}: {_plural(len(waits['paths']), 'path')}"
 
 
@@ -2107,23 +2157,30 @@ def yields(root, candidates, branch_source=None):
             if set(sent["issues"]) != own:
                 raise Refusal(f"no group in Remaining holds exactly {_issues_text(sorted(sent['issues']))}")
             _worktree_on(root, worktree, branch)
-            claim = frozenset(sent["waits"]["paths"])
+            claim, held = frozenset(sent["waits"]["paths"]), None
             if branch_source is not None:
                 made = _made_own(Path(root) / worktree, branch, branch_source(branch))
                 if made is None:
                     raise Refusal("git cannot read its tree")
                 claim |= made
+                held = _still_on_runner(root, worktree, sent["waits"])
         except Refusal as why:
             holds.append(f"yield held {worktree}: {why}")
             continue
         found[group.id] = Yielded(worktree, branch, sent["waits"], sent["yields"] if _count(sent.get("yields")) else 1,
-                                  claim)
+                                  claim, held=held)
     return found, list(dict.fromkeys(holds))
 
 
 def yielded_claims(resumed):
-    """{group id: what it claims beside its texts} for each group of `resumed` that yielded its seat."""
-    return {gid: each.claim for gid, each in resumed.items() if isinstance(each, Yielded)}
+    """{group id: what it claims beside its texts} for each group of `resumed` that yielded its seat; one the runner
+    still holds keeps nobody from what it changed, as nothing says how long that takes."""
+    return {gid: each.claim for gid, each in resumed.items() if isinstance(each, Yielded) and not each.held}
+
+
+def runner_waits(resumed):
+    """{group id: why it does not go on yet} for each group of `resumed` that waits on the runner."""
+    return {gid: each.held for gid, each in resumed.items() if isinstance(each, Yielded) and each.held}
 
 
 def resumed_line(gid, resumed):
@@ -3881,7 +3938,7 @@ def absorb(root, run, gid, run_refused=None):
     if (decision == "handed-back" and isinstance(result, Result) and entry.get("kind") != "sync"
             and not entry.get("approved") and _stop_mark(directory, gid) is None
             and _yields_from(Path(root) / worktree, entry.get("branch"))):
-        waits = ON_NETWORK if _on_network(result) else yield_waits(result.decisions)
+        waits = ON_NETWORK if _on_network(result) else _on_runner(result, now()) or yield_waits(result.decisions)
     earlier_yields = entry["yields"] if _count(entry.get("yields")) else 0
     if waits and earlier_yields >= YIELDS_IN_A_ROW:
         waits, reason = None, f"it yielded its seat {earlier_yields} times in a row and is held again: {reason}"
@@ -3926,7 +3983,8 @@ def absorb(root, run, gid, run_refused=None):
                      review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions),
                      checks_stop=_checks_stop(entry, result) if _stop_mark(directory, gid) is None else None)
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
-        if entry.get("kind") == "sync" and decision == "handed-back" and not hold and _on_network(result):
+        if entry.get("kind") == "sync" and decision == "handed-back" and not hold and (
+                _on_network(result) or _on_runner(result, now())):
             # Held over no issue, so the next look at it takes it again.
             hold = {"until": "closed", "issues": []}
         if hold:
@@ -4558,7 +4616,8 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     kept_claims = yielded_claims(resumed)
     before = restored(resumed)
     mode = mode_of(state)
-    ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode)
+    ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode,
+                             runner_waits(resumed))
     # A split issue is closed by the dispatcher once its last part landed, and no executor is spent on it.
     records = _split_records(root)
     splits = _splits(records)
@@ -4832,7 +4891,7 @@ def _waits(entry, unfixable):
     named = ", ".join(hold.get("issues") or [])
     if hold.get("until") == "closed":
         return (f"waits on {named}, and a night takes it again once closed" if named
-                else "waits on the network, and a night takes it again")
+                else "waits on the network or the runner, and a night takes it again")
     return "waits for a newer sync" + (f", which the fix of {named} brings" if named else "")
 
 

@@ -6422,6 +6422,59 @@ class YieldTests(TwoAtWork):
             self.begin("B1")
         self.assertIn("B1: handed-back - it yielded its seat 3 times", self.ends(reason=self.NETWORK))
 
+    RUNNER = "runner: workflow-lint cancelled at `Install the tools`, after 2 reruns"
+
+    def ends_on_the_runner(self):
+        self.commit("src/c/one.cs")
+        self.assertEqual(f"B1: yielded pr #9 - waits on the runner for PR #9; {self.RUNNER}",
+                         self.ends(reason=self.RUNNER, pr=9))
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.frees()
+
+    def test_a_group_the_runner_ended_asks_nobody_and_goes_on_once_main_moved(self):
+        self.ends_on_the_runner()
+        self.assertEqual("none", self.row().cells[db.DEPENDS], "nothing is asked of the owner")
+        # At once it would meet the same head, with no rerun left; what it changed keeps nobody waiting meanwhile.
+        with mock.patch.object(dr, "_read_github", side_effect=AssertionError("asked before the wait is over")):
+            self.assertEqual("launch: C1 D1", self.wake()[-1])
+        self.assertIn("waits on the runner for PR #9, until", dr.runner_waits(self.found())["B1"])
+        self.clock += dr.RUNNER_WAIT
+        for code, said in ((1, "red still with no rerun left"), (2, "could not be read")):
+            with mock.patch.object(dr, "_read_github", return_value=(code, "", "x")):
+                self.assertIn(said, dr.runner_waits(self.found())["B1"])
+                self.assertNotIn("B1", self.wake()[-1])
+        for code in (0, 8):
+            with mock.patch.object(dr, "_read_github", return_value=(code, "", "")):
+                self.assertEqual({}, dr.runner_waits(self.found()))
+        real = dr.git
+        with mock.patch.object(dr, "git", lambda tree, *argv: "2\n" if argv[-1] == "HEAD..origin/main" else real(tree, *argv)):
+            woke = self.wake()
+        self.assertIn("yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited on the runner for PR #9", woke)
+        self.assertIn("B1", woke[-1])
+        self.begin("B1")
+        task_text("B1", "Fix b")
+        told = dr._prompt_for(state_dir(), "B1", group_state(RUN, "B1"), RUN)
+        self.assertIn("(yielded: the previous session ended because the runner or the network failed the checks of PR #9",
+                      told)
+
+    def found(self):
+        return dr.yields(".", db.groups(db.parse_tasks(Path("todo.md").read_text(encoding="utf-8"))),
+                         lambda branch: frozenset())[0]
+
+    def test_board_says_a_group_waits_on_the_runner_and_offers_it_to_no_launch(self):
+        self.ends_on_the_runner()
+        said = run_cli(["board", "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                       open_source=frozenset)
+        self.assertRegex(said, r"B1 \| wave 2 \| not ready: waits on the runner for PR #9, until")
+        self.assertIn("yield held .claude/worktrees/b1: B1 is not ready: waits on the runner", said)
+
+    def test_a_reason_on_the_runner_with_no_pull_request_or_over_and_over_is_a_hand_back(self):
+        self.assertIn("B1: handed-back", self.ends(reason=self.RUNNER))
+        state = dr.load_state(state_dir())
+        state["groups"]["B1"].update(status="running", absorbed=None, yields=dr.YIELDS_IN_A_ROW)
+        dr.save_state(state_dir(), state)
+        self.assertIn("B1: handed-back pr #9 - it yielded its seat 3 times", self.ends(reason=self.RUNNER, pr=9))
+
     def test_only_a_reason_that_opens_on_the_network_waits_on_it(self):
         self.assertEqual("B1: handed-back - the network: is down", self.ends(reason="the network: is down"))
 
