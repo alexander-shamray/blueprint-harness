@@ -5022,6 +5022,17 @@ class TheNews(Workspace):
             "; green again, so its close is a person's"))
         why = next(i["why"] for i in cb.load(self.run_dir, "survey.json")[BACKEND]["issues"] if i["number"] == 4)
         self.assertIn("https://run/11", why)
+        # A read GitHub does not answer leaves it asked, and is no news now or at the next that is answered.
+        with mock.patch.object(cb, "_github", side_effect=cb.actions_minutes.Unread("no network")):
+            cb.survey(self.run_dir, told=False)
+        self.assertEqual("owner", cb.by_key(cb.load(self.run_dir, "survey.json"))[f"{BACKEND}#4"]["class"])
+        with self.github():
+            cb.survey(self.run_dir, told=False)
+        self.assertEqual(["none"], self.news())
+        # Red again, it is work again.
+        with self.github(newest="failure"):
+            cb.survey(self.run_dir, told=False)
+        self.assertEqual("ready", cb.by_key(cb.load(self.run_dir, "survey.json"))[f"{BACKEND}#4"]["class"])
 
     def test_only_a_check_that_failed_and_is_green_since_is_a_persons(self):
         repo = cb.repositories([BACKEND])[0]
@@ -5037,7 +5048,7 @@ class TheNews(Workspace):
                              ({"newest": "failure"}, False), ({"number": 10}, False), ({"body": "no run"}, False),
                              ({"body": "https://github.com/o/other/actions/runs/77"}, False)):
             with self.subTest(given), self.github(**given):
-                self.assertEqual("https://run/11" if green else None, cb.green_since(repo, 4))
+                self.assertEqual("https://run/11" if green else "", cb.green_since(repo, 4))
         with mock.patch.object(cb, "_github", side_effect=cb.actions_minutes.Unread("no network")):
             self.assertIsNone(cb.green_since(repo, 4))
 

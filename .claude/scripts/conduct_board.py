@@ -1083,7 +1083,10 @@ def read_repo(repo, today):
         if kind == "ready" and number in rows:
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         found = {"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)}
-        if red_unsettled(found) and (green := green_since(repo, number)):
+        green = green_since(repo, number) if red_unsettled(found) else ""
+        if green is None:
+            found["unread"] = True
+        elif green:
             found.update({"class": "owner", "why": one_line(f"{GREEN_AGAIN}{green}, and a check had failed: a person "
                                                             "states the cause and closes it")})
         issues.append(found)
@@ -1227,6 +1230,7 @@ def survey(directory=None, names=None, told=True):
             # The listener reads beside the session, so a read begun before the one kept is older and is dropped.
             fresh = {name: found for name, found in read.items()
                      if not later(before.get(name, {}).get("read"), found["read"])}
+            _keep_green(before, fresh)
             _record_news(directory, before, fresh, told)
             _keep_red(directory, before, fresh, told)
             # One taken out of the scope while it was read is no part of the survey.
@@ -1363,21 +1367,35 @@ def _check_failed(jobs, named):
 
 def green_since(repo, number):
     """The address of the green run that followed the red one the issue names, of the same workflow and event, where a
-    check had failed in the red one; else None, also where GitHub does not say. The repair script closes what the
+    check had failed in the red one; else "", and None where GitHub did not answer. The repair script closes what the
     runner alone caused, and leaves this to a person whom nothing on the issue tells."""
-    with contextlib.suppress(actions_minutes.Unread, OSError, ValueError, LookupError, TypeError, AttributeError):
+    try:
         api = f"repos/{repo.slug}"
         run = re.search(rf"github\.com/{re.escape(repo.slug)}/actions/runs/([0-9]+)", _github(f"{api}/issues/{number}")["body"])
         red = _github(f"{api}/actions/runs/{run[1]}")
         newest = _github(f"{api}/actions/workflows/{red['workflow_id']}/runs?branch=main&event={red['event']}"
                          "&status=completed&per_page=1")["workflow_runs"][0]
         if newest["conclusion"] != "success" or newest["run_number"] <= red["run_number"]:
-            return None
+            return ""
         named = json.loads(_read(repo.path / ".harness" / "config.json")).get("runner_steps") or []
         # Of every attempt: a rerun that passed is not what the issue was filed for.
         jobs = _github(f"{api}/actions/runs/{run[1]}/jobs?filter=all&per_page=100")["jobs"]
-        return newest["html_url"] if _check_failed(jobs, (*RUNNER_STEPS, *(n for n in named if n not in ("", "*")))) else None
-    return None
+        return newest["html_url"] if _check_failed(jobs, (*RUNNER_STEPS, *(n for n in named if n not in ("", "*")))) else ""
+    except actions_minutes.Unread:
+        return None
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return ""
+
+
+def _keep_green(before, read):
+    """Leave each red `main` the owner's where the survey before had it green again and GitHub did not say this time:
+    one failed read would make it work, and the next news a second time."""
+    for name, found in read.items():
+        was = {issue["number"]: issue for issue in before.get(name, {}).get("issues", ())}
+        for issue in found["issues"]:
+            old = was.get(issue["number"], {"why": ""})
+            if issue.pop("unread", False) and old["why"].startswith(GREEN_AGAIN):
+                issue.update({"class": old["class"], "why": old["why"]})
 
 
 def _red_times(since):
