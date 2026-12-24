@@ -1295,6 +1295,20 @@ $("flat").onclick(); $("legend").open = false; $("legend").ontoggle(); look(1580
 const yaw = cam.yaw; turn3(1, 0);
 process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], kept.flat, kept.legend, $("bare").textContent, [...plan.isles.keys()]]));
 """
+HOLD_DRIVER = CANVAS + r"""
+const seen = {}; let dash = [], start = null, curves = [];
+const closest = (x, y) => [...shown].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0].t.id;
+Object.assign(pen, { setLineDash: next => { dash = next; }, moveTo: (x, y) => { start = [x, y]; },
+  quadraticCurveTo: (mx, my, x, y) => { curves.push([closest(...start), closest(x, y), dash.length > 0, pen.strokeStyle]); } });
+for (const [name, all] of Object.entries(given)) {
+  take(all); curves = []; pick(null); look(1580, 880); const lines = curves;
+  curves = []; pick("shop#1"); look(1580, 880); const lit = curves; const bands = Object.fromEntries([...rooms.get("shop").at].map(([id, o]) => [id, o.band]));
+  seen[name] = { lines, lit, bands, cards: Object.fromEntries([...tasks.keys()].map(id => { pick(id); return [id, $("card").textContent]; })) };
+}
+const find = node => node.tag === "button" && node.textContent.startsWith("#1 ") ? node : (node.kids || []).map(find).find(Boolean);
+take(given.held); pick("shop#2"); find($("card")).onclick(); seen.chose = picked; seen.signs = $("signs").textContent;
+process.stdout.write(JSON.stringify(seen));
+"""
 CARD_DRIVER = r"""
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 take(given); const told = survey(), text = id => { pick(id); return $("card").textContent; };
@@ -1768,6 +1782,40 @@ class GraphPageTests(ScriptCase):
         everything = {"shop#1", "shop#2", "shop#4", "shed#1"}
         self.assertEqual([everything, everything | {"shop#3"}, {"shed#1"}, everything - {"shop#4"}, everything - {"shed#1"}],
                          [set(shown[k]) for k in ("all", "tracking", "fresh", "chained", "shop")])
+
+
+    def test_a_task_held_by_a_group_has_a_line_of_its_own_until_the_group_ends(self):
+        ties = {"shop#1": [], "shop#2": [], "shop#3": ["shop#1"]}
+        held = {"state": "waits", "why": "держит L17: 4 общих файла", "held": ["shop#1"]}
+        # The second holder is one the list has lost since `wake` judged it.
+        more = {"shop#1": {"state": "work"}, "shop#3": {"state": "waits"}}
+        seen = self.drive(HOLD_DRIVER, {
+            "held": self.graph(ties, **more, **{"shop#2": {**held, "held": ["shop#1", "shop#9"]}}),
+            "ended": self.graph(ties, **more, **{"shop#2": {"held": []}}),
+            "old": self.graph(ties, **more)})
+        chain, hold = ["shop#1", "shop#3", False], ["shop#1", "shop#2", True]
+        self.assertEqual([[*chain, "var(--dim)"], [*hold, "var(--dim)"]], seen["held"]["lines"])
+        self.assertEqual([[*chain, "var(--text)"], [*hold, "var(--text)"]], seen["held"]["lit"])
+        for name in ("ended", "old"):
+            self.assertEqual([[*chain, "var(--dim)"]], seen[name]["lines"], name)
+            self.assertNotIn("файл", "".join(seen[name]["cards"].values()), name)
+        # It is no dependency: the held task stays among those tied to none, and counts in no chain.
+        self.assertEqual({"shop#1": 0, "shop#3": 1}, {k: v for k, v in seen["held"]["bands"].items() if k != "shop#2"})
+        self.assertLess(seen["held"]["bands"]["shop#2"], 0)
+        cards = seen["held"]["cards"]
+        self.assertIn("держит L17: 4 общих файла", cards["shop#2"])
+        self.assertIn("Её файлы заняты#1 title shop#1", cards["shop#2"])
+        self.assertIn("Ждут её файлов#2 title shop#2", cards["shop#1"])
+        self.assertIn("Зависят от неё: 1 ", cards["shop#1"])
+        self.assertEqual("shop#1", seen["chose"])
+        self.assertIn("чья группа заняла файлы", seen["signs"])
+
+    def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
+        told = "Последняя ночь: часть сделана: сервер; осталось: страница"
+        cards = self.drive(CARD_DRIVER, self.graph({"shop#1": [], "shop#2": []}, **{"shop#1": {"last": told}}))["cards"]
+        self.assertIn("▸ можно брать", cards["shop#1"])
+        self.assertIn(told, cards["shop#1"])
+        self.assertNotIn("Последняя ночь", cards["shop#2"])
 
 
 class MarkdownTests(ScriptCase):

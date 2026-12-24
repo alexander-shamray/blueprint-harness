@@ -711,6 +711,9 @@ function route(from, to, lane, whole = false) {
   return [...way, solid(x, gap(last)), solid(x, end(b, j <= i), j <= i ? b.deep : 0)];
 }
 
+// The tasks whose group has this one's files, all of its own repository. A server not yet restarted names none.
+const holders = t => (t.held ?? []).filter(id => tasks.has(id));
+
 const FONT = "system-ui, sans-serif";
 function cut(g, text, room) {
   if (g.measureText(text).width <= room) return text;
@@ -768,6 +771,10 @@ function draw() {
     ties.push(tie);
     if (from.t.repo !== p.t.repo) { const key = `${from.t.repo}>${p.t.repo}`; pairs.set(key, [...pairs.get(key) ?? [], tie]); }
   }
+  // A hold by files is no dependency, so it is lit from its own two ends alone and is in no chain.
+  for (const p of shown) for (const id of holders(p.t)) {
+    const from = by.get(id); if (from) ties.push({ from, p, held: true, lit: [id, p.t.id].some(end => end === over || end === picked) });
+  }
   const bold = tie => { g.globalAlpha = tie.chained ? strength(depth(tie.p.t.id)) : tie.lit ? 0.9 : root ? FAINT : 0.55;
     g.strokeStyle = g.fillStyle = ink(tie.ringed ? "bad" : tie.lit ? "text" : "dim"); g.lineWidth = tie.lit ? 2.5 : 1.25; };
 
@@ -798,7 +805,9 @@ function draw() {
     const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, bow = long > 1.6 * ROW * p.s ? Math.min(0.12, UNIT * 0.4 * p.s / long) * 2 : 0;
     const [mx, my] = [(p.x + from.x) / 2 - (p.y - from.y) * bow, (p.y + from.y) / 2 + (p.x - from.x) * bow], end = short({ x: mx, y: my }, p);
     const far = Math.hypot(end.x - mx, end.y - my) || 1, [ux, uy] = [(end.x - mx) / far, (end.y - my) / far];
-    bold(tie); g.beginPath(); g.moveTo(from.x, from.y); g.quadraticCurveTo(mx, my, end.x - ux * 6, end.y - uy * 6); g.stroke(); arrow(end.x, end.y, ux, uy, 8);
+    bold(tie); if (tie.held) { g.setLineDash([0, 6]); g.lineCap = "round"; g.lineWidth += 1.25; }
+    g.beginPath(); g.moveTo(from.x, from.y); g.quadraticCurveTo(mx, my, end.x - ux * 6, end.y - uy * 6); g.stroke();
+    g.setLineDash([]); g.lineCap = "butt"; arrow(end.x, end.y, ux, uy, 8);
   }
 
   for (const p of shown) {
@@ -893,15 +902,16 @@ function card() {
   if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.why) rows.push(el("p", "", t.why));
   if (t.reason) rows.push(el("p", "bad", t.reason));
+  if (t.last) rows.push(el("p", "dim", t.last));
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
   rows.push(el("p", "dim", [t.severity, t.group && `группа ${t.group}`].filter(Boolean).join(" · ")));
   const ways = el("p");
   if (t.url) { const a = el("a", "", "Задача на GitHub"); a.href = t.url; a.target = "_blank"; a.rel = "noreferrer"; ways.append(a, " "); }
   if (t.log) ways.append(link("Журнал", () => { const { repo, run, group } = t.log; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
-  rows.push(ways, ...list("Ждёт", t.waits));
+  rows.push(ways, ...list("Ждёт", t.waits), ...list("Её файлы заняты", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
-  rows.push(...list("Держит", direct));
+  rows.push(...list("Держит", direct), ...list("Ждут её файлов", [...tasks.values()].filter(each => holders(each).includes(t.id)).map(each => each.id)));
   if (levels.length) rows.push(el("p", "", `Зависят от неё: ${levels.length} — ` + [...new Set(levels)].sort((a, b) => a - b)
     .map(l => `уровень ${l}: ${levels.filter(x => x === l).length}`).join(", ")));
   box.replaceChildren(...rows.filter(row => row.textContent));
@@ -942,7 +952,8 @@ function bare() {
   $("bare").replaceChildren(...rows);
 }
 $("signs").replaceChildren(...[...Object.values(TASKS), FRESH].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
-  el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"));
+  el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
+  el("li", "", "···▸ — от задачи, чья группа заняла файлы, к той, что ждёт этих файлов"));
 $("legend").open = localStorage.getItem("legend") !== "closed";
 $("legend").ontoggle = () => { localStorage.setItem("legend", $("legend").open ? "open" : "closed"); redraw(); };
 
