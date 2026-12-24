@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv
-from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row  # run_viewer puts its directory on the path
+import dispatch_run  # run_viewer puts its directory on the path
+from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 OTHER = "99999999-2222-3333-4444-555555555555"
@@ -721,7 +722,7 @@ class GraphTests(Case):
         self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, "after #2", group="B2"),
                    self.row(4, "OWNER", group="B3"), self.row(5, labels="bug, question", group="B4"),
                    ("Paused", "| 6 | T | bug, low | cold | warm |"), self.row(7, title="main is red: ci", group="B5"),
-                   self.row(8, group="B6"), ("Tracking", self.row(9)[1]), self.row(10, "2099-01-01", group="B7"),
+                   self.row(8, "OWNER", group="B6"), ("Tracking", self.row(9)[1]), self.row(10, "2099-01-01", group="B7"),
                    self.row(11, "someday", group="B8"), self.row("owed (not filed)", group="B9"))
         self.held("#8", status="returned", closed_from="handed-back", reason="Run the script")
         nodes = self.nodes()
@@ -729,7 +730,7 @@ class GraphTests(Case):
         self.assertEqual({"shop#1": "work", "shop#2": "ready", "shop#3": "waits", "shop#4": "owner", "shop#5": "owner",
                           "shop#6": "paused", "shop#7": "error", "shop#8": "error", "shop#9": "tracking",
                           "shop#10": "waits", "shop#11": "waits", owed: "owner"}, {k: n["state"] for k, n in nodes.items()})
-        self.assertEqual(("ждёт #2", "ждёт вас", "cold; вернуть, когда: warm", "Run the script", "ждёт до 2099-01-01"), (
+        self.assertEqual(("ждёт #2", "ждёт вас", "cold; вернуть, когда: warm", "ночь записала: Run the script", "ждёт до 2099-01-01"), (
             nodes["shop#3"]["why"], nodes["shop#4"]["why"], nodes["shop#6"]["why"], nodes["shop#8"]["reason"],
             nodes["shop#10"]["why"]))
         self.assertEqual(("low", "medium", "B2", "https://github.com/own/shop/issues/3", None), (
@@ -767,9 +768,9 @@ class GraphTests(Case):
 
     def test_only_the_last_end_makes_an_error(self):
         later = "20260102-010101"
-        self.tasks(self.row(7))
-        for first, last, state in (("handed-back", "done", "ready"), ("done", "stopped", "error"),
-                                   ("done", "window", "ready"), ("done", "crash-hand-back", "error")):
+        self.tasks(self.row(7, "OWNER"))
+        for first, last, state in (("handed-back", "done", "owner"), ("done", "stopped", "error"),
+                                   ("done", "window", "owner"), ("done", "crash-hand-back", "error")):
             self.held("#7", status="closed", closed_from=first)
             self.held("#7", run=later, status="returned", closed_from=last)
             with self.subTest((first, last)):
@@ -781,6 +782,83 @@ class GraphTests(Case):
             self.held("#7", status=status, closed_from="handed-back" if status == "returned" else None)
             with self.subTest(status):
                 self.assertEqual((state, "high"), tuple(self.nodes()["shop#7"][k] for k in ("state", "severity")))
+
+    def test_a_row_given_back_after_a_part_landed_takes_the_state_of_its_row(self):
+        why = "merge not verified: none of the merges it names is from feat/a"
+        self.held("#7", status="returned", closed_from="stopped", reason=why,
+                  decisions=["#7 part landed: the form; left: the list"])
+        part = "Последняя ночь: часть сделана: the form; осталось: the list"
+        said = "слияние не подтверждено: ни одно из названных не из ветки feat/a"
+        for depends, state, reason, last in (("none", "ready", "", f"{part}; остановилась: {said}"),
+                                             ("after #8", "waits", "", f"{part}; остановилась: {said}"),
+                                             ("OWNER", "error", said, part)):
+            self.tasks(self.row(7, depends), self.row(8, group="B1"))
+            with self.subTest(depends):
+                node = self.nodes()["shop#7"]
+                self.assertEqual((state, reason, last), tuple(node[k] for k in ("state", "reason", "last")))
+
+    def waiting(self, why="overlaps A1", status="running", **fields):
+        """An open night whose A1 holds one task while B1, the group of another, waits for `why`."""
+        groups = {"A1": {"keys": ["#1"], "status": status, "launch_paths": ["src/a.py", "src/b.py", "src/far.py"]}, **fields}
+        self.put(self.night / "state.json", {"run": RUN, "groups": groups, "held_back": {"B1": why} if why else {}})
+        self.put(self.night / "bodies" / "2.txt", "T\n\nChange `src/a.py`, `src/b.py` and `src/own.py`.")
+
+    def test_a_group_that_holds_a_tasks_files_is_named_on_it_until_it_ends(self):
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, group="B1"))
+        self.waiting()
+        nodes = self.nodes()
+        self.assertEqual([("waits", "держит A1: 2 общих файла", ["shop#1"])] * 2,
+                         [tuple(nodes[key][k] for k in ("state", "why", "held")) for key in ("shop#2", "shop#3")])
+        # It is no dependency, so it is in no chain and moves nobody to another level.
+        self.assertEqual(([], {}, {}, 0), tuple(nodes["shop#2"][k] for k in ("waits", "ahead", "behind", "level")))
+        self.waiting(status="verified")
+        self.assertEqual(("ready", "", []), tuple(self.nodes()["shop#2"][k] for k in ("state", "why", "held")))
+        self.waiting()
+        self.put(self.night / "report.md", "")
+        self.assertEqual("ready", self.states()["shop#2"])
+
+    def test_another_sessions_row_holds_a_task_too(self):
+        self.tasks(("In progress", "| C1 | 1 | T | b | s |"), ("In progress", "| — | 4 | T | b | s |"), self.row(2, group="B1"))
+        for why, said, held in (("overlaps C1", "держит C1", ["shop#1"]),
+                                ("overlaps C1, an In progress row", "держат C1, задача без группы", ["shop#1", "shop#4"])):
+            self.waiting(why)
+            with self.subTest(why):
+                self.assertEqual((said, held), tuple(self.nodes()["shop#2"][k] for k in ("why", "held")))
+
+    def test_a_group_that_yielded_is_held_over_the_files_it_named(self):
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"))
+        waits = {"holders": ["A1"], "paths": [f"docs/{n}.md" for n in range(5)]}
+        self.waiting("", B1={"keys": ["#2"], "status": "returned", "closed_from": "yielded", "waits": waits})
+        node = self.nodes()["shop#2"]
+        self.assertEqual(("waits", "держит A1: 7 общих файлов", ["shop#1"]), tuple(node[k] for k in ("state", "why", "held")))
+
+    def test_a_group_no_other_holds_says_why_it_has_not_started(self):
+        self.tasks(self.row(2, group="B1"))
+        for why, state, said in (("no slot left", "ready", "ждёт свободного исполнителя"),
+                                 ("D1 goes next, it yielded its seat", "waits", "раньше неё пойдёт D1, уступившая своё место"),
+                                 ("main is red, and only its fix launches", "waits",
+                                  "main красный, и запускается только его починка")):
+            self.waiting(why)
+            with self.subTest(why):
+                self.assertEqual((state, said, []), tuple(self.nodes()["shop#2"][k] for k in ("state", "why", "held")))
+
+    def test_the_reasons_the_dispatcher_words_are_in_russian(self):
+        def end(**fields):
+            return types.SimpleNamespace(**{"verdict": None, "last_line": None, "denials": [], "exit_code": 1, **fields})
+        crash, handed, bad = "crash-hand-back", "handed-back", types.SimpleNamespace(why="no json")
+        for reason in (dispatch_run._reason(crash, end(), None), dispatch_run._reason(crash, end(), bad),
+                       dispatch_run._reason(crash, end(verdict=["ls"]), None),
+                       dispatch_run._reason(handed, end(denials=["Bash"]), None),
+                       dispatch_run._reason(handed, end(last_line="bye"), None),
+                       "closed unmerged",
+                       f"{dispatch_run.UNVERIFIED}#5 is not a pull request from fix/a", f"{dispatch_run.UNVERIFIED}other",
+                       dispatch_run.UNREVIEWED, "run refused before launch: no", "stopped mid-run: by hand"):
+            with self.subTest(reason):
+                said = rv.task_graph.ended(reason)
+                self.assertRegex(said, "^[а-яA-Z]")
+                self.assertNotRegex(said, "записала: |crash|refused|merge|wrote|stopped")
+        self.assertEqual("ночь записала: Run it", rv.task_graph.ended("Run it"))
+        self.assertEqual("", rv.task_graph.ended(""))
 
     def test_a_task_no_night_has_held_is_new(self):
         self.tasks(self.row(1, group="B1"), self.row(2, "after #1", group="B2"), self.row(7),
@@ -869,8 +947,8 @@ class GraphTests(Case):
         self.assertEqual((None, {}), tuple(self.runs.graph()["repos"][1][k] for k in ("error", "counts")))
 
     def test_a_night_that_changes_is_read_again(self):
-        self.tasks(self.row(7))
-        self.assertEqual("ready", self.states()["shop#7"])
+        self.tasks(self.row(7, "OWNER"))
+        self.assertEqual("owner", self.states()["shop#7"])
         self.held("#7", status="stopped")
         self.assertEqual("error", self.states()["shop#7"])
 
