@@ -8,6 +8,7 @@
         "measure/**/*.py",
         "viewer/**/*.py",
         "tools/**/*.py",
+        "tools/**/*.sh",
         "setup/**/*.py"
       ],
       "except": [
