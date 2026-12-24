@@ -56,7 +56,8 @@ class ReadingTests(LimitCase):
         self.kept((NOW - DAY, 45))
         self.reads()
         week = f"✓ неделя: осталось 40 %, сброс {clock(RESET)}, хватит до сброса"
-        self.assertEqual([{"level": "ok", "left": 40, "text": week}], wl.limits(self.root, NOW))
+        self.assertEqual([{"level": "ok", "left": 40, "text": week, "name": "неделя",
+                           "detail": f"сброс {clock(RESET)}, хватит до сброса"}], wl.limits(self.root, NOW))
         self.reads(five_hour=(62.5, NOW + HOUR))
         self.assertEqual(f"{week} · ✓ 5 часов: осталось 62,5 %, сброс {clock(NOW + HOUR)}", self.line())
         self.reads(left=None, five_hour=(62.5, NOW + HOUR))
@@ -98,6 +99,8 @@ class ReadingTests(LimitCase):
         week, five = wl.limits(self.root, NOW)
         self.assertEqual(("dim", None, f"? неделя: нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
                          (week["level"], week["left"], week["text"]))
+        self.assertEqual(("неделя", f"нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
+                         (week["name"], week["detail"]))
         self.assertEqual(80, five["left"])
 
     def test_the_files_path_is_a_key_of_the_settings_and_no_other_file_is_opened(self):

@@ -289,7 +289,13 @@ for and over how many files, runs nothing to mark, and is not counted among what
 waits for the owner. The
 list's edge is dragged to set its width.
 
-The header also shows how much of the subscription's limits is left, the week's
+Between the header and either view stands one panel, *Ресурсы*, with a row for
+each resource: its sign and name, a bar, the number, and a line of detail.
+Folded, it is one strip of the same signs and numbers.
+
+![The panel of a made-up run](docs/images/resources-light.png)
+
+The rows of the subscription's limits say how much is left, the week's
 and then the five hours': the percent with a bar, when the window resets and,
 for the week, whether what is left lasts until then or when it runs out, at the
 last day's pace, or at the week's mean where the readings of that day span less
@@ -298,6 +304,24 @@ reset has passed since the reading is shown as having no data, as is a reading
 that is missing or damaged. The page asks no service for it: it is what the
 owner's status line last wrote to the file that `usage_file` in
 `.harness/conduct.json` names, by default `~/.claude/usage-latest.json`.
+
+The other rows are there while a conductor run is open. The executors' says how
+many work, the limit now, the range it moves in, where it is not fixed, and the
+mode. Under it stand the last move with its time and reason, a button that
+opens the day's moves and says how the owner changes the limit; a line for each
+idle executor, whose it is and what it waits for; and a chart of the last day,
+the limit as a line over those at work, broken where the conductor was down and
+nobody counted. The included Actions minutes say what is left and when the next
+ones come: minutes that are spent while the runners do the work are the plan,
+so they are never red. Each private target's runner has a row of its own, with
+the jobs it runs and those queued, the longest wait and how busy it was in the
+last hour. The machine's row gives the last reading: the processor's use, the
+threads waiting for it and the time a process takes to start, each amber where
+it leaves no room for one more executor and red over the limit past which the
+run lowers their number, which the processor's use alone has not. The executors
+and the machine are counted by the function `conduct_board.py status` prints
+from, asked again every 15 seconds; what it cannot count is said in that row
+alone. A minutes, runner or machine reading over 15 minutes old says its age.
 
 Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
@@ -413,7 +437,7 @@ py -3.12 viewer/run_viewer.py
 ```
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
-lists, the conductor's survey and questions, the sessions' transcripts, the open
+lists, the conductor's own state, the sessions' transcripts, the open
 pull requests, that label, the issues changed today and the usage reading, and
 writes one file, `artifacts/viewer/usage-history.json`, which keeps the week's
 reading at most once an hour, for two weeks, for the pace above. An answer goes

@@ -13,9 +13,20 @@
   --edge: light-dark(#7f8691, #737c8b); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
-  grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
+  grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
-#limits { display: flex; flex-wrap: wrap; gap: 2px 16px; } #limits progress { width: 80px; margin-right: 6px; accent-color: currentColor; }
+/* The rows share one grid, so that their bars, numbers and words stand under one another. */
+#resources { grid-column: 1 / -1; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--card); max-height: 45vh; overflow: auto; }
+#resources summary { cursor: pointer; } #resources[open] #strip { display: none; } #strip { font-variant-numeric: tabular-nums; }
+#rows { display: grid; grid-template-columns: max-content 120px max-content minmax(0, 1fr); gap: 4px 12px; margin-top: 6px; }
+.res { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .res > b { font-variant-numeric: tabular-nums; }
+.res progress { width: 100%; height: 8px; accent-color: currentColor; } .more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; } .more > div { flex: 1 1 320px; min-width: 0; } .more .chips { margin: 2px 0; }
+.said { overflow-wrap: anywhere; } .said > .ok { color: inherit; }
+.day { margin: 4px 0; } .day svg { display: block; max-width: 100%; } .day path { fill: none; } .day .base { stroke: var(--line); }
+.day .area { fill: var(--run); fill-opacity: .45; } .day .limit { stroke: var(--text); stroke-width: 2; } .day .hit { fill: transparent; }
+.day figcaption { display: flex; flex-wrap: wrap; gap: 0 14px; } .day i { display: inline-block; width: 14px; vertical-align: middle; }
+.keyline { border-top: 2px solid var(--text); } .keyarea { height: 8px; background: color-mix(in srgb, var(--run) 45%, transparent); }
+@media (max-width: 700px) { .said, .more { grid-column: 1 / -1; } #rows { grid-template-columns: minmax(0, 1fr) 80px max-content; } }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
@@ -87,15 +98,15 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 #card { width: 340px; overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 #card h2 { font-size: 15px; margin-top: 0; } #card ul { margin: 0; padding-left: 18px; } #card a { color: var(--run); }
 #card li button { padding: 0; border: 0; background: none; color: var(--run); text-align: left; vertical-align: top; cursor: pointer; }
-@media (max-width: 760px) { body { grid: auto 40vh minmax(0, 1fr) / minmax(0, 1fr); }
+@media (max-width: 760px) { body { grid: auto auto 40vh minmax(0, 1fr) / minmax(0, 1fr); } #resources { max-height: 25vh; }
   nav { border-bottom: 1px solid var(--line); } #split { display: none; }
-  #graph { grid-row: 2 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
+  #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
 <header><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
-  <span id="limits"></span>
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
+<details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
   <div id="runs"></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
@@ -167,7 +178,7 @@ const FINISHED = ["done", "verified"];
 // Where the reader was: one record, written once a change has settled and read as the page opens and never after, so that
 // another tab's does not move this one. Its fields here are what a page with no record opens with. A change of what one of
 // them means takes the next `v`, and a record of another is dropped.
-const NEW = { v: 1, page: "log", side: 0, legend: true, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
+const NEW = { v: 1, page: "log", side: 0, resources: true, legend: true, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", agent: "", session: "", read: null, kind: "", search: "",
   follow: true, all: false, archive: false, unfolded: [], list: 0 };
 function recall() {
@@ -186,7 +197,7 @@ const mem = recall();
 let saving = 0;
 function write() {
   clearTimeout(saving); saving = 0;
-  const now = { v: NEW.v, page: showing() ? "graph" : "log", side: mem.side, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
+  const now = { v: NEW.v, page: showing() ? "graph" : "log", side: mem.side, resources: $("resources").open, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", agent: $("agent").value || "", session, read: readAt ?? spot(), kind: $("kind").value, search: $("search").value,
     follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop };
@@ -323,18 +334,6 @@ function ending(started, counts, words, whole) {
   return [day(started), counts && `выполнено ${counts.done}`, [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
 }
 
-// Where the private targets' checks should run, by what the conductor last read; a wake reads it again, not this page.
-const CHECKS = { local: ["dim", "проверки на своём раннере"], overflow: ["wait", "очередь длинная, часть проверок можно отдать GitHub"],
-  stop: ["bad", "минуты на исходе, проверки только на своём раннере"] };
-function minutesLine(m) {
-  const [cls, advice] = CHECKS[m.advice] || ["dim", ""];
-  const left = m.left == null ? `остаток неизвестен${m.why ? ` (${m.why})` : ""}`
-    : `осталось ${m.left} из ${m.included}${m.ends ? `, хватит до ${m.ends}` : ""}`;
-  const jobs = m.wait == null ? "" : `в очереди ${m.queued}, идёт ${m.running}, ждут до ${Math.round(m.wait)} мин`;
-  return el("p", cls, [`Минуты Actions: ${left}`, jobs, m.unread ? "очередь прочитана не вся" : "", advice, day(m.at)]
-    .filter(Boolean).join(" · "));
-}
-
 function conductPart(c, about) {
   const box = el("section", "total"), head = el("div", "head"), h = el("h2", "", "Общий запуск ");
   const rest = c.steps.filter(s => !FINISHED.includes(s.status) && !s.superseded);
@@ -348,7 +347,6 @@ function conductPart(c, about) {
   box.append(task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
-  if (c.minutes) box.append(minutesLine(c.minutes));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
   if (c.open) {
@@ -381,21 +379,158 @@ function nightPart(n, about) {
   return box;
 }
 
-// A server started before the page was changed sends none. A part with no reading has no bar, which would read as 0.
-function showLimits(parts = []) {
-  $("limits").replaceChildren(...parts.map(({ level, text, left }) => {
-    const part = el("span", level);
-    if (left != null) { const bar = el("progress"); bar.max = 100; bar.value = left; bar.ariaHidden = "true"; part.append(bar); }
-    part.append(text);
-    return part;
-  }));
+// What is left of each resource, a row to each, in one panel over both views. The first of a row is what the folded strip
+// says of it. `level` is a class of colour, and red is for what the owner is to act on.
+const SIGNS = { ok: "✓", wait: "⚠", bad: "✗", dim: "?" }, STALE = 15;
+const aged = at => at && Date.now() - new Date(at) > STALE * 6e4 ? `замер ${spent(at)} назад` : "";
+const comma = (...said) => said.filter(Boolean).join(", ");
+const number = n => n.toLocaleString("ru", { maximumFractionDigits: 1, useGrouping: false });
+function resource({ key, level, sign = SIGNS[level], name, short, left, of = 100, figure, brief: told = figure, detail = [], more = [], chart = null }) {
+  const row = el("div", "res"), mark = el("span", level, sign), bar = el("progress", level), said = el("span", "dim said");
+  mark.ariaHidden = "true"; bar.ariaHidden = "true"; row.dataset.row = key;
+  if (left != null) { bar.max = of; bar.value = Math.min(left, of); }
+  const head = el("span", "what"); head.append(mark, ` ${name}`);
+  detail.filter(Boolean).forEach((part, at) => said.append(at ? ", " : "", part));
+  // A row with no reading has no bar, which would read as none left.
+  row.append(head, left == null ? el("span") : bar, el("b", "", figure), said);
+  if (more.length || chart) { const rest = el("div", "more"), words = el("div"); words.append(...more); rest.append(words, ...chart ? [chart] : []); row.append(rest); }
+  const brief = el("span"); brief.append(el("span", level, sign), ` ${short} ${told === "—" ? "нет данных" : told}`);
+  return { row, brief };
 }
 
+const WINDOWS = { "неделя": ["Неделя Claude", "Claude"], "5 часов": ["5 часов Claude", "5 часов"] };
+// A server started before the page was changed sends the words alone.
+function limitRow({ level, text, left, name, detail }) {
+  const [full, short] = WINDOWS[name] || [name ?? "Claude", name ?? "Claude"];
+  return resource({ key: `limit/${name}`, level, name: full, short, left, figure: left == null ? "—" : `${number(left)} %`, detail: [detail ?? text] });
+}
+
+const MODES = { speed: "быстрый режим", economy: "экономный режим" };
+// Why the number of executors moved: by the run, or by the owner, wherever they asked.
+const MOVED = { overload: "ноутбук перегружен", unread: "нет замера ноутбука", room: "все агенты заняты, а у ноутбука есть запас",
+  terminal: "по вашему слову в терминале", telegram: "по вашему слову в Telegram" };
+const today = at => new Date(at).toDateString() === new Date().toDateString();
+const moment = at => today(at) ? new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" }) : day(at);
+const ends = value => String(value).replace("-", "–");
+const moveText = m => `${["terminal", "telegram"].includes(m.kind) ? "предел " : ""}${ends(m.from)} → ${ends(m.to)} в ${moment(m.at)}: ${MOVED[m.kind] ?? m.by}`;
+// Whose an idle executor is and what it waits for, by the kinds `status` tells apart.
+const SEATS = { path: w => `держит ночь ${w.repo} на критическом пути: для задач, которые освободят её слияния`,
+  wake: w => `держит ночь ${w.repo} до своего следующего пробуждения: там готово задач ${w.count}`,
+  unboarded: w => `держит ночь ${w.repo}: она только началась и ещё не разобрала задачи`,
+  empty: w => `держит ночь ${w.repo}: в ней ничего не идёт, она закончится при следующем пробуждении`,
+  unused: w => `держит ночь ${w.repo} до следующего перераспределения`,
+  stopped: () => "запуск остановлен", overload: () => "ноутбук перегружен, новое не начинается",
+  starting: w => `${w.names.join(", ")} начнётся при следующем пробуждении`,
+  owner: w => `готовых задач нет, а ${w.names.join(", ")} ждёт вашего решения и держит других задач: ${w.count}`,
+  nothing: () => "готовых задач нет", ending: w => `ночь ${w.repo} заканчивается, готовое там ждёт следующей`,
+  ceiling: w => `у ночи ${w.repo} уже ${w.count} агента, больше одной ночи не дают`,
+  share: w => `ночь ${w.repo} ещё не открылась и считается по выданному ей`,
+  raise: w => `достанется ночи ${w.repo} при следующем перераспределении`,
+  overlaps: w => `в ${w.repo} готовое (${w.count}) пересекается с тем, что идёт, или ещё не разобрано`,
+  spent: w => `последние ночи ${w.repo} ничего не слили, готово там ${w.count}`,
+  unplanned: w => `в ${w.repo} готово ${w.count}, но ночь не запланирована`,
+  asked: w => `ночь ${w.repo} ждёт вашего ответа: ${w.names.join(", ")}`,
+  economy: w => `в ${w.repo} одна мелкая группа, экономный режим подождёт с ней конца других ночей`,
+  after: w => `ночь ${w.repo} ждёт ${w.names.join(", ") || "своего условия"}`, held: () => "всё готовое уже держат идущие ночи" };
+function idleLine({ seats, stood, why }) {
+  const longest = Math.max(0, ...stood), line = el("div", "dim", comma(`${seats} без дела: ${why.map(w => SEATS[w.kind]?.(w) ?? w.text).join("; ")}`,
+    longest && `уже ${longest} мин`));
+  line.title = why.map(w => w.text).join("; ");
+  return line;
+}
+
+const svg = (tag, given) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(given)) e.setAttribute(name, value); return e; };
+// The last day: the limit as a step line and those working as the area under it. A count holds until the next one, but not
+// over a gap, where the conductor was down and nobody counted.
+const [CHART_W, CHART_H, DAY] = [360, 56, 24 * 36e5];
+function dayChart({ day: counts, gap, at }) {
+  const end = +new Date(at), top = Math.max(1, ...counts.map(c => Math.max(c.limit, c.working))), figure = el("figure", "day");
+  const x = when => Math.max(0, CHART_W * (1 - (end - when) / DAY)), y = n => CHART_H - 1 - (CHART_H - 4) * n / top, f = n => n.toFixed(1);
+  const spans = counts.slice(0, -1).map((c, i) => ({ ...c, from: +new Date(c.at), to: +new Date(counts[i + 1].at) })).filter(s => s.to - s.from <= gap * 6e4);
+  if (!spans.length) return null;
+  const chart = svg("svg", { viewBox: `0 0 ${CHART_W} ${CHART_H}`, width: CHART_W, height: CHART_H, role: "img" });
+  let line = "", last = null;
+  const areas = spans.map(s => { const [a, b] = [x(s.from), x(s.to)].map(f);
+    line += `${last === s.from ? "L" : "M"}${a} ${f(y(s.limit))}H${b}`; last = s.to;
+    return `M${a} ${f(y(0))}V${f(y(s.working))}H${b}V${f(y(0))}Z`; });
+  chart.setAttribute("aria-label", `За сутки: предел от ${Math.min(...spans.map(s => s.limit))} до ${Math.max(...spans.map(s => s.limit))}, работали до ${Math.max(...spans.map(s => s.working))}`);
+  chart.append(svg("path", { d: `M0 ${f(y(0))}H${CHART_W}`, class: "base" }), svg("path", { d: areas.join(""), class: "area" }), svg("path", { d: line, class: "limit" }));
+  // The pointer is over a whole column, whatever is drawn there.
+  for (const s of spans) { const hit = svg("rect", { x: f(x(s.from)), y: 0, width: f(Math.max(1, x(s.to) - x(s.from))), height: CHART_H, class: "hit" }), told = svg("title", {});
+    told.textContent = `${moment(s.from)}–${moment(s.to)}: работали ${s.working}, предел ${s.limit}`; hit.append(told); chart.append(hit); }
+  const note = el("figcaption", "dim"), key = (cls, text) => { const e = el("span"); e.append(el("i", cls), ` ${text}`); return e; };
+  note.append(key("keyline", "предел"), key("keyarea", "работают"), `сутки до ${moment(at)}, наибольшее ${top}`);
+  figure.append(chart, note);
+  return figure;
+}
+
+function agentsRow(pool, key) {
+  if (pool.why) return resource({ key: "agents", level: "dim", name: "Агенты", short: "агенты", figure: "—", detail: [`не прочитано: ${pool.why}`] });
+  const [low, high] = pool.range, over = pool.working - pool.limit, last = pool.moves.at(-1), own = `${key}/moves`;
+  const chip = el("button", "chip", last ? moveText(last) : "предел не менялся"), list = el("ul", "dim parts");
+  chip.type = "button"; chip.dataset.key = own; chip.title = "Как менялся предел за сутки и как его изменить";
+  const show = () => { const on = unfolded.has(own); chip.setAttribute("aria-expanded", String(on)); list.hidden = !on;
+    list.replaceChildren(...on ? [...[...pool.moves].reverse().map(m => { const li = el("li", "", moveText(m)); li.title = m.by; return li; }),
+      el("li", "", "Изменить: напишите оркестратору в Telegram или в терминале новый предел, например «пар 4-8». Он выполнит conduct_board.py pairs 4-8 --by telegram")] : []); };
+  chip.onclick = () => { unfolded[unfolded.has(own) ? "delete" : "add"](own); show(); };
+  show();
+  const chips = el("div", "chips"); chips.append(chip);
+  return resource({ key: "agents", level: "ok", name: "Агенты", short: "агенты", left: pool.working, of: pool.limit, figure: `${pool.working} из ${pool.limit}`, brief: `${pool.working}/${pool.limit}`,
+    detail: [low < high && `предел ${low}–${high}`, MODES[pool.mode] ?? pool.mode, over > 0 && `${over} сверх предела доработают и закончатся`,
+      pool.kept && "держится нижний край: нет замера ноутбука"], more: [chips, list, ...pool.idle.map(idleLine)], chart: dayChart(pool) });
+}
+
+// Included minutes that are gone while the runners do the work are the plan, and ask nothing of the owner.
+const ADVICE = { local: "проверки на своём раннере", stop: "проверки только на своём раннере", overflow: "очередь длинная, часть проверок можно отдать GitHub" };
+const date = at => new Date(at).toLocaleDateString("ru", { day: "numeric", month: "long", timeZone: "UTC" });
+function minutesRow(m) {
+  const read = new Date(m.at), fresh = `новые ${date(Date.UTC(read.getUTCFullYear(), read.getUTCMonth() + 1, 1))}`;
+  if (m.left == null) return resource({ key: "minutes", level: "dim", name: "Минуты GitHub", short: "минуты", figure: "—",
+    detail: [`остаток неизвестен${m.why ? `: ${m.why}` : ""}`, aged(m.at)] });
+  const low = m.advice === "stop", level = low ? "dim" : m.advice === "overflow" ? "wait" : "ok";
+  return resource({ key: "minutes", level, sign: low ? "–" : undefined, name: "Минуты GitHub", short: "минуты", left: m.left, of: m.included, figure: String(m.left),
+    detail: [m.left ? `из ${m.included}` : `закончились из ${m.included}`, low && m.left > 0 && `меньше запаса ${m.reserve}`, m.left > 0 && m.ends && `хватит до ${date(m.ends)}`, fresh, ADVICE[m.advice], aged(m.at)] });
+}
+function runnerRow(r, m) {
+  const name = `Раннер ${r.name}`;
+  if (r.why) return resource({ key: `runner/${r.name}`, level: "dim", name, short: r.name, figure: "—", detail: [`очередь не прочитана: ${r.why}`, aged(m.at)] });
+  const late = r.wait != null && m.bound != null && r.wait > m.bound;
+  return resource({ key: `runner/${r.name}`, level: late ? "wait" : "ok", name, short: r.name, left: r.busy, figure: `${r.running}+${r.queued}`,
+    detail: [`идёт ${r.running}`, `в очереди ${r.queued}`, r.queued > 0 && r.wait != null && `ждут до ${Math.round(r.wait)} мин`,
+      r.busy != null && `занят ${r.busy} % последнего часа`, aged(m.at)] });
+}
+
+// Each value of the reading, with its sign and the words that say the same: amber leaves no room for one more executor, and
+// red is over the limit past which the run lowers their number.
+const VALUES = { use: v => `процессор ${v} %`, queue: v => `ждут процессора: ${number(v)}`, start: v => `процесс стартует за ${v.toFixed(2).replace(".", ",")} с` };
+function machineRow(read) {
+  if (!read || read.why) return resource({ key: "machine", level: "dim", name: "Ноутбук", short: "ноутбук", figure: "—",
+    detail: [read ? `замера нет: ${read.why}` : "замера ещё не было"] });
+  const marks = Object.values(read.marks), level = ["bad", "wait", "ok"].find(each => marks.includes(each));
+  return resource({ key: "machine", level, name: "Ноутбук", short: "ноутбук", left: read.use, figure: `${read.use} %`,
+    detail: [...Object.entries(VALUES).map(([name, say]) => { const mark = read.marks[name];
+      return el("span", mark, `${SIGNS[mark]} ${say(read[name])}${mark === "bad" ? ` — выше предела ${number(read.limits[name])}` : mark === "wait" ? " — нет места ещё одному агенту" : ""}`); }), aged(read.at)] });
+}
+
+function showResources({ limits = [], conducts }) {
+  const run = conducts.find(c => c.open), rows = limits.map(limitRow);
+  if (run?.pool) rows.push(agentsRow(run.pool, `conduct/${run.run}`));
+  if (run?.minutes) rows.push(minutesRow(run.minutes), ...(run.minutes.runners ?? []).map(r => runnerRow(r, run.minutes)));
+  if (run?.pool && !run.pool.why) rows.push(machineRow(run.pool.machine));
+  $("rows").replaceChildren(...rows.map(({ row }) => row));
+  $("strip").replaceChildren(...rows.flatMap(({ brief }, at) => at ? [" · ", brief] : [brief]));
+  redraw();
+}
+
+// The panel takes its height from the first answer. A graph laid out before that would have its room taken from under it, and
+// a kept view would be fitted anew.
+let panelDrawn = () => {};
+const panelled = new Promise(done => { panelDrawn = done; });
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
     $("net").textContent = "";
-    showLimits(all.limits);
     const groups = all.nights.filter(n => n.open).flatMap(n => n.groups);
     const waiting = all.conducts.filter(c => c.open).flatMap(c => c.questions).filter(q => q.answer == null).length;
     const count = (...names) => groups.filter(g => names.includes(g.status)).length;
@@ -414,6 +549,7 @@ async function runs() {
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
+      showResources(all);
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
@@ -434,6 +570,7 @@ async function runs() {
       if (!there) lose("run", `Журнал закрыт: ${key} больше нет в списке`);
     }
   } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
+  panelDrawn();
   setTimeout(runs, 5000);
 }
 
@@ -1215,6 +1352,8 @@ $("signs").replaceChildren(...[...Object.values(TASKS), FRESH, SYNC, BUMPS].map(
   el("li", "", "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"));
 $("legend").open = mem.legend;
 $("legend").ontoggle = redraw;
+$("resources").open = mem.resources;
+$("resources").ontoggle = redraw;
 
 function take(all) {
   const names = isles.map(r => r.name).join(), blind = all.repos.filter(r => r.error).map(r => r.name);
@@ -1247,6 +1386,7 @@ async function graph() {
   if (!showing()) return;
   try {
     const all = await ask("/api/graph"), text = JSON.stringify(all);
+    await panelled;
     if (text !== graphed) { graphed = text; take(all); }
     $("told").textContent = survey();
   } catch (e) { $("told").textContent = e.told ? e.message : "Сервер не отвечает"; }

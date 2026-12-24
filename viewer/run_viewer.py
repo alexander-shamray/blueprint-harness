@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
+import conduct_board  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
@@ -45,6 +46,12 @@ START_SLACK = 5
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
 PULLS_EVERY, PULLS_AT_ONCE = 120, 3
+# For how many seconds one answer about the executors is used again: it reads every task list of the run, in about half a
+# second, and the page asks every five.
+POOL_KEPT = 15
+# conduct_board.py and dispatch_board.py read their checkout off a module's ROOT, which the reading below changes for as
+# long as it lasts, and the graph judges paths by it.
+BOARD = threading.RLock()
 # The statuses of a group whose work landed, which the page folds under the same name.
 FINISHED = ("done", "verified")
 
@@ -355,7 +362,7 @@ class Runs:
     def __init__(self, root, projects=PROJECTS, pulls=None):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
         self.pulls = pulls or Pulls()
-        self.nights = {}
+        self.nights, self.pooled = {}, {}
 
     def repos(self):
         conduct = read_json(self.root / ".harness" / "conduct.json")
@@ -590,17 +597,35 @@ class Runs:
 
     @staticmethod
     def _minutes(directory):
-        """What the page shows of the run's last reading of the Actions minutes, None before the first."""
+        """What the page shows of the run's last reading of the Actions minutes and of each private target's runner, None
+        before the first."""
         read = read_json(directory / "minutes.json")
         if not read:
             return None
         runners = read.get("runners") if isinstance(read.get("runners"), dict) else {}
-        queues = [q for q in runners.values() if isinstance(q, dict)]
-        known = [q for q in queues if "why" not in q]
-        return {**{key: read.get(key) for key in ("at", "left", "included", "ends", "advice", "why")},
-                "unread": len(queues) - len(known), "queued": sum(count(q.get("queued")) for q in known),
-                "running": sum(count(q.get("running")) for q in known),
-                "wait": max((q["wait"] for q in known if isinstance(q.get("wait"), (int, float))), default=None)}
+        return {**{key: read.get(key) for key in ("at", "left", "included", "reserve", "bound", "ends", "advice", "why")},
+                "runners": [{"name": repo.rpartition("/")[2], "why": q["why"]} if "why" in q else
+                            {"name": repo.rpartition("/")[2], "running": count(q.get("running")),
+                             "queued": count(q.get("queued")),
+                             **{key: q[key] if isinstance(q.get(key), (int, float)) else None for key in ("wait", "busy")}}
+                            for repo, q in runners.items() if isinstance(q, dict)]}
+
+    def _pool(self, directory):
+        """`conduct_board.pool_facts` of the open run, which `status` goes by, or `why` it cannot be told: a file met
+        half-written, or a run begun by an older board, loses this row of the page alone."""
+        with BOARD:
+            at, facts = self.pooled.get(directory, (None, None))
+            if at is not None and time.monotonic() - at < POOL_KEPT:
+                return facts
+            own, conduct_board.ROOT = conduct_board.ROOT, self.root
+            try:
+                facts = conduct_board.pool_facts(directory)
+            except (Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
+                facts = {"why": f"{type(error).__name__}: {cut(str(error))}"}
+            finally:
+                conduct_board.ROOT = own
+            self.pooled = {directory: (time.monotonic(), facts)}
+            return facts
 
     def conduct(self, run, until, lists):
         directory = self.root / "artifacts" / "conduct" / run
@@ -618,6 +643,7 @@ class Runs:
                 "activity": last_write(log) if is_open and log else None,
                 "counts": self._total(run, until, names, is_open, lists) if names else None,
                 "minutes": self._minutes(directory) if is_open else None,
+                "pool": self._pool(directory) if is_open else None,
                 "steps": [{**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")},
                            "superseded": str(s.get("id")) in superseded} for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
@@ -771,6 +797,10 @@ class Runs:
 
     def graph(self):
         """Every repository's open tasks, for the page's second view."""
+        with BOARD:
+            return self._graph()
+
+    def _graph(self):
         survey, questions, repos = self._survey(), self._asked(), []
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
