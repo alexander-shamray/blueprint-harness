@@ -2421,8 +2421,9 @@ classifier's to approve or refuse, an approval running it unprompted; and
 whether an allow rule without `:*` is a prefix match has never been measured,
 as *The ext transport and pinned grants* says.
 
-**`gh-issue-harness.sh` files in the harness from a target, and only /ship holds
-it.** `<bug|test-gap|enhancement> <critical|high|medium|low>
+**`gh-issue-harness.sh` files in the harness from a target, for /ship, the only
+command that holds it, and for the `/deps` night.**
+`<bug|test-gap|enhancement> <critical|high|medium|low>
 <harness|harness,test|documentation|code|code,test>`, with the stdin shape of
 `gh-issue-create.sh` and the hand route's last line (an enhancement's is the
 request route's), for the sync row, which finds payload defects from a target
@@ -2431,17 +2432,27 @@ and no word selects it: a word `gh-issue-create.sh` took would be the caller's
 to declare, which is why no command is granted that helper. So the grant is the
 boundary: `/ship`'s frontmatter names the helper, the settings do not allow it,
 and both sweeps deny it by the same key as the force-push helpers, for the day
-someone allows it globally. It first refuses with exit 5 a title or body naming
-a private target, as `private-names.sh` judges after reading the harness's
-visibility (`docs/harness/working-rules.md`, *Issues and the task list*), then
-searches the open issues for that exact title and comments on a match the
-repository owner opened instead of creating, as `gh-issue-suppresses.sh` judges
-authorship, so an issue anyone else opened under a sync row's predictable title
-takes nothing; every `gh` call is under a timeout, and a failed search files
-nothing. It skips the label sibling, which resolves the checkout's repository,
-so a label the harness lacks fails the create rather than being made. Residual:
-`/ship` can file any text in the harness that names no private target, which is
-its whole use.
+someone allows it globally. The night's call passes no grant: `deps_run.py`,
+which `/deps` is granted and a scheduled task runs unattended, starts the helper
+as a child process, in `file_in_harness`. What bounds that caller is its fixed
+wording: the arguments are always `bug medium code`, and `managed_text` writes
+the title and the body from constants, filling in only the bump's cause, a pull
+request title cut to 120 plain characters by `_plain`, and the numbers of the
+target's pull requests that raised it, or, where the helper refuses a private
+target's name, a phrase naming none (`docs/commands/deps.md`, *A bump of managed
+files is the harness's*). The helper first refuses with exit 5 a title or body
+naming a private target, as `private-names.sh` judges after reading the
+harness's visibility (`docs/harness/working-rules.md`, *Issues and the task
+list*), then searches the open issues for that exact title and comments on a
+match the repository owner opened instead of creating, as
+`gh-issue-suppresses.sh` judges authorship, so an issue anyone else opened under
+a sync row's predictable title takes nothing; every `gh` call is under a
+timeout, and a failed search files nothing. It skips the label sibling, which
+resolves the checkout's repository, so a label the harness lacks fails the
+create rather than being made. Residual: `/ship` can file any text in the
+harness that names no private target, which is its whole use, and a Dependabot
+pull request's title reaches a public issue, in those plain characters, with
+nobody reading it first.
 
 **`gh-issue-sibling.sh` files a defect in the sibling whose code it is, and
 only /ship holds it.** `<repository> <security|bug|test-gap|enhancement>
