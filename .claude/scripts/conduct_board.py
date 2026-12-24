@@ -719,9 +719,11 @@ def minutes(directory, again=False):
     waits = [each.get("wait") for each in read["runners"].values()]
     read.update(included=bounds.included, reserve=bounds.reserve, bound=bounds.wait,
                 advice=actions_minutes.advice(read["left"], bounds, waits))
-    # Whether the switch is on is not read, so a target once advised to overflow is remembered for the run.
+    # Whether the switch is on is not read, so a target advised to overflow is remembered until one reading says `off`.
     late = _late(read) if read["advice"] == "overflow" else []
-    read["overflowed"] = sorted({*kept.get("overflowed", []), *late})
+    read["overflowed"] = sorted({*kept.get("overflowed", []), *late} - {*kept.get("off", [])})
+    read["off"] = [_short(repo) for repo, queue in read["runners"].items() if read["advice"] == "local"
+                   and _short(repo) in read["overflowed"] and queue.get("queued") == 0]
     save(directory, "minutes.json", read)
     return read
 
@@ -787,8 +789,7 @@ def advice_line(read):
         late = _late(read)
         return (f"checks overflow: a job of {', '.join(late)} has waited over {read['bound']} min, and {read['left']} "
                 f"included minutes are left: {SWITCH} overflow on {' '.join(late)}")
-    empty = [_short(repo) for repo, queue in read["runners"].items()
-             if _short(repo) in read["overflowed"] and queue.get("queued") == 0]
+    empty = read["off"]
     off = f"; no job waits in {', '.join(empty)}: {SWITCH} overflow off {' '.join(empty)}" if empty else ""
     if read["left"] is None:
         return f"checks local: {_left(read)}{off}"
