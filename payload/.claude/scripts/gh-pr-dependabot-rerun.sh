@@ -14,19 +14,19 @@ LIMIT=100
 runs=$(gh_read run list --repo "$repo" --commit "$oid" --limit "$LIMIT" \
          --json databaseId,conclusion,workflowDatabaseId,event,number) ||
   { echo "cannot list the runs of $oid" >&2; exit 3; }
-# One line a run, `<id> <conclusion>`, and nothing at all unless every row has the shape asked for. A cancelled one is
-# left out where a later run of its workflow and event, or one not cancelled, stands beside it.
+# One line a run, `<id> <conclusion>`, and nothing at all unless every row has the shape asked for. A cancelled one is a
+# `duplicate` where a later run of its workflow and event, or one not cancelled, stands beside it.
 rows=$(printf '%s\n' "$runs" | jq -r '
   if type != "array" or any(.[]; type != "object" or (.databaseId | type) != "number"
                                  or (.conclusion | type | . != "string" and . != "null")
                                  or (.workflowDatabaseId | type) != "number" or (.event | type) != "string"
                                  or (.number | type) != "number")
   then error("shape") else . as $all | .[] | . as $run
-    | select(.conclusion != "cancelled"
-             or (any($all[]; .workflowDatabaseId == $run.workflowDatabaseId and .event == $run.event
-                             and .databaseId != $run.databaseId
-                             and (.number > $run.number or .conclusion != "cancelled")) | not))
-    | "\(.databaseId) \(.conclusion // "")" end' 2> /dev/null | tr -d '\r') ||
+    | (.conclusion == "cancelled"
+       and any($all[]; .workflowDatabaseId == $run.workflowDatabaseId and .event == $run.event
+                       and .databaseId != $run.databaseId
+                       and (.number > $run.number or .conclusion != "cancelled"))) as $duplicate
+    | "\(.databaseId) \(if $duplicate then "duplicate" else .conclusion // "" end)" end' 2> /dev/null | tr -d '\r') ||
   { echo "the runs of $oid did not arrive as the JSON expected" >&2; exit 3; }
 count=$(printf '%s\n' "$runs" | jq length | tr -d '\r')
 [ "$count" -lt "$LIMIT" ] ||
@@ -39,6 +39,16 @@ while read -r id conclusion; do
   [[ "$id" =~ ^[0-9]+$ ]] || continue
   case "$conclusion" in
     cancelled) part=() ;;
+    duplicate)
+      # A job that failed before its run was cancelled is still red on the head (docs/commands/deps.md, *Green is
+      # settled green*), so its run is one to rerun.
+      failed=$(gh_read run view "$id" --repo "$repo" --json jobs --jq \
+        'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")' < /dev/null) || failed=unread
+      case "${failed%$'\r'}" in
+        true) part=() ;;
+        false) continue ;;
+        *) broken="$broken; run $id: its jobs could not be read"; continue ;;
+      esac ;;
     failure|timed_out|action_required|startup_failure|stale) part=(--failed) ;;
     *) continue ;;
   esac
@@ -48,9 +58,11 @@ while read -r id conclusion; do
     continue
   fi
   line=$(printf '%s' "$said" | tr '\r\n' '  ')
-  # `gh` words every 403 as `cannot be rerun`: a run past its retry is one for good, a rate limit only for now.
-  if [[ "$line" == *"cannot be rerun"* && "$line" != *"rate limit"* ]]; then
-    refused="$refused; ${line:-run $id}"
+  # `gh` words every 403 as `cannot be rerun`, a rate limit's and a token's among them: only what GitHub says of the
+  # run itself is for good.
+  if [[ "$line" == *"cannot be retried"* || "$line" == *"Unable to retry this workflow run"* ||
+        "$line" == *"workflow file may be broken"* ]]; then
+    refused="$refused; $line"
   else
     broken="$broken; run $id: ${line:-no reason given}"
   fi

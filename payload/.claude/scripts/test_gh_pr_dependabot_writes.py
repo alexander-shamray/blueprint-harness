@@ -141,10 +141,25 @@ class TheRerun(StubbedGh, unittest.TestCase):
         for run in ("100", "101"):
             self.assertIn(f"run {run} cannot be rerun", result.stderr.splitlines()[-1])
 
-    def test_a_rate_limit_is_no_run_past_its_rerun(self):
-        # `gh` words every 403 alike, and a limit passes: the head must not go to a repair for it.
-        result = self.rerun(runs("failure"), STUB_SPENT="100", STUB_SPENT_WHY="You have exceeded a secondary rate limit")
+    def test_a_403_that_is_not_about_the_run_is_no_run_past_its_rerun(self):
+        # `gh` words every 403 alike: a limit or a token's lack must not send the head to a repair.
+        for why in ("You have exceeded a secondary rate limit", "Resource not accessible by personal access token"):
+            with self.subTest(why=why):
+                result = self.rerun(runs("failure"), STUB_SPENT="100", STUB_SPENT_WHY=why)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(why, result.stderr)
+
+    def test_a_duplicate_that_holds_a_failed_job_is_rerun_whole(self):
+        # The list keeps that job's failure, so leaving its run alone would send the head to a repair unrerun.
+        listed = runs("success", "cancelled", workflow=5)
+        result = self.rerun(listed, STUB_FAILED_JOBS="101")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([["run", "rerun", "101", "--repo", "acme/widgets"]], self.writes())
+
+    def test_a_duplicate_whose_jobs_cannot_be_read_is_no_answer(self):
+        result = self.rerun(runs("success", "cancelled", workflow=5), STUB_JOBS_EXIT="1", GH_READ_PAUSES="")
         self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("run 101: its jobs could not be read", result.stderr)
 
     def test_rerun_with_nothing_failed_exits_4(self):
         # Its red is a status or another app's check, which no rerun of a run changes.
