@@ -1345,12 +1345,18 @@ def red_unsettled(issue):
 
 
 def _check_failed(jobs, named):
-    """Whether a job of the run failed at a step that is not the runner's, as `.claude/scripts/gh-checks-rerun.sh` tells
-    them: by GitHub's own steps and those the target's `runner_steps` name, one ending in `*` by its beginning."""
+    """Whether a red job of the run is not the runner's, by the rule `RERUN_JUDGE` of
+    `.claude/scripts/gh-checks-rerun.sh` owns: the first step of a runner's job that did not end well, a cancelled one
+    included, is GitHub's own or one the target's `runner_steps` name, one ending in `*` by its beginning, and no other
+    step failed; or it has no step, as no runner took it."""
     def runners(step):
-        return any(step.startswith(name[:-1]) if name.endswith("*") else step == name for name in named)
-    return any(step["conclusion"] in ("failure", "timed_out") and not runners(step["name"])
-               for job in jobs for step in job.get("steps") or ())
+        return any(step["name"].startswith(name[:-1]) if name.endswith("*") else step["name"] == name for name in named)
+
+    def own(steps):
+        bad = [step for step in steps if step["conclusion"] in ("failure", "timed_out", "cancelled")]
+        return bool(steps) and not (bad and runners(bad[0]) and all(
+            runners(step) for step in bad if step["conclusion"] != "cancelled"))
+    return any(own(job.get("steps") or ()) for job in jobs if job["conclusion"] in ("failure", "timed_out", "cancelled"))
 
 
 def green_since(repo, number):
