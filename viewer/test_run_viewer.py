@@ -292,6 +292,25 @@ class OverviewTests(Case):
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
 
+    def test_an_open_conductor_run_shows_the_minutes_last_read_and_names_no_target(self):
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "state.json", {"run": RUN})
+        shown = lambda: self.runs.overview(5)["conducts"][0]["minutes"]  # noqa: E731
+        self.assertIsNone(shown())
+        read = {"at": "2026-01-01T01:02:03+00:00", "left": 862, "included": 2000, "ends": None, "advice": "overflow",
+                "runners": {"o/secret-shop": {"queued": 3, "running": 1, "wait": 14.2}, "o/secret-till": {"why": "403"}}}
+        self.put(base / RUN / "minutes.json", read)
+        self.assertEqual({"at": read["at"], "left": 862, "included": 2000, "ends": None, "advice": "overflow", "why": None,
+                          "unread": 1, "queued": 3, "running": 1, "wait": 14.2}, shown())
+        # Unread is said as unread: neither none left nor an empty queue.
+        self.put(base / RUN / "minutes.json", {"at": read["at"], "left": None, "advice": "local", "why": "GitHub answered 403"})
+        self.assertEqual((None, "GitHub answered 403", None), tuple(shown()[key] for key in ("left", "why", "wait")))
+        self.put(base / RUN / "minutes.json", {"runners": 5})
+        self.assertEqual(0, shown()["queued"])
+        self.put(base / "open", "")
+        self.assertIsNone(shown())
+
     def test_a_failed_night_is_superseded_by_a_later_launched_one_done_in_its_repository(self):
         base = self.root / "artifacts" / "conduct" / RUN
         # The plan lists a later night before an earlier one, so its order says nothing of which came after.
