@@ -1,7 +1,7 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads: runs, task lists, the sessions' transcripts and, while the graph is open, open pull requests on GitHub.
+It only reads: runs, task lists, transcripts and, while the graph is open, GitHub's open pull requests and approvals.
 """
 
 import argparse
@@ -22,10 +22,10 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 import sync_pr  # noqa: E402
-from conduct_board import later as launched_after  # noqa: E402
+from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
-                          _created, _parts, _superseded, alive, project_slug)
+                          _created, _held_why, _parts, _superseded, alive, project_slug)
 from harness_sync import private  # noqa: E402
 from viewer import task_graph  # noqa: E402
 
@@ -141,20 +141,27 @@ def behind(root, path):
 
 def open_pulls(root, path, slug):
     """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
-    and how far the repository is behind, or None, "bumps": Dependabot's}. Raises `sync_pr.Refusal`."""
+    and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
+    owner has approved, by the label that says so}. Raises `sync_pr.Refusal`."""
     rows = sync_pr.read_json(["gh", "pr", "list", "--repo", slug, "--state", "open", "--base", "main", "--limit",
                               sync_pr.LIST_LIMIT, "--json", "number,title,headRefName,isCrossRepository,body,author"])
     if not isinstance(rows, list) or not all(isinstance(row, dict) and type(row.get("number")) is int for row in rows):
         raise sync_pr.Refusal("gh pr list returned no list of pull requests")
     if len(rows) >= int(sync_pr.LIST_LIMIT):
         raise sync_pr.Refusal(f"gh pr list returned {len(rows)} pull requests, its limit, so the list may be cut")
+    approved = sync_pr.read_json(["gh", "issue", "list", "--repo", slug, "--state", "open", "--label", MERGE_OK, "--limit",
+                                  sync_pr.LIST_LIMIT, "--json", "number"])
+    if not isinstance(approved, list) or not all(isinstance(row, dict) and type(row.get("number")) is int
+                                                 for row in approved):
+        raise sync_pr.Refusal("gh issue list returned no list of issues")
     syncs = [row for row in rows if row.get("isCrossRepository") is False and sync_pr.is_sync_body(str(row.get("body")))
              and sync_pr.SYNC_HEAD.fullmatch(str(row.get("headRefName")))]
     newest = max(syncs, key=lambda row: row["number"], default=None)
     return {"sync": newest and {"number": newest["number"], "commit": newest["headRefName"].rpartition("-")[2],
                                 "behind": behind(root, path)},
             "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
-                      if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"]}
+                      if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
+            "approved": [row["number"] for row in approved]}
 
 
 class Pulls:
@@ -610,11 +617,15 @@ class Runs:
         alive = self._working(directory, gid, entry)
         # A sync's record is on no other card, so its log is led to after its end too.
         log = (alive or entry.get("kind") == "sync") and self.transcript(path, directory, gid, entry) is not None
+        # Only a merge can leave a task to the owner with no failure to say why.
+        left = _held_why(read_json(directory / "state.json").get("groups") or {}, entry, int(key[1:])) \
+            if entry.get("status") == "done" and re.fullmatch(r"#\d+", key) else None
         past = {"past": True} if (directory / "report.md").is_file() else {}
         return task_graph.End(alive, self._ended(entry) in HANDED, entry.get("status") in ("returned", "closed"),
                               cut(str(entry.get("reason") or "")), task_graph.group_labels(entry, key),
                               {"repo": path.name, "run": directory.name, "group": gid, **past} if log else None,
-                              str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key))
+                              str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key),
+                              cut(re.sub(r"^#\d+ left open: *", "", left or "")))
 
     def _holds(self, path, tasks):
         """What the repository's newest night, while it is open, says keeps each ready row of the list from starting."""
@@ -660,9 +671,41 @@ class Runs:
                 found[name] = {**read, "issues": issues}
         return found
 
+    def _asked(self):
+        """{(repository, issue): its questions in the open conductor run, as (id, record), in the order asked}."""
+        base, found = self.root / "artifacts" / "conduct", {}
+        run = read_text(base / "open").strip()
+        for qid, asked in (read_json(base / run / "questions.json") if RUN_NAME.fullmatch(run) else {}).items():
+            if isinstance(asked, dict) and type(asked.get("issue")) is int:
+                found.setdefault((asked.get("repo"), asked["issue"]), []).append((qid, asked))
+        return found
+
+    @staticmethod
+    def _answers(questions, entry):
+        """An issue's `_asked` as the graph takes it, by the record `entry` of the newest group that held the issue: an
+        answer its executor launched after, or that was on the issue as the group ended, is spent, as a night judges."""
+        waiting = [(qid, str(asked.get("text") or "")) for qid, asked in questions if asked.get("answered") is None]
+        given = [(qid, asked) for qid, asked in questions if isinstance(asked.get("answered"), str)]
+        found = task_graph.Asked(waiting[-1] if waiting else None)
+        newest = given[0] if given else None
+        for each in given[1:]:
+            newest = newest if launched_after(newest[1]["answered"], each[1]["answered"]) else each
+        if newest is None:
+            return found
+        (qid, asked), said = newest, str(newest[1].get("answer") or "")
+        decided = entry.get("decided") if isinstance(entry.get("decided"), dict) else {}
+        known = decided.get(f"{asked['issue']}")
+        spent = (entry.get("launched") and not launched_after(asked["answered"], entry["launched"])
+                 or asked.get("kind") == "answer" and isinstance(known, list)
+                 and any(str(line).endswith(f" A: {said}") for line in known))
+        # A merge or a script answered `no` frees nothing.
+        if not spent and (asked.get("kind") == "answer" or said != "no"):
+            found.answered, found.holds = qid, said if asked.get("holds") else ""
+        return found
+
     def graph(self):
         """Every repository's open tasks, for the page's second view."""
-        survey, repos = self._survey(), []
+        survey, questions, repos = self._survey(), self._asked(), []
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
             held, repairs = self._held(path)
@@ -683,13 +726,16 @@ class Runs:
             bumps = [{**bump, "url": f"https://github.com/{slug}/pull/{bump['number']}",
                       "issue": repairs.get(bump["number"]), "work": f"#{repairs.get(bump['number'])}" in working}
                      for bump in pulls.get("bumps", ())]
+            asked = {number: self._answers(each, held[f"#{number}"][2] if f"#{number}" in held else {})
+                     for (repo, number), each in questions.items() if repo == name}
             try:
                 fresh = os.stat(file).st_mtime_ns == read.get("listed")
             except OSError:
                 fresh = False
             repos.append(task_graph.Repo(name, slug, tasks, read, fresh, frozenset(finished),
                                          {key: self._end(path, key, *held[key]) for key in shown if key in held},
-                                         self._holds(path, tasks), sync, bumps, unread))
+                                         self._holds(path, tasks), sync, bumps, unread, asked,
+                                         frozenset(pulls.get("approved", ()))))
         return task_graph.build(repos, date.today())
 
     def _conductor(self, run):

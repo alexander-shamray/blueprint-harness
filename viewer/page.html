@@ -463,7 +463,7 @@ split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.r
 // the counts over an island, the card and the legend read, so none of them can show a state in another colour.
 const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"],
   owner: ["?", "own", "ждёт вас", "нужно ваше решение"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
-  waits: ["…", "wait", "ждёт", "её держит другая задача, дата или группа"], paused: ["‖", "rest", "на паузе", "отложена до условия"],
+  waits: ["…", "wait", "ждёт", "её держит другая задача, дата или группа, или ваш ответ ждёт следующей ночи"], paused: ["‖", "rest", "на паузе", "отложена до условия"],
   tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
 const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
 // A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
