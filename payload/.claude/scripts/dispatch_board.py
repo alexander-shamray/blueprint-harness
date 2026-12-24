@@ -637,8 +637,10 @@ KNOWN_FORMS = ("write `none`, issues (`#n`, `<owner>/<repo>#n`), a date (`yyyy-m
                "`2026-01-31; the supplier's release`")
 WAIT_WORDS = r"(?:after|waits on|wait on|waiting on|blocked by|depends on|waits until|until)"
 # How a part of the cell that is no reason opens. Any `#<n>` counts, one the board cannot read too: a dependency
-# misspelt holds its row, where one taken for a reason would hold nothing.
-FORM_OPENS = re.compile(rf"[\s(]*(?:and\s+)?(?:(?i:{WAIT_WORDS})\s+)?(?:OWNER\b|\d{{4}}-\d{{2}}-\d{{2}}|[\w./-]*#\d)")
+# misspelt holds its row, where one taken for a reason would hold nothing. So does a bare number after a wait word, but
+# for a length of time.
+FORM_OPENS = re.compile(rf"[\s(]*(?:and\s+)?(?:(?:(?i:{WAIT_WORDS})\s+)?(?:OWNER\b|\d{{4}}-\d{{2}}-\d{{2}}|[\w./-]*#\d)"
+                        rf"|(?i:{WAIT_WORDS}\s+(?:issue\s+)?#?\d+\b(?!\s*(?:day|week|hour|month|min))))")
 # What may stand beside a date in its part and make no sentence of it.
 BESIDE_DATE = re.compile(rf"\b(?:{WAIT_WORDS}|and)\b|[\W_]+", re.IGNORECASE)
 
