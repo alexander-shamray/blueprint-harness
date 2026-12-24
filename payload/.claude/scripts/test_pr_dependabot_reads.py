@@ -1,5 +1,4 @@
-"""The reads a Dependabot night is built on: the open pull requests with their checks, `main`'s checks, and the files
-a pull request changes.
+"""The reads a Dependabot night is built on: the open pull requests with their checks, `main`'s, and a head's files.
 
 A pull request the night did not read is never green, so what these cases hold is each way a read can fail to be one:
 a listing that is not a list, one cut at its limit, and a check state outside the words the night's table knows.
