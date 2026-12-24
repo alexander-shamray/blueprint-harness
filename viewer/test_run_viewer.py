@@ -2788,6 +2788,9 @@ class SearchTests(ScriptCase):
         self.assertEqual(["shop#14 c", "shop#1409 a", "shop#140 b"], numbers[0]["best"])
         self.assertEqual(["a main one", "remains"], whole[0]["best"])
         self.assertEqual(["sandwiches", "sandwihxx"], similar[0]["best"])
+        # One edit fewer is worth more than any number of whole words.
+        [turn] = self.search(["sandwihce shop main item", ["sandwihxx shop main item", "sandwiches shops mains items"]])
+        self.assertEqual(["sandwiches shops mains items", "sandwihxx shop main item"], turn[0]["best"])
 
 
 if __name__ == "__main__":
