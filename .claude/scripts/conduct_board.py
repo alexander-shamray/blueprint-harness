@@ -30,8 +30,9 @@ import dispatch_run
 import heavy_work
 import issue_decisions
 import issue_filing
-from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, TASK, UNPLACED,
-                            Refusal, _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
+from dispatch_board import (CHILD_TIMEOUT, DATE, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, SENT_BACK, TASK,
+                            UNPLACED, Refusal, _blocker, _child, _number, _read, _unmarked, _without_owner,
+                            _write, all_issues, depends_reason, git, git_bash, groups, helper,
                             issue_body, issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which,
                             run_bounded, where)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
@@ -1490,6 +1491,20 @@ def red_due(directory):
             save(directory, "red.json", kept)
             _journal(directory, due.values())
     return one_line("; ".join(due.values())) if due else None
+
+
+def owners_days(cell):
+    """The days an `OWNER` cell names beside its mark, the earliest first: those the owner agreed to act on."""
+    found = []
+    for text in DATE.findall(dispatch_board._judged(cell)) if OWNER.search(cell) else ():
+        with contextlib.suppress(ValueError):
+            found.append(date.fromisoformat(text))
+    return sorted(found)
+
+
+def owners_words(cell):
+    """What a *Depends on* cell says beside its forms: of a row marked `OWNER`, what the owner is to decide."""
+    return depends_reason(_without_owner(_unmarked(cell, re.escape(SENT_BACK))))
 
 
 def _marked(repo):

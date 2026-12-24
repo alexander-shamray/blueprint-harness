@@ -231,10 +231,32 @@ finished ones, with them a failed conductor step that was a night or a wait,
 once a night of the same repository is done that was launched after the failed
 night was, or after the failed wait ended, and no pending step is still after
 it; a step with no such time, or a wait with no repository, stays; finished
-runs are in an archive section, closed until it is opened. The page's first
-line counts the executors whose process runs and the groups finished over the
-open nights, and what waits for the owner in them, with the unanswered
-questions of an open conductor run.
+runs are in an archive section, closed until it is opened.
+
+**What waits for the owner is one list**, *Ждёт вас*, at the top of the journal.
+Its length stands in the header of both views as a button that opens it, and
+`conduct_board.py status` prints the same list on its `owner:` line. With
+nothing in it both say `От вас ничего не нужно`. An item is one thing to decide,
+once, however many places know of it: an open question or approval of the open
+conductor run, an issue with the `question` or `agent-skip` label or not opened
+by the owner, a row marked `OWNER` that says what for, or a group a night handed
+back, whose issues are one item. It says in one line, whole at a click, what is
+to be decided, since when where that is known, how many tasks it holds, the way
+to the issue and the pull request, and, where a command is owed, that command
+with a button that copies it. First is what holds the most, then the oldest. The
+page answers nothing and approves nothing.
+
+The mark `OWNER` alone puts no issue there, since it says who holds a row and
+not what for: that is said by the words of its *Depends on* cell, a question or
+the reason of its hand-back. A row whose cell names a day to come beside the
+mark, `OWNER, 2026-12-26; …`, is folded under *К дате* until that day, and then
+is in the list. What waits for the conductor is in neither, whatever its row
+says: a hand-back over the runner, the network, a check or a sync, a group
+stopped mid-run, a rest a night held at its part limit, a merge or a script the
+owner refused, and a mark that says nothing, which `status` names as `unsaid`.
+It stands as *Ответ нужен оркестратору*, and a hand-back that has had no answer
+for 30 minutes is shown there as late, and in the run's own part of the journal.
+Such a sync has the state on the graph alone, being no issue.
 
 An open run leads with four numbers of issues, in the order of what can be acted
 on: ready, in work, standing and done, the first the largest. *Ready* is what a
@@ -253,9 +275,10 @@ four and stand in one small line under them.
 
 *Ready* and *standing* are buttons. The first opens its issues; the second a bar
 of shares and a button for each reason, the most first: another task or anything
-else but a date, a date, the owner, an answer the next night takes, files a
-running group holds or no text names, a red `main`, a night to place the row,
-paused, and stopped. Each opens its issues under the whole row, each issue with
+else but a date, a date, the owner, an answer the conductor owes, an answer the
+next night takes, files a running group holds or no text names, a red `main`, a
+night to place the row, paused, and stopped. The owner's are the issues of the
+list above, but for one asked about while it is in work or tracked. Each opens its issues under the whole row, each issue with
 what it waits for and a link. A paused one says in short until which day it is
 put off, what outside the repository it waits for, or that the owner put it off
 with no term, and has its *Resume when* cell whole beneath. The signs and
@@ -291,27 +314,23 @@ list, the running nights apart from the waits and the questions.
 ![The journal of two made-up repositories](docs/images/journal-counts-light.png)
 
 The log closes when its task leaves the list or is folded away. A harness sync
-handed back over an issue is shown as waiting for that issue's fix, and is not
-counted among what waits for the owner, unless
+handed back over an issue is shown as waiting for that issue's fix, unless
 the task list keeps the issue from every session: it waits on the owner, or is
-paused or tracked. A sync stopped by its closed pull request has been
+paused or tracked, and then the sync waits for the conductor. A sync stopped by its closed pull request has been
 replaced, and so, once a later sync of the night has begun, has one shown
 waiting for a fix, refused before its launch or stopped short of a merge,
 since opening the later one closed its pull request as stale: it waits on
 nobody and is folded with the finished, though the night's report still lists
-the one refused before its launch as needing a human. A sync refused before
-its launch is not counted among what waits for the owner while its night is
-open, the later one begun or not: it is shown with its reason. One whose
+the one refused before its launch as needing a human. One whose
 claimed merge could not be confirmed, which may have landed, and one handed
-back naming no issue, which only a human settles, stay. A running task and an
+back naming no issue, which the conductor settles, stay. A running task and an
 open run's conductor say how long their session, its subagents included, has
 written nothing. An executor quiet for 15 minutes is marked as one that may
 hang, as dispatch's hang watch counts silence; a CI wait is as silent, and
 only that watch, which sees the commands, judges a hang. The conductor waits
 on its steps and on the owner in silence, so its time is never marked. A task
 that gave its seat up until another group lets its files go says whom it waits
-for and over how many files, runs nothing to mark, and is not counted among what
-waits for the owner. The
+for and over how many files, and runs nothing to mark. The
 list's edge is dragged to set its width.
 
 While a run is open, a repository whose `main` is red is named first of all, at
@@ -390,8 +409,8 @@ without losing the turn. *Плоский вид* shows the same layout straight 
 
 The colour of a mark is its state and nothing else, and the filters, the numbers
 over an island, the card, the legend, which folds, and the journal's buttons
-take it from one table. What waits has one colour and six signs: for an answer
-the next night takes, for a date, for files, for a green `main`, for a night to
+take it from one table. What waits has one colour and seven signs: for an answer
+the conductor owes, for one the next night takes, for a date, for files, for a green `main`, for a night to
 place it, and for a task or anything else. In
 the first view the tasks in work, failed, ready or waiting on the owner are
 named, as far as a small window has room; the rest are by the pointer, by a
@@ -421,10 +440,10 @@ of its group included:
 | State | From |
 |---|---|
 | in work | an *In progress* row, or a group a live night runs |
-| error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
+| error | the newest night that held it ended in a failure or a hand-back that is the owner's to settle, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group, its row is placed, no text a night has read leaves its paths unknown and `main` is not red; the card says so where it waits only for a free executor |
-| waits | an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
-| waits on the owner | `OWNER` with no such answer, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
+| waits | the conductor's answer, a day agreed with the owner or the decision another issue of its group waits for, all as the list *Ждёт вас* judges them; an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
+| waits on the owner | `OWNER` with no such answer and with what is to be decided said, the `question` or `agent-skip` label, or an issue the owner did not open |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
 A row keeps its `OWNER` until a night takes it off, so one the owner has
@@ -445,8 +464,9 @@ the filters. It is no task, so the counts by state over the island leave it out
 and it has a number of its own there, `■`. It has no row, so its state comes
 from the newest night that took it: in work; ready, where it waits for an
 executor; waiting, with a line from
-each open issue its hand-back names, or for a newer sync, where only that brings
-the fix; waiting on the owner; or an error. A line leads from it to each task
+each open issue its hand-back names, for a newer sync, where only that brings
+the fix, or for the conductor; waiting on the owner, once a question asks about
+it; or an error, where it was refused before its launch. A line leads from it to each task
 whose *Depends on* names its number or says it waits for the sync, as `after the
 harness sync` does. Its card says which harness commit it brings and how many
 commits of `payload/` the repository is behind, as of the last fetch of the two
@@ -464,7 +484,7 @@ GitHub, or a label changed there other than `agent-merge-ok`, moves no task,
 since the page asks GitHub only for the open pull requests, the open issues
 labelled `agent-merge-ok` and, for the day's two numbers alone, the issues
 changed since the local midnight: every two minutes for each repository, by `gh`
-and in the background, while the graph is open or the journal shows an open run.
+and in the background, while the page is open.
 Where that fails the island is outlined in red and says so, the reason is under
 the scene, and what the last reading gave stays. A list that cannot be read is
 said so under the scene, or on its island where the page has drawn it before.

@@ -7,9 +7,10 @@ the dispatcher's and the conductor's own rule, so a task is ready here where a n
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 import dispatch_board
-from conduct_board import OWNERS_LABEL, _class, _group_class
+from conduct_board import OWNERS_LABEL, _class, _group_class, owners_days, owners_words
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
                             _row, _rows, _touch, _without_owner, group_claim, unplaced)
 from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
@@ -25,7 +26,8 @@ ROWLESS = ("ready", "owner", "paused", "tracking")
 # The parts of what stands, and `ready`: by the state of a task, and of one that waits by its class, any other class being
 # "tasks".
 PARTS = {"ready": "ready", "owner": "owner", "error": "stopped", "paused": "paused"}
-WAITING = {"dated": "date", "answered": "answered", "files": "files", "main": "main", "unplaced": "unplaced"}
+WAITING = {"dated": "date", "answered": "answered", "files": "files", "main": "main", "unplaced": "unplaced",
+           "conductor": "conductor"}
 # What keeps a row that is ready by its list from a night with a seat free, and is in no cell of the row.
 RED_HOLD, UNKNOWN_HOLD = "main is red, and only its fix launches", "its paths are unknown, so it runs beside nothing"
 HELD_FOR = {RED_HOLD: "main", UNKNOWN_HOLD: "files"}
@@ -37,6 +39,20 @@ UNREAD = re.compile(r"depends on text .*")
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 # The rule's one reason that is the row's `OWNER` mark, or its `question` label.
 ON_OWNER, YOURS = "waits on a human", "ждёт вас"
+# A hand-back that asks the owner nothing: over the runner, the network or a check, a stop the conductor made itself, or a
+# rest held at a night's part limit. A sync's is one too.
+CONDUCTORS = re.compile(r"(?:(?:it yielded its seat \d+ times in a row and is held again|stopped mid-run): )?"
+                        r"(?:runner:|network:|checks:|CI is (?:not green|red)\b|main-red-guard\b).*|stopped mid-run: .*|\S+ merged without saying that a part .*"
+                        r"|\d+ (?:merges|parts) of this run .*", re.DOTALL)
+AT_CONDUCTOR, UNSAID = "ответ нужен оркестратору", "помечена OWNER, но не сказано, что вам решать"
+# After how long such a one with no answer is late.
+LATE = timedelta(minutes=30)
+# The labels that make an issue the owner's by themselves, and what each asks of them.
+OWNERS_LABELS = {"question": "Ответить на вопрос, который ставит сама задача", OWNERS_LABEL: "Сделать самому: агенты эту задачу не берут"}
+TAKE_IT = "Решить, брать ли в работу: задачу завели не вы"
+# The one question the conductor words by itself, `conduct_board.ask_stood`'s.
+STOOD = re.compile(r"Dependabot's pull request (\S+) was left to a person two /deps nights running(?:: (.+)|, .+)\. "
+                   r"What should be done with it\?")
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # A *Resume when* cell: a day it names, which counts while it is ahead; its label's removal and nothing more; and
 # something outside the repository that is not there yet, by the first of these the cell names.
@@ -131,6 +147,13 @@ class End:
     part: tuple | None = None
     # Why it keeps the issue for the owner, where the night merged its group and left it open.
     left: str = ""
+    # When it ended, the night and the group, the pull request it left open, the command it asks the owner to run, and the
+    # issue's *Depends on* as the group was launched, whose words say nothing of what came after.
+    at: str | None = None
+    group: tuple = ()
+    pr: int | None = None
+    command: str = ""
+    depends: str = ""
 
 
 @dataclass
@@ -143,6 +166,28 @@ class Asked:
     holds: str = ""
     # Whether that answer approved a pull request, which is of the row's whole group.
     merge: bool = False
+    # The id of the newest answer where it refused a merge or a script, which frees nothing and leaves the next step to the
+    # conductor.
+    refused: str = ""
+
+
+@dataclass
+class Need:
+    """What a task no night starts waits for a person to say, and since when."""
+    # `owner`, `dated`, the owner's too but on a day to come, `conductor`, or `answered`.
+    who: str
+    what: str = ""
+    since: str | None = None
+    day: str = ""
+    # The id of the open question that asks it.
+    question: str = ""
+    pr: int | None = None
+    command: str = ""
+    # What other tasks of the repository that wait for this same decision have in common with it, None where nothing.
+    shared: tuple | None = None
+    # The dispatcher's words of a hand-back the conductor is to answer, and whether nothing says what is to be decided.
+    back: str = ""
+    unsaid: bool = False
 
 
 @dataclass
@@ -204,6 +249,8 @@ class Repo:
     # How many of its issues were opened and closed since midnight, None where that is not read yet.
     today: dict | None = None
     work: Work = field(default_factory=Work)
+    # {issue: when the open conductor run saw it turn the owner's}.
+    turned: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -220,8 +267,8 @@ class Repo:
             self.open.add(self.sync.number)
 
 
-def group_labels(entry, key):
-    """The *Labels* cell the issue's row had as the night took it, which its *In progress* row no longer holds."""
+def group_cell(entry, key, at=LABELS):
+    """A cell the issue's row had as the night took it, by default *Labels*, which its *In progress* row no longer holds."""
     rows = entry.get("rows")
     for line in rows if isinstance(rows, list) else ():
         try:
@@ -229,7 +276,7 @@ def group_labels(entry, key):
         except (Refusal, AttributeError):
             continue
         if row.key == key:
-            return row.cells[LABELS]
+            return row.cells[at]
     return ""
 
 
@@ -437,6 +484,58 @@ def _yours(repo, number, end, state, why):
     return f"{why}: {ended(end.left or end.reason)}", not end.left
 
 
+def _need(repo, row_number, end, state, why, words, depends, today):
+    """What the owner or the conductor is to say of a task that waits for a person, or None where it waits for none. The
+    mark `OWNER` says who holds a row and not what for, so only its cell, a question, a hand-back or a label that asks by
+    itself makes the task the owner's."""
+    asked, survey = repo.asked.get(row_number, Asked()), repo.said.get(row_number, {}).get("why")
+    if asked.open:
+        return Need("owner", question=asked.open[0], shared=end.group if end and end.failed else None)
+    if state not in ("owner", "error"):
+        return None
+    left = end if end and (end.failed or end.left) else None
+    since = left.at if left else repo.turned.get(row_number)
+    if row_number is None:
+        return Need("conductor", why)
+    if asked.refused:
+        return Need("conductor", f"вы ответили «нет» ({asked.refused}), и дальше решает он", since)
+    if asked.answered and state == "error":
+        return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
+    days, said = owners_days(depends), owners_words(depends)
+    if left and said == owners_words(left.depends):
+        said = ""
+    if days and days[-1] > today:
+        return Need("dated", said, day=days[-1].isoformat())
+    if said:
+        return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since)
+    reason = (left.left or left.reason) if left else ""
+    if reason and not CONDUCTORS.fullmatch(reason):
+        how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
+        return Need("owner", f"Ночь {how}: {russian(reason, ENDS)}", since, pr=left.pr,
+                    command=left.command, shared=None if left.left else left.group)
+    if label := next((name for name in OWNERS_LABELS if name in words or f"labelled {name}" in (why, survey)), None):
+        return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number))
+    if NOT_OWNERS in (why, survey):
+        return Need("owner", TAKE_IT, repo.turned.get(row_number))
+    if reason:
+        return Need("conductor", ended(reason), since, back=reason)
+    # A red `main` nobody marked is a night's to mend.
+    return Need("conductor", UNSAID, since, unsaid=True) if state == "owner" or OWNER.search(depends) else None
+
+
+def _placed_by(need, state, kind, why, today):
+    """(state, class, why) of a task as `need` places it."""
+    if need and need.question and state in ("ready", "waits"):
+        # Whatever a night would make of it, the conductor has asked the owner first.
+        return "owner", "owner", YOURS
+    if need is None or need.who == "owner":
+        return state, kind, why
+    if need.who == "dated":
+        return "waits", "dated", f"{YOURS} {ISO_DATE.sub(lambda found: _day(found, today), need.day)}" + (
+            f": {need.what}" if need.what else "")
+    return "waits", need.who, need.what if need.who == "answered" else f"{AT_CONDUCTOR}: {need.what}"
+
+
 def _id(repo, key):
     return f"{repo.name}{key if key.startswith('#') else f' {key}'}"
 
@@ -450,7 +549,26 @@ def _node(repo, key, number, title, state, why, **more):
             "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
             "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [],
-            "held": [], **more}
+            "held": [], "need": None, **more}
+
+
+def _of_owner(need, found):
+    """The part of what stands that `found` is, or the owner's where they are asked about it whatever else holds it."""
+    return "owner" if need and need.who == "owner" and found else found
+
+
+def _late(since, now):
+    """How many minutes since `since`, None where it is not known."""
+    at = _time(since)
+    return None if at is None else int((now - at).total_seconds() // 60)
+
+
+def _time(text):
+    try:
+        found = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return found if found.tzinfo else found.astimezone()
 
 
 def _sync_state(repo, repos):
@@ -458,6 +576,9 @@ def _sync_state(repo, repos):
     sync, end = repo.sync, repo.ends.get(f"#{repo.sync.number}")
     if end and end.alive or sync.status in (*ACTIVE, "merged-claimed"):
         return "work", "", []
+    asked = repo.asked.get(sync.number, Asked())
+    if sync.status in HANDED and asked.open:
+        return "owner", f"{YOURS}: {asked.open[0]}: {asked.open[1]}", []
     if sync.status == "handed-back" and (sync.issues or sync.replaced):
         named = {each.name.casefold(): each.key for each in repos.values()}
         waits, still = [], []
@@ -473,17 +594,26 @@ def _sync_state(repo, repos):
             return "waits", f"ждёт {', '.join(still)}", sorted(waits)
         if sync.replaced:
             return "waits", "ждёт следующей синхронизации: исправление принесёт только она", []
+    elif sync.status == PRE_LAUNCH:
+        return "error", "", []
+    elif sync.status in HANDED and asked.answered:
+        return "waits", f"ответ получен ({asked.answered})", []
     elif sync.status in HANDED:
-        return ("owner", "ждёт вас", []) if sync.status == "handed-back" else ("error", "", [])
+        return "waits", f"{AT_CONDUCTOR}: {ended(end.reason) if end else ''}", []
     return "ready", "ждёт свободного исполнителя", []
 
 
 def _sync_node(repo, repos):
     sync, key = repo.sync, f"#{repo.sync.number}"
+    end = repo.ends.get(key)
     state, why, waits = _sync_state(repo, repos)
     late = plural(sync.behind, "коммит", "коммита", "коммитов") if sync.behind else ""
+    need = Need("owner", question=repo.asked[sync.number].open[0]) if state == "owner" else None
+    if end and why.startswith(AT_CONDUCTOR):
+        need = Need("conductor", since=end.at, back=end.reason or sync.status)
     behind = f"; репозиторий отстаёт на {late} в payload, считая от последнего git fetch" if late else ""
-    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True, part=None,
+    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True, need=need,
+                 part=need and need.who, **({"last": ""} if need else {}),
                  note=f"Приносит коммит harness {sync.commit}{behind}",
                  url=f"https://github.com/{repo.slug}/pull/{sync.number}",
                  log=repo.ends[key].log if key in repo.ends else None)
@@ -527,6 +657,11 @@ def _nodes(repo, repos, today):
         waits = sorted(f"{repos[slug].name}#{number}" for slug, number in _refs(depends, repo.key)
                        if slug in repos and number in repos[slug].open)
         state, held = _state(row.section, title, end, kind, depends), []
+        if why == "grouped with a row not filed yet":
+            state = "waits"
+        need = _need(repo, row.number, end, state, why, words, depends, today)
+        if need and need.who == "owner" and need.what and need.what == owners_words(depends) and row.group not in ("", "—", "-"):
+            need.shared = row.group, need.what
         if repo.sync and state != "ready" and SYNC_WORD.search(depends):
             waits = sorted({*waits, _id(repo, f"#{repo.sync.number}")})
         if row.section == "Remaining" and OWN_WAIT.fullmatch(why):
@@ -543,7 +678,12 @@ def _nodes(repo, repos, today):
             state, (kind, why) = "waits", back
         if state == "paused" and not more:
             why = paused_for("", today)
-        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, part=part(state, kind),
+        state, kind, why = _placed_by(need, state, kind, why, today)
+        if need and need.who != "owner":
+            # Its own line says it all.
+            more["last"] = last(end, False) if end else ""
+        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, need=need,
+                    part=_of_owner(need, part(state, kind)),
                     severity=next((each for each in SEVERITIES if each in words), None),
                     group=row.group if row.group not in ("", "—", "-") else None, **more)
     for issue in repo.outside:
@@ -551,9 +691,11 @@ def _nodes(repo, repos, today):
         state, kind, why = _state("", title, repo.ends.get(key), issue["class"]), "", str(issue.get("why") or "")
         if state == "ready":
             state, kind, why = "waits", "unplaced", NOT_PLACED
+        need = _need(repo, issue["number"], repo.ends.get(key), state, why, (), "", today)
         if state == "paused":
             why = paused_for("", today)
-        yield _node(repo, key, issue["number"], title, state, why, part=part(state, kind), outside=True)
+        state, kind, why = _placed_by(need, state, kind, why, today)
+        yield _node(repo, key, issue["number"], title, state, why, need=need, part=_of_owner(need, part(state, kind)), outside=True)
     if repo.sync:
         yield _sync_node(repo, repos)
 
@@ -613,8 +755,77 @@ def reds(repo, tasks):
             if _says_red(repo, node["number"], node["title"])]
 
 
-def build(repos, today):
-    """{"repos", "nodes"}: a repository's `counts` are of its tasks by state and its `summary` the numbers of them, and an
+def _decided_once(own):
+    """Let one task of those one decision settles stand for the rest of them: the one a question names, else the first."""
+    groups = {}
+    for node in own:
+        if (need := node.get("need")) and need.who == "owner" and need.shared:
+            groups.setdefault(need.shared, []).append(node)
+    for mates in groups.values():
+        lead = min(mates, key=lambda node: (not node["need"].question, node["number"]))
+        for node in mates:
+            if node is not lead and not node["need"].question:
+                node.update(state="waits", part="tasks", need=None, reason="", last="", mate=lead["id"],
+                            why=f"ждёт того же решения, что и #{lead['number']}")
+
+
+def _question(asked):
+    """What an open question asks, in the page's words, one line."""
+    text = " ".join(str(asked["text"]).split())
+    if stood := STOOD.fullmatch(text):
+        text = f"Решить, что делать с PR {stood[1]} от Dependabot" + (f": {stood[2]}" if stood[2] else "")
+    return {"merge": f"Одобрить слияние PR #{asked['pr']}: {text}", "script": f"Разрешить запуск скрипта: {text}"}.get(
+        asked["kind"], text)
+
+
+def yours(repos, nodes, questions, now):
+    """What waits for the owner, an item for each thing to decide however many places know of it: {"now": what does today,
+    by what it holds and then the oldest first, "dated": what waits for a day agreed with them, "conductor": the
+    hand-backs the conductor is to answer, "unsaid": the rows marked `OWNER` that do not say what for}. The page, the graph
+    and `conduct_board.py status` take the list and its length from here."""
+    slugs, places = {repo.name: repo.slug for repo in repos}, {node["id"]: node for node in nodes}
+    found, mates = {"now": [], "dated": [], "conductor": [], "unsaid": []}, {}
+    for node in nodes:
+        mates.setdefault(node.pop("mate", None), []).append(node)
+
+    def item(key, node, need):
+        asked = questions.get(need.question, {})
+        repo = node["repo"] if node else asked.get("repo")
+        group = [node, *mates.get(node["id"], [])] if node else []
+        held = {each for one in group for each in (one["id"], *one["behind"])} - {key}
+        pr, slug = asked.get("pr") or need.pr, slugs.get(repo)
+        return {"id": key, "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
+                "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
+                "holds": len(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
+                "url": node["url"] if node else slug and asked.get("issue") and f"https://github.com/{slug}/issues/{asked['issue']}",
+                "pr": {"number": pr, "url": f"https://github.com/{slug}/pull/{pr}"} if pr and slug else None}
+    for node in nodes:
+        need = node.pop("need", None)
+        if need is None:
+            continue
+        if need.who in ("owner", "dated"):
+            found["now" if need.who == "owner" else "dated"].append(item(node["id"], node, need))
+        elif need.who == "conductor":
+            minutes = _late(need.since, now)
+            node.update(since=need.since, late=minutes is not None and minutes >= LATE.total_seconds() / 60)
+            if need.back:
+                found["conductor"].append({"repo": node["repo"], "number": node["number"], "why": need.back,
+                                           "minutes": minutes, "late": node["late"]})
+            elif need.unsaid:
+                found["unsaid"].append(node["id"])
+    # A question about no issue, about one no list holds, or a second one about the same issue is a thing of its own.
+    told = {each["question"] for each in found["now"]}
+    for qid in questions.keys() - told:
+        about = f"{questions[qid]['repo']}#{questions[qid]['issue']}"
+        found["now"].append({**item(about if about in places else qid, places.get(about), Need("owner", question=qid)), "id": qid})
+    last_of_all = datetime.max.replace(tzinfo=timezone.utc)
+    found["now"].sort(key=lambda each: (-each["holds"], -each["steps"], _time(each["since"]) or last_of_all, each["id"]))
+    found["dated"].sort(key=lambda each: (each["day"], -each["holds"], each["id"]))
+    return found
+
+
+def build(repos, today, questions=None):
+    """{"repos", "nodes", "yours"}: a repository's `counts` are of its tasks by state and its `summary` the numbers of them, and an
     open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
     `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
     hold it, is in none of these: that ends with the group, and is no dependency."""
@@ -635,7 +846,9 @@ def build(repos, today):
     for node in nodes:
         node["ahead"].pop(node["id"], None)
         node["behind"].pop(node["id"], None)
-    shown = []
+    for repo in repos:
+        _decided_once([node for node in nodes if node["repo"] == repo.name])
+    waiting, shown = yours(repos, nodes, questions or {}, datetime.now(timezone.utc)), []
     for repo in repos:
         own = [node for node in nodes if node["repo"] == repo.name]
         tasks = [node for node in own if not node.get("sync")]
@@ -645,4 +858,4 @@ def build(repos, today):
                       "summary": summary(tasks, repo.work, repo.tasks is not None),
                       "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
                       "unread": repo.unread})
-    return {"repos": shown, "nodes": nodes}
+    return {"repos": shown, "nodes": nodes, "yours": waiting}
