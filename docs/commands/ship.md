@@ -128,7 +128,17 @@ diffs under `artifacts/review/`, neither of which a later session can trust
 as a verdict on the current head; a full pass over a clean branch finds
 nothing and costs one round, and a re-run is proof where an inference would
 be a guess. A plan PR is no exception, and *A plan is reviewed once, for
-contradiction* says what its re-run costs.
+contradiction* says what its re-run costs. One case is no inference: the
+launcher's `(checks green: …)` clause names a head the dispatcher recorded as
+reviewed, with the review ended clean and a check alone in the way
+(`docs/commands/dispatch.md`, *A stop for a check alone*).
+
+**A closed pull request stops the run because nothing later would.** The
+open-PR read does not see it, so the *clean and pushed* row would send the run
+to `/pr`, which refuses only an open one: the chain would open a replacement and
+merge it over somebody's decision, with no human in the loop. The merged row is
+read before any review, since a round on a merged pull request reads a branch
+nobody can change.
 
 **One call to `pr-for-branch.sh`, four outcomes, and it exits 0 for every one
 of them.** Empty means no PR into `main` other than earlier
@@ -243,9 +253,11 @@ file this session composed would not be that proof. Step 5's opening synchronise
 is skipped, because the branch tracks `origin` and the pull fast-forwards: a
 push after the proof would move `HEAD` and `review-diff` would then run the
 unproved head's script. A finding is filed in the repository whose code it is
-about, citing the sync, or from a private target `a private target's sync`,
-since the harness is public, with the severity map the reviewer's words need
-for the filing helper, which takes `critical|high|medium|low`: a `bug` as
+about, citing the sync, or from a private target ``a private target's sync
+`#<n>` ``, since the harness is public: the number is what `gh-issue-batch.sh`
+asks of an item, and its backticks keep GitHub from linking the harness's own
+pull request of that number. It goes with the severity map the reviewer's words
+need for the filing helper, which takes `critical|high|medium|low`: a `bug` as
 `high`, a `medium` as itself. The sync then ends unmerged or is handed back. A
 payload finding is the harness's, so the fix's own sync supersedes this one. A
 target-local one, such as a local file citing a path the sync deletes, is fixed
@@ -1451,8 +1463,9 @@ the watch exits 7 and names each with its job and its run. So does a head all
 green here whose merge state stays `BLOCKED`, where a conclusion was counted:
 the server then holds the merge on that check. Ten and not three, since a run
 may list its next jobs late, and all it lists is over until it does. Exit 7 is
-the CI-not-green stop, and its line is the result's `reason`; what is left for
-a human is `gh run rerun --job <job>`, which gives the job a new record.
+the CI-not-green stop, and its line is the result's `reason`, after `checks: `
+(`docs/commands/dispatch.md`, *A stop for a check alone*); what is left for a
+human is `gh run rerun --job <job>`, which gives the job a new record.
 
 **A wait ended from outside is read once more, not started again.** A night's
 `run` ends a background wait that outlives every run of its pull request
@@ -1959,11 +1972,14 @@ and they are the questions `/ship` has no recommended option for:
   dispatcher's interview records each answer, so a decision missing from it
   is one the owner was not asked.
 
-Three more hand it back and put no question to the owner, each stated by its
-own rule: a yield, whose `reason` names the holder (`docs/commands/dispatch.md`,
-*When a held group yields*), a session the network ended (*Step 6: the
-network*), and a `held` that could not say, its exit 2, where the change needs
-the path.
+Three more hand it back and put no question to the owner, each stated by its own
+rule: a stop for a check alone, once that check has passed
+(`docs/commands/dispatch.md`, *A stop for a check alone*), a yield, whose
+`reason` names the holder (`docs/commands/dispatch.md`, *When a held group
+yields*), and a session the network ended (*Step 6: the network*). A `held` that
+could not say, its exit 2, where the change needs the path, is a plain
+hand-back: it names no holder to wait for, so its row is marked `OWNER` like any
+other.
 
 **The owner's approval of the pull request answers both.** A group handed back
 with its pull request open can be launched again on the owner's

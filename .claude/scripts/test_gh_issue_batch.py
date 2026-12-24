@@ -5,6 +5,7 @@ open list, the batch's body and the repository, and records each call and what i
 """
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,7 @@ from pathlib import Path
 import dispatch_board
 from review_helpers import (
     BASH,
+    COMMANDS,
     issue_helpers,
     setUpModule,
 )
@@ -173,6 +175,21 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
                 self.assertEqual(2, result.returncode, result.stderr)
                 self.assertIn(reason, result.stderr)
                 self.assertEqual([], self.calls())
+
+    def test_the_runbooks_citation_of_a_private_targets_sync_is_an_item_the_helper_takes(self):
+        # Worded with no number, the item was refused, so a finding from such a sync could not be filed as told.
+        text = " ".join((COMMANDS / "ship.md").read_text(encoding="utf-8").split())
+        cited = re.findall(r"a private target's sync[^);]*? from one", text)
+        self.assertEqual(2, len(cited), cited)
+        for form in cited:
+            with self.subTest(form=form):
+                form = form.removesuffix(" from one").removesuffix(" ``").replace("<n>", "150")
+                self.open_issues((31, TITLE), owner="alexander-shamray")
+                self.batch_body("[ ] `b.py:3` — left by #800. Fix: x.")
+                result = self.run_helper("harness", "harness",
+                                         item=f"`payload/a.sh:12` found by the review of {form}. Fix: x.\n")
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn(f"of {form}. Fix: x.", self.read("edited"))
 
     def test_a_repository_or_area_outside_the_set_is_refused(self):
         for args in (("there", "harness"), ("here", "security"), ("harness",), ("here", "code", "x")):
