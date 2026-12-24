@@ -1101,13 +1101,15 @@ no target.
 
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
-§6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
-not retried (spec §2), but once the owner has run its script (*Resume*) or
-approved its pull request (*An approved pull request*); a crash is relaunched
-once (spec §6.4). A group whose executor ended with no reason recorded, no
-verdict and no hand-back script asked the owner nothing, so its rows go back
-as the move took them: marked, they read as an owner wait nobody could answer
-(blueprint-harness#1128). One whose executor still runs is marked as before.
+§6.4. A hand-back or a stop, a yield aside (*When a held group yields*), goes
+back into its wave marked `OWNER` and is not retried (spec §2), but once the
+owner has run its script (*Resume*) or approved its pull request (*An approved
+pull request*), or once a `wake` finds green the checks that alone stopped it
+(*A stop for a check alone*); a crash is relaunched once (spec §6.4). A group
+whose executor ended with no reason recorded, no verdict and no hand-back script
+asked the owner nothing, so its rows go back as the move took them: marked, they
+read as an owner wait nobody could answer (blueprint-harness#1128). One whose
+executor still runs is marked as before.
 
 What it places is what `to-place` prints, not what the session works out. The
 rule once said every open issue with no row, but `gh-issue-create.sh` and the
@@ -1122,8 +1124,8 @@ overwritten. An issue `dispatch_board.py`'s `HEAVY` open rows or more wait
 on, across the same lists as the pick's weight, prints with `heavy:`, how many
 and how many elsewhere: a serial issue with rows behind it is what leaves pairs
 idle, so the report names it as one to split where its parts stand alone. The
-night places it as any other: a split is filed work, and its parts' text is a
-day session's or the owner's to write.
+night places it as any other and splits nothing at placement: a `long` line,
+just before a launch, is what asks for a split (*A long issue split*).
 `wake` says how many rows are unplaced above each `launch:` line and the
 drained and held endings, so a gap left open is never a silent one. Where it
 read the issue list it leaves out a closed issue's row, which is step 0's
@@ -2192,9 +2194,12 @@ does not list stays callable under the permission settings, and only a deny
 refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
-The issue writes are `issue_decisions.py`'s, which accepts only the decision
-entry's shape, `gh-issue-hand.sh`'s, and `launch`'s, which takes one fixed
-label off (*An approved pull request*); the raw `gh issue edit`, `close`
+The issue writes are `issue_decisions.py`'s, which writes into a body only the
+decision entry's shape, takes off `question` or `paused`, comments, and closes
+as not planned or, under `--done`, as completed; `gh-issue-hand.sh`'s; `tasks
+split`'s, which files the parts of a long issue (`docs/harness-boundaries.md`,
+*Grant inventory and push helpers*); and `launch`'s, which takes one fixed label
+off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.
 
