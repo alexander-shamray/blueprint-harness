@@ -269,6 +269,15 @@ for and over how many files, runs nothing to mark, and is not counted among what
 waits for the owner. The
 list's edge is dragged to set its width.
 
+The header also shows how much of the subscription's limits is left, the week's
+and then the five hours': the percent with a bar, when the window resets and,
+for the week, whether what is left lasts until then or when it runs out, at the
+last day's pace, or at the week's mean where the readings of that day span less
+than six hours. A reading older than 15 minutes says its age, and one that is
+missing or damaged is said so. The page asks no service for it: it is what the
+owner's status line last wrote to the file that `usage_file` in
+`.harness/conduct.json` names, by default `~/.claude/usage-latest.json`.
+
 Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
 the lists opened and the scroll of the list and of the log. The browser keeps
@@ -378,10 +387,12 @@ py -3.12 viewer/run_viewer.py
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
 lists, the conductor's survey and questions, the sessions' transcripts, the open
-pull requests and that label: an answer goes through Telegram or the terminal,
-and so does a stop. A log can hold a secret a command printed, so the server
-listens on this machine alone, refuses a request made under another host name,
-and sends no header that lets another site read it.
+pull requests, that label and the usage reading, and writes one file,
+`artifacts/viewer/usage-history.json`, which keeps the week's reading at most
+once an hour, for two weeks, for the pace above. An answer goes through Telegram
+or the terminal, and so does a stop. A log can hold a secret a command printed,
+so the server listens on this machine alone, refuses a request made under
+another host name, and sends no header that lets another site read it.
 
 ## Counting lines
 
