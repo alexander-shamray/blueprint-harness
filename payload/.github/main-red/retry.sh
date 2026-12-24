@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Reruns the failed jobs of the newest run of the event an open `main is red` issue names, a bounded number of times, each
-# written on the issue and so counted; of a run no push started, only the runner's or the network's red. A green try
-# closes the issue unless another event's run is red, and so does a newer green push run after a push's red the runner
-# alone caused; the rest is the owner's (docs/harness/working-rules.md, *CI*).
+# written on the issue; of a run no push started, only the runner's red. A green try closes the issue, or a newer green
+# push run after a push's red the runner alone made, and the rest is the owner's (docs/harness/working-rules.md, *CI*).
 # Usage: retry.sh [--wait], with GH_REPO set. `--wait` stays until no issue has a try left; without it, one look.
 set -euo pipefail
 
