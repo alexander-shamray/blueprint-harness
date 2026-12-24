@@ -9,7 +9,8 @@
   --line: light-dark(#d9dce1, #343941); --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
   --run: light-dark(#3a5ac7, #4686fa); --ok: light-dark(#0f8165, #66fdbf); --bad: light-dark(#8f0913, #fd4560);
   --wait: light-dark(#995e01, #fbac03); --pick: light-dark(#e6effc, #263449);
-  --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90); }
+  --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90);
+  --edge: light-dark(#7f8691, #737c8b); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
@@ -17,9 +18,25 @@ body { margin: 0; height: 100vh; display: grid;
 #limits { display: flex; flex-wrap: wrap; gap: 2px 16px; } #limits progress { width: 80px; margin-right: 6px; accent-color: currentColor; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
-h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; } .tally { display: block; }
-.tally button { padding: 0; border: 0; background: none; font-size: inherit; text-decoration: underline dotted; cursor: pointer; }
-.tally button[aria-expanded="true"] { text-decoration-style: solid; }
+h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
+#runs { container-type: inline-size; } .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
+.figures { display: flex; flex-wrap: wrap; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
+.num b { color: var(--text); font-size: 18px; line-height: 1.2; } .total .num b { font-size: 26px; } .num, .chip b, .today { font-variant-numeric: tabular-nums; }
+.shares { display: flex; gap: 1px; height: 8px; margin: 6px 0; border-radius: 4px; overflow: hidden; } .shares span { flex-basis: 0; min-width: 3px; background: currentColor; }
+/* These three have one colour, so their pieces are told apart by a hatching. */
+.shares [data-part="answered"] { background: repeating-linear-gradient(135deg, currentColor 0 4px, var(--bg) 4px 6px); }
+.shares [data-part="date"] { background: repeating-linear-gradient(90deg, currentColor 0 2px, var(--bg) 2px 4px); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; } .chips small { margin-left: auto; }
+.chip { padding: 1px 8px; border-color: var(--edge); font-size: 12px; cursor: pointer; } .chip:is(.own, .bad) { border-color: currentColor; }
+.chip[aria-expanded="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip[aria-expanded="true"] span { color: inherit; }
+.chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
+/* A repository is a card where there is no room for a row, and otherwise a row of the one grid whose columns all of them share. */
+.repo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; } .repo > h2 { margin: 0; } .fault { display: block; }
+@media (min-width: 701px) { @container (min-width: 440px) {
+  .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, max-content); column-gap: 16px; }
+  .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num b { display: block; }
+} }
 .parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
 nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
@@ -257,44 +274,53 @@ function stepLine(s) {
   return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
-// A server started before the page was changed sends no counts, and a list it could not read leaves some out.
-const TALLY = { done: "выполнено", running: "в работе", nights: "идут ночи", waits: "ожидания", asks: "вопросы",
-  left: "осталось", paused: "на паузе", tracking: "отслеживаются" };
-// The parts of what is left, in the order they are told: the state of the graph that gives each its sign and colour, its
-// word, and what is in it.
-const PARTS = { ready: ["ready", "готовы", "Их ничто не держит"], tasks: ["waits", "ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"],
-  date: ["waits", "ждут даты", "Их черёд придёт в названный день"], owner: ["owner", "ждут вас", "Нужно ваше решение"],
-  answered: ["waits", "ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"], stopped: ["error", "остановлены", "Ночь не справилась или main красный"] };
-const SYNCS = { one: "синхронизация", few: "синхронизации", many: "синхронизаций" }, PLURAL = new Intl.PluralRules("ru");
-// A running sync has no issue, so it is named beside the number of issues, and alone where no issue runs.
-const counted = (counts, key, word) => {
-  const n = key === "running" && counts.syncing, syncs = n && SYNCS[PLURAL.select(n)];
-  if (!n) return `${word} ${counts[key]}`;
-  return counts.running ? `${word} ${counts.running} + ${n} ${syncs}` : `${word}: ${n === 1 ? "" : `${n} `}${syncs}`;
-};
-// The number of each part is a button that opens the list of its tasks, put into `lists` for under the heading. What was
-// opened is kept by key, as a fold is. A part this page does not know yet is told by its name, or the sum would not hold.
-function parted(parts, key, about, lists) {
-  return Object.keys({ ...PARTS, ...parts }).filter(name => parts[name]?.length).flatMap((name, at) => {
-    const [is, word, means] = PARTS[name] || ["waits", name, ""], [sign, cls] = TASKS[is], own = `part/${key}/${name}`;
-    const b = el("button", cls, `${sign} ${word} ${parts[name].length}`), ul = el("ul", "dim parts");
+// The numbers that lead a heading. A server started before the page was changed sends none, and a list it could not read
+// leaves out what is left, whose place in the row stays.
+const NUMBERS = { done: "выполнено", running: "в работе", left: "осталось" };
+const figures = counts => Object.entries(NUMBERS).map(([name, word]) => { const cell = el("span", "num");
+  if (counts[name] != null) cell.append(el("b", "", String(counts[name])), ` ${word}`);
+  return cell; });
+// The parts of what is left, by what asks for a hand first: the state of the graph that gives each its sign and colour, its
+// word, and what is in it. LOUDEST alone are coloured whole.
+const PARTS = { owner: ["owner", "Ждут вас", "Нужно ваше решение"], stopped: ["error", "Остановлены", "Ночь не справилась или main красный"],
+  ready: ["ready", "Готовы", "Их ничто не держит"], answered: ["answered", "Ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"],
+  tasks: ["tasks", "Ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"], date: ["date", "Ждут даты", "Их черёд придёт в названный день"] };
+const LOUDEST = ["owner", "stopped"];
+// What is told beside the parts, since none of it is left to do now. A sync has no issue, so it is in no other number.
+const ASIDE = { paused: "на паузе", tracking: "отслеживаются", syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
+// What is left, as a bar of its shares and a chip for each part, which opens the list of its tasks under all the chips. What
+// was opened is kept by key, as a fold is. A part this page does not know yet is told by its name, or the sum would not hold.
+function shares(counts, key, about = {}) {
+  const parts = counts.parts ?? {}, bar = el("div", "shares"), row = el("div", "chips"), lists = [];
+  bar.ariaHidden = "true";
+  for (const name of Object.keys({ ...PARTS, ...parts }).filter(name => parts[name]?.length)) {
+    const [is, word, means] = PARTS[name] || ["", name, ""], [sign, cls] = TASKS[is] || ["…", "dim"], own = `part/${key}/${name}`, n = parts[name].length;
+    const piece = el("span", cls), b = el("button", LOUDEST.includes(name) ? `chip ${cls}` : "chip"), mark = el("span", cls, sign), ul = el("ul", "dim parts");
+    piece.dataset.part = name; piece.style.flexGrow = n; piece.title = `${word}: ${n}`; mark.ariaHidden = "true";
+    b.append(mark, ` ${word} `, el("b", "", String(n)));
     const show = () => { const on = unfolded.has(own); b.setAttribute("aria-expanded", String(on)); ul.hidden = !on;
       ul.replaceChildren(...on ? parts[name].map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
         li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : ""); return li; }) : []); };
     b.type = "button"; b.dataset.key = own; b.title = means;
     b.onclick = () => { unfolded[unfolded.has(own) ? "delete" : "add"](own); show(); };
-    show(); lists.push(ul); return at ? [", ", b] : [b]; });
+    show(); bar.append(piece); row.append(b); lists.push(ul);
+  }
+  const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
+  if (aside) row.append(el("small", "", aside));
+  const faults = [counts.unread && `✗ список задач не читается: ${counts.unread.join(", ")}`, counts.blind && `${UNREAD}: ${counts.blind.join(", ")}`];
+  return [...lists.length ? [bar] : [], ...lists.length || aside ? [row] : [], ...lists, ...faults.filter(Boolean).map(text => el("small", "bad fault", text))];
 }
-function tally(counts, unit = "", key = "", about = {}, lists = []) {
-  const line = el("small", "tally", unit), { today, unread, blind } = counts;
-  const told = Object.entries(TALLY).filter(([name]) => counts[name] != null).map(([name, word]) => name === "left" && counts.parts
-    ? [`${word} ${counts.left}: `, ...parted(counts.parts, key, about, lists)] : [counted(counts, name, word)]);
-  if (counts.syncs) told.push([`открытых синхронизаций: ${counts.syncs}`]);
-  if (today) told.push([`за сегодня: +${today.came}, закрыто ${today.gone}${today.without.length ? ` (без ${today.without.join(", ")})` : ""}`]);
-  if (unread) told.push([el("span", "bad", `✗ список задач не читается: ${unread.join(", ")}`)]);
-  if (blind) told.push([el("span", "bad", `${UNREAD}: ${blind.join(", ")}`)]);
-  told.forEach((parts, at) => line.append(at ? " · " : "", ...parts));
+function todayLine({ came, gone, without }) {
+  const line = el("small", "today", `сегодня +${came} −${gone}`);
+  line.title = `Открыто задач за сегодня: ${came}, закрыто: ${gone}${without.length ? `; без ${without.join(", ")}` : ""}`;
+  line.setAttribute("role", "img"); line.setAttribute("aria-label", line.title);
   return line;
+}
+// A closed run in one line: how many it finished, and what it left, by the words of the states.
+function ending(started, counts, words, whole) {
+  const left = new Map();
+  for (const word of words) left.set(word, (left.get(word) ?? 0) + 1);
+  return [day(started), counts && `выполнено ${counts.done}`, [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
 }
 
 // Where the private targets' checks should run, by what the conductor last read; a wake reads it again, not this page.
@@ -310,19 +336,27 @@ function minutesLine(m) {
 }
 
 function conductPart(c, about) {
-  const box = document.createDocumentFragment(), lists = [];
-  const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
-  const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
-  const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length;
-  if (c.counts) h.append(tally(c.counts, "задачи: ", `conduct/${c.run}`, about, lists));
-  h.append(tally({ done: steps(...FINISHED), ...c.open && { nights: running("run"), waits: running("wait"),
-    asks: running("ask") || null, left: steps("pending") } }, "шаги: "));
-  box.append(h, ...lists, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
+  const box = el("section", "total"), head = el("div", "head"), h = el("h2", "", "Общий запуск ");
+  const rest = c.steps.filter(s => !FINISHED.includes(s.status) && !s.superseded);
+  h.append(el("small", "", c.open ? `${day(c.started)} · открыт` : ending(c.started, c.counts, rest.map(s => state(s.status)[2]), "все шаги сделаны")));
+  head.append(h); box.append(head);
+  if (c.open && c.counts) {
+    if (c.counts.today) head.append(todayLine(c.counts.today));
+    const row = el("div", "figures"); row.append(...figures(c.counts));
+    box.append(row, ...shares(c.counts, `conduct/${c.run}`, about));
+  }
+  box.append(task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
   if (c.minutes) box.append(minutesLine(c.minutes));
   for (const q of c.questions.filter(q => q.answer == null))
     box.append(el("p", "wait", `? ${q.id} ${q.repo ? `${q.repo}#${q.issue} ` : ""}${q.text}`));
+  if (c.open) {
+    const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
+    const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length, asked = running("ask");
+    box.append(el("p", "dim", [`Шаги: выполнено ${steps(...FINISHED)}`, `идут ночи ${running("run")}`, `ожидания ${running("wait")}`,
+      ...asked ? [`вопросы ${asked}`] : [], `осталось ${steps("pending")}`].join(" · ")));
+  }
   // A failed night or wait a later night has made good waits on nobody, and keeps its own mark where it is folded.
   const finished = c.open ? c.steps.filter(s => FINISHED.includes(s.status) || s.superseded) : [];
   const lines = c.steps.filter(s => !finished.includes(s)).map(stepLine), order = ["run", "bad", "wait", "dim"];
@@ -332,15 +366,17 @@ function conductPart(c, about) {
 }
 
 function nightPart(n, about) {
-  const box = document.createDocumentFragment(), lists = [];
-  const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
-  if (n.counts) h.append(tally(n.counts, "", `night/${n.repo}/${n.run}`, about, lists));
+  const box = el("section", n.open ? "repo" : ""), h = el("h2", "", `${n.repo} `);
   // A sync a later one replaced waits on nobody, and goes with what is finished.
-  const finished = n.open ? n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)) : [];
+  const over = n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)), finished = n.open ? over : [];
+  const rest = n.groups.filter(g => !over.includes(g) && g.status !== "closed").map(g => groupState(g)[2]);
+  h.append(el("small", "", n.open ? `${day(n.started)} · открыт` : ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")));
+  box.append(h);
+  if (n.open && n.counts) box.append(...figures(n.counts), ...shares(n.counts, `night/${n.repo}/${n.run}`, about));
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
-  box.append(h, ...lists, ...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
+  box.append(...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
   return box;
 }
@@ -373,15 +409,16 @@ async function runs() {
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
-      const parts = open => [...all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks)),
-        ...all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks))];
-      const now = parts(true), past = parts(false);
+      const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks));
+      const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks));
+      const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
+      repos.append(...live); if (live.length) now.push(repos);
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
       $("list").scrollTop = top;
-      if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
+      if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
     }
     if (sought && chosen) {
       if (reveal()) sought = widened = false;
@@ -618,11 +655,15 @@ split.onkeydown = e => {
 split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
 
 // The graph of tasks. A sign, a colour, a word and its meaning for each state: the one table that the filters, the marks,
-// the counts over an island, the card and the legend read, so none of them can show a state in another colour.
-const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"],
-  owner: ["?", "own", "ждёт вас", "нужно ваше решение"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
-  waits: ["…", "wait", "ждёт", "её держит другая задача, дата или группа, или ваш ответ ждёт следующей ночи"], paused: ["‖", "rest", "на паузе", "отложена до условия"],
-  tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
+// the counts over an island, the card, the legend and the journal's chips read, so none of them can show a state otherwise.
+// What asks for a hand comes first.
+const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], owner: ["?", "own", "ждёт вас", "нужно ваше решение"],
+  error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
+  answered: ["✓", "wait", "ответ получен", "вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
+  tasks: ["⛓", "wait", "ждёт задач", "её держит другая задача, группа или иное условие, кроме даты"], date: ["◷", "wait", "ждёт даты", "её черёд придёт в названный день"],
+  paused: ["‖", "rest", "на паузе", "отложена до условия"], tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
+// The server has one state for all that waits, and the part of what is left says for what.
+const HELD = ["answered", "tasks", "date"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
 const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
 // A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
 const SYNC = ["■", "text", "синхронизация harness", "квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
@@ -721,8 +762,8 @@ function shift(cam, right, up) {
   cam.x += right * ca + up * sa * sb; cam.y += up * cb; cam.z += up * ca * sb - right * sa;
 }
 
-// A kept filter of a state the page no longer has is dropped, and one of a repository it has not been told of hides nothing.
-const space = $("space"), off = new Set(mem.off.filter(key => key in TASKS)), gone = new Set(mem.gone), rooms = new Map();
+// A kept filter of a state the page no longer has is dropped, but for the one that has become three, and one of a repository it has not been told of hides nothing.
+const space = $("space"), off = new Set(mem.off.flatMap(key => key === "waits" ? HELD : key).filter(key => key in TASKS)), gone = new Set(mem.gone), rooms = new Map();
 let synced = mem.synced, bumped = mem.bumped || null, badges = [];
 let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = mem.task || null, chain = mem.chain || null, only = mem.only, over = null;
 // The camera to be put back once there are islands, and whether the address chose the task before the tasks had come.
@@ -881,7 +922,7 @@ function ink(name) {
 
 // How strong a task or an edge is drawn while one is chosen: the chosen and the next level full, each further paler.
 const FAINT = 0.13, strength = level => level === undefined ? FAINT : Math.max(0.4, 1 - 0.17 * Math.max(0, level - 1));
-const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, waits: 9, paused: 7, tracking: 7 };
+const RADIUS = { work: 12, error: 12, owner: 12, ready: 11, answered: 9, tasks: 9, date: 9, paused: 7, tracking: 7 };
 
 // The way of the edges from one island to another: out into the gap between the shelves, along it, past the shelves between
 // by the nearest gap in each, and in. Edges of one pair of islands go as one line, and each pair has a lane of its own.
@@ -1178,7 +1219,9 @@ $("legend").ontoggle = redraw;
 function take(all) {
   const names = isles.map(r => r.name).join(), blind = all.repos.filter(r => r.error).map(r => r.name);
   const kept = id => all.nodes.some(t => t.id === id) || blind.includes(owners.get(id) ?? id?.split(/[# ]/)[0]);
-  isles = all.repos; tasks = new Map(all.nodes.map(t => [t.id, t]));
+  const nodes = all.nodes.map(t => ({ ...t, state: stateOf(t) }));
+  tasks = new Map(nodes.map(t => [t.id, t]));
+  isles = all.repos.map(r => { const counts = {}; for (const t of nodes) if (t.repo === r.name && !t.sync) counts[t.state] = (counts[t.state] ?? 0) + 1; return { ...r, counts }; });
   for (const id of new Set([picked, chain])) if (id && !kept(id)) lose("task", `Задачи ${id} в графе больше нет`);
   if (!kept(picked)) picked = null;
   if (!kept(chain)) chain = null;
