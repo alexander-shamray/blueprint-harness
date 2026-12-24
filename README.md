@@ -271,7 +271,7 @@ has not been launched again since, an issue of two nights once. With no such run
 they are counted over the repository's own open nights. The conductor's are the
 sum over every repository it holds or such a night ran in, one with no open
 night included. `status` asks GitHub nothing, so it does not see that a row
-waits on the pull request of an open sync.
+waits on the pull request of an open sync, nor an approval only a label tells.
 
 Where the task list cannot be read, only what runs and what is done has a number
 and a line names the list; where the last reading from GitHub failed, a line
