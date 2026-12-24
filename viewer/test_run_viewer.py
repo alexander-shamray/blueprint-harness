@@ -154,7 +154,7 @@ class OverviewTests(Case):
                 ("the session was refused Bash and wrote no result", None), (None, None)):
             self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason=reason)
             with self.subTest(reason):
-                self.assertEqual(("unmerged" if waits else "handed-back", waits),
+                self.assertEqual(("unmerged" if waits else "conductor", waits),
                                  tuple(self.group()[k] for k in ("status", "waits")))
         # The record keeps a long reason cut, and the executor's own file keeps it whole.
         self.put(self.night / "A1.json", {"reason": "Fix #7"})
@@ -168,7 +168,7 @@ class OverviewTests(Case):
             with self.subTest(issues):
                 self.assertEqual(("unmerged", waits), tuple(self.group()[k] for k in ("status", "waits")))
 
-    def test_a_sync_held_by_an_issue_only_the_owner_can_move_is_theirs(self):
+    def test_a_sync_held_by_an_issue_only_the_owner_can_move_is_the_conductors(self):
         def row(number, depends="none", labels="bug", task="T"):
             cells = ("1", "A1", str(number), task, labels, depends, "Opus", "none")
             return Row("Remaining", 1, "A1", number, f"#{number}", cells, "")
@@ -177,9 +177,9 @@ class OverviewTests(Case):
             row(7, labels="paused"), row(8, depends="#1, 2099-01-01")])
         self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop"})
         with mock.patch.object(rv.Runs, "_tasks", return_value=listed):
-            for issue, status in (("#1", "unmerged"), ("#2", "handed-back"), ("#3", "handed-back"),
-                                  ("#4", "handed-back"), ("#5", "handed-back"),
-                                  ("#7", "handed-back"), ("#8", "unmerged"), ("own/shop#2", "handed-back"),
+            for issue, status in (("#1", "unmerged"), ("#2", "conductor"), ("#3", "conductor"),
+                                  ("#4", "conductor"), ("#5", "conductor"),
+                                  ("#7", "conductor"), ("#8", "unmerged"), ("own/shop#2", "conductor"),
                                   ("own/other#2", "unmerged")):
                 self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="r",
                            held={"until": "closed", "issues": [issue]})
@@ -199,12 +199,12 @@ class OverviewTests(Case):
         red, theirs = {**closed, "reason": "CI is red"}, {**held, "reason": "refused Bash", "held": None}
         merged = {**closed, "reason": "merge not verified: #3 merged as abc, not in main"}
         # The newest sync still waits for its fix or its checks; one that merged was closed by nothing, one handed back
-        # is for a human to settle, and another group's stop is the owner's.
+        # is the conductor's to settle, and another group's stop is the owner's.
         for groups, shown in (
                 ({"sync-1": closed, "sync-2": held, "B1": {**closed, "kind": None, "status": "returned"},
                   "sync-3": red, "sync-5": theirs, "sync-6": merged, "sync-4": held},
                  {"sync-1": "superseded", "sync-2": "superseded", "B1": "stopped", "sync-3": "superseded",
-                  "sync-5": "handed-back", "sync-6": "stopped", "sync-4": "unmerged"}),
+                  "sync-5": "conductor", "sync-6": "stopped", "sync-4": "unmerged"}),
                 ({"sync-1": held, "sync-2": red}, {"sync-1": "superseded", "sync-2": "stopped"})):
             self.put(self.night / "state.json", {"run": RUN, "groups": groups})
             with self.subTest(list(groups)):
@@ -855,17 +855,17 @@ class GraphTests(Case):
         self.held("#8", status="returned", closed_from="handed-back", reason="Run the script")
         nodes = self.nodes()
         owed = next(key for key in nodes if "owed" in key)
-        self.assertEqual({"shop#1": "work", "shop#2": "waits", "shop#3": "waits", "shop#4": "owner", "shop#5": "owner",
+        self.assertEqual({"shop#1": "work", "shop#2": "waits", "shop#3": "waits", "shop#4": "waits", "shop#5": "owner",
                           "shop#6": "paused", "shop#7": "error", "shop#8": "error", "shop#9": "tracking",
-                          "shop#10": "waits", "shop#11": "waits", owed: "owner"}, {k: n["state"] for k, n in nodes.items()})
-        self.assertEqual(("ждёт #2", "ждёт вас", "отложена до условия", "ночь записала: Run the script", "ждёт до 01.01.2099"), (
+                          "shop#10": "waits", "shop#11": "waits", owed: "waits"}, {k: n["state"] for k, n in nodes.items()})
+        self.assertEqual(("ждёт #2", f"{task_graph.AT_CONDUCTOR}: {task_graph.UNSAID}", "отложена до условия", "ночь записала: Run the script", "ждёт до 01.01.2099"), (
             nodes["shop#3"]["why"], nodes["shop#4"]["why"], nodes["shop#6"]["why"], nodes["shop#8"]["reason"],
             nodes["shop#10"]["why"]))
         self.assertEqual(("low", "medium", "B2", "https://github.com/own/shop/issues/3", None), (
             nodes["shop#6"]["severity"], nodes["shop#3"]["severity"], nodes["shop#3"]["group"], nodes["shop#3"]["url"],
             nodes[owed]["url"]))
         counts = self.runs.graph()["repos"][0]["counts"]
-        self.assertEqual({"work": 1, "waits": 4, "owner": 3, "paused": 1, "error": 2, "tracking": 1}, counts)
+        self.assertEqual({"work": 1, "waits": 6, "owner": 1, "paused": 1, "error": 2, "tracking": 1}, counts)
         # A red main lets only its fix start.
         self.assertEqual(("main", "main красный, и запускается только его починка"), (nodes["shop#2"]["part"], nodes["shop#2"]["why"]))
         self.assertEqual(("warm", "cold"), (nodes["shop#6"]["resume"], nodes["shop#6"]["cause"]))
@@ -917,7 +917,7 @@ class GraphTests(Case):
                 self.assertNotRegex(node["why"], "depends|grouped|labelled|model", key)
 
     def test_a_group_waits_for_its_whole_as_a_night_does(self):
-        self.tasks(self.row(1), self.row(2, "OWNER"))
+        self.tasks(self.row(1), self.row(2, "OWNER; which form"))
         self.assertEqual({"shop#1": "waits", "shop#2": "owner"}, self.states())
 
     def test_a_live_group_is_in_work_and_leads_to_its_log(self):
@@ -932,11 +932,11 @@ class GraphTests(Case):
 
     def test_only_the_last_end_makes_an_error(self):
         later = "20260102-010101"
-        self.tasks(self.row(7, "OWNER"))
+        self.tasks(self.row(7, "OWNER; which form"))
         for first, last, state in (("handed-back", "done", "owner"), ("done", "stopped", "error"),
                                    ("done", "window", "owner"), ("done", "crash-hand-back", "error")):
             self.held("#7", status="closed", closed_from=first)
-            self.held("#7", run=later, status="returned", closed_from=last)
+            self.held("#7", run=later, status="returned", closed_from=last, reason="no key")
             with self.subTest((first, last)):
                 self.assertEqual(state, self.states()["shop#7"])
 
@@ -1069,7 +1069,7 @@ class GraphTests(Case):
     def test_a_label_only_the_survey_has_seen_holds_the_row(self):
         path = self.tasks(self.row(1), self.row(2, group="B1"))
         for listed, state in ((os.stat(path).st_mtime_ns, "owner"), (1, "ready")):
-            self.survey((1, "owner", "waits on a human"), (2, "owner", rv.task_graph.NOT_OWNERS), listed=listed)
+            self.survey((1, "owner", "labelled question"), (2, "owner", rv.task_graph.NOT_OWNERS), listed=listed)
             with self.subTest(listed):
                 # Who opened an issue does not change with the list.
                 self.assertEqual({"shop#1": state, "shop#2": "owner"}, self.states())
@@ -1139,7 +1139,7 @@ class GraphTests(Case):
 
     def test_the_journal_counts_each_state_as_the_graph_does_and_its_parts_add_up(self):
         self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, "after #2", group="B2"),
-                   self.row(4, "OWNER", group="B3"), self.row(5, "OWNER", group="B4"), self.row(6, "OWNER", group="B5"),
+                   self.row(4, "OWNER; which form", group="B3"), self.row(5, "OWNER", group="B4"), self.row(6, "OWNER", group="B5"),
                    self.row(7, "2099-01-01", group="B6"), self.row(8, labels="bug, paused", group="B7"),
                    self.row(9, "after #2", group="B8"), ("Paused", "| 10 | T | bug | cold | warm |"),
                    ("Tracking", self.row(11)[1]))
@@ -1151,12 +1151,12 @@ class GraphTests(Case):
         shown, graph = self.runs.overview(5), self.runs.graph()
         counts, told = shown["nights"][0]["counts"], graph["repos"][0]["counts"]
         self.assertEqual({"tasks": ["shop#3", "shop#9"], "paused": ["shop#8", "shop#10"], "date": ["shop#7"], "unplaced": ["shop#12"],
-                          "owner": ["shop#4"], "answered": ["shop#5"], "stopped": ["shop#6"]}, counts["parts"])
+                          "owner": ["shop#4", "shop#6"], "answered": ["shop#5"]}, counts["parts"])
         # The most first, and together all that stands.
         size = {part: len(ids) for part, ids in counts["parts"].items()}
         self.assertEqual(sorted(size.values(), reverse=True), [*size.values()])
         self.assertEqual((9, 9, ["shop#2"], 1), (counts["standing"], sum(size.values()), counts["able"], counts["syncs"]))
-        self.assertEqual({"work": counts["running"], "ready": counts["ready"], "owner": size["owner"], "error": size["stopped"],
+        self.assertEqual({"work": counts["running"], "ready": counts["ready"], "owner": size["owner"] - 1, "error": 1,
                           "waits": size["tasks"] + size["date"] + size["answered"] + size["unplaced"], "paused": size["paused"],
                           "tracking": counts["tracking"]}, told)
         self.assertEqual({*counts["able"], *(key for ids in counts["parts"].values() for key in ids)}, shown["tasks"].keys())
@@ -1226,7 +1226,7 @@ class GraphTests(Case):
 
     def test_the_four_places_show_the_same_numbers_for_one_repository(self):
         self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, "after #2", group="B2"),
-                   self.row(4, "OWNER", group="B3"), ("Paused", "| 6 | T | bug | cold | warm |"), ("Tracking", self.row(7)[1]))
+                   self.row(4, "OWNER; which form", group="B3"), ("Paused", "| 6 | T | bug | cold | warm |"), ("Tracking", self.row(7)[1]))
         self.survey((2, "ready", ""), (3, "blocked", ""), (4, "owner", ""), (6, "paused", ""), (7, "tracking", ""))
         base, night = self.root / "artifacts" / "conduct" / RUN, self.night.parent / "20260101-020202"
         self.put(base / "state.json", {"repos": ["shop"]})
@@ -1281,16 +1281,15 @@ class GraphTests(Case):
     def test_a_sync_takes_its_state_from_the_night_that_held_it(self):
         for entry, state, why in (({}, "ready", "ждёт свободного исполнителя"),
                                   ({"status": "relaunch"}, "work", ""), ({"status": "merged-claimed"}, "work", ""),
-                                  ({"status": "closed", "closed_from": "handed-back", "reason": "a dirty tree"}, "owner",
-                                   "ждёт вас: ночь записала: a dirty tree"),
-                                  ({"status": "closed", "closed_from": "stopped", "reason": "checks: web"}, "error", ""),
+                                  ({"status": "closed", "closed_from": "handed-back", "reason": "a dirty tree"}, "waits",
+                                   "ответ нужен оркестратору: ночь записала: a dirty tree"),
+                                  ({"status": "closed", "closed_from": "stopped", "reason": "checks: web"}, "waits",
+                                   "ответ нужен оркестратору: не прошли проверки: web"),
                                   ({"status": "crashed-before-launch", "reason": "no"}, "error", "")):
             self.synced(**entry)
             with self.subTest(entry):
                 node, = self.nodes().values()
                 self.assertEqual((state, why), (node["state"], node["why"]))
-        self.synced(status="closed", closed_from="stopped", reason="checks: web")
-        self.assertEqual("не прошли проверки: web", self.nodes()["shop#90"]["reason"])
         # A night that closed over a running sync runs it no more.
         self.synced(status="running")
         self.assertEqual("work", self.states()["shop#90"])
@@ -1322,10 +1321,10 @@ class GraphTests(Case):
             self.synced(status="closed", closed_from="handed-back", reason="see shop#12", held={"until": until, "issues": []})
             self.assertEqual((state, []), tuple(self.nodes()["shop#90"][k] for k in ("state", "waits")))
             self.assertEqual("unmerged", self.group()["status"])
-        # An issue only the owner can move leaves the sync with them.
+        # An issue only the owner can move is theirs by itself, and what to do with the sync is the conductor's.
         self.tasks(self.row(4, "OWNER"))
         self.synced(status="closed", closed_from="handed-back", held={"until": "closed", "issues": ["#4"]})
-        self.assertEqual("owner", self.states()["shop#90"])
+        self.assertEqual("conductor", self.nodes()["shop#90"]["part"])
 
     def test_a_task_that_waits_for_a_sync_has_a_line_from_it(self):
         self.synced()
@@ -1345,7 +1344,7 @@ class GraphTests(Case):
         self.synced(status="closed", closed_from="stopped", reason="checks: web")
         graph = self.runs.graph()
         self.assertEqual("список задач не читается", graph["repos"][0]["error"])
-        self.assertEqual({"shop#90": "error", "shed#5": "waits"}, {node["id"]: node["state"] for node in graph["nodes"]})
+        self.assertEqual({"shop#90": "waits", "shed#5": "waits"}, {node["id"]: node["state"] for node in graph["nodes"]})
 
     def test_a_sync_that_landed_is_gone(self):
         self.synced(status="closed", closed_from="verified")
@@ -1387,7 +1386,7 @@ class GraphTests(Case):
         return node["state"], node["why"]
 
     def test_an_answered_task_waits_for_the_next_night_and_not_for_the_owner(self):
-        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER", group="B1"), self.row(6, "OWNER", group="B2"))
+        self.tasks(self.row(4, "OWNER; which form"), self.row(5, "OWNER; which form", group="B1"), self.row(6, "OWNER", group="B2"))
         self.asked((4, "yes, go on", 1), (6, None, 0))
         self.assertEqual(("waits", "ответ получен (Q1), возьмёт следующая ночь"), self.card())
         self.assertEqual({"waits": 1, "owner": 2}, self.runs.graph()["repos"][0]["counts"])
@@ -1406,13 +1405,14 @@ class GraphTests(Case):
         self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""
         self.assertEqual(("waits", "слияние одобрено, возьмёт следующая ночь"), self.card())
         self.pulls.clear()
-        for answer, state in (("yes", "waits"), ("no", "owner")):
+        for answer, why in (("yes", "ответ получен (Q1), возьмёт следующая ночь"),
+                            ("no", "ответ нужен оркестратору: вы ответили «нет» (Q1), и дальше решает он")):
             self.asked((4, answer, 1, {"kind": "merge", "pr": 9}))
             with self.subTest(answer):
-                self.assertEqual(state, self.states()["shop#4"])
+                self.assertEqual(("waits", why), self.card())
 
     def test_an_approval_is_of_the_whole_group(self):
-        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"), self.row(6, "OWNER", group="B1"))
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER; which form"), self.row(6, "OWNER; which form", group="B1"))
         self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""
         self.assertEqual({"shop#4": "waits", "shop#5": "waits", "shop#6": "owner"}, self.states())
         self.pulls.clear()
@@ -1450,7 +1450,7 @@ class GraphTests(Case):
 
     def test_what_else_holds_an_answered_task_still_does(self):
         self.tasks(self.row(4, "OWNER; #5"), self.row(5, group="B1"), self.row(6, "OWNER", group="B2"),
-                   self.row(7, "OWNER", group="B2"), self.row(8, "OWNER", group="B3"), self.row(9, group="B3"),
+                   self.row(7, "OWNER; which form", group="B2"), self.row(8, "OWNER", group="B3"), self.row(9, group="B3"),
                    self.row(10, "OWNER", labels="bug, question", group="B4"), self.row(11, "OWNER", group="B5"))
         self.asked(*((number, "yes", 1) for number in (4, 6, 8, 10, 11)))
         self.survey((11, "owner", "labelled agent-skip"))
@@ -1474,7 +1474,7 @@ class GraphTests(Case):
         self.held("#4", **merged)
         self.assertEqual(("owner", "ждёт вас: ночь записала: the operator is not chosen"), self.card())
         self.held("#4", status="done", decisions=[])
-        self.assertEqual("ждёт вас: A1 влита, но не сказала, какая часть сделана", self.card()[1])
+        self.assertEqual("ответ нужен оркестратору: A1 влита, но не сказала, какая часть сделана", self.card()[1])
         self.held("#4", **merged)
         self.asked((4, None, 0))
         self.assertEqual("ждёт вас: Q1: May #4 go on?", self.card()[1])
@@ -1493,8 +1493,170 @@ class GraphTests(Case):
         self.assertEqual(("error", "ждёт вас: Q1: May #4 go on?", "не прошли проверки: web"),
                          tuple(node[k] for k in ("state", "why", "reason")))
 
+    def yours(self):
+        return self.runs.graph()["yours"]
+
+    def test_who_waits_goes_by_what_is_said_and_not_by_the_mark(self):
+        # The rows of blueprint-harness#1416's table, made up: a day agreed, a choice with no day, and a check a runner cancelled.
+        day = (date.today() + timedelta(days=2)).isoformat()
+        self.tasks(self.row(1, f"OWNER, {day}; rewrite the history", group="B1"), self.row(2, "OWNER; choose the operator", group="B2"),
+                   self.row(3, "#2", group="B3"), self.row(4, "OWNER", group="A1"), self.row(5, "OWNER", group="B5"))
+        self.held("#4", status="returned", closed_from="handed-back", reason="checks: the runner cancelled web")
+        nodes, found = self.nodes(), self.yours()
+        self.assertEqual({"shop#1": "date", "shop#2": "owner", "shop#3": "tasks", "shop#4": "conductor", "shop#5": "conductor"},
+                         {key: node["part"] for key, node in nodes.items()})
+        item, = found["now"]
+        self.assertEqual(("shop#2", "choose the operator", 1, "https://github.com/own/shop/issues/2"),
+                         tuple(item[key] for key in ("id", "what", "holds", "url")))
+        self.assertEqual([("shop#1", "rewrite the history", day)], [(i["id"], i["what"], i["day"]) for i in found["dated"]])
+        self.assertEqual([("shop", 4, "checks: the runner cancelled web")], [(b["repo"], b["number"], b["why"]) for b in found["conductor"]])
+        # A mark that says nothing is a fault of the list, and nobody's decision.
+        self.assertEqual(["shop#5"], found["unsaid"])
+        self.assertIn("не прошли проверки: the runner cancelled web", nodes["shop#4"]["why"])
+
+    def test_a_day_agreed_is_the_owners_once_it_comes(self):
+        for days, place in ((1, "dated"), (0, "now"), (-3, "now")):
+            day = (date.today() + timedelta(days=days)).isoformat()
+            self.tasks(self.row(1, f"OWNER, {day}; rewrite the history"))
+            found = self.yours()
+            with self.subTest(days):
+                self.assertEqual({"now": 0, "dated": 0, place: 1}, {key: len(found[key]) for key in ("now", "dated")})
+                self.assertEqual("" if days <= 0 else day, found[place][0]["day"])
+                self.assertEqual(day if days <= 0 else None, found[place][0]["since"])
+                # No night takes it, before its day or after.
+                self.assertEqual(0, self.runs.graph()["repos"][0]["summary"]["ready"])
+
+    def test_an_issue_known_by_a_question_a_label_and_a_stopped_group_is_one_item(self):
+        self.tasks(self.row(4, "OWNER; by hand", labels="bug, question"))
+        self.held("#4", status="returned", closed_from="stopped", reason="no key")
+        self.survey((4, "owner", "labelled question"))
+        self.asked((4, None, 0))
+        item, = self.yours()["now"]
+        self.assertEqual(("shop#4", "May #4 go on?", "Q1"), tuple(item[key] for key in ("id", "what", "question")))
+        self.assertEqual({"owner": ["shop#4"]}, self.runs.graph()["repos"][0]["summary"]["parts"])
+
+    def test_an_answered_question_is_no_item(self):
+        for section in (self.row(4, "OWNER"), ("In progress", "| A1 | 4 | T | b | s |")):
+            self.tasks(section)
+            self.held("#4", status="handed-back", reason="no key", launched="2026-01-02T00:00:00+00:00")
+            self.asked((4, None, 0))
+            with self.subTest(section[0]):
+                self.assertEqual(1, len(self.yours()["now"]))
+                self.asked((4, "yes", 1))
+                self.assertEqual([], self.yours()["now"])
+                self.assertEqual("answered", self.nodes()["shop#4"]["part"])
+
+    def test_a_group_handed_back_for_one_reason_is_one_item(self):
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"), self.row(6, "#5", group="B1"), self.row(7, "OWNER; own", group="B2"),
+                   self.row(8, "OWNER; own", group="B2"), self.row(9, "OWNER; own", group="B3"))
+        self.held("#4", "#5", status="returned", closed_from="handed-back", reason="no key", pr=12)
+        found = {item["id"]: item for item in self.yours()["now"]}
+        # What waits on the other of the group is held by the decision too, and so is the other.
+        self.assertEqual({"shop#4": 2, "shop#7": 1, "shop#9": 0}, {key: item["holds"] for key, item in found.items()})
+        self.assertEqual(("Ночь вернула её вам: no key", 12), (found["shop#4"]["what"], found["shop#4"]["pr"]["number"]))
+        self.assertEqual(("waits", "ждёт того же решения, что и #4"), self.card("shop#5"))
+        self.assertEqual(3, len(self.runs.graph()["repos"][0]["summary"]["parts"]["owner"]))
+        # The one a question names stands for the group.
+        self.asked((5, None, 0))
+        self.assertIn("shop#5", [item["id"] for item in self.yours()["now"]])
+        self.assertEqual("ждёт того же решения, что и #5", self.card("shop#4")[1])
+
+    def test_what_holds_most_is_first_and_then_the_oldest(self):
+        self.tasks(self.row(1, "OWNER; a", group="B1"), self.row(2, "OWNER, 2026-01-05; b", group="B2"), self.row(3, "OWNER, 2026-01-04; c", group="B3"),
+                   self.row(4, "OWNER; d", group="B4"), self.row(5, "#4", group="B5"))
+        self.assertEqual(["shop#4", "shop#3", "shop#2", "shop#1"], [item["id"] for item in self.yours()["now"]])
+        # When a row turned the owner's is in the news of the open run.
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        turned = {"issue": "shop#1", "kind": "changed"}
+        self.put(base / RUN / "news.json", [{**turned, "class": "owner", "at": "2026-01-01T00:00:00+00:00"}, {**turned, "class": "ready", "at": "x"},
+                                            {**turned, "class": "owner", "at": "2026-01-03T00:00:00+00:00"}])
+        found = self.yours()["now"]
+        self.assertEqual((["shop#4", "shop#1", "shop#3", "shop#2"], "2026-01-03T00:00:00+00:00"), ([item["id"] for item in found], found[1]["since"]))
+
+    def test_a_question_about_no_listed_issue_is_an_item_of_its_own(self):
+        self.tasks(self.row(4, "OWNER"), ("Paused", "| 6 | T | bug | cold | warm |"))
+        script = {"kind": "script", "script": "artifacts/handoff/a.py", "prompt": "Запустить?", "issue": None, "repo": None}
+        merge = {"kind": "merge", "pr": 12, "prompt": "Готово"}
+        stood = {"stood": "shed#30@abc", "issue": None, "repo": None, "text": "Dependabot's pull request shed#30 was left to a person two "
+                 "/deps nights running: Bump x: red. What should be done with it?"}
+        self.asked((4, None, 0, merge), (0, None, 0, script), (0, None, 0, stood), (4, None, 0), (6, None, 0), (77, None, 0))
+        self.put(self.root / "artifacts" / "conduct" / RUN / "plan.json", [{"id": "s1", "status": "pending", "blocked_by": ["Q2"]}])
+        found = {item["question"]: item for item in self.yours()["now"]}
+        self.assertEqual({"Q1": "Q1", "Q2": "Q2", "Q3": "Q3", "Q4": "shop#4", "Q5": "shop#6", "Q6": "Q6"}, {qid: item["id"] for qid, item in found.items()})
+        self.assertEqual(("Одобрить слияние PR #12: Готово", "https://github.com/own/shop/pull/12"), (found["Q1"]["what"], found["Q1"]["pr"]["url"]))
+        self.assertEqual(("Разрешить запуск скрипта: Запустить?", f"! py -3.12 {(self.root / 'artifacts/handoff/a.py').as_posix()}", 1),
+                         tuple(found["Q2"][key] for key in ("what", "command", "steps")))
+        self.assertEqual(("Решить, что делать с PR shed#30 от Dependabot: Bump x: red", 30), (found["Q3"]["what"], found["Q3"]["pr"]["number"]))
+        self.assertEqual("https://github.com/own/shop/issues/77", found["Q6"]["url"])
+        # A paused task asked about stands on the owner, whatever its section.
+        self.assertEqual({"shop#4": "owner", "shop#6": "owner"}, {key: node["part"] for key, node in self.nodes().items()})
+
+    def test_a_task_asked_about_is_the_owners_though_a_night_could_start_it(self):
+        self.tasks(self.row(4), self.row(5, "#4", group="B1"))
+        self.asked((4, None, 0), (5, None, 0))
+        self.assertEqual({"shop#4": ("owner", "ждёт вас: Q1: May #4 go on?"), "shop#5": ("owner", "ждёт вас: Q2: May #5 go on?")},
+                         {key: self.card(key) for key in self.nodes()})
+        graph = self.runs.graph()
+        self.assertEqual((0, 2, 2), (graph["repos"][0]["summary"]["ready"], len(graph["repos"][0]["summary"]["parts"]["owner"]), len(graph["yours"]["now"])))
+
+    def test_a_hand_back_gives_the_command_it_owes(self):
+        self.tasks(self.row(4, "OWNER"))
+        oid, tree = "a" * 40, ".claude/worktrees/a"
+        self.held("#4", status="returned", closed_from="handed-back", reason="cut", issues=[4])
+        self.put(self.night / "A1.json", {"reason": f"refused; run `! bash .claude/scripts/gh-pr-merge.sh 12 {oid}` and carry on"})
+        self.assertEqual(f"! bash .claude/scripts/gh-pr-merge.sh 12 {oid}", self.yours()["now"][0]["command"])
+        self.put(self.repo / "artifacts" / "dispatch" / "handbacks.json", {tree: {"issues": [4], "script": "artifacts/handoff/fix.sh"}})
+        self.assertEqual(f"! bash {(self.repo / tree).as_posix()}/artifacts/handoff/fix.sh", self.yours()["now"][0]["command"])
+        self.put(self.night / "A1.json", {"reason": "nothing to run!"})
+        self.put(self.repo / "artifacts" / "dispatch" / "handbacks.json", {})
+        self.assertEqual("", self.yours()["now"][0]["command"])
+
+    def test_a_hand_back_over_the_runner_the_network_a_check_or_a_sync_is_the_conductors_and_late_after_half_an_hour(self):
+        self.tasks(self.row(4, "OWNER"))
+        ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()  # noqa: E731
+        for reason, minutes, late in (("runner: a cancelled job", 45, True), ("network: no answer", 10, False), ("checks: web", 31, True),
+                                      ("CI is not green on #9 at abc", 2, False), ("main-red-guard is red on abc", 2, False),
+                                      ("it yielded its seat 3 times in a row and is held again: runner: x", 1, False),
+                                      ("stopped mid-run: by hand", 1, False)):
+            self.held("#4", status="returned", closed_from="handed-back", reason=reason)
+            self.put(self.night / "A1.session.json", {"ended": ago(minutes)})
+            with self.subTest(reason):
+                found = self.yours()
+                self.assertEqual(([], [(minutes, late)]), (found["now"], [(b["minutes"], b["late"]) for b in found["conductor"]]))
+                self.assertEqual((late, "conductor"), tuple(self.nodes()["shop#4"][key] for key in ("late", "part")))
+        # Written in the row what for, it is the owner's, and what the cell said before the night is no reason for this.
+        self.tasks(self.row(4, "OWNER; pay for the runner"))
+        self.assertEqual(["pay for the runner"], [item["what"] for item in self.yours()["now"]])
+        launched = self.row(4, "none; pay for the runner")[1]
+        self.held("#4", status="returned", closed_from="handed-back", reason="runner: x", rows=[launched])
+        self.assertEqual([], self.yours()["now"])
+        self.tasks()
+        self.synced(status="closed", closed_from="handed-back", reason="a dirty tree")
+        self.assertEqual(([], [90]), (self.yours()["now"], [each["number"] for each in self.yours()["conductor"]]))
+        self.asked((90, None, 0))
+        self.assertEqual((["shop#90"], []), ([item["id"] for item in self.yours()["now"]], self.yours()["conductor"]))
+        self.asked((90, "take it again", 1))
+        self.assertEqual(([], []), (self.yours()["now"], self.yours()["conductor"]))
+
+    def test_a_red_main_is_the_owners_only_where_they_are_asked(self):
+        for cell, part in (("none", "stopped"), ("OWNER; pay for the runner", "owner"), ("OWNER", "conductor")):
+            self.tasks(self.row(7, cell, title="main is red: ci"))
+            with self.subTest(cell):
+                self.assertEqual((part, part == "owner"), (self.nodes()["shop#7"]["part"], bool(self.yours()["now"])))
+
+    def test_the_journal_and_the_graph_give_one_list(self):
+        self.tasks(self.row(4, "OWNER; a"), self.row(5, "OWNER; b", group="B1"))
+        self.asked((77, None, 0))
+        self.assertEqual(self.runs.graph()["yours"], self.runs.overview(5)["yours"])
+        self.assertEqual(3, len(self.yours()["now"]))
+        # With no run open at all the header has its number too.
+        self.put(self.night / "report.md", "")
+        self.put(self.root / "artifacts" / "conduct" / "open", "")
+        self.assertEqual(["shop#4", "shop#5"], [item["id"] for item in self.runs.overview(5)["yours"]["now"]])
+
     def test_a_night_that_changes_is_read_again(self):
-        self.tasks(self.row(7, "OWNER"))
+        self.tasks(self.row(7, "OWNER; which form"))
         self.assertEqual("owner", self.states()["shop#7"])
         self.held("#7", status="stopped")
         self.assertEqual("error", self.states()["shop#7"])
@@ -1711,7 +1873,7 @@ class PageTests(unittest.TestCase):
                 [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], seen)]
             return times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099],
                           [0.0259040371, 0.7827717662, -0.808675766]], cones)
-        self.assertEqual(12, len(states))
+        self.assertEqual(13, len(states))
         for theme in (0, 1):
             for state, ink in states.items():
                 for ground in ("bg", "card"):
@@ -1721,7 +1883,7 @@ class PageTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(inks["edge"][theme], inks[ground][theme]), 3, (ground, theme))
                 self.assertGreaterEqual(contrast(inks["dim"][theme], inks[ground][theme]), 4.5, (ground, theme))
             # The two that recede are hollow besides, so they are not among those only a colour would part, and what waits has one colour.
-            loud = [state for state in states if state not in ("paused", "tracking", "answered", "date", "files", "main", "unplaced")]
+            loud = [state for state in states if state not in ("paused", "tracking", "answered", "date", "files", "main", "unplaced", "conductor")]
             for sight in sights:
                 for n, one in enumerate(loud):
                     for other in loud[:n]:
@@ -1771,7 +1933,7 @@ process.stdout.write(JSON.stringify(given.map(e => {
 LIST_DRIVER = r"""
 fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
-  sum: $("sum").textContent, count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
+  count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
 """
 RED_DRIVER = r"""
 (async () => {
@@ -1803,6 +1965,22 @@ fetch = async () => ({ ok: true, json: async () => given });
   if (own($("runs")).some(([text]) => text.includes("На паузе"))) { press("На паузе"); seen.paused = look().at(-1); press("На паузе"); }
   seen.table = Object.fromEntries(Object.entries(PARTS).map(([part, [state]]) => [part, state]));
   process.stdout.write(JSON.stringify(seen));
+})();
+"""
+YOURS_DRIVER = r"""
+$("yours").focus = () => {};
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], text = node => node.toString().replace(/<\/?(div|button|small|code)>/g, "");
+const copied = [];
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async said => { copied.push(said); } } }, configurable: true });
+fetch = async () => ({ ok: true, json: async () => given });
+(async () => {
+  await runs();
+  const box = $("yours"), items = all(box, node => node.className === "ask"), fold = all(box, node => node.tag === "details")[0];
+  for (const copy of all(box, node => node.dataset?.key?.startsWith("copy/"))) await copy.onclick();
+  $("graph").hidden = false; $("list").scrollTop = 40; const was = showing(); if (!$("mine").hidden) $("mine").onclick();
+  process.stdout.write(JSON.stringify({ button: $("mine").textContent, colour: $("mine").className, hidden: !!$("mine").hidden, section: box.textContent,
+    listed: box.kids.filter(kid => kid.className === "ask").length, fold: fold?.kids[0].textContent ?? null, open: !!fold?.open, items: items.map(text),
+    copied, pressed: [was, showing(), $("list").scrollTop], runs: $("runs").textContent, net: $("net").textContent }));
 })();
 """
 HEADS_DRIVER = r"""
@@ -1841,7 +2019,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   let fold = await draw();
   const order = $("runs").textContent, folded = fold.textContent;
   for (const open of [true, false]) { seen.push(!!fold.open); fold.open = open; fold.ontoggle(); fold = await draw(); }
-  process.stdout.write(JSON.stringify({ order, folded, sum: $("sum").textContent, open: [...seen, !!fold.open] }));
+  process.stdout.write(JSON.stringify({ order, folded, open: [...seen, !!fold.open] }));
 })();
 """
 SETTLE_DRIVER = r"""
@@ -2283,7 +2461,6 @@ class LayoutTests(ScriptCase):
         self.assertEqual(["T4", "T6", "T0", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))
         self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
-        self.assertIn("готово 2,", shown["sum"])
         # The list is drawn again every few seconds, and the fold stays as the reader left it.
         self.assertEqual([False, True, False], shown["open"])
 
@@ -2319,7 +2496,6 @@ class LayoutTests(ScriptCase):
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
         self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertIn("↷T1заменена следующей синхронизацией", shown["folded"])
-        self.assertIn("ждут вас 1", shown["sum"])
 
     def test_a_wait_for_a_claim_is_told_from_a_silence_and_asks_nothing_of_the_owner(self):
         silent = datetime.now(timezone.utc).timestamp() - 49 * 60
@@ -2330,15 +2506,13 @@ class LayoutTests(ScriptCase):
         self.assertIn("⏳B7ждёт X3: 5 файлов", shown["open"])
         self.assertEqual(1, shown["open"].count("⚠"))
         self.assertIn("X3⚠ ответ 49 мин назад", shown["open"])
-        self.assertIn("ждут вас 0", shown["sum"])
 
     def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
             {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
-            {"id": "sync-2", "title": "S2", "status": "handed-back", "waits": None}]}
+            {"id": "sync-2", "title": "S2", "status": "conductor", "waits": None}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958?S2передано вам", shown["open"])
-        self.assertIn("ждут вас 1", shown["sum"])
+        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ждёт оркестратора", shown["open"])
 
     def test_a_heading_leads_with_what_can_start_then_what_runs_stands_and_is_done(self):
         steps = [{"id": f"s{i}", "status": status, "kind": kind} for i, (status, kind) in enumerate(
@@ -2363,7 +2537,7 @@ class LayoutTests(ScriptCase):
         shown = self.drive(HEADS_DRIVER, {"conducts": [{**self.conduct("x", False), "steps": steps, "counts": {"done": 8, "standing": 3}}, self.conduct("y", False)],
                                           "nights": nights})
         self.assertEqual((["Общий запуск 3 стоят · 8 выполнено · не вышло 1", "Общий запуск все шаги сделаны",
-                           "shed 11 стоят · 5 выполнено · передано вам 2, остановлено 1, закрыто 1", "shop 1 выполнено · всё сделано", "barn "], None, []),
+                           "shed 11 стоят · 5 выполнено · передано на решение 2, остановлено 1, закрыто 1", "shop 1 выполнено · всё сделано", "barn "], None, []),
                          (shown["past"], shown["steps"], shown["heads"]))
 
     def test_what_stands_is_told_by_reasons_and_each_opens_its_tasks(self):
@@ -2412,16 +2586,48 @@ class LayoutTests(ScriptCase):
         shown = self.drive(HEADS_DRIVER, {"conducts": [run], "nights": []})
         self.assertEqual(["Шаги: выполнено 0 · идут ночи 0 · ожидания 0 · вопросы 1 · осталось 0"], shown["steps"])
 
-    def test_the_first_line_counts_executors_and_no_refused_sync(self):
-        groups = [{"id": "A1", "title": "A1", "status": "running", "alive": True},
-                  {"id": "sync-1", "title": "S1", "status": "running", "alive": True, "sync": True},
-                  {"id": "A2", "title": "A2", "status": "running", "alive": False},
-                  {"id": "sync-2", "title": "S2", "status": "crashed-before-launch", "sync": True,
-                   "reason": "another commit"},
-                  {"id": "A3", "title": "A3", "status": "crashed-before-launch", "sync": False}]
-        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [{**self.night("shop", True), "groups": groups}]})
-        self.assertIn("исполнителей 2, готово 0, ждут вас 1", shown["sum"])
-        self.assertIn("another commit", shown["open"])
+    def item(self, key, **fields):
+        return {"id": key, "title": "Title", "what": f"decide {key}", "question": "", "since": None, "day": "", "holds": 0, "steps": 0,
+                "command": "", "url": f"https://example.test/{key.partition('#')[2]}", "pr": None, **fields}
+
+    def yours(self, *now, dated=(), conductor=()):
+        given = {"conducts": [{**self.conduct("x", True), "questions": [{"id": "Q7", "text": "asked of the owner", "answer": None}]}], "nights": [],
+                 "yours": {"now": now, "dated": dated, "conductor": conductor, "unsaid": []}}
+        return self.drive(YOURS_DRIVER, given)
+
+    def test_the_headers_number_is_the_length_of_the_list_and_nothing_waiting_is_said_so(self):
+        shown = self.yours(self.item("shop#4"), self.item("Q7", question="Q7", title="", url=None), dated=[self.item("shop#5", day="2027-02-01")])
+        # The dated one is folded apart, and a question stands in the list alone.
+        self.assertEqual(("Ждёт вас 2", "own", 2, "К дате: 1", False),
+                         tuple(shown[key] for key in ("button", "colour", "listed", "fold", "open")))
+        self.assertNotIn("asked of the owner", shown["runs"])
+        shown = self.yours()
+        self.assertEqual(("От вас ничего не нужно", "От вас ничего не нужно", 0, None), tuple(shown[key] for key in ("button", "section", "listed", "fold")))
+
+    def test_an_item_says_what_since_when_what_it_holds_and_the_command_owed(self):
+        shown = self.yours(self.item("shop#4", since="2026-12-20", holds=7, question="Q2", command="! bash /x/a_b.sh",
+                                     pr={"number": 9, "url": "https://example.test/pull/9"}),
+                           self.item("shop#5", what="<b>decide", holds=21, steps=2), self.item("shop#6", holds=12))
+        first, second, third = shown["items"]
+        self.assertEqual("decide shop#4<a https://example.test/4>shop#4 Title</a> · <a https://example.test/pull/9>PR #9</a> · Q2 · с 20.12.2026 · "
+                         "держит 7 задач! bash /x/a_b.shСкопировано", first)
+        self.assertEqual("<b>decide<a https://example.test/5>shop#5 Title</a> · держит 21 задачу · держит 2 шага запуска", second)
+        self.assertTrue(third.endswith("держит 12 задач"), third)
+        self.assertEqual(["! bash /x/a_b.sh"], shown["copied"])
+
+    def test_the_headers_button_opens_the_list_from_the_graph(self):
+        shown = self.yours(self.item("shop#4"))
+        self.assertEqual([True, False, 0], shown["pressed"])
+
+    def test_what_the_conductor_has_let_stand_too_long_is_told_by_its_run_and_not_in_the_list(self):
+        back = {"repo": "shop", "number": 8, "why": "runner: x", "minutes": 45, "late": True}
+        shown = self.yours(conductor=[back, {**back, "number": 9, "minutes": 3, "late": False}])
+        self.assertIn("Оркестратор долго не отвечает: shop#8 (45 мин)", shown["runs"])
+        self.assertNotIn("shop#9", shown["runs"])
+        self.assertEqual(0, shown["listed"])
+
+    def test_a_server_not_yet_restarted_gives_no_number_of_what_waits(self):
+        self.assertTrue(self.drive(YOURS_DRIVER, {"conducts": [], "nights": []})["hidden"])
 
     def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
         ago = lambda minutes: time.time() - minutes * 60
@@ -2514,7 +2720,7 @@ def sent(waits, names=("shop", "shed"), **more):
 
 # A hundred tasks in seven repositories: how many of each state every one holds, in the order they are numbered.
 CROWD = {"alpha": "work:1 ready:3 waits:2 owner:1 paused:4 tracking:3", "bravo-backend": "work:2 ready:6 owner:2 paused:14 tracking:2",
-         "charlie-frontend": "error:1 waits:3 paused:11", "delta": "work:1 waits:2 paused:1 tracking:1",
+         "charlie-frontend": "error:1 waits:2 conductor:1 paused:11", "delta": "work:1 waits:2 paused:1 tracking:1",
          "echo-warehouse-backend": "work:2 error:1 ready:4 owner:2 waits:8 date:2 files:1 main:1 unplaced:1 answered:1 paused:3", "foxtrot": "ready:1 waits:9 paused:2",
          "golf": "ready:1 paused:1"}
 # A waiting task of these repositories waits on one a little before it, and these wait across repositories.
