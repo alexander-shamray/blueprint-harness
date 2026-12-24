@@ -63,6 +63,10 @@ files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
 tried without the owner, and the cautious `OWNER` would leave it to nobody.
+A `Dependabot held: <entry>: <causes>` issue takes `none` too, though its text
+gives the landing to the owner: what the run does first is prepare the pull
+request that question is about (`docs/commands/deps.md`, *A held dependency is
+a person's*).
 That every write goes
 through `dispatch_board.py tasks`, or a conducted night's `wake`, whose
 release is `tasks lift`'s, never `Edit`, is this design's own
