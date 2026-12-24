@@ -1055,6 +1055,17 @@ question at once; where the issue's own last comment says its rest waits on
 nothing, the conductor answers it itself, as its own tactical choice, which
 the report names, and the night's next wake frees the row.
 
+**A Dependabot pull request left to a person two `/deps` nights running is
+asked about.** Each night keeps such ones in its own state, under `stood`
+(`docs/commands/deps.md`, *One cause, one repair*), and `wake` makes a question
+of each it finds in the newest reported night of every repository in scope,
+printed as `ask Q<k>` like any other. It is asked once a head, over every run of
+this checkout, since the question keeps the head it was asked for; a rebase
+gives a new head and may ask again. It is about no issue, so its answer is
+recorded in the run alone and the conductor acts on it: an issue filed, or a
+night. Nine such pull requests had stood up to ten days, named each night in a
+report nobody was told of (#1353).
+
 Questions about private repositories go to Telegram like the others, so their
 text passes through Telegram's servers.
 

@@ -1188,10 +1188,62 @@ class TheMorningReport(InRoot):
         self.assertIsNone(deps.open_deps_run(self.root))
 
 
+class WhatStoodSinceTheNightBefore(InRoot):
+
+    def left(self, day, *events, listed=(7, 8), reported=True):
+        run = deps.start_night(self.root, 2, NOW.replace(day=day))
+        directory = dr.run_dir(self.root, run)
+        state = dr.load_state(directory)
+        state["deps"].update(events=list(events), listed=None if listed is None else list(listed))
+        dr.save_state(directory, state)
+        state["deps"]["stood"] = deps.stood_before(self.root, run)
+        dr.save_state(directory, state)
+        if reported:
+            (directory / "report.md").write_text("done", encoding="utf-8")
+        return [each["pr"] for each in state["deps"]["stood"]]
+
+    def test_a_report_repeated_the_next_night_stood(self):
+        self.left(1, event(7, "report", "blocked: x"), event(8, "report", "blocked: x"))
+        self.assertEqual([7], self.left(2, event(7, "report", "blocked: x"), event(8, "report", "blocked: y")))
+        name = self.root.name
+        self.assertEqual([f"{name}#7 {event(7, 'report', 'x')['title']}: blocked: x"], deps.stood_lines(self.root))
+
+    def test_what_waits_merged_or_left_the_list_did_not(self):
+        for last, listed in ((event(7, "wait", "blocked: x"), (7,)), (event(7, "merge", "merged"), ()),
+                             (event(7, "report", "blocked: x"), ())):
+            with self.subTest(last=last, listed=listed):
+                self.root = Path(temp_root(self))
+                self.left(1, event(7, "report", "blocked: x"))
+                self.assertEqual([], self.left(2, last, listed=listed))
+                self.assertEqual([], deps.stood_lines(self.root))
+
+    def test_a_night_that_listed_nothing_is_passed_over(self):
+        self.left(1, event(7, "report", "blocked: x"))
+        self.assertEqual([], self.left(2, listed=None))
+        self.assertEqual([7], self.left(3, event(7, "report", "blocked: x")))
+
+    def test_a_chain_s_last_line_names_it(self):
+        self.left(1, event(7, "report", "blocked: x"))
+        self.left(2, event(7, "report", "blocked: x"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, deps.chain([str(self.root), "gone"], lambda checkout: 0, FakeKernel32()))
+        last = out.getvalue().splitlines()[-1]
+        self.assertTrue(last.startswith(f"needs a human, two nights running: {self.root.name}#7 "), last)
+
+
 class ANightFromItsCommandLine(InRoot):
 
-    def night(self, tools, *flags, run_command=lambda argv: 0, beside=None):
-        self.now = NOW
+    def test_a_night_keeps_what_stood_before_its_report(self):
+        for day in (3, 4):
+            self.night(FakeTools([pr(7, state="BLOCKED")]), at=NOW.replace(day=day))
+        names = sorted(p.name for p in (self.root / "artifacts" / "dispatch").iterdir())
+        stood = [dr.load_state(dr.run_dir(self.root, name))["deps"]["stood"] for name in names]
+        self.assertEqual([[], [{"pr": 7, "title": "Bump x from 1 to 2", "oid": OID,
+                                "why": "blocked: GitHub's merge state is BLOCKED"}]], stood)
+
+    def night(self, tools, *flags, run_command=lambda argv: 0, beside=None, at=NOW):
+        self.now = at
 
         def sleep(seconds):
             self.now += timedelta(seconds=seconds)

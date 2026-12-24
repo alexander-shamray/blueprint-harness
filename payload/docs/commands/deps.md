@@ -320,6 +320,14 @@ not hold the machine awake for good, and the next night reads what it
 left. A window's wait still pending at the night's end is ended, and its
 repair resumes the next night.
 
+**What stands two nights is told.** *Needs a human* is a heading in a file
+nobody opens. So each night, before its report, keeps under `stood` in its
+state each pull request it leaves there that the last night to list anything
+left there for the same reason. The harness's conductor, which orders
+the repositories' nights, makes a question of each, once a head, at its next
+wake. The chain's last line names them all, whether or not a conductor's run
+is open, since the chain cannot tell.
+
 The report puts a landed cause under *Repaired*, a failed one under
 *Needs a human* with its reason, and one a usage limit cut short or a
 `/dispatch` run was given under *Still waiting*; *Usage* gives the week's

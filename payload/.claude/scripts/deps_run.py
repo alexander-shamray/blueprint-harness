@@ -244,6 +244,10 @@ def chain(checkouts: list[str], run_child, kernel32=None) -> int:
                     code, why = 2, f" ({error})"
                 print(f"{checkout}: exit {code}{why}", flush=True)
                 worst = max(worst, code)
+        # Last, so the end of the log is what has waited for a person since the night before.
+        stood = [line for checkout in checkouts for line in stood_lines(checkout)]
+        if stood:
+            print(board.one_line(f"needs a human, two nights running: {'; '.join(stood)}", 4000), flush=True)
     finally:
         for path in filter(None, marks):
             _unmark(path, mark)
@@ -1659,6 +1663,40 @@ def section_of(events_for_pr: list[dict]) -> str:
     return "Still waiting" if last["action"] in (*WAITING, LEAVE) else "Needs a human"
 
 
+def stood_before(root, run: str) -> list[dict]:
+    """Each pull request this night leaves under *Needs a human* that the night before left there for the same reason.
+    A night that listed nothing is no night to compare with: it says nothing of what still stands."""
+    def left(name):
+        notes = runs.load_state(runs.run_dir(root, name))["deps"]
+        if notes.get("listed") is None:
+            return None
+        last = {}
+        for event in notes["events"]:
+            last[event["pr"]] = event
+        return {number: event for number, event in last.items()
+                if number in notes["listed"] and section_of([event]) == "Needs a human"}
+    now = left(run)
+    base = Path(root) / "artifacts" / "dispatch"
+    earlier = sorted((p.name for p in base.iterdir() if p.is_dir() and runs.RUN_NAME.fullmatch(p.name) and p.name < run
+                      and runs._deps_run(p) and (p / "report.md").exists()), reverse=True)
+    before = next((found for found in map(left, earlier) if found is not None), {})
+    return [{"pr": number, "title": event["title"], "oid": event["oid"], "why": event["outcome"]}
+            for number, event in (now or {}).items()
+            if number in before and before[number]["outcome"] == event["outcome"]]
+
+
+def stood_lines(checkout) -> list[str]:
+    """What the checkout's newest reported night kept as `stood`, a line a pull request; none where it cannot say."""
+    base = Path(checkout) / "artifacts" / "dispatch"
+    try:
+        names = [p.name for p in base.iterdir() if runs.RUN_NAME.fullmatch(p.name) and runs._deps_run(p)
+                 and (p / "report.md").exists()]
+        kept = runs.load_state(runs.run_dir(checkout, max(names)))["deps"].get("stood") if names else None
+    except (OSError, Refusal):
+        return []
+    return [f"{Path(checkout).name}#{each['pr']} {each['title']}: {each['why']}" for each in kept or []]
+
+
 def _human_lines(notes):
     lines = list(notes.get("problems") or []) + list(notes.get("repair_notes") or [])
     if notes.get("unknown"):
@@ -1867,6 +1905,10 @@ def night(root, args, run_command, clock, tools, sleep, kernel32) -> int:
         print(f"night {run} --until {until.isoformat()}", flush=True)
         with Awake(kernel32):
             night_loop(root, run, tools, repair, until, clock, sleep)
+    # Before the report, which ends the run: the conductor and the chain read it from a reported night alone.
+    notes = runs.load_state(directory)["deps"]
+    notes["stood"] = stood_before(root, run)
+    save_notes(directory, notes)
     print(write_report(root, run, [] if problems else usage_lines(root, run, tools)), flush=True)
     return 3 if problems else 0
 
