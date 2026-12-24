@@ -45,8 +45,8 @@ divide one idea.
 ```
 <type>(<scope>): <what changed, and where>
 
-<Body. Why, not what — the diff already says what. Wrapped at 80 columns,
-British spelling in prose, identifiers left alone.>
+<Body. Why, not what — the diff already says what. No line over 120
+columns, British spelling in prose, identifiers left alone.>
 ```
 
 - Types are `docs:`, `feat(<scope>):`, `fix:`, `chore:`, `refactor:`, `test:`.
