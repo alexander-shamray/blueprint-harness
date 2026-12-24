@@ -246,7 +246,7 @@ what is left, and stand in one small line after the parts. Where the task list
 cannot be read, what is left has no number and a line names the list; where the
 last reading from GitHub failed, a line says so. The repositories' headings are
 rows of one grid, their numbers under one another, and cards in a window of 700
-pixels or less, or where the list is dragged narrow. A finished night or
+pixels or less, or where the list is too narrow for a row. A finished night or
 conductor run has one line: how many issues it finished, and how it ended, by
 the states of what it did not finish. A night's number is the issues of its
 merged groups, less those its `result.json`, where it left one, names as still
