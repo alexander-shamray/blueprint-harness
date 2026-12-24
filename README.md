@@ -244,7 +244,9 @@ back, whose issues are one item. It says in one line, whole at a click, what is
 to be decided, since when where that is known, how many tasks it holds, the way
 to the issue and the pull request, and, where a command is owed, that command
 with a button that copies it. First is what holds the most, then the oldest. The
-page answers nothing and approves nothing.
+page answers nothing and approves nothing. A command is there only as a helper of
+the repository's own with its numbers, or as a script that is still, by its
+digest, the one handed back or asked about.
 
 The mark `OWNER` alone puts no issue there, since it says who holds a row and
 not what for: that is said by the words of its *Depends on* cell, a question or
@@ -278,12 +280,12 @@ of shares and a button for each reason, the most first: another task or anything
 else but a date, a date, the owner, an answer the conductor owes, an answer the
 next night takes, files a running group holds or no text names, a red `main`, a
 night to place the row, paused, and stopped. The owner's are the issues of the
-list above, but for one asked about while it is in work or tracked. Each opens its issues under the whole row, each issue with
-what it waits for and a link. A paused one says in short until which day it is
-put off, what outside the repository it waits for, or that the owner put it off
-with no term, and has its *Resume when* cell whole beneath. The signs and
-colours are those of the graph below, and what waits on the owner or has stopped
-is alone coloured whole.
+list above, but for one asked about while it is in work or tracked. Each opens
+its issues under the whole row, each issue with what it waits for and a link. A
+paused one says in short until which day it is put off, what outside the
+repository it waits for, or that the owner put it off with no term, and has its
+*Resume when* cell whole beneath. The signs and colours are those of the graph
+below, and what waits on the owner or has stopped is alone coloured whole.
 
 The whole run, a repository's card and its island on the graph show the same
 numbers, from one function on the server, which
