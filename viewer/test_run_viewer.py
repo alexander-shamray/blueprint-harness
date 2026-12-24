@@ -2024,13 +2024,13 @@ class LayoutTests(ScriptCase):
         near = {**read, "use": 85, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}}
         old = {**read, "at": self.ago(45)}
         shown = [each["rows"]["machine"] for each in self.resources(
-            *({"pool": self.pool(machine=machine)} for machine in (read, near, old, {"at": self.ago(1), "why": "no counter"}, None)))]
+            *({"pool": self.pool(machine=machine)} for machine in (read, near, old, {"at": self.ago(45), "why": "no counter"}, None)))]
         self.assertEqual(["ok", "bad", "ok", "dim", "dim"], [row["level"] for row in shown])
         self.assertEqual([["wait", "⚠ процессор 85 % — нет места ещё одному агенту"], ["ok", "✓ ждут процессора: 3"],
                           ["bad", "✗ процесс стартует за 0,31 с — выше предела 0,3"]], shown[1]["marks"])
         self.assertNotIn("назад", shown[0]["said"])
         self.assertTrue(shown[2]["said"].endswith("замер 45 мин назад"), shown[2]["said"])
-        self.assertEqual([("—", None, "замера нет: no counter"), ("—", None, "замера ещё не было")],
+        self.assertEqual([("—", None, "замера нет: no counter, замер 45 мин назад"), ("—", None, "замера ещё не было")],
                          [(row["figure"], row["bar"], row["said"]) for row in shown[3:]])
 
     def test_the_days_chart_is_a_step_line_over_an_area_with_a_break_where_nobody_counted(self):
