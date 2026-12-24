@@ -70,7 +70,8 @@ reason and its limits.
   (`docs/commands/dispatch.md`, *Shared documents*), once the
   revert or fix for a check that belongs to `main` has landed (*CI*), or when
   its group is launched again after the runner failed its head past the
-  reruns (`docs/commands/dispatch.md`, *A session the runner ended*), and
+  reruns (`docs/commands/dispatch.md`, *A session the runner ended*) or on
+  an answer to its red check (there, *An answered stop goes on red*), and
   only a branch this session owns. A sync pull request has one case more: one
   whose checks failed while its head is behind `main` takes one rebase a
   run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
