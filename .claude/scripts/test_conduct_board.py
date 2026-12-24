@@ -1470,6 +1470,23 @@ class WhatANightCanStart(Workspace):
             self.assertTrue(all(ceilings[sid] >= live[sid] for sid in repos), (ceilings, live))
         self.assertGreater(moved, 2)
 
+    def test_a_file_being_replaced_is_read_again(self):
+        self.start()
+        real, refused = cb._read, [PermissionError(13, "Permission denied")] * 2
+
+        def read(path):
+            if refused:
+                raise refused.pop()
+            return real(path)
+        with mock.patch.object(cb, "_read", read), mock.patch.object(db, "REPLACE_PAUSE", 0):
+            self.assertIn("pairs", cb.load(self.run_dir, "state.json"))
+        self.assertEqual([], refused)
+        held = mock.Mock(side_effect=PermissionError(13, "Permission denied"))
+        with mock.patch.object(cb, "_read", held), mock.patch.object(db, "REPLACE_PAUSE", 0):
+            with self.assertRaisesRegex(cb.Refusal, "could not read .*state.json"):
+                cb.load(self.run_dir, "state.json")
+        self.assertEqual(db.REPLACE_TRIES, held.call_count)
+
     def test_two_passes_at_once_move_nothing_twice(self):
         backend, harness = self.held_night()
         self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
