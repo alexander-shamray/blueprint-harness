@@ -1806,7 +1806,7 @@ class TheMinutes(Workspace):
         self.put(self.parent / ".private" / "harness-targets.json", json.dumps(
             [{"repo": repo, "checks": ["build"], "config": {"repo": repo}, "runner": repo == self.SHOP}
              for repo in (self.SHOP, self.TILL)]))
-        self.used, self.waited, self.asked, self.failed = 500, 0, [], {}
+        self.used, self.waited, self.asked, self.failed, self.queued = 500, 0, [], {}, True
         for patch in (mock.patch.object(cb, "path_which", lambda name: name), mock.patch.object(cb, "_child", self.child)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -1829,7 +1829,7 @@ class TheMinutes(Workspace):
             answer = {"total_count": 1, "jobs": [{"status": "queued", "labels": ["ci-runner"], "steps": [],
                                                   "created_at": created, "started_at": created}]}
         else:
-            runs = [{"id": 1}] if "status=queued" in path else []
+            runs = [{"id": 1}] if "status=queued" in path and self.queued else []
             answer = {"total_count": len(runs), "workflow_runs": runs}
         return 0, json.dumps(answer), ""
 
@@ -1858,6 +1858,21 @@ class TheMinutes(Workspace):
         self.assertEqual((1, asked), (len(lines), len(self.asked)))
         self.assertIn("1000 of 2000 left", lines[0])
         self.assertIn("secret-shop 1 queued", lines[0])
+
+    def test_an_overflow_is_ended_once_the_queue_is_empty_and_not_as_soon_as_it_is_short(self):
+        def after(minutes):
+            at = cb.now() + timedelta(minutes=minutes)
+            with mock.patch.object(cb, "now", lambda: at):
+                return self.said()[-1]
+        plain = "checks local: no job read has waited over 10 min"
+        self.queued = False
+        self.assertEqual(plain, after(0))
+        self.queued, self.waited = True, 60
+        self.assertIn(f"{self.LINE} on secret-shop", after(20))
+        self.waited = -30
+        self.assertEqual(plain, after(40))
+        self.queued = False
+        self.assertEqual(f"{plain}; no job waits in secret-shop: {self.LINE} off secret-shop", after(60))
 
     def test_under_the_reserve_it_says_stop_whatever_waits(self):
         self.used, self.waited = 901, 60

@@ -720,8 +720,15 @@ def minutes(directory, again=False):
     waits = [each.get("wait") for each in read["runners"].values()]
     read.update(included=bounds.included, reserve=bounds.reserve, bound=bounds.wait,
                 advice=actions_minutes.advice(read["left"], bounds, waits))
+    # Whether the switch is on is not read, so a target once advised to overflow is remembered for the run.
+    late = _late(read) if read["advice"] == "overflow" else []
+    read["overflowed"] = sorted({*kept.get("overflowed", []), *late})
     save(directory, "minutes.json", read)
     return read
+
+
+def _late(read):
+    return [_short(repo) for repo, queue in read["runners"].items() if (queue.get("wait") or 0) > read["bound"]]
 
 
 def _left(read):
@@ -771,20 +778,24 @@ def minutes_lines(read):
 
 def advice_line(read):
     """`checks <advice>: <why>`, with the owner's line for the switch where the advice asks for one: this session's
-    token writes no variable."""
+    token writes no variable. An overflow is ended once the runner's queue is empty and not as soon as it is short, so
+    the owner is not asked to turn the switch back and forth."""
     names = [_short(repo) for repo in read["runners"]]
-    late = [_short(repo) for repo, queue in read["runners"].items() if (queue.get("wait") or 0) > read["bound"]]
     if read["advice"] == "stop":
         return (f"checks stop: {read['left']} included minutes are left, under the reserve of {read['reserve']}"
                 + (f": {SWITCH} overflow off {' '.join(names)}" if names else ""))
     if read["advice"] == "overflow":
+        late = _late(read)
         return (f"checks overflow: a job of {', '.join(late)} has waited over {read['bound']} min, and {read['left']} "
                 f"included minutes are left: {SWITCH} overflow on {' '.join(late)}")
+    empty = [_short(repo) for repo, queue in read["runners"].items()
+             if _short(repo) in read["overflowed"] and queue.get("queued") == 0]
+    off = f"; no job waits in {', '.join(empty)}: {SWITCH} overflow off {' '.join(empty)}" if empty else ""
     if read["left"] is None:
-        return f"checks local: {_left(read)}"
+        return f"checks local: {_left(read)}{off}"
     unread = [_short(repo) for repo, queue in read["runners"].items() if "why" in queue]
     return (f"checks local: no job read has waited over {read['bound']} min"
-            + (f", and the jobs of {', '.join(unread)} are unread" if unread else ""))
+            + (f", and the jobs of {', '.join(unread)} are unread" if unread else "") + off)
 
 
 # Sleep, automerge and autofile
