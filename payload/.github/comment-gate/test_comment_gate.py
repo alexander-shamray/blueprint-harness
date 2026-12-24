@@ -676,19 +676,19 @@ class TheProseWidth(unittest.TestCase):
         every = set(range(1, text.count("\n") + 2)) if added is None else added
         return gate.prose_width(path, text, every)
 
-    def test_the_budget_is_80_columns_and_one_more_fails(self):
-        self.assertEqual(gate.PROSE_LIMIT, 80)
-        self.assertEqual(len(self.prose(81)), 81)
-        self.assertEqual(self.wide(self.prose(80) + "\n"), [])
-        self.assertEqual(self.wide("x\n" + self.prose(81) + "\n"),
-                         [("docs/a.md", 2, "a prose line runs 81 columns, over 80")])
+    def test_the_budget_is_120_columns_and_one_more_fails(self):
+        self.assertEqual(gate.PROSE_LIMIT, 120)
+        self.assertEqual(len(self.prose(121)), 121)
+        self.assertEqual(self.wide(self.prose(120) + "\n"), [])
+        self.assertEqual(self.wide("x\n" + self.prose(121) + "\n"),
+                         [("docs/a.md", 2, "a prose line runs 121 columns, over 120")])
 
     def test_a_line_break_is_not_a_column(self):
-        self.assertEqual(self.wide(self.prose(80) + "\r\n"), [])
+        self.assertEqual(self.wide(self.prose(120) + "\r\n"), [])
 
     def test_the_guides_exemptions_are_not_prose(self):
-        long = "x" * 100
-        lines = ["| " + self.prose(90), "<p>" + self.prose(90), "# " + self.prose(90), "[a]: " + self.prose(90),
+        long = "x" * 130
+        lines = ["| " + self.prose(130), "<p>" + self.prose(130), "# " + self.prose(130), "[a]: " + self.prose(130),
                  "see [the page](" + long + ") for more", "see https://x.example/" + long + " ok",
                  "see [a](b_(" + long + ").md) for more", "<https://x.example/" + long + "> is the page"]
         for line in lines:
@@ -696,8 +696,8 @@ class TheProseWidth(unittest.TestCase):
                 self.assertEqual(self.wide(line + "\n"), [])
 
     def test_prose_around_a_link_or_an_address_is_still_measured(self):
-        lines = (self.prose(90) + " [a](b.md)", self.prose(90) + " https://x.example", "[" + self.prose(90) + "](b.md)",
-                 "<https://x.example> " + self.prose(90))
+        lines = (self.prose(130) + " [a](b.md)", self.prose(130) + " https://x.example",
+                 "[" + self.prose(130) + "](b.md)", "<https://x.example> " + self.prose(130))
         for line in lines:
             with self.subTest(line=line[:12]):
                 self.assertEqual(len(self.wide(line + "\n")), 1)
@@ -705,54 +705,54 @@ class TheProseWidth(unittest.TestCase):
     def test_a_code_block_and_front_matter_are_not_prose(self):
         for fence in ("```", "~~~"):
             with self.subTest(fence=fence):
-                text = f"{fence}bash\n{self.prose(90)}\n{fence}\n{self.prose(90)}\n"
+                text = f"{fence}bash\n{self.prose(130)}\n{fence}\n{self.prose(130)}\n"
                 self.assertEqual([n for _, n, _ in self.wide(text)], [4])
-        front = f"---\ndescription: {self.prose(90)}\n---\n{self.prose(90)}\n"
+        front = f"---\ndescription: {self.prose(130)}\n---\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(front)], [4])
-        self.assertEqual([n for _, n, _ in self.wide(f"x\n---\n{self.prose(90)}\n")], [3])
+        self.assertEqual([n for _, n, _ in self.wide(f"x\n---\n{self.prose(130)}\n")], [3])
 
     def test_a_fence_ends_on_its_own_character_and_length(self):
-        nested = f"````md\n```\n{self.prose(90)}\n```\n{self.prose(90)}\n````\n{self.prose(90)}\n"
+        nested = f"````md\n```\n{self.prose(130)}\n```\n{self.prose(130)}\n````\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(nested)], [7])
-        tilde = f"~~~\n```\n{self.prose(90)}\n~~~\n{self.prose(90)}\n"
+        tilde = f"~~~\n```\n{self.prose(130)}\n~~~\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(tilde)], [5])
 
     def test_a_quoted_fence_and_a_quoted_table_row_are_not_prose(self):
         for quote in ("> ", ">", "> > ", "  > "):
             with self.subTest(quote=quote):
-                text = (f"{quote}```\n{quote}{self.prose(90)}\n{quote}```\n{quote}| {self.prose(90)}\n"
-                        f"{quote}{self.prose(90)}\n")
+                text = (f"{quote}```\n{quote}{self.prose(130)}\n{quote}```\n{quote}| {self.prose(130)}\n"
+                        f"{quote}{self.prose(130)}\n")
                 self.assertEqual([n for _, n, _ in self.wide(text)], [5])
 
     def test_a_quoted_fence_ends_where_its_quote_does(self):
-        text = f"> ```\n> {self.prose(90)}\n\n{self.prose(90)}\n"
-        self.assertEqual(self.wide(text), [("docs/a.md", 4, "a prose line runs 90 columns, over 80")])
+        text = f"> ```\n> {self.prose(130)}\n\n{self.prose(130)}\n"
+        self.assertEqual(self.wide(text), [("docs/a.md", 4, "a prose line runs 130 columns, over 120")])
 
     def test_a_quoted_fence_closes_only_at_its_own_depth(self):
-        text = f"> ```md\n> > ```\n> > {self.prose(90)}\n> ```\n> {self.prose(90)}\n"
+        text = f"> ```md\n> > ```\n> > {self.prose(130)}\n> ```\n> {self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(text)], [5])
 
     def test_a_fence_in_a_nested_quote_ends_when_that_quote_does(self):
-        text = f"> > ```\n> > {self.prose(90)}\n> {self.prose(90)}\n"
+        text = f"> > ```\n> > {self.prose(130)}\n> {self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(text)], [3])
 
     def test_a_quote_marker_inside_a_plain_fence_is_code(self):
-        text = f"```md\n> ```\n{self.prose(90)}\n```\n{self.prose(90)}\n"
+        text = f"```md\n> ```\n{self.prose(130)}\n```\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(text)], [5])
 
     def test_a_fence_never_closed_is_a_finding_when_it_is_added(self):
-        text = f"x\n```\n{self.prose(90)}\n"
+        text = f"x\n```\n{self.prose(130)}\n"
         self.assertEqual(self.wide(text), [("docs/a.md", 2, "a code fence opens here and is never closed, "
                                                              "so the lines after it are unread")])
         self.assertEqual(self.wide(text, added={3}), self.wide(text), "an added line after it is unread too")
         self.assertEqual(self.wide(text, added={1}), [])
 
     def test_a_leading_thematic_break_is_not_front_matter_when_a_blank_line_follows_it(self):
-        text = f"---\n\n{self.prose(90)}\n---\n{self.prose(90)}\n"
+        text = f"---\n\n{self.prose(130)}\n---\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(text)], [3, 5])
 
     def test_only_added_lines_are_measured(self):
-        text = self.prose(90) + "\n" + self.prose(90) + "\n"
+        text = self.prose(130) + "\n" + self.prose(130) + "\n"
         self.assertEqual([n for _, n, _ in self.wide(text, added={2})], [2])
 
     def test_which_paths_are_prose(self):
@@ -835,8 +835,8 @@ class TheGateOnARepository(unittest.TestCase):
             cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
             env=env)
 
-    def test_an_added_prose_line_past_80_columns_fails_and_an_old_one_does_not(self):
-        wide, fine = "a " * 41, "a " * 40
+    def test_an_added_prose_line_past_120_columns_fails_and_an_old_one_does_not(self):
+        wide, fine = "a " * 61, "a " * 60
         self.write("docs/Old.md", wide.rstrip() + " word\n")
         self.write("docs/superpowers/Spec.md", wide + "\n")
         self.commit("old")
@@ -845,7 +845,7 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("docs/Old.md:2: a prose line runs 82 columns, over 80", result.stdout)
+        self.assertIn("docs/Old.md:2: a prose line runs 122 columns, over 120", result.stdout)
         self.assertNotIn("docs/Old.md:1:", result.stdout)
         self.assertNotIn("docs/Old.md:3:", result.stdout)
         self.assertNotIn("Spec.md", result.stdout)
@@ -865,13 +865,13 @@ class TheGateOnARepository(unittest.TestCase):
         # Real git rather than a written header: the file list and the diff
         # must agree on the name, or the file counts as judged with nothing read.
         self.write("my tools/my file.cs", "x(); // see #3\n")
-        self.write("docs/my notes.md", "a " * 41 + "\n")
+        self.write("docs/my notes.md", "a " * 61 + "\n")
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("my tools/my file.cs:1: a comment names an issue",
                       result.stdout)
-        self.assertIn("docs/my notes.md:1: a prose line runs 82 columns",
+        self.assertIn("docs/my notes.md:1: a prose line runs 122 columns",
                       result.stdout)
 
     def test_a_link_turned_into_a_file_has_its_added_lines_judged(self):
@@ -1057,11 +1057,11 @@ class TheGateOnARepository(unittest.TestCase):
         self.assertIn("--tree reads no diff", result.stderr)
 
     def test_the_tree_mode_judges_prose_width_as_the_base_mode_does(self):
-        self.write("README.md", "x " * 41 + "\n")
+        self.write("README.md", "x " * 61 + "\n")
         self.commit("change")
         result = self.run_tree("README.md")
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("README.md:1: a prose line runs 82 columns, over 80",
+        self.assertIn("README.md:1: a prose line runs 122 columns, over 120",
                       result.stdout)
 
     def test_the_tree_mode_reads_the_working_tree(self):
