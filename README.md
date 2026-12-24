@@ -483,8 +483,9 @@ py -3.12 -m unittest discover -s setup -t setup
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
 three at once and in about half a minute, and is skipped where a machine outside
-CI has none. Its `KEPT` and `PASSED` tables name every control of the page as
-kept or not kept, and it fails for one that neither names.
+CI has none. It names every control of the page as kept, in `KEPT` and
+`FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
+names.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
