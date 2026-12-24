@@ -1214,6 +1214,9 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         self.assertEqual([(7, "report", "foreign: commit abc"),
                           (8, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
         self.assertNotIn("- #7 ", tools.filed[0][0])
+        # Nor does a later pass say its preparation is under way.
+        self.assertEqual([(7, "report", "foreign: commit abc")],
+                         [fact for fact in facts(self.go(tools)) if fact[0] == 7])
 
     def test_on_a_red_main_nothing_is_prepared(self):
         tools = self.held(red=["main is red: #90 build"])

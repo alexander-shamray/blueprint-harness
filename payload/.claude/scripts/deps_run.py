@@ -1142,7 +1142,8 @@ class Repairs:
     def prepare(self, run_pass, rows):
         """Held pull requests, an entry of the hold at a time: one issue, one executor and one question each."""
         groups = {}
-        for pr in rows:
+        # Asked every pass: what an entry's record says is no answer for one a person has pushed to since.
+        for pr in [pr for pr in rows if run_pass.may_write(pr, "held")]:
             groups.setdefault(_plain(held_by(pr["title"], run_pass.hold)), []).append(pr)
         for entry, prs in groups.items():
             self._prepare(run_pass, entry, prs)
