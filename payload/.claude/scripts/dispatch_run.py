@@ -2071,7 +2071,7 @@ def _still_on_runner(root, worktree, waits, open_issues, own):
     """Why a group whose head has spent its reruns does not go on yet, or None. It goes on once a rebase onto
     `origin/main` would give it a head of its own, or its checks are no longer red; launched before, it would only
     read the same red again and spend one of its yields. While its cause's issue is among `open_issues` a new head
-    would meet that cause too, so green checks alone free it, but for the group whose `own` issue the cause is."""
+    would meet that cause too, so only checks no longer red free it, but for the group whose `own` issue the cause is."""
     runner = _runner_of(waits)
     if runner is None:
         return None
@@ -2086,7 +2086,7 @@ def _still_on_runner(root, worktree, waits, open_issues, own):
     if code in (0, 8):
         return None
     if code == 1 and caused:
-        return f"{waits_text(waits)}, until #{cause} closes or its checks pass"
+        return f"{waits_text(waits)}, until #{cause} closes or its checks are no longer red"
     if code == 1:
         return f"{waits_text(waits)}, whose head is red still with no rerun left, and main has not moved"
     return f"{waits_text(waits)}, whose checks could not be read: {one_line(err or out, 200)}"

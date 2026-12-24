@@ -563,7 +563,7 @@ nothing, since nobody can say how long a runner stays broken.
 line names one it filed or found for a step that failed three times in a day,
 and `wake` holds the group as `waits on the runner for PR #<n> and its cause,
 #<m>` until that issue closes, however `main` moves, since a new head would meet
-the same cause. Checks that pass meanwhile free it, and the group that holds the
+the same cause. Checks no longer red free it, and the group that holds the
 issue itself does not wait for it. A line that names none waits as above.
 
 Every other condition and bound of a yield holds, the three in a row included,

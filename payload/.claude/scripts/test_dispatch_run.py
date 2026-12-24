@@ -6474,7 +6474,7 @@ class YieldTests(TwoAtWork):
             return "2\n" if argv[-1] == "HEAD..origin/main" else real(tree, *argv)
         with mock.patch.object(dr, "git", moved):
             with mock.patch.object(dr, "_read_github", return_value=(1, "", "")):
-                self.assertEqual({"B1": f"{said}, until #70 closes or its checks pass"}, dr.runner_waits(self.found(70)))
+                self.assertEqual({"B1": f"{said}, until #70 closes or its checks are no longer red"}, dr.runner_waits(self.found(70)))
                 self.assertEqual({}, dr.runner_waits(self.found()), "closed, so main's move frees it")
             with mock.patch.object(dr, "_read_github", return_value=(0, "", "")):
                 self.assertEqual({}, dr.runner_waits(self.found(70)))
