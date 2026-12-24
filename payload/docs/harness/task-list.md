@@ -116,28 +116,27 @@ own call, such as `tasks done --run`, read from its `state.json`.
   or `OWNER` for an owner's decision, and after a `;` a reason in words,
   which is kept and never judged: `OWNER; the owner rewrites it by hand`.
   A part after a `;` that opens on an issue, a date or `OWNER` is another
-  wait and no reason, and a reason may not hold the word `OWNER`, which
-  marks the row wherever it stands. A wait on something no issue list holds, a release
-  or a supplier, is a date to look again on with its reason,
-  `2026-01-31; the supplier's release`, never words with no end: on that
-  day step 0.5 of the night, or the session that owns the list, looks and
-  sets the next date or takes it out. An issue labelled `question`
-  carries `OWNER`, in any case GitHub spells the label. The helper
-  rewrites a row's *Labels* cell only when the row changes section or
-  `tasks sync` is given a cell of it, and a conducted night's rebuild
-  and each of its wakes do for a row an answer frees, so the board also
-  reads each issue's live labels: a `question`, `paused` or `tracking`
-  added on GitHub to a row that stays where it is holds the row as one
-  in the cell does (`_blocker` in `dispatch_board.py`). **`agent-skip`**,
-  in the cell or live, makes the row the owner's whatever *Depends on*
-  says: no date, answer or `--berserk` frees it. The `tasks` writes refuse
-  a cell of words alone, or with a date or an issue inside a sentence, and
-  say how to write it (blueprint-harness#1355); one written before that
-  holds its row, since the board cannot judge it, and so does a number no
-  issue in the list holds, such as a typo or a pull request's. Another
-  repository's issue holds the row until `gh-issue-state.sh` reads it
-  closed, so one that cannot be read holds it too, and one written
-  without its owner, `<repo>#n`, is refused.
+  wait and no reason, and a reason may not hold the word `OWNER`, which marks
+  the row wherever it stands. A wait on something no issue list holds, a
+  release or a supplier, is a date to look again on with its reason,
+  `2026-01-31; the supplier's release`, never words with no end: on that day
+  step 0.5 of the night, or the session that owns the list, looks and sets the
+  next date or takes it out. An issue labelled `question` carries `OWNER`, in
+  any case GitHub spells the label. The helper rewrites a row's *Labels* cell
+  only when the row changes section or `tasks sync` is given a cell of it, and
+  a conducted night's rebuild and each of its wakes do for a row an answer
+  frees, so the board also reads each issue's live labels: a `question`,
+  `paused` or `tracking` added on GitHub to a row that stays where it is holds
+  the row as one in the cell does (`_blocker` in `dispatch_board.py`).
+  **`agent-skip`**, in the cell or live, makes the row the owner's whatever
+  *Depends on* says: no date, answer or `--berserk` frees it. The `tasks`
+  writes refuse a cell of words alone, or with a date or an issue inside a
+  sentence, and say how to write it (blueprint-harness#1355); one written
+  before that holds its row, since the board cannot judge it, and so does a
+  number no issue in the list holds, such as a typo or a pull request's.
+  Another repository's issue holds the row until `gh-issue-state.sh` reads it
+  closed, so one that cannot be read holds it too, and one written without its
+  owner, `<repo>#n`, is refused.
 - **`Model`** is the session's: `Opus` where an error is a silent miss (a
   test that cannot fail, harness guards, locking, erasure, cross-cutting
   CI), `Sonnet` where a gate, a test or a mutation proof catches it.
