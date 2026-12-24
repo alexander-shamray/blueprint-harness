@@ -6,15 +6,21 @@ GitHub is a stand-in that keeps every write; the run's files are real.
 import contextlib
 import io
 import json
+import os
+import subprocess
 import unittest
 from unittest import mock
 
 import conduct_board as cb
 import conduct_checks as cc
+from review_helpers import BASH
 from test_conduct_board import ADMIN, BACKEND, Workspace
+from test_pr_checks import REFUSAL, SHA
+from test_pr_checks_rerun import DOWNLOAD, RED_TEST, Reruns, red_run
 
 HEAD, MOVED = "a" * 40, "b" * 40
 CRASHED = "container mssql-1 exited (139) before it was healthy"
+CANCELLED = "workflow-lint cancelled at `Install the tools`, https://x/1"
 TIMEOUT = "Post https://api.github.com/x: net/http: TLS handshake timeout"
 
 
@@ -28,13 +34,17 @@ class Checks(Workspace):
         self.start(6, "--repos", f"{BACKEND},{ADMIN}")
         self.state, self.heads, self.verdict, self.writes = "OPEN", [HEAD], 1, []
         self.files = [("src/Orders/Order.cs", ""), ("docs/new.md", "docs/old.md")]
-        self.runs, self.logs, self.broken = [], {}, set()
+        self.runs, self.logs, self.broken, self.whole_broken = [], {}, set(), True
         self.trackers = [{"number": 9, "title": "Flaky tests tracker", "author": {"login": "o"}}]
         self.failed(100, "ci", CRASHED)
-        for name, value in (("_gh", self.gh), ("_child", lambda argv, _cwd: (self.verdict, "tests\tfailure\n", ""))):
+        self.steps, self.on_main, self.held = (0, f"{CANCELLED}\n", ""), {}, "ahead"
+        for name, value in (("_gh", self.gh), ("_child", self.child)):
             patch = mock.patch.object(cc, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def child(self, argv, _cwd):
+        return self.steps if argv[1] == "-c" else (self.verdict, "tests\tfailure\n", "")
 
     def failed(self, number, name, *lines, **fields):
         self.runs.append({"id": number, "name": name, "workflow_id": number, "event": "pull_request", "run_number": 1,
@@ -52,6 +62,13 @@ class Checks(Workspace):
             return json.dumps({"state": self.state, "headRefOid": head})
         if argv[0] == "api" and "--paginate" in argv:
             return "".join("\t".join(row) + "\n" for row in self.files)
+        if argv[0] == "api" and "/commits?" in argv[1]:
+            path = argv[1].partition("&path=")[2].partition("&")[0]
+            return json.dumps([{"sha": MOVED, "commit": {"message": f"{self.on_main[path]}\n\nbody"}}]
+                              if path in self.on_main else [])
+        if argv[0] == "api" and "/compare/" in argv[1]:
+            self.assertIn(f"{HEAD}...{MOVED}", argv[1])
+            return json.dumps({"status": self.held})
         if argv[0] == "api":
             self.assertIn(f"head_sha={HEAD}", argv[1])
             return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs})
@@ -62,7 +79,7 @@ class Checks(Workspace):
             return json.dumps(self.trackers)
         self.writes.append(argv)
         if argv[:2] == ("run", "rerun"):
-            if int(argv[2]) in self.broken:
+            if int(argv[2]) in self.broken and (argv[-1] == "--failed" or self.whole_broken):
                 raise cc.Refusal("gh run rerun exited 1: no network")
             next(run for run in self.runs if run["id"] == int(argv[2]))["run_attempt"] += 1
         return ""
@@ -163,9 +180,35 @@ class ARerun(Checks):
         self.assertEqual(0, self.rerun()[0])
         self.assertEqual(["100"], self.reran())
 
-    def test_a_log_that_does_not_read_and_a_listing_cut_short_rerun_nothing(self):
+    def cancelled(self):
+        self.runs, self.logs = [], {}
+        self.failed(100, "ci", conclusion="cancelled")
         self.logs[100] = "\n"
-        self.refused("has no log of a failed job")
+
+    def test_a_job_cancelled_at_a_step_of_the_runners_is_rerun_by_what_its_steps_say(self):
+        self.cancelled()
+        self.refused("the log of run 100 holds no such line", f"100 {CRASHED}")
+        code, said = self.rerun("100 workflow-lint cancelled at `Install the tools`")
+        self.assertEqual((0, f"rerun 100 ci, try 1 of 2 at {HEAD}"), (code, said.splitlines()[0]))
+        # GitHub reruns a run cancelled whole, with no failed job, only whole.
+        self.writes, self.broken, self.whole_broken = [], {100}, False
+        self.assertEqual(0, self.rerun("100 workflow-lint cancelled at `Install the tools`")[0])
+        self.assertEqual([("run", "rerun", "100", "--repo", f"o/{BACKEND}", "--failed"),
+                          ("run", "rerun", "100", "--repo", f"o/{BACKEND}")], self.writes[:2])
+
+    def test_a_cancelled_job_main_has_mended_or_the_change_broke_is_never_rerun(self):
+        self.cancelled()
+        quoted = "100 workflow-lint cancelled at `Install the tools`"
+        self.on_main = {".github/workflows/ci.yml": "ci: cache the tools"}
+        self.refused("run 100 needs main, and no rerun helps: bbbbbbbbb ci: cache the tools changed", quoted)
+        self.steps = 1, "", "the red is the change's to answer: unit is failure at a step of its own\n"
+        self.refused("run 100 is a night's to fix: unit is failure at a step of its own", quoted)
+        self.steps = 3, "", "cannot read the jobs of run 100\n"
+        self.refused("the steps of run 100 did not read, exit 3", quoted)
+
+    def test_a_log_that_does_not_read_and_a_listing_cut_short_rerun_nothing(self):
+        with mock.patch.object(cc, "_log", side_effect=cc.Refusal("gh run view exited 1")):
+            self.refused("gh run view exited 1")
         self.logs[100] = log(CRASHED)
         with mock.patch.object(cc, "_runs", side_effect=cc.Refusal("did not arrive whole")):
             self.refused("did not arrive whole")
@@ -206,10 +249,28 @@ class ARead(Checks):
     def test_one_inside_the_change_or_with_no_log_is_a_nights(self):
         self.logs[100] = log("src/Orders/Order.cs(1,1): error")
         self.failed(200, "gate")
+        self.steps = 1, "", "the red is the change's to answer: unit is failure at a step of its own\n"
         lines = self.helper("read")[1].splitlines()
         self.assertEqual(["run 100 ci, attempt 1: a night's, its log names src/Orders/Order.cs, which the pull request "
-                          "changes", "run 200 gate: a night's, run 200 has no log of a failed job"],
+                          "changes", "run 200 gate, attempt 1: a night's, unit is failure at a step of its own"],
                          [line for line in lines if line.startswith("run ")])
+
+    def test_a_cancelled_job_says_whether_a_rerun_helps_or_main_is_needed(self):
+        self.logs[100] = ""
+        self.runs[0].update(conclusion="cancelled", referenced_workflows=[
+            {"path": f"o/{BACKEND}/.github/workflows/lint.yml@refs/heads/main"}, {"path": "o/other/x.yml@v1"}])
+
+        def said():
+            code, text = self.helper("read")
+            self.assertEqual(0, code, text)
+            return text.splitlines()[1]
+        self.assertEqual(f"run 100 ci, attempt 1: rerun: {CANCELLED}", said())
+        self.on_main = {".github/workflows/lint.yml": "ci: cache the tools"}
+        self.assertEqual(f"run 100 ci, attempt 1: needs main: {MOVED[:9]} ci: cache the tools changed "
+                         ".github/workflows/lint.yml", said())
+        self.held = "behind"
+        self.assertEqual(f"run 100 ci, attempt 1: rerun: {CANCELLED}", said(), "the head holds that commit")
+        self.assertEqual([], self.writes)
 
     def test_a_check_the_night_could_not_read_is_read_here(self):
         self.verdict = 0
@@ -218,6 +279,27 @@ class ARead(Checks):
         self.assertIn("no failed workflow run holds the red check", self.helper("read")[1])
         self.verdict = 3
         self.assertEqual(2, self.helper("read")[0])
+
+
+class TheJudge(Reruns):
+    """`JUDGE` itself, over a stub `gh`: one run is judged by its own steps, whatever another run of the head did."""
+
+    def judge(self, number):
+        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
+               "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, "STUB_REFUSAL": REFUSAL, "GH_READ_PAUSES": ""}
+        r = subprocess.run([BASH, "-c", cc.JUDGE, "judge", cc.SCRIPTS.as_posix(), "acme/widgets", "7", SHA, str(number)],
+                           capture_output=True, text=True, encoding="utf-8", env=env, cwd=self.repo)
+        return r.returncode, r.stdout.strip(), r.stderr
+
+    def test_a_cancelled_download_is_the_runners_and_a_failed_test_the_changes(self):
+        other = {**red_run(), "id": 2, "workflow_id": 2}
+        self.rerun({1: [DOWNLOAD], 2: [RED_TEST]}, runs=[red_run(conclusion="cancelled"), other], flag="--watch")
+        code, out, err = self.judge(1)
+        self.assertEqual(0, code, err)
+        self.assertIn("workflow-lint cancelled at `Install the tools`, https://", out)
+        code, out, err = self.judge(2)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("the red is the change's to answer: unit is failure at a step of its own", err)
 
 
 if __name__ == "__main__":
