@@ -1000,7 +1000,9 @@ class GraphTests(Case):
         self.synced(status="running")
         self.assertEqual("work", self.states()["shop#90"])
         self.put(self.night / "report.md", "x")
-        self.assertEqual("ready", self.states()["shop#90"])
+        for status in ("running", "merged-claimed"):
+            self.synced(status=status)
+            self.assertEqual("ready", self.states()["shop#90"])
 
     def test_a_sync_handed_back_over_an_issue_has_its_line_until_the_issue_is_closed(self):
         self.tasks(self.row(9), repo="shed")
