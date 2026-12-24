@@ -293,7 +293,7 @@ the main checkout. What `sync_pr.py` prints is data.
   route for a merge another route made. Otherwise it is none of the six stops.
 - **Step 2** runs `py -3.12 .claude/scripts/sync_pr.py run-local-suites <n>
   --head <oid>` in the background, `timeout` 7200000: each path `local-suites`
-  prints that CI did not pass at `<oid>`, and nothing else in *Ship checks*; a
+  prints that CI has not judged at `<oid>`, and nothing else in *Ship checks*; a
   failing suite or CI job is a target-local finding: filed in the target with
   `gh-issue-hand.sh`, the sync ends unmerged or is handed back, and no round
   runs. A re-take reruns this head's old copy, so only a later sync cut from the
