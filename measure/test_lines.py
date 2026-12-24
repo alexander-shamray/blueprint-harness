@@ -165,6 +165,23 @@ class SurveyTest(unittest.TestCase):
         row = lines.survey([("quiet", repo)], "main", 30, now=NOW)["repos"][0]
         self.assertEqual((row["now"]["lines"]["code"], row["then"]["lines"]["code"], row["commits"]), (3, 3, 0))
 
+    def test_a_head_that_renames_a_file_a_partial_clone_left_out_is_counted(self):
+        repo = self.repo("partial")
+        git(repo, "config", "diff.renames", "true")
+        text = "".join(f"x{number} = {number}\n" for number in range(40))
+        commit(repo, {"old.py": text}, NOW - datetime.timedelta(days=2))
+        blob = lines.git(repo, "rev-parse", "HEAD:old.py").decode().strip()
+        (repo / "old.py").unlink()
+        commit(repo, {"new.py": text + "y = 1\n"}, NOW - datetime.timedelta(days=1))
+        loose = repo / ".git" / "objects" / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        for from_head in (True, False):
+            with self.subTest(from_head=from_head):
+                row = lines.survey([("partial", repo)], "main", 30, now=NOW, from_head=from_head)["repos"][0]
+                self.assertIsNone(row["error"])
+                self.assertEqual(41, row["now"]["lines"]["code"])
+
     def test_checkouts_named_on_the_command_line_replace_the_targets(self):
         repo = self.repo("named")
         commit(repo, {"a.py": "x = 1\n"}, NOW - datetime.timedelta(days=1))

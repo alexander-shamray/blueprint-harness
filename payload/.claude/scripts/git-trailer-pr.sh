@@ -20,8 +20,8 @@ commits_but_the_trailer() {
   local sha
   for sha in $(git rev-list --reverse "origin/main..$1"); do
     {
-      git show -s --format='%T%n%an <%ae> %ad' "$sha"
-      git show -s --format=%B "$sha" | { grep -vxE "PR: #$pr"$'\r''?' || :; } | git stripspace
+      git log -1 --format='%T%n%an <%ae> %ad' "$sha"
+      git log -1 --format=%B "$sha" | { grep -vxE "PR: #$pr"$'\r''?' || :; } | git stripspace
     } | git hash-object --stdin
   done
 }
@@ -37,7 +37,7 @@ refuse_merges
 wanted="PR: #$pr"
 owned=0
 for sha in $(git rev-list "$base_oid..HEAD"); do
-  named=$(git show -s --format=%B "$sha" | git interpret-trailers --parse | grep -E '^PR:' || true)
+  named=$(git log -1 --format=%B "$sha" | git interpret-trailers --parse | grep -E '^PR:' || true)
   if [ -z "$named" ]; then
     continue
   elif [ "$named" = "$wanted" ]; then

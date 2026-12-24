@@ -16,7 +16,7 @@ from unittest import mock
 from harness_sync.__main__ import main
 from harness_sync.apply import apply
 from harness_sync.manifest import Manifest
-from harness_sync.pr import SyncError, open_sync_pr
+from harness_sync.pr import SyncError, _ensure_trailer, open_sync_pr
 
 PAYLOAD_GATES = Path(__file__).resolve().parents[2] / "payload/.github"
 RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/123"
@@ -399,6 +399,24 @@ class OpenedTests(SyncTestCase):
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr), ("opened", 42))
         self.assertEqual(self.trailers(self.remote_tip(self.branch()))[-1], "PR: #42")
+
+    def test_a_stamped_rename_a_partial_clone_cannot_compare_is_left_as_it_is(self) -> None:
+        git(self.target, "config", "diff.renames", "true")
+        git(self.target, "checkout", "-q", "-b", "chore/renamed")
+        lines = "".join(f"line {number}\n" for number in range(40))
+        self.put(self.target, "old.md", lines)
+        git(self.target, "add", "-A")
+        git(self.target, *SEED, "commit", "-q", "-m", "docs: add")
+        blob = git(self.target, "rev-parse", "HEAD:old.md").strip()
+        (self.target / "old.md").unlink()
+        self.put(self.target, "new.md", lines + "more\n")
+        git(self.target, "add", "-A")
+        git(self.target, *SEED, "commit", "-q", "-m", "docs: rename\n\nPR: #42")
+        git(self.target, "push", "-q", "origin", "chore/renamed")
+        loose = self.target / ".git" / "objects" / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        self.assertEqual(self.remote_tip("chore/renamed"), _ensure_trailer(self.target, "chore/renamed", 42))
 
     def assert_pushed_again(self, gh: FakeGh) -> None:
         outcome = self.sync(gh)
