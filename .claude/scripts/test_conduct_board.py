@@ -21,6 +21,7 @@ import conduct_board as cb
 import conduct_watch
 import dispatch_board as db
 import dispatch_run as dr
+import heavy_work
 import issue_filing
 from review_helpers import COMMANDS, SCRIPTS
 from test_command_grants import bash_deny_matches, frontmatter_list, profiles
@@ -108,6 +109,7 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "now", ticking(cb.now)),
                       mock.patch.object(cb, "machine", lambda: {"at": cb.stamp(), **self.load}),
                       mock.patch.object(cb, "FRESH", 0),
+                      mock.patch.object(heavy_work, "HOME", self.parent / "heavy-work"),
                       mock.patch.object(conduct_watch, "created", self.table.get),
                       mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
                       mock.patch.object(cb, "owned_issues", self.owners),
@@ -1607,7 +1609,7 @@ class TheMachine(Workspace):
         return self.main("status", "--run", self.run_name)[1].splitlines()
 
     def test_a_reading_past_either_limit_is_an_overload_and_one_at_it_is_not(self):
-        at = {"use": 100, "queue": cb.QUEUE_LIMIT, "start": cb.START_LIMIT}
+        at = {"use": 100, "queue": heavy_work.QUEUE_LIMIT, "start": heavy_work.START_LIMIT}
         for read, over in ((at, None), (EASY, None), ({"why": "none"}, None), (None, None), (self.QUEUED, self.WAITS),
                            (self.SLOW, "the machine is overloaded: a process takes 1.20 s to start, over 0.3"),
                            ({**self.QUEUED, "start": 1.2}, f"{self.WAITS} and a process takes 1.20 s to start, over 0.3")):
@@ -1672,8 +1674,45 @@ class TheMachine(Workspace):
         self.load = {"why": "only Windows is read"}
         self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
         self.assertEqual("machine: no reading, so no limit holds a start: only Windows is read", self.status()[3])
-        with mock.patch.object(cb.os, "name", "posix"):
+        with mock.patch.object(heavy_work.os, "name", "posix"):
             self.assertEqual("only Windows is read", MACHINE()["why"])
+
+    def heavy(self, **fields):
+        """Heavy work held by a session that lives, which is this process."""
+        me = heavy_work.hang_watch.processes()[os.getpid()]
+        self.put(heavy_work.HOME / "state.json", json.dumps({"waiting": {}, "holder": {
+            "id": "a", "kind": "stack", "who": "blueprint-admin 20261224-084938 L1", "since": cb.stamp(),
+            "pid": me.pid, "started": me.started, "project": "harness-heavy-0123456789ab", "result": None, **fields}}))
+
+    def test_heavy_work_counts_as_seats_until_it_ends_so_what_ends_beside_it_is_not_replaced(self):
+        self.start(pairs=6)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.wake()
+        self.surveyed(BACKEND, 1, 2, 3, 4)
+        self.surveyed(ADMIN, 11, 12, 13, 14)
+        backend = self.dispatched("s1", BACKEND, 3, running=3)
+        admin = self.dispatched("s2", ADMIN, 3, running=3)
+        self.heavy()
+        cb.rebalance(self.run_dir)
+        self.assertEqual(4, self.ceiling(backend) + self.ceiling(admin))
+        self.assertEqual(3, cb._live(json.loads(admin.read_text(encoding="utf-8"))))
+        said = "\n".join(self.status())
+        self.assertIn("heavy work: a whole stack, harness-heavy-0123456789ab, held by blueprint-admin 20261224-084938 "
+                      "L1 since ", said)
+        self.assertIn("counted as 2 more seats", said)
+        (heavy_work.HOME / "state.json").unlink()
+        cb.rebalance(self.run_dir)
+        self.assertEqual(6, self.ceiling(backend) + self.ceiling(admin))
+        self.assertNotIn("heavy work", "\n".join(self.status()))
+
+    def test_no_night_starts_on_the_seats_heavy_work_holds(self):
+        self.start(pairs=2)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.heavy()
+        # One seat is left whatever is held, or a run of two would stand still.
+        self.assertEqual([f"launch s1 {BACKEND} --pairs 1"], self.wake())
+        self.heavy(started=1.0)
+        self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
 
     def test_a_read_that_fails_under_an_overload_is_no_recovery_in_the_journal(self):
         self.start()
@@ -1694,14 +1733,14 @@ class TheMachine(Workspace):
 
     @unittest.skipUnless(os.name == "nt", "only Windows is read")
     def test_this_machine_gives_a_reading_and_a_read_that_fails_is_none(self):
-        with mock.patch.object(cb, "SAMPLES", 2), mock.patch.object(cb, "SAMPLE_PAUSE", 0.05):
+        with mock.patch.object(heavy_work, "SAMPLES", 2), mock.patch.object(heavy_work, "SAMPLE_PAUSE", 0.05):
             read = MACHINE()
             self.assertEqual({"at", "use", "queue", "start"}, set(read), read)
             self.assertTrue(0 <= read["use"] <= 100 and read["queue"] >= 0 and read["start"] > 0, read)
-            with mock.patch.object(cb, "git_bash", side_effect=cb.Refusal("no Git bash")):
+            with mock.patch.object(heavy_work, "git_bash", side_effect=cb.Refusal("no Git bash")):
                 self.assertEqual("no Git bash", MACHINE()["why"])
             slow = subprocess.TimeoutExpired("dash", 5)
-            with mock.patch.object(cb, "run_bounded", side_effect=slow):
+            with mock.patch.object(heavy_work, "run_bounded", side_effect=slow):
                 self.assertNotIn("why", MACHINE())
 
 

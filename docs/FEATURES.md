@@ -79,6 +79,12 @@ A command with much to argue keeps its runbook in
   bound, such as an idle seat or a silent executor, wakes the conductor once
   ([`conduct.md`](commands/conduct.md), *Budget*, *Waking*).
 
+- **One heavy job at a time on the machine**: a whole Compose stack or a load
+  run waits for the one before it and for an overload to pass, counts as more
+  than one executor while it runs, and is taken down with the session that
+  raised it, by a name no other stack carries
+  ([`ship.md`](../payload/docs/commands/ship.md), *Step 2: a whole stack*).
+
 ## Security model
 
 [`harness-boundaries.md`](../payload/docs/harness-boundaries.md) owns all of
