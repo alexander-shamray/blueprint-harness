@@ -1700,9 +1700,11 @@ async function lookUp() {
     const chosenRun = $("lookrun").value || mem.lookrun, [ofRun, run = ""] = chosenRun.split("/");
     const got = await ask(`/api/search?${new URLSearchParams({ q, repo: ofRun || $("lookrepo").value || mem.lookrepo, run, kind: $("lookkind").value, since: Math.round(since) })}`);
     if (mine !== looked) return;
-    choices(got.runs); $("fresh").textContent = freshness(got.state, since); showHits(got, q);
-  } catch (e) { if (mine === looked) $("fresh").textContent = e.told ? e.message : "Сервер не отвечает"; }
-  if (mine === looked) lookLater = setTimeout(stay, 5000);
+    choices(got.runs); $("fresh").textContent = freshness(got.state, since); showHits(got, q); lookLater = setTimeout(stay, 5000);
+  } catch (e) {
+    // What stands under the words is another question's answer until this one is answered, so it is asked again.
+    if (mine === looked) { $("fresh").textContent = e.told ? e.message : "Сервер не отвечает"; lookLater = setTimeout(lookUp, 5000); }
+  }
 }
 // What was found stands still under the reader, and only how far the index has come is asked again.
 async function stay() {

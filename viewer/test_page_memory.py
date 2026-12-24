@@ -466,7 +466,10 @@ cases["search: the page of it says how far the index has come and what an answer
   await told({ state: { ...state, left: 1234e6 } }, ["проиндексировано не всё, осталось 1,2 ГБ"]); await told({ state: null }, ["индекс ещё не создан"]);
   await told({ state: { ...state, floor: now.getTime() - 2 * 864e5 } }, ["записи раньше"]); await told({ full: true }, ["показаны 2 новейших"]);
   await told({ cut: true, groups: [] }, ["поиск прерван по времени"]); same($("#looksaid").textContent.includes("ничего"), false, "nothing is claimed"); await told({ groups: [] }, ["ничего не найдено"]);
-  await post("/given", {}); type($("#look"), "дшту"); key($("#look"), "Enter"); await until(() => $("#looksaid").textContent === "искали также: line", "the other layout");
+  // A question that met no answer is asked again by itself.
+  const fetched = win.fetch; win.fetch = async () => { throw new Error("no server"); }; type($("#look"), "line 33"); await until(() => $("#fresh").textContent === "Сервер не отвечает", "the word");
+  await post("/given", {}); same($$("#hits .hit").length, 0, "no answer yet"); win.fetch = fetched; await until(() => $$("#hits .hit").length === 2, "the answer");
+  type($("#look"), "дшту"); key($("#look"), "Enter"); await until(() => $("#looksaid").textContent === "искали также: line", "the other layout");
 };
 cases["search: the graph's list is worked by the arrows, Enter and Escape, and the mouse"] = async () => {
   await open(); await toGraph(); const find = $("#find"), shown = () => $("#found").hidden ? null : $$("#finds li").map(li => li.dataset.id), aimed = () => $("#finds [aria-selected=true]")?.dataset.id;
