@@ -283,10 +283,17 @@ cases["what is gone is let go of alone, and said"] = async () => {
   await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.filter(t => t.id !== "shop#1").map(t => ({ ...t, waits: [], ahead: {}, behind: {} })) } });
   await until(() => $("#lost").textContent.includes("shop#1") && part("task") === "", "the word while open"); await pause(60); same(view(), was, "the filters and the turn");
 };
+const unread = () => { const [shop, ...rest] = given.graph.repos;
+  return { repos: [{ ...shop, error: "не читается", counts: {} }, ...rest], nodes: given.graph.nodes.filter(t => t.repo !== "shop") }; };
 cases["a list the server cannot read loses no choice"] = async () => {
-  const [shop, ...rest] = given.graph.repos, blind = { repos: [{ ...shop, error: "не читается", counts: {} }, ...rest], nodes: given.graph.nodes.filter(t => t.repo !== "shop") };
-  await open("/", { page: "graph", task: "shop#2" }, { graph: blind }); same([part("task"), $("#lost").textContent], ["shop#2", ""], "unread");
+  await open("/", { page: "graph", task: "shop#2" }, { graph: unread() }); same([part("task"), $("#lost").textContent], ["shop#2", ""], "unread");
   await post("/given", {}); await until(() => $("#card").textContent.includes("shop#2"), "the card");
+};
+cases["back to a task of a list that cannot be read keeps it, and to one that is gone says so"] = async () => {
+  await open(); await toGraph(); pick("shop#2"); await pause(60); pick("shed#1"); await pause(60); await post("/given", { graph: unread() });
+  await until(() => $$("#tasks option").length === 2, "the graph without shop"); win.history.back(); await pause(3 * POLL);
+  same([part("task"), $("#lost").textContent], ["shop#2", ""], "unread"); await post("/given", {}); await until(() => $("#card").textContent.includes("shop#2"), "the card");
+  win.location.hash = "#graph&task=shop%2377"; await until(() => $("#lost").textContent.includes("shop#77") && part("task") === "", "the word");
 };
 cases["a camera that shows no island falls to the whole"] = async () => {
   await open(); await moved(); const view = win.snap(); view.by = view.by.map(n => n + 1e5); await open("/", { page: "graph", cam: view }); await pause(60);
