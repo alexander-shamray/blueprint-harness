@@ -188,6 +188,25 @@ class Reading(unittest.TestCase):
         problems = check(7, self.read())
         self.assertTrue(any("merge commit" in p for p in problems))
 
+    def test_a_rename_whose_contents_a_partial_clone_left_out_is_read(self) -> None:
+        git(self.root, "config", "diff.renames", "true")
+        lines = [f"line {number}\n" for number in range(40)]
+        for name, text, subject in (("old.txt", lines, "docs: add"), ("new.txt", [*lines, "more\n"], "docs: rename"),
+                                    ("new.txt", [*lines, "last\n"], "docs: change")):
+            (self.root / "old.txt").unlink(missing_ok=True)
+            (self.root / name).write_text("".join(text), encoding="utf-8", newline="\n")
+            git(self.root, "add", "-A")
+            self.land(f"{subject}\n\nPR: #7\n")
+        # An inexact rename is found by comparing the two files, and this one's new side is no longer in the repository.
+        blob = git(self.root, "rev-parse", "HEAD~1:new.txt")
+        loose = self.root / ".git" / "objects" / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        commits = self.read()
+        self.assertEqual(["docs: add", "docs: rename", "docs: change"], [commit["subject"] for commit in commits])
+        self.assertEqual([1, 1, 1], [len(commit["parents"]) for commit in commits])
+        self.assertEqual(check(7, commits), [])
+
     def test_main_reports_the_failure_as_an_exit_code(self) -> None:
         self.land("docs: a\n\nPR: #7\n")
         self.land("docs: b\n")

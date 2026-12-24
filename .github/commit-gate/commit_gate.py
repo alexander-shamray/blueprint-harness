@@ -94,11 +94,12 @@ def collect(base: str, head: str) -> list[dict]:
     """The commits of base..head, oldest first, as `check` reads them."""
     commits = []
     for sha in _git("rev-list", "--reverse", f"{base}..{head}").split():
-        message = _git("show", "-s", "--format=%B", sha)
+        # Not `show -s`, which hides the diff but still finds its renames, and that needs contents a partial clone lacks.
+        message = _git("log", "-1", "--format=%B", sha)
         commits.append(
             {
                 "sha": sha,
-                "parents": _git("show", "-s", "--format=%P", sha).split(),
+                "parents": _git("log", "-1", "--format=%P", sha).split(),
                 "subject": message.split("\n", 1)[0],
                 "trailers": _trailers(message),
             }
