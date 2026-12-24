@@ -902,6 +902,8 @@ TASK = "Repair the red Dependabot bump: {cause}"
 GROUP_LETTER = "D"
 # A held dependency's bumps, prepared together. The entry comes first, since one open issue an entry is one question.
 HELD_TITLE = "Dependabot held: {entry}: {cause}"
+# The entry of a hold like `*`, which leaves no plain character to name it by.
+EVERY = "every dependency"
 HELD_TASK = "Prepare the held Dependabot bumps of {entry} in one pull request"
 HELD_HOW = ("Make every bump named on the issue on one branch of its own, with whatever edit its checks need, open one "
             "pull request, get its checks green, and hand it back unmerged with the one question the owner must "
@@ -1018,17 +1020,20 @@ def held_text(entry: str, prs: list[dict]) -> str:
                       "Found by the `/deps` night, which reads each pull request's title.", "", ROUTE, ""])
 
 
-def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[str, int | None]:
-    """`open` with the entry's newest open issue, `closed` with the newest that named one of these bumps, or `new`:
-    a closed issue answers for the versions it named and no later one. Only the owner's issues count."""
+def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[int | None, dict[str, int]]:
+    """The entry's newest open issue, or None, and by cause the newest closed one that named it, where no open one
+    does: a closed issue answers for the versions it named and no other. Only the owner's issues count."""
     prefix = HELD_TITLE.format(entry=entry, cause="")
     found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number")) and i["number"] in owned
              and str(i.get("title")).startswith(prefix)]
-    still = [i["number"] for i in found if i.get("state") != "CLOSED"]
-    if still:
-        return "open", max(still)
-    named = [i["number"] for i in found if set(causes(prs)) & set(i["title"][len(prefix):].split(JOIN))]
-    return ("closed", max(named)) if named else ("new", None)
+    still, named = [], {}
+    # The closed first and by number, so an open issue's word on a cause, or a newer one's, is the last.
+    for item in sorted(found, key=lambda i: (i.get("state") != "CLOSED", i["number"])):
+        closed = item.get("state") == "CLOSED"
+        if not closed:
+            still.append(item["number"])
+        named.update(dict.fromkeys(item["title"][len(prefix):].split(JOIN), item["number"] if closed else None))
+    return max(still, default=None), {cause: named[cause] for cause in causes(prs) if named.get(cause)}
 
 
 def managed_text(cause: str, sources: list[str]) -> str:
@@ -1275,7 +1280,7 @@ class Repairs:
         groups = {}
         # Asked every pass: what an entry's record says is no answer for one a person has pushed to since.
         for pr in [pr for pr in rows if run_pass.may_write(pr, "held")]:
-            groups.setdefault(_plain(held_by(pr["title"], run_pass.hold)), []).append(pr)
+            groups.setdefault(_plain(held_by(pr["title"], run_pass.hold)) or EVERY, []).append(pr)
         for entry, prs in groups.items():
             self._prepare(run_pass, entry, prs)
 
@@ -1283,20 +1288,33 @@ class Repairs:
         """One entry's pull requests: told who has them, or their preparation started where nothing holds it yet."""
         def tell(action, why):
             self._tell(run_pass, prs, action, f"held by {HOLD_KEY}: {why}", "held")
+
+        def unanswered(closed):
+            """The pull requests no closed issue answers for, once the others are told which one does."""
+            left = []
+            for cause, rows in causes(prs).items():
+                if cause in closed:
+                    self._tell(run_pass, rows, "report", f"held by {HOLD_KEY}: #{closed[cause]} is closed and this "
+                                                         "pull request still open: a person lands or closes it", "held")
+                else:
+                    left += rows
+            return left
         name = f"held {entry}"
         record, row = self.records.get(name), None
         if record and record.get("state") != "given":
+            prs = unanswered(record.get("closed") or {})
             return tell(*self._preparing(record))
         if self.closed:
             return tell("report", f"not prepared: {self.closed}")
         try:
             issues = self.tools.issues()
-            word, number = held_issue(entry, prs, issues, self.tools.owned())
+            number, closed = held_issue(entry, prs, issues, self.tools.owned())
         except Unread as error:
             return tell("report", f"not prepared: the issues could not be read: {error}")
-        if word == "closed":
-            return tell("report", f"#{number} is closed and this pull request still open: a person lands or closes it")
-        if record:
+        prs = unanswered(closed)
+        if not prs:
+            return None
+        if record and record["issue"] not in closed.values():
             # Given earlier this night, and GitHub's list can lag the filing.
             return tell(LEAVE, GIVEN.format(run=record["to"], issue=record["issue"]))
         opened = self._opened()
@@ -1326,7 +1344,7 @@ class Repairs:
             except Refusal as error:
                 return tell("report", f"not prepared: {error}")
         record = {"issue": number, "run": self.run, "prs": sorted(pr["number"] for pr in prs), "state": "filed",
-                  "why": "", "notes": [], "held": entry}
+                  "why": "", "notes": [], "held": entry, "closed": closed}
         return tell(*self._begin(name, record, opened, row))
 
     @staticmethod
