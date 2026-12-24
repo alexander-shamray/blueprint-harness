@@ -151,7 +151,7 @@ class OverviewTests(Case):
         self.assertEqual("#7", self.group()["waits"])
 
     def test_a_sync_waits_for_the_issues_the_dispatcher_recorded(self):
-        for issues, waits in ((["#847", "owner/blueprint-harness#958"], "#847, blueprint-harness#958"), ([], "#7"),
+        for issues, waits in ((["#847", "owner/blueprint-harness#958"], "#847, blueprint-harness#958"), ([], "связи с GitHub"),
                               ("#847", "#7")):
             self.state(kind="sync", status="closed", closed_from="handed-back", pr=36, reason="Fix #7",
                        held={"until": "closed", "issues": issues})
