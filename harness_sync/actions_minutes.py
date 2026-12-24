@@ -19,7 +19,9 @@ RESERVE, WAIT = 200, 10
 LINUX_MINUTE = 0.006
 LABEL = "ci-runner"
 WINDOW = timedelta(hours=1)
-PAGE = 100
+PAGE, PAGES = 100, 10
+# How far back a run may be created and still have run a job in the window: GitHub drops a job queued for longer.
+BACK = timedelta(days=1)
 ADVICE = ("local", "overflow", "stop")
 
 Get = Callable[[str], object]
@@ -131,18 +133,28 @@ def advice(left: int | None, bounds: Limits, waits: Iterable[float | None]) -> s
     return "overflow" if left is not None and any(w is not None and w > bounds.wait for w in waits) else "local"
 
 
+def _runs(get: Get, repo: str, query: str) -> list[dict]:
+    """Every workflow run the query lists; a list too long to read whole is unread."""
+    found = []
+    for page in range(1, PAGES + 1):
+        answer = get(f"repos/{repo}/actions/runs?{query}&per_page={PAGE}&page={page}")
+        found += answer["workflow_runs"]
+        if len(answer["workflow_runs"]) < PAGE:
+            if answer["total_count"] > len(found):
+                break
+            return found
+    raise Unread(f"its workflow runs did not arrive whole, {len(found)} read")
+
+
 def runner(get: Get, repo: str, now: datetime) -> dict:
     """The jobs that ask for the repository's own runner: how many are queued and running, the part of the last hour the
-    runner was busy, and in minutes the longest wait of a queued one and the mean wait of those begun in that hour."""
+    runner was busy, and in minutes the longest wait of a queued one and the mean wait of those begun in that hour. A
+    finished rerun of a run made over a day ago is not in the last two."""
     since = now - WINDOW
     try:
-        runs = set()
-        for query in ("status=queued", "status=in_progress",
-                      f"created=%3E%3D{since.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"):
-            answer = get(f"repos/{repo}/actions/runs?{query}&per_page={PAGE}")
-            if answer["total_count"] > len(answer["workflow_runs"]):
-                raise Unread(f"over {PAGE} workflow runs, more than one page holds")
-            runs |= {run["id"] for run in answer["workflow_runs"]}
+        runs = {run["id"] for state in ("queued", "in_progress") for run in _runs(get, repo, f"status={state}")}
+        made = f"created=%3E%3D{(now - BACK).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+        runs |= {run["id"] for run in _runs(get, repo, made) if datetime.fromisoformat(run["updated_at"]) >= since}
         jobs = []
         for run in sorted(runs):
             answer = get(f"repos/{repo}/actions/runs/{run}/jobs?per_page={PAGE}")

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from harness_sync import actions_minutes as am
 
@@ -136,15 +137,18 @@ class RunnerTest(unittest.TestCase):
         return {"status": status, "labels": list(labels), "steps": list(steps), "created_at": at(created),
                 "started_at": at(started), "completed_at": at(completed)}
 
-    def read(self, runs, total=None):
-        """The runs by the query that lists them, each {id: its jobs}."""
+    def read(self, runs, total=None, updated=0):
+        """The runs by the query that lists them, each {id: its jobs}, last changed `updated` minutes ago."""
         def get(path):
             if "/jobs?" in path:
                 jobs = {k: v for each in runs.values() for k, v in each.items()}[int(path.split("/")[5])]
                 return {"total_count": len(jobs), "jobs": jobs}
             listed = next(value for key, value in {**dict.fromkeys(("queued", "in_progress", "created"), {}),
                                                    **runs}.items() if key in path.split("?")[1].split("&")[0])
-            return {"total_count": len(listed) if total is None else total, "workflow_runs": [{"id": n} for n in listed]}
+            at = (NOW - timedelta(minutes=updated)).isoformat()
+            page = int(path.rpartition("&page=")[2])
+            return {"total_count": len(listed) if total is None else total,
+                    "workflow_runs": [{"id": n, "updated_at": at} for n in list(listed)[100 * (page - 1):100 * page]]}
         return am.runner(get, SHOP, NOW)
 
     def test_it_counts_the_jobs_on_the_runner_and_how_long_they_wait(self):
@@ -160,9 +164,25 @@ class RunnerTest(unittest.TestCase):
                           "created": {2: [self.job("completed", 50, 50, 5, steps=())]}})
         self.assertEqual((100, None, 0), (read["busy"], read["waited"], read["wait"]))
 
-    def test_a_list_cut_at_a_page_or_out_of_shape_is_unread(self):
-        with self.assertRaisesRegex(am.Unread, "over 100"):
+    def test_a_run_made_before_the_hour_counts_by_when_it_last_changed(self):
+        made = {"created": {1: [self.job("completed", 90, 20, 5)]}}
+        self.assertEqual((25, 70), tuple(self.read(made)[key] for key in ("busy", "waited")))
+        self.assertEqual((0, None), tuple(self.read(made, updated=61)[key] for key in ("busy", "waited")))
+        asked = []
+        with self.assertRaises(am.Unread):
+            am.runner(lambda path: asked.append(path), SHOP, NOW)
+        with mock.patch.object(am, "_runs", side_effect=lambda get, repo, query: asked.append(query) or []):
+            am.runner(None, SHOP, NOW)
+        self.assertEqual("created=%3E%3D2026-12-23T12:00:00Z", asked[-1])
+
+    def test_every_page_of_runs_is_read(self):
+        self.assertEqual(150, self.read({"queued": {n: [self.job("queued", 5)] for n in range(150)}})["queued"])
+
+    def test_a_list_cut_short_or_out_of_shape_is_unread(self):
+        with self.assertRaisesRegex(am.Unread, "did not arrive whole"):
             self.read({"queued": {}}, total=101)
+        with self.assertRaisesRegex(am.Unread, "did not arrive whole"):
+            self.read({"queued": dict.fromkeys(range(1001), [])})
         for answer in (None, {}, {"total_count": 1, "workflow_runs": [{}]}):
             with self.subTest(answer=answer), self.assertRaisesRegex(am.Unread, "out of shape"):
                 am.runner(lambda path: answer, SHOP, NOW)
