@@ -20,8 +20,10 @@ SLICED = SHARDS + ' ${SLICE:+--slice "$SLICE"}'
 
 
 def jobs_of(workflow):
-    """Each job's text by id, its comment lines left out."""
+    """Each job's text by id, its comment lines left out; none where the workflow moves every script elsewhere."""
     code = "\n".join(line for line in workflow.replace("\r\n", "\n").splitlines() if not line.lstrip().startswith("#"))
+    if re.search(r"^defaults:\n  run:\n(?:    .*\n)*?    working-directory:", code, re.M):
+        return {}
     parts = re.split(r"^  ([\w-]+):[ ]*$", code.partition("\njobs:\n")[2], flags=re.M)
     return dict(zip(parts[1::2], parts[2::2]))
 
@@ -85,7 +87,8 @@ def discovered(line, directory, whole):
 
 def runs(job, leg):
     """What the job's scripts discover, by the lines at their own indent of the steps nothing can skip or forgive."""
-    if re.search(r"^    continue-on-error:", job, re.M):
+    moved = r"^    defaults:\n      run:\n(?:        .*\n)*?        working-directory:"
+    if re.search(r"^    continue-on-error:", job, re.M) or re.search(moved, job, re.M):
         return []
     whole = not re.search(rf"^ +- os: {re.escape(leg)}\n +slice:", job, re.M) if leg else False
     found, steps = [], re.split(r"^(?=      - )", job + "\n", flags=re.M)[1:]
@@ -93,7 +96,9 @@ def runs(job, leg):
         script, directory = value(step, "run"), value(step, "working-directory") or "."
         forgiven = value(step, "continue-on-error")
         if script and "${{" not in directory and not forgiven and always(value(step, "if"), leg, steps):
-            found += [each for line in script.split("\n") if (each := discovered(line, directory, whole))]
+            # Past one of these a line runs elsewhere, may not run, or fails unseen.
+            sure = re.split(r"^(?:cd|pushd|exit|exec|set \+)", script, maxsplit=1, flags=re.M)[0]
+            found += [each for line in sure.split("\n") if (each := discovered(line, directory, whole))]
     return found
 
 
@@ -211,6 +216,22 @@ jobs:
             with self.subTest(job):
                 self.assertEqual([f"{job}: 0 jobs have the name, not one"], self.judged(job, path))
         self.assertEqual(["plain: 2 jobs have the name, not one"], self.judged("plain", path, [self.FLOW] * 2))
+
+    def test_a_script_is_read_up_to_a_line_that_moves_ends_or_forgives_it(self):
+        for line in ("cd sub", "exit 0", "set +e", "set +o errexit"):
+            with self.subTest(line):
+                flow = ("jobs:\n  one:\n    steps:\n      - run: |\n          python -m unittest discover -s before\n"
+                        f"          {line}\n          python -m unittest discover -s past\n")
+                self.assertEqual([], self.judged("one", "before/test_a.py", ["on: push\n" + flow]))
+                self.assertEqual(1, len(self.judged("one", "past/test_a.py", ["on: push\n" + flow])))
+
+    def test_a_directory_set_for_every_script_vouches_for_nothing(self):
+        path, job = "tools/test_a.py", "    steps:\n      - run: python -m unittest discover -s tools\n"
+        moved = "defaults:\n  run:\n    shell: bash\n    working-directory: sub\n"
+        nested = "".join(f"    {line}\n" for line in moved.splitlines())
+        self.assertEqual([], self.judged("one", path, [f"on: push\n\njobs:\n  one:\n{job}"]))
+        self.assertEqual(1, len(self.judged("one", path, [f"on: push\n{moved}\njobs:\n  one:\n{job}"])))
+        self.assertEqual(1, len(self.judged("one", path, [f"on: push\n\njobs:\n  one:\n{nested}{job}"])))
 
     def test_a_glob_that_matches_no_suite_is_a_claim_left_behind(self):
         self.assertEqual(["plain: old/** matches no suite"], unheld({"plain": ["old/**"]}, [self.FLOW], ["tools/a.py"]))
