@@ -253,10 +253,10 @@ what is left, by the same parts, in every repository it holds or such a night
 ran in, one with no open night included. A list that cannot be read is named
 beside the sum of the others. While the run is open that line also says how many
 issues of those repositories were opened and how many closed since the local
-midnight, and names a repository it has no such reading of. The log closes when
-its task leaves the list or is folded away. A harness sync handed back over an
-issue is shown as waiting for that issue's fix, and is not counted among what
-waits for the owner, unless
+midnight, once one of them has been read today, and names those that have not.
+The log closes when its task leaves the list or is folded away. A harness sync
+handed back over an issue is shown as waiting for that issue's fix, and is not
+counted among what waits for the owner, unless
 the task list keeps the issue from every session: it waits on the owner, or is
 paused or tracked. A sync stopped by its closed pull request has been
 replaced, and so, once a later sync of the night has begun, has one shown
