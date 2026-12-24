@@ -6988,6 +6988,19 @@ class AnsweredRedTests(StoppedByACheck):
         self.assertEqual([second, first], dr._new_decisions({"5": [], "7": []}, {5: [first], 7: [second]}))
         self.assertEqual([first], dr._new_decisions({"5": []}, {5: [first], 7: [second]}), "one nothing is known of")
 
+    def test_a_hold_on_one_issue_stands_whatever_a_later_answer_on_another_says(self):
+        held, go = "- 2026-11-02 (holds): Q: Go on? A: Not yet.", "- 2026-11-05: Q: Go on? A: Go on."
+        self.assertEqual(5, dr._holding({7: [go], 5: [held]}))
+        self.assertIsNone(dr._holding({5: [held, go], 7: []}))
+        group = db.Group("B1", 1, (db._row("Remaining", line(number=5, gid="B1")),
+                                   db._row("Remaining", line(number=7, gid="B1"))), "Opus")
+        last = {"keys": ["#5", "#7"], "status": "returned", "decided": {"5": [], "7": []},
+                "loops": {"times": 1, "why": "x"}}
+        for said, stands in ({5: held, 7: go}, True), ({5: go, 7: go}, False):
+            with mock.patch.object(dr, "_run_entries", return_value=[last]):
+                found = dr.loop_holds(".", [group], {}, lambda n: f"## Owner decisions\n\n{said[n]}\n")
+            self.assertEqual(stands, "B1" in found)
+
     def test_two_reasons_are_one_but_for_a_commit_a_run_and_a_time(self):
         before = {"reason": f"checks: lint cancelled in run 51539677041 at {OID}", "checks_stop": None}
         self.assertTrue(dr._same_reason(before, f"checks: Lint cancelled in run 51539703059 at {OID[::-1]}", None))
