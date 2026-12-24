@@ -188,12 +188,13 @@ def holds(tasks, state, text):
         if by:
             texts = {row.number: text(row.number) for row in rows if row.number is not None}
             own = group_claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).paths
+            # What a holder's branch changed since its launch is not in the state, so the count is the least there is.
             theirs = [path for each in by for path in strings(entries.get(each, {}).get("launch_paths"))]
             shared = {path for path in own if any(_touch(path, other) for other in theirs)}
             # The executor named these against all its holders together, so they count while all of them hold.
             shared |= paths if set(holders) <= set(by) else set()
             names = ", ".join("задача без группы" if each == UNGROUPED else each for each in by)
-            count = f": {plural(len(shared), 'общий файл', 'общих файла', 'общих файлов')}" if shared else ""
+            count = f": {plural(len(shared), 'общий файл', 'общих файла', 'общих файлов')} или больше" if shared else ""
             hold = Hold(f"{'держит' if len(by) == 1 else 'держат'} {names}{count}", [k for each in by for k in active[each]])
         elif why and not over:
             hold = Hold(russian(why), waits=why != "no slot left")

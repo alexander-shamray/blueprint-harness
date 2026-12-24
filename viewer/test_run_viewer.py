@@ -807,7 +807,7 @@ class GraphTests(Case):
         self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, group="B1"))
         self.waiting()
         nodes = self.nodes()
-        self.assertEqual([("waits", "держит A1: 2 общих файла", ["shop#1"])] * 2,
+        self.assertEqual([("waits", "держит A1: 2 общих файла или больше", ["shop#1"])] * 2,
                          [tuple(nodes[key][k] for k in ("state", "why", "held")) for key in ("shop#2", "shop#3")])
         # It is no dependency, so it is in no chain and moves nobody to another level.
         self.assertEqual(([], {}, {}, 0), tuple(nodes["shop#2"][k] for k in ("waits", "ahead", "behind", "level")))
@@ -835,7 +835,7 @@ class GraphTests(Case):
         waits = {"holders": ["A1"], "paths": [f"docs/{n}.md" for n in range(5)]}
         self.waiting("", B1={"keys": ["#2"], "status": "returned", "closed_from": "yielded", "waits": waits})
         node = self.nodes()["shop#2"]
-        self.assertEqual(("waits", "держит A1: 7 общих файлов", ["shop#1"]), tuple(node[k] for k in ("state", "why", "held")))
+        self.assertEqual(("waits", "держит A1: 7 общих файлов или больше", ["shop#1"]), tuple(node[k] for k in ("state", "why", "held")))
 
     def test_a_group_no_other_holds_says_why_it_has_not_started(self):
         self.tasks(self.row(2, group="B1"))
@@ -1791,7 +1791,7 @@ class GraphPageTests(ScriptCase):
 
     def test_a_task_held_by_a_group_has_a_line_of_its_own_until_the_group_ends(self):
         ties = {"shop#1": [], "shop#2": [], "shop#3": ["shop#1"]}
-        held = {"state": "waits", "why": "держит L17: 4 общих файла", "held": ["shop#1"]}
+        held = {"state": "waits", "why": "держит L17: 4 общих файла или больше", "held": ["shop#1"]}
         # The second holder is one the list has lost since `wake` judged it.
         more = {"shop#1": {"state": "work"}, "shop#3": {"state": "waits"}}
         seen = self.drive(HOLD_DRIVER, {
@@ -1808,7 +1808,7 @@ class GraphPageTests(ScriptCase):
         self.assertEqual({"shop#1": 0, "shop#3": 1}, {k: v for k, v in seen["held"]["bands"].items() if k != "shop#2"})
         self.assertLess(seen["held"]["bands"]["shop#2"], 0)
         cards = seen["held"]["cards"]
-        self.assertIn("держит L17: 4 общих файла", cards["shop#2"])
+        self.assertIn("держит L17: 4 общих файла или больше", cards["shop#2"])
         self.assertIn("Её держит группа задач#1 title shop#1", cards["shop#2"])
         self.assertIn("Ждут, пока закончит её группа#2 title shop#2", cards["shop#1"])
         self.assertIn("Зависят от неё: 1 ", cards["shop#1"])
