@@ -1035,11 +1035,13 @@ class GraphTests(Case):
     def test_a_task_that_waits_for_a_sync_has_a_line_from_it(self):
         self.synced()
         self.tasks(self.row(1, "#90"), self.row(2, "after the harness sync", group="B1"), self.row(3, group="B2"),
-                   self.row(4, "someday, see sync_pr.py and sync.yml", group="B3"))
+                   *(self.row(n, cell, group=f"C{n}") for n, cell in enumerate((
+                       "someday, see sync_pr.py and sync.yml", "OWNER; a sync broke it", "after sync-launch is split",
+                       "after the sync of own/shed"), 10)))
         self.tasks(self.row(5, "own/shop#90"), repo="shed")
         waits = {key: node["waits"] for key, node in self.nodes().items()}
-        self.assertEqual({"shop#1": ["shop#90"], "shop#2": ["shop#90"], "shop#3": [], "shop#4": [], "shop#90": [],
-                          "shed#5": ["shop#90"]}, waits)
+        self.assertEqual({"shop#1": ["shop#90"], "shop#2": ["shop#90"], "shop#3": [], "shop#90": [], "shed#5": ["shop#90"],
+                          **{f"shop#{n}": [] for n in range(10, 14)}}, waits)
         self.assertEqual("waits", self.states()["shed#5"])
 
     def test_a_sync_is_drawn_where_the_task_list_cannot_be_read(self):

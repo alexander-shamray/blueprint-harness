@@ -28,8 +28,9 @@ UNREAD = re.compile(r"depends on text .*")
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-# A *Depends on* cell that waits for a sync in words, as `after the harness sync`, and not a file named for one.
-SYNC_WORD = re.compile(r"(?<![\w./-])syncs?\b(?!\.\w)", re.IGNORECASE)
+# A *Depends on* cell that waits for its own repository's sync in words, as `after the next harness sync`.
+SYNC_WORD = re.compile(r"\b(?:after|until|for|on)\s+(?:(?:the|a|next|new|newest|harness)\s+)*sync\b"
+                       r"(?!-|\.\w|\s+(?:of|in|to)\b)", re.IGNORECASE)
 # An issue as a sync's hold names it: with its repository, with that one's name alone, or bare.
 ISSUE = re.compile(r"([\w./-]*)#(\d+)")
 # The rule's reasons in the page's language; one not here is shown as it is.
