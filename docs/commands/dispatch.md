@@ -63,6 +63,10 @@ files each new red cause as a `Dependabot red: <cause>` issue and places no
 row, so the run's own placing of rowless issues picks it up. Its row
 depends on `none`: the night gave the cause to this run because it can be
 tried without the owner, and the cautious `OWNER` would leave it to nobody.
+A `Dependabot held: <entry>: <causes>` issue takes `none` too, though its text
+gives the landing to the owner: what the run does first is prepare the pull
+request that question is about (`docs/commands/deps.md`, *A held dependency is
+a person's*).
 That every write goes
 through `dispatch_board.py tasks`, or a conducted night's `wake`, whose
 release is `tasks lift`'s, never `Edit`, is this design's own
@@ -315,8 +319,10 @@ a reading of the text, which no helper makes. A `long <g>:` line names a group
 about to launch that is one issue of four paths or more and 400 words or more, a
 fifth of the 322 issues this repository's nights had read by 2026-12-24; both
 are choices. A group whose work is on a branch already, a `Low findings batch`,
-a part, and an issue split before are never named. A group left whole launches
-in the same wake, so it is asked about once.
+a part, and an issue split before are never named. A group whose text gives no
+such parts launches whole in the same wake, so it is asked about once. One whose
+split was refused with nothing filed is named again by the next `wake`, and
+launches whole there.
 
 **`tasks split` holds the parts to the text.** It refuses, with nothing filed, a
 part whose path the issue does not name, a path of the issue no part holds, and
@@ -329,6 +335,14 @@ so a split GitHub cut short goes on where it stopped, in a later night and in
 either mode too: the part whose filing got no answer is looked for by its title
 first. Until the parts have their rows, `wake` prints `split cut short: #<n>`
 and holds the issue, which launched whole would do the work of the parts filed.
+A `launch:` line printed before the split was tried does not get round that:
+`tasks move` refuses the group with the same words, and it stays in *Remaining*.
+An issue held so is not ready, so the same `wake` can end on `end: drained`: the
+dispatcher runs the split again and wakes again first, or the night would end
+with parts still to launch. It tries once an exit, since a split GitHub keeps
+refusing would otherwise turn the two into a loop. A first split refused may
+have filed a part, and `launch` does not read `splits`, so the dispatcher wakes
+again there too, and launches the issue whole only where that `wake` names it.
 
 A group whose conflicts cell named the issue for more than a file is named in
 each part's cell, so it keeps off them as it did.
@@ -1097,13 +1111,15 @@ no target.
 
 On every wake it absorbs the result, verifies a merge, places what was
 filed, then asks `wake` what to launch; the outcome table is the spec's
-§6.4. A hand-back or a stop goes back into its wave marked `OWNER` and is
-not retried (spec §2), but once the owner has run its script (*Resume*) or
-approved its pull request (*An approved pull request*); a crash is relaunched
-once (spec §6.4). A group whose executor ended with no reason recorded, no
-verdict and no hand-back script asked the owner nothing, so its rows go back
-as the move took them: marked, they read as an owner wait nobody could answer
-(blueprint-harness#1128). One whose executor still runs is marked as before.
+§6.4. A hand-back or a stop, a yield aside (*When a held group yields*), goes
+back into its wave marked `OWNER` and is not retried (spec §2), but once the
+owner has run its script (*Resume*) or approved its pull request (*An approved
+pull request*), or once a `wake` finds green the checks that alone stopped it
+(*A stop for a check alone*); a crash is relaunched once (spec §6.4). A group
+whose executor ended with no reason recorded, no verdict and no hand-back script
+asked the owner nothing, so its rows go back as the move took them: marked, they
+read as an owner wait nobody could answer (blueprint-harness#1128). One whose
+executor still runs is marked as before.
 
 What it places is what `to-place` prints, not what the session works out. The
 rule once said every open issue with no row, but `gh-issue-create.sh` and the
@@ -1118,8 +1134,8 @@ overwritten. An issue `dispatch_board.py`'s `HEAVY` open rows or more wait
 on, across the same lists as the pick's weight, prints with `heavy:`, how many
 and how many elsewhere: a serial issue with rows behind it is what leaves pairs
 idle, so the report names it as one to split where its parts stand alone. The
-night places it as any other: a split is filed work, and its parts' text is a
-day session's or the owner's to write.
+night places it as any other and splits nothing at placement: a `long` line,
+just before a launch, is what asks for a split (*A long issue split*).
 `wake` says how many rows are unplaced above each `launch:` line and the
 drained and held endings, so a gap left open is never a silent one. Where it
 read the issue list it leaves out a closed issue's row, which is step 0's
@@ -2188,9 +2204,12 @@ does not list stays callable under the permission settings, and only a deny
 refuses (`docs/harness-boundaries.md`, *Grant semantics*). `claude` is denied
 as a shell command: the only launcher is `dispatch_board.py run`, which
 passes the settings' own permission mode and never a skip flag (spec §6.2).
-The issue writes are `issue_decisions.py`'s, which accepts only the decision
-entry's shape, `gh-issue-hand.sh`'s, and `launch`'s, which takes one fixed
-label off (*An approved pull request*); the raw `gh issue edit`, `close`
+The issue writes are `issue_decisions.py`'s, which writes into a body only the
+decision entry's shape, takes off `question` or `paused`, comments, and closes
+as not planned or, under `--done`, as completed; `gh-issue-hand.sh`'s; `tasks
+split`'s, which files the parts of a long issue (`docs/harness-boundaries.md`,
+*Grant inventory and push helpers*); and `launch`'s, which takes one fixed label
+off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.
 

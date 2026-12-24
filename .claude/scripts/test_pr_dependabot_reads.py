@@ -146,6 +146,14 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
         printed = self.listed(row(1, checks=checks))[0]["checks"]
         self.assertEqual(sorted(["success", "failure"]), sorted(check["state"] for check in printed))
 
+    def test_a_cancelled_duplicate_is_left_out_though_it_started_last(self):
+        def of(run_id, conclusion):
+            return {**check_run("gates", conclusion=conclusion), "workflowName": "Gates",
+                    "startedAt": f"2026-12-10T01:00:{run_id}Z",
+                    "detailsUrl": f"https://github.com/acme/widgets/actions/runs/{run_id}/job/1"}
+        printed = self.listed(row(1, checks=[of(11, "SUCCESS"), of(12, "CANCELLED")]))
+        self.assertEqual([{"name": "gates", "state": "success"}], printed[0]["checks"])
+
     def test_no_rollup_is_no_checks(self):
         bare = row(1)
         bare["statusCheckRollup"] = None

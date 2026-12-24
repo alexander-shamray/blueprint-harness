@@ -30,9 +30,14 @@ case "$1 $2" in
     case "$*" in *statusCheckRollup*) cat "$STUB_ROLLUP" ;; *) cat "$STUB_VIEW" ;; esac
     exit "${STUB_VIEW_EXIT:-0}" ;;
   "api repos/"*) cat "$STUB_COMMITS"; exit "${STUB_COMMITS_EXIT:-0}" ;;
+  "run view") case " ${STUB_FAILED_JOBS-} " in *" $3 "*) echo true ;; *) echo false ;; esac
+    exit "${STUB_JOBS_EXIT:-0}" ;;
   "run list") cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "pr merge"|"pr comment"|"run rerun")
     { echo --; printf '%s\\n' "$@"; } >> "$STUB_LOG"
+    case " ${STUB_SPENT-} " in *" $3 "*)
+      echo "run $3 cannot be rerun; ${STUB_SPENT_WHY-This workflow run cannot be retried}" >&2; exit 1 ;;
+    esac
     exit "${STUB_WRITE_EXIT:-0}" ;;
 esac
 echo "unexpected gh call: $*" >&2; exit 9

@@ -4033,6 +4033,21 @@ class SplitTests(InRoot):
         said = self.cli("wake", later).splitlines()
         self.assertEqual((False, "launch: C9 C10"), ("split cut short: #1306" in said, said[-1]))
 
+    def test_a_group_an_earlier_wake_named_is_not_moved_once_its_split_is_cut_short(self):
+        def move():
+            return self.cli("tasks", "move", "--run", RUN, "C8", "--branch", "fix/x",
+                            "--worktree", ".claude/worktrees/x")
+        self.assertEqual("launch: C8", self.cli("wake", RUN).splitlines()[-1])
+        self.creates('[ "$n" != 1502 ] || exit 1\n')
+        self.assertIn("whether it was filed is not known", self.split())
+        before = Path("todo.md").read_bytes(), dr.load_state(state_dir())
+        self.assertIn("refused: split cut short: #1306; C8 stays in Remaining", move())
+        self.assertEqual(before, (Path("todo.md").read_bytes(), dr.load_state(state_dir())))
+        # A split that filed nothing leaves the group to launch whole.
+        dr.save_state(state_dir(), {**before[1], "splits": {"1306": None}})
+        self.assertNotIn("refused", move())
+        self.assertIn("C8", dr.load_state(state_dir())["groups"])
+
     def test_a_split_whose_rows_were_not_written_holds_the_issue_and_files_nothing_again(self):
         with mock.patch.object(db, "split_rows", side_effect=db.Refusal("no")):
             self.assertIn("refused: no", self.split())

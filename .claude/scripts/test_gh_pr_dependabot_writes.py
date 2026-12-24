@@ -13,8 +13,10 @@ REBASE = "gh-pr-dependabot-rebase.sh"
 RERUN = "gh-pr-dependabot-rerun.sh"
 
 
-def runs(*conclusions):
-    return [{"databaseId": 100 + n, "conclusion": conclusion} for n, conclusion in enumerate(conclusions)]
+def runs(*conclusions, workflow=None, event="pull_request"):
+    """A run a conclusion, oldest first: each of a workflow of its own, or all of `workflow`."""
+    return [{"databaseId": 100 + n, "conclusion": conclusion, "workflowDatabaseId": workflow or 10 + n,
+             "event": event, "number": 1 + n} for n, conclusion in enumerate(conclusions)]
 
 
 class BothWrites(StubbedGh, unittest.TestCase):
@@ -88,8 +90,9 @@ class TheRerun(StubbedGh, unittest.TestCase):
     def test_rerun_reruns_only_failed_runs(self):
         result = self.rerun(runs("failure", "success", "cancelled"))
         self.assertEqual(0, result.returncode, result.stderr)
+        # A cancelled run nothing stands beside is rerun whole: its jobs may have been skipped, not failed.
         self.assertEqual([["run", "rerun", "100", "--repo", "acme/widgets", "--failed"],
-                          ["run", "rerun", "102", "--repo", "acme/widgets", "--failed"]], self.writes())
+                          ["run", "rerun", "102", "--repo", "acme/widgets"]], self.writes())
         self.assertEqual(["rerun 100", "rerun 102"], result.stdout.splitlines())
 
     def test_each_failed_conclusion_is_rerun_and_no_other(self):
@@ -106,12 +109,66 @@ class TheRerun(StubbedGh, unittest.TestCase):
         self.assertIn("--repo acme/widgets", asked[0])
         self.assertIn(f"--commit {OID}", asked[0])
 
-    def test_rerun_with_nothing_failed_exits_3(self):
-        self.assert_refused(self.rerun(runs("success", "skipped")), "nothing to rerun")
-        self.assert_refused(self.rerun([]), "nothing to rerun")
+    def test_a_cancelled_duplicate_is_left_alone_and_the_failed_run_is_rerun(self):
+        for listed in (("cancelled", "failure", "cancelled"), ("failure", "cancelled"), ("cancelled", "failure")):
+            with self.subTest(runs=listed):
+                self.stub_gh()
+                result = self.rerun(runs(*listed, workflow=5))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([str(100 + listed.index("failure"))], [write[2] for write in self.writes()])
+
+    def test_of_runs_all_cancelled_the_last_is_rerun(self):
+        self.assertEqual(0, self.rerun(runs("cancelled", "cancelled", workflow=5)).returncode)
+        self.assertEqual([["run", "rerun", "101", "--repo", "acme/widgets"]], self.writes())
+
+    def test_a_run_of_another_event_is_no_duplicate(self):
+        listed = runs("cancelled", workflow=5) + [{**runs("success", workflow=5, event="push")[0], "databaseId": 900}]
+        self.assertEqual(0, self.rerun(listed).returncode)
+        self.assertEqual(["100"], [write[2] for write in self.writes()])
+
+    def test_every_failed_run_is_tried_and_the_ones_left_are_named_last(self):
+        result = self.rerun(runs("failure", "failure", "timed_out"), STUB_SPENT="100")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["100", "101", "102"], [write[2] for write in self.writes()])
+        self.assertEqual(["rerun 101", "rerun 102"], result.stdout.splitlines())
+        self.assertEqual("not rerun: run 100 cannot be rerun; This workflow run cannot be retried",
+                         result.stderr.splitlines()[-1])
+
+    def test_a_head_none_of_whose_runs_can_be_rerun_exits_4(self):
+        result = self.rerun(runs("failure", "failure"), STUB_SPENT="100 101")
+        self.assertEqual(4, result.returncode, result.stderr)
+        self.assertEqual(2, len(self.writes()))
+        for run in ("100", "101"):
+            self.assertIn(f"run {run} cannot be rerun", result.stderr.splitlines()[-1])
+
+    def test_a_403_that_is_not_about_the_run_is_no_run_past_its_rerun(self):
+        # `gh` words every 403 alike: a limit or a token's lack must not send the head to a repair.
+        for why in ("You have exceeded a secondary rate limit", "Resource not accessible by personal access token"):
+            with self.subTest(why=why):
+                result = self.rerun(runs("failure"), STUB_SPENT="100", STUB_SPENT_WHY=why)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(why, result.stderr)
+
+    def test_a_duplicate_that_holds_a_failed_job_is_rerun_whole(self):
+        # The list keeps that job's failure, so leaving its run alone would send the head to a repair unrerun.
+        listed = runs("success", "cancelled", workflow=5)
+        result = self.rerun(listed, STUB_FAILED_JOBS="101")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([["run", "rerun", "101", "--repo", "acme/widgets"]], self.writes())
+
+    def test_a_duplicate_whose_jobs_cannot_be_read_is_no_answer(self):
+        result = self.rerun(runs("success", "cancelled", workflow=5), STUB_JOBS_EXIT="1", GH_READ_PAUSES="")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("run 101: its jobs could not be read", result.stderr)
+
+    def test_rerun_with_nothing_failed_exits_4(self):
+        # Its red is a status or another app's check, which no rerun of a run changes.
+        self.assert_refused(self.rerun(runs("success", "skipped")), "nothing to rerun", code=4)
+        self.assert_refused(self.rerun([]), "nothing to rerun", code=4)
 
     def test_a_run_list_that_did_not_arrive_is_refused(self):
-        for body in ("oops", {"message": "Not Found"}, [{"databaseId": "1;id", "conclusion": "failure"}], ["failure"]):
+        for body in ("oops", {"message": "Not Found"}, [{**runs("failure")[0], "databaseId": "1;id"}], ["failure"],
+                     [{"databaseId": 1, "conclusion": "failure"}]):
             with self.subTest(runs=body):
                 self.assert_refused(self.rerun(body), "did not arrive as")
         self.assert_refused(self.rerun(runs("failure"), STUB_RUNS_EXIT="1"), "cannot list the runs")
@@ -119,10 +176,11 @@ class TheRerun(StubbedGh, unittest.TestCase):
     def test_a_run_list_at_its_limit_is_refused(self):
         self.assert_refused(self.rerun(runs(*["failure"] * 100)), "may be cut")
 
-    def test_a_rerun_that_fails_ends_the_helper_with_its_exit(self):
-        result = self.rerun(runs("failure", "failure"), STUB_WRITE_EXIT="1")
+    def test_a_rerun_that_fails_another_way_exits_1_once_every_run_was_tried(self):
+        result = self.rerun(runs("failure", "failure"), STUB_WRITE_EXIT="9")
         self.assertEqual(1, result.returncode, result.stderr)
-        self.assertEqual(1, len(self.writes()), "a second rerun was asked for after the first failed")
+        self.assertEqual(2, len(self.writes()))
+        self.assertIn("not rerun: run 100: no reason given; run 101: no reason given", result.stderr)
 
 
 if __name__ == "__main__":

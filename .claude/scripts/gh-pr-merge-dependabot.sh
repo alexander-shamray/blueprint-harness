@@ -6,6 +6,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/dependabot-own.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
+DUPLICATES_YIELD=1
 dependabot_bind gh-pr-merge-dependabot.sh "$@" || exit "$?"
 pr="$1"
 oid="$2"

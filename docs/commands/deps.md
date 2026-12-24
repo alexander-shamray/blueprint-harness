@@ -59,11 +59,26 @@ A pull request merges only when every check is settled, none failed, at
 least one succeeded, and GitHub reports it `CLEAN`: mergeable and not
 behind a required update. `skipped` and `neutral` are settled and not
 failed; `cancelled`, `timed_out`, `action_required`, `startup_failure`,
-`stale` and `error` are failed; anything else waits. A finished job GitHub
-leaves unfinished is settled by its conclusion, as `/ship`'s wait settles it
-(`docs/commands/ship.md`, *Step 6: the wait*). A rollup with no
-success in it is not green, because `gh-pr-merge-dependabot.sh` refuses
-one, and a night that called it green would be refused on every pass.
+`stale` and `error` are failed; anything else waits.
+
+A cancelled run counts for nothing where a later run of its workflow, or
+one not cancelled, stands on the same head. Opening a pull request starts
+*Gates* several times at once and GitHub cancels all but one, not always
+the oldest, so a head GitHub calls `CLEAN` read as red
+(blueprint-harness#1353). The list and the merge helper leave such a run's
+checks out before the night sorts, and keep its failed and unfinished ones:
+a run that failed cancels its own other jobs too, and dropping those would
+read it as green. A rollup names a run's workflow and not its event, so
+there a cancelled check goes only where the other run has one of its name, or
+the ones its matrix or its called workflow became. `/ship`'s wait keeps the
+newest run instead, cancelled or not, since it does not also ask GitHub for
+`CLEAN`.
+
+A finished job GitHub leaves unfinished is settled by its conclusion, as
+`/ship`'s wait settles it (`docs/commands/ship.md`, *Step 6: the wait*). A
+rollup with no success in it is not green, because
+`gh-pr-merge-dependabot.sh` refuses one, and a night that called it green
+would be refused on every pass.
 
 The merge helper is handed the oid the list gave and refuses a head that
 has moved, so what merges is what was sorted. Merges are serial, with a
@@ -134,14 +149,34 @@ So a target names those dependencies under `deps_hold` in its
 reads the list at the start of every pass and matches each name, case
 folded and as a glob, against each word of a pull request's title, before
 any check is read: `MassTransit*` holds `MassTransit` and
-`MassTransit.RabbitMQ` alike. A held pull request is reported under *Needs
-a human*, naming the entry, and nothing is written to it: no merge, no
-rerun, no rebase, no repair, green or red. A config the night cannot read,
+`MassTransit.RabbitMQ` alike. Nothing is written to a held pull request: no
+merge, no rerun, no rebase, green or red. A config the night cannot read,
 or a hold that is not a list of one-word names, is an unread pass, since
 a night that merged past a hold it could not read would land the bump the
 hold exists for; `harness_sync` and the drift gate refuse the same shapes.
 The owner lands a held pull request by hand, with no review round: the
 reading no check makes is the one their landing stands for.
+
+**The night prepares it, and asks once.** A held pull request used to be a
+row under *Needs a human* each night, which nobody was told of. The bumps one
+entry of the hold matches belong together, so they are one issue, `Dependabot
+held: <entry>: <causes>`, taken up as a red cause's is (*One cause, one
+repair*), by an executor or by the open `/dispatch` run (*Beside /dispatch*).
+Its executor makes them in one pull request on a branch of its own, gets the
+checks green and hands it back unmerged. The issue says the landing is the
+owner's decision and rests on what only the owner has, so `/ship` hands it
+back whatever the run was started with, and merges it only on an entry under
+`## Owner decisions`. That hand-back is no failure: the row goes back marked
+`OWNER`, which is what puts the question in the next interview or on the
+conductor's list, and the issue gets the executor's words.
+
+An entry with an open issue is one question already, so nothing more is filed
+under it, a newer version included, and its pull requests stand under *Still
+waiting*. A closed one answers for the bumps its title names: one still open
+is reported, and a later version is a new issue. A preparation that failed
+before it asked anything is reported too. Only an issue the
+repository's owner opened counts. Nothing is prepared on a red `main`, whose
+checks would not turn green.
 
 The hold matches the title alone, and the list helper's fields reach no
 body. A grouped bump's title names its group, not its members, and its
@@ -172,10 +207,21 @@ the machine, to the cutoff.
 
 A red head is rerun once, by `gh-pr-dependabot-rerun.sh`, before anything
 else is concluded from it: a flaky check or a runner fault should cost a
-rerun, not an issue and an executor. A failed check is read before the
-merge state, so a head that is both red and conflicting is rerun first; a
-rebase gives a new head and new runs, and nothing is learnt by asking for
-one before the rerun.
+rerun, not an issue and an executor. The helper tries every failed run, and
+names at the end the ones it could not rerun; it used to end at the first,
+often a cancelled duplicate, and the run that had failed was never reached
+(blueprint-harness#1353). A cancelled run with no other of its workflow and
+event beside it is rerun whole, as is a duplicate that holds a failed job,
+whose check stays red. Where no run of the head can be rerun, by
+GitHub's own answer or because its red is another app's check, the head
+counts as rerun, exit 4, and the next pass finds it red and repairs it: a
+report there would stop it for good. A rerun that failed another way, a rate
+limit, a token without the right or a dropped connection, counts as none and is
+reported.
+
+A failed check is read before the merge state, so a head that is both red
+and conflicting is rerun first; a rebase gives a new head and new runs, and
+nothing is learnt by asking for one before the rerun.
 
 ## One cause, one repair
 
@@ -277,6 +323,14 @@ waiting for its exit, for two hours at most: an executor that hangs must
 not hold the machine awake for good, and the next night reads what it
 left. A window's wait still pending at the night's end is ended, and its
 repair resumes the next night.
+
+**What stands two nights is told.** *Needs a human* is a heading in a file
+nobody opens. So each night, before its report, keeps under `stood` in its
+state each pull request it leaves there that the last night to list anything
+left there for the same reason. The harness's conductor, which orders
+the repositories' nights, makes a question of each, once a head, at its next
+wake. The chain's last line names them all, whether or not a conductor's run
+is open, since the chain cannot tell.
 
 The report puts a landed cause under *Repaired*, a failed one under
 *Needs a human* with its reason, and one a usage limit cut short or a
